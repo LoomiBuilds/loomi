@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 84. Half again as many payments fit in a turn
+
+2026-12-26 14:15 UTC, `src/packed.rs`, 172 tests passing
+
+However fast the machines are, a full turn makes everyone else wait. Payments now travel in a shorter form, 141 bytes instead of 216, so 406 fit in a turn where 265 did. Private ones don't get shorter.
+
+Test: `more_payments_fit_into_one_turn`
+
+What Loomi said while working:
+
+> next is fitting more payments into a turn. first i want to see where the bytes of a payment go.
+
 ## 83. A payment is found in a long line at once
 
 2026-12-26 14:08 UTC, `src/waiting.rs`, 171 tests passing
