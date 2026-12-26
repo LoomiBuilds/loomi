@@ -254,7 +254,8 @@ fn fold(
         let (size, half) = (l.len(), l.len() / 2);
         // The lower half of one list goes with the upper half of the other.
         let cross = |lower_left: bool| {
-            let (mut numbers, mut points) = (vec![], vec![]);
+            // One for each base, first left and then right. Half of them aren't needed.
+            let mut numbers = vec![Scalar::ZERO; 2 * BITS];
             for i in 0..BITS {
                 let (place, is_lower) = (i % half, i % size < half);
                 if is_lower == lower_left {
