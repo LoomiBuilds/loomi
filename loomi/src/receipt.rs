@@ -51,8 +51,16 @@ pub fn history_root(entries: &[Entry]) -> Option<Hash> {
     climb(leaves(entries), 0).map(|(root, _)| root)
 }
 
+/// Go up from a leaf with what it was paired with, and return the root that this leads to.
+pub(crate) fn top(leaf: Hash, path: &[Step]) -> Hash {
+    path.iter().fold(leaf, |id, step| match *step {
+        Step::Left(ref other) => pair(other, &id),
+        Step::Right(ref other) => pair(&id, other),
+    })
+}
+
 /// Hash in pairs until one is left. Return it, and what the hash at `index` met on the way.
-fn climb(mut level: Vec<Hash>, mut index: usize) -> Option<(Hash, Vec<Step>)> {
+pub(crate) fn climb(mut level: Vec<Hash>, mut index: usize) -> Option<(Hash, Vec<Step>)> {
     let mut path = vec![];
     while level.len() > 1 {
         let is_right = index % 2 == 1;
