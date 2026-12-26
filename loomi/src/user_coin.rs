@@ -12,6 +12,14 @@ use std::collections::HashMap;
 /// The signature of the transaction that made the coin.
 pub type CoinId = Signature;
 
+/// Some of a coin on its way to somebody. A program makes these. See `Op::Send`.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct CoinPayment {
+    pub coin: CoinId,
+    pub amount: u64,
+    pub to: PublicKey,
+}
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum CoinAction {
     /// Make a new coin. All of it goes to whoever signs.
