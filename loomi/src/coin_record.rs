@@ -157,9 +157,14 @@ impl CoinRecord {
         Ok(created)
     }
 
-    /// Check a payment that doesn't say which coins it uses, then remember their marks and add
-    /// the new coins. As before, the slow parts come last, and a refused one leaves no trace.
-    pub fn process_ring_payment(&mut self, payment: &RingPayment, message: &[u8]) -> Result<()> {
+    /// Take a payment that doesn't say which coins it uses. Its `verify` has to have returned
+    /// true. Here come the marks and the rings, which need the coins. As before, the slow part
+    /// comes last, and a refused payment leaves no trace.
+    pub(crate) fn process_ring_payment(
+        &mut self,
+        payment: &RingPayment,
+        message: &[u8],
+    ) -> Result<()> {
         let members: Option<Vec<_>> =
             payment.rings.iter().map(|ring| self.members(ring)).collect();
         let members = members.ok_or(CoinError::UnknownCoin)?;
