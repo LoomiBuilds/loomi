@@ -612,7 +612,10 @@ impl Machine {
 
     /// False if the turns that it has checked may not be on the disk. Then it mustn't vote.
     fn is_saved(&mut self) -> bool {
-        match self.ledger.as_mut().map(|ledger| ledger.sync()) {
+        let before = self.meter.switch(Some(Work::Saving));
+        let result = self.ledger.as_mut().map(|ledger| ledger.sync());
+        self.meter.switch(before);
+        match result {
             Some(Err(err)) => {
                 warn!("could not write down the ledger, so this machine doesn't vote: {}", err);
                 false
