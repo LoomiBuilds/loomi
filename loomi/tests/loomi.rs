@@ -4556,6 +4556,9 @@ fn a_wallet_never_names_the_coin_it_spends() {
     done(&bob, &taken);
     assert_eq!(bob.balance_of(&carol, patience), Some(3));
     assert_eq!((purse(&bob).total(), purse(&bob).crowd()), (5, 11));
+    let read = |wallet: &Wallet| wallet.hidden_story(&opening, 50, patience).unwrap().join("\n");
+    assert!(read(&alice).contains("8 goes to someone in secret, and 12 comes back to you"));
+    assert!(read(&bob).contains("someone sends you 8 in secret"));
 
     // Nobody can change what is taken out, or for whom.
     let (payment, last_id) = match taken.clone() {
