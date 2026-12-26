@@ -116,11 +116,18 @@ fn explain_program(tr: &Transaction, programs: &mut ProgramBook, clock: &Clock) 
             ref program,
             ref input,
         }) => {
-            if programs.get(program).is_none() {
-                let line = "the program isn't in these entries, so its work isn't shown";
+            let needs_clock = programs.get(program).map(|program| program.code.contains(&Op::Now));
+            let missing = match needs_clock {
+                None => Some("the program isn't in these entries, so its work isn't shown"),
+                Some(true) if clock.source.is_none() => {
+                    Some("the program looks at a clock that isn't in these entries")
+                }
+                _ => None,
+            };
+            if let Some(line) = missing {
                 return vec![line.to_string()];
             }
-            let payments = match programs.call(program, tr.from, tr.tokens, input) {
+            let payments = match programs.call(program, tr.from, tr.tokens, clock.time, input) {
                 Ok(payments) => payments,
                 Err(error) => return vec![format!("(the program refuses this: {:?})", error)],
             };
