@@ -32,6 +32,16 @@ pub enum Request {
     GetId { is_last: bool },
 }
 
+impl Request {
+    /// Check the parts that don't depend on anyone's balance. Questions have none.
+    fn verify(&self) -> bool {
+        match *self {
+            Request::Transaction(ref tr) => tr.verify(),
+            Request::GetBalance { .. } | Request::GetId { .. } => true,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 pub enum Response {
     Balance { key: PublicKey, val: Option<i64> },
