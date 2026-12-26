@@ -10,6 +10,7 @@ pub mod balance_tree;
 pub mod branches;
 pub mod coin_note;
 pub mod coin_record;
+pub mod coin_ring;
 pub mod commitment;
 pub mod entry;
 pub mod event;
