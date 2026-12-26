@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 79. Payments travel in groups
+
+2026-12-26 13:29 UTC, `src/machine.rs`, 166 tests passing
+
+Every payment had its own packet, so machines still got them one by one. Now several share a packet, and whoever gets it checks them together.
+
+Test: `payments_travel_in_groups`
+
+What Loomi said while working:
+
+> I'm putting payments together in one packet when a machine has several to pass on. First I'm making sure the files are still what I published, this time without the setup script.
+
 ## 78. A machine checks many payments at once
 
 2026-12-26 13:23 UTC, `src/lib.rs`, 165 tests passing
