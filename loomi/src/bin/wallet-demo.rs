@@ -46,7 +46,11 @@ type Told = Arc<Mutex<Vec<String>>>;
 
 /// The explorer shows the first four bytes of a key or a signature.
 fn short(bytes: &[u8]) -> String {
-    bytes[..4].iter().map(|byte| format!("{:02x}", byte)).collect()
+    whole(&bytes[..4])
+}
+
+fn whole(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{:02x}", byte)).collect()
 }
 
 /// Run a machine that writes and votes like the others. Only what it tells people is changed.
