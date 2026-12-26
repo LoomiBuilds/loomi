@@ -3456,9 +3456,11 @@ fn every_balance_has_one_answer() {
             assert_eq!(account.balance_of(&key(byte)), Some(expected));
             assert_eq!(account.root(&path), tree.root());
 
-            // It is for this key only, and not for one that has something.
-            for other in owners.iter().filter(|other| **other != byte) {
-                assert_eq!(account.balance_of(&key(*other)), None);
+            // It may say something about others too, but never anything that isn't true.
+            for other in 0..=255 {
+                let truth = balances.get(&key(other)).cloned().unwrap_or(0);
+                let said = account.balance_of(&key(other));
+                assert!(said.is_none() || said == Some(truth), "{} about {}", byte, other);
             }
         }
     }
