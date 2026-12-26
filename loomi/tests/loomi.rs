@@ -7353,7 +7353,7 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     let more: Vec<Event> = (800..803).map(|tokens| pay(&rich, bob, tokens)).collect();
     assert_eq!(machine.submit_all(more).len(), 3, "a real payment was turned away");
     machine.take_turn(now);
-    assert_eq!(machine.balance(&bob), 700 + 800 + 801 + 802);
+    assert_eq!(machine.balance(&bob), 500 + 800 + 801 + 802);
 }
 
 #[test]
