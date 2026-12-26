@@ -40,7 +40,25 @@ impl ProgramAction {
     pub fn verify(&self, tokens: i64) -> bool {
         match *self {
             ProgramAction::Publish { ref code } => tokens == 0 && check(code),
-            ProgramAction::Call { ref input, .. } => tokens >= 0 && input.len() <= MAX_INPUTS,
+            ProgramAction::Call { ref input, .. } => tokens >= 0 && self.is_short(input),
+            ProgramAction::CallWithCoins { coins, ref input, .. } => {
+                tokens >= 0 && coins.1 > 0 && self.is_short(input)
+            }
+        }
+    }
+
+    fn is_short(&self, input: &[Value]) -> bool {
+        input.len() <= MAX_INPUTS && serialize(self).unwrap().len() <= MAX_CALL_BYTES
+    }
+
+    /// The program that this calls, what it brings and what it says. None if it is no call.
+    pub fn as_call(&self) -> Option<(&ProgramId, Option<SomeCoins>, &[Value])> {
+        match *self {
+            ProgramAction::Publish { .. } => None,
+            ProgramAction::Call { ref program, ref input } => Some((program, None, input)),
+            ProgramAction::CallWithCoins { ref program, coins, ref input } => {
+                Some((program, Some(coins), input))
+            }
         }
     }
 }
