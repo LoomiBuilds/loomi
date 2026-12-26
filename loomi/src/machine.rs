@@ -656,6 +656,13 @@ impl Machine {
         false
     }
 
+    /// See who signed the private payments in here, as far as their coins are known.
+    fn check_rings(&mut self, events: &[&Event]) {
+        let before = self.meter.switch(Some(Work::Checking));
+        self.accountant.check_rings(events);
+        self.meter.switch(before);
+    }
+
     /// Put a turn at the end of the history, after its events were carried out.
     fn append(&mut self, turn: Turn) {
         let events = turn.entries.iter().flat_map(|entry| &entry.events);
