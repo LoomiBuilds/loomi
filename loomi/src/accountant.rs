@@ -24,6 +24,7 @@ use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::hash_map::Entry::Occupied;
 use std::collections::{HashMap, HashSet};
 use std::result;
+use tally::Tally;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinBook};
 use waiting::Backing;
