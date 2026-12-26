@@ -30,7 +30,14 @@ use sha2::{Digest, Sha512};
 
 /// The mark that a key leaves on everything it signs here.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Hash, Clone, Copy)]
-pub struct KeyImage([u8; 32]);
+pub struct KeyImage(pub(crate) [u8; 32]);
+
+impl KeyImage {
+    pub(crate) fn new(key: &OneTimeKey) -> Self {
+        let address = (RISTRETTO_BASEPOINT_POINT * key.0).compress().to_bytes();
+        KeyImage((hash_to_point(&address) * key.0).compress().to_bytes())
+    }
+}
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct RingSignature {
