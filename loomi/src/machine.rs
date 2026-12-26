@@ -104,7 +104,9 @@ impl Machine {
             tower: Tower::new(*seed, hashes_per_turn),
             waiting: vec![],
             pieces: HashMap::new(),
-            refused: HashSet::new(),
+            finished: HashSet::new(),
+            last_written: None,
+            newest_votes: HashMap::new(),
             votes: vec![],
             decided: None,
         })
