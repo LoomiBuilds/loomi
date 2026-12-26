@@ -121,8 +121,14 @@ impl TurnPiece {
     /// What a turn signature covers is the hash of its entries, and every piece has that too.
     /// So one piece is enough to see that the leader made a turn with this number.
     pub fn verify(&self, leader: &PublicKey) -> bool {
+        self.verify_with(leader, &mut Signatures::default())
+    }
+
+    /// The same, for someone who may have seen other pieces of this turn. All of them share both
+    /// signatures, so for the rest it only takes some hashing.
+    pub fn verify_with(&self, leader: &PublicKey, signatures: &mut Signatures) -> bool {
         let signed = sign_data(self.number, &self.after, &self.piece.batch);
-        self.sig.verify(leader, &signed) && self.piece.verify(leader)
+        signatures.verify(leader, &signed, &self.sig) && self.piece.verify_with(leader, signatures)
     }
 }
 
