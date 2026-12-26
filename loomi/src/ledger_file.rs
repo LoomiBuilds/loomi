@@ -229,6 +229,64 @@ fn length_of(len: u32) -> [u8; LENGTH_BYTES] {
     bytes
 }
 
+/// Everything in this file, which nobody else can open from now on until it is closed.
+fn read_locked(path: &Path) -> Result<(File, Vec<u8>)> {
+    let mut file = OpenOptions::new().read(true).write(true).create(true).open(path)?;
+    let problem = |kind, problem: &str| Err(Error::new(kind, problem));
+    if !file.metadata()?.is_file() {
+        return problem(ErrorKind::InvalidInput, "this isn't an ordinary file");
+    }
+    match file.try_lock() {
+        Err(TryLockError::WouldBlock) => {
+            return problem(ErrorKind::WouldBlock, "another machine is using this ledger");
+        }
+        Err(TryLockError::Error(err)) => return Err(err),
+        Ok(()) => {}
+    }
+    let mut bytes = vec![];
+    file.read_to_end(&mut bytes)?;
+    Ok((file, bytes))
+}
+
+fn not_a_ledger() -> Error {
+    let problem = "this file isn't a ledger, or it is one of another network";
+    Error::new(ErrorKind::InvalidInput, problem)
+}
+
+/// Read all good turns from `start` on, and find out what is between them.
+fn read_turns(bytes: &[u8], start: usize) -> (Contents, Vec<Damage>) {
+    let (mut turns, mut damage, mut unfinished) = (vec![], vec![], 0);
+    let mut place = start;
+    while place < bytes.len() {
+        if let Some((len, turn)) = good_record(&bytes[place..]) {
+            turns.push((place as u64, turn));
+            place += len;
+            continue;
+        }
+        // The length can be what is broken, so look for the next good turn at every byte.
+        let next = (place + 1..bytes.len()).find(|next| good_record(&bytes[*next..]).is_some());
+        let end = next.unwrap_or(bytes.len());
+        if next.is_none() && whole_record(&bytes[place..]) == Ok(None) {
+            unfinished = (end - place) as u64;
+        } else {
+            let (place, bytes) = (place as u64, (end - place) as u64);
+            damage.push(Damage { place, bytes, good_before: turns.len() });
+        }
+        place = end;
+    }
+    (Contents { turns, unfinished }, damage)
+}
+
+/// The turn that these bytes start with, and how long it is in the file.
+fn good_record(bytes: &[u8]) -> Option<(usize, SavedTurn)> {
+    let len = whole_record(bytes).ok()??;
+    let (seal, body) = bytes[LENGTH_BYTES..len].split_at(SEAL_BYTES);
+    if hash(body)[..] != *seal {
+        return None;
+    }
+    SavedTurn::from_bytes(body).map(|turn| (len, turn))
+}
+
 /// How long the first turn in here is, with everything in front of it. None if there is none, or
 /// if it was cut off. An error if the length is damaged.
 fn whole_record(bytes: &[u8]) -> ::std::result::Result<Option<usize>, ()> {
