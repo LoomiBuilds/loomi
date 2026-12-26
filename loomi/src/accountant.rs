@@ -29,6 +29,10 @@ pub enum AccountingError {
     InvalidTransferSignature,
     /// No payment is waiting for a signature from this person.
     NothingToSign,
+    /// This person doesn't get to say what time it is.
+    UntrustedClock,
+    /// The clock already shows this time or a later one.
+    OldTime,
     HiddenCoin(CoinError),
     SendError,
 }
