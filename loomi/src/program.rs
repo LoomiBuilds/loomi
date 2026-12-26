@@ -112,6 +112,9 @@ pub struct Call {
 pub struct Outcome {
     pub memory: Vec<Value>,
     pub payments: Vec<Payment>,
+    pub sent: Vec<CoinPayment>,
+    /// How much the program has now of each coin that came or went.
+    pub coins: BTreeMap<CoinId, u64>,
 }
 
 fn pop(stack: &mut Vec<Value>) -> Result<Value> {
