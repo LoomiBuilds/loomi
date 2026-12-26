@@ -31,6 +31,8 @@ use visitor::Visitor;
 
 pub struct Wallet {
     keypair: KeyPair,
+    /// For hidden coins. They come from the keypair.
+    hidden_keys: ReceiverKeys,
     /// The id of the ledger, which goes into everything that is signed. See `new_id`.
     seed: Hash,
     visitor: Visitor,
