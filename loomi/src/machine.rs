@@ -734,7 +734,9 @@ impl Machine {
         let known: HashSet<&Hash> = known.iter().collect();
         let path = self.branches.path(&self.last_id()).expect("its own history is known");
         let shared = path.iter().rposition(|(id, _)| known.contains(id));
-        let mut messages = vec![];
+        let mut messages: Vec<Message> =
+            self.caught.values().map(|(stories, _)| Message::Caught(stories.clone())).collect();
+        let told = messages.len();
         let mut last = None;
         for (id, _) in &path[shared.map_or(0, |index| index + 1)..] {
             if messages.len() >= MAX_ANSWER_PIECES {
