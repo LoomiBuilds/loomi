@@ -558,13 +558,53 @@ impl Machine {
             old.deciding.into_iter().for_each(|vote| self.count_vote(vote));
             old.proving.into_iter().for_each(|pledge| self.add_pledge(pledge));
         }
-        self.settled = Some(settled);
         self.go_to_best();
         self.keep_balances();
         // That is about turns from before, and says nothing about what gets lost now.
         self.had_room = None;
-        // A turn's own vote has a slot that is one higher.
-        Ok(self.certain.as_ref().map(|vote| vote.slot - 1))
+    }
+
+    /// Say how a saved ledger is doing, and change nothing. See `check_up`. This is for a machine
+    /// that was only made for it, and that is used up by this, so it can't go on to vote.
+    pub fn check_ledger(mut self, path: &Path) -> io::Result<CheckUp> {
+        self.check_no_ledger()?;
+        let name = self.ledger_name();
+        let (contents, mut damage) = LedgerFile::look(path, &name)?;
+        let numbers: Vec<u64> = contents.turns.iter().map(|(_, saved)| saved.turn.number).collect();
+        let (mut untrue, mut loose) = (vec![], 0);
+        for (i, (place, saved)) in contents.turns.into_iter().enumerate() {
+            if !self.branches.contains(&saved.turn.after) {
+                if damage.is_empty() && untrue.is_empty() {
+                    damage.push(Damage { place, bytes: 0, good_before: i });
+                }
+                loose += 1;
+            } else if !self.load(saved) {
+                untrue.push(Untrue { place, number: numbers[i] });
+            }
+        }
+        let (votes, old) = SettledFile::new(path).look(&name)?;
+        self.follow_settled(old);
+
+        let path = self.branches.path(&self.last_id()).expect("its own history is known");
+        let left_out = self.kept.len() - path.len();
+        let around = damage.iter().map(|damage| {
+            let before = damage.good_before.checked_sub(1).map(|i| numbers[i]);
+            (before, numbers.get(damage.good_before).cloned())
+        });
+        Ok(CheckUp {
+            around: around.collect(),
+            opening: self.branches.opening().len(),
+            turns: self.kept.len(),
+            left_out,
+            loose,
+            damage,
+            untrue,
+            unfinished: contents.unfinished,
+            votes,
+            settled: self.certain.as_ref().map(|vote| (vote.slot - 1, self.is_in_history(&vote.id))),
+            hidden_total: self.accountant.hidden_total,
+            history: self.history,
+        })
     }
 
     /// Is there anything from this machine in the ledger or in the votes that it kept?
