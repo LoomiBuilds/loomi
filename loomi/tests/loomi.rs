@@ -3183,3 +3183,135 @@ fn a_turn_that_comes_a_little_early_is_kept() {
     assert!(writer.take_turn(1).is_empty());
     assert!(writer.take_turn(0).is_empty());
 }
+
+#[test]
+fn a_lost_turn_is_asked_for() {
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let stakes = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let writer = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let reader = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
+    let mut machines = vec![writer, reader];
+    let bob = KeyPair::new().pubkey();
+    let payment = Transaction::new(&mint.keypair(), bob, 5, seed);
+    machines[0].submit(Event::Transaction(payment)).unwrap();
+
+    // Every piece of the turn gets lost, and only the vote for it arrives.
+    let mut sent = machines[0].take_turn(0);
+    sent.retain(|message| match *message {
+        Message::Vote(_) => true,
+        _ => false,
+    });
+    assert_eq!(sent.len(), 1);
+    deliver(&mut machines, sent, 0);
+    assert_eq!(machines[1].history(), &opening[..]);
+
+    // So the reader knows there is something it doesn't have. It asks, and gets it.
+    let question = machines[1].take_turn(1);
+    assert_eq!(question.len(), 1);
+    deliver(&mut machines, question, 1);
+    assert_eq!(machines[1].history(), machines[0].history());
+    assert_eq!(machines[1].balance(&bob), 5);
+
+    // Now that it has everything, it has nothing to ask.
+    assert!(machines[1].take_turn(2).is_empty());
+}
+
+#[test]
+fn a_machine_that_was_away_for_long_catches_up() {
+    let mint = Mint::new(1_000);
+    let seed = mint.seed();
+    let bob = KeyPair::new().pubkey();
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut machines: Vec<Machine> = keys.iter()
+        .map(|key| Machine::new(key.keypair(), &mint.create_entries(), &seed, &stakes, 50).unwrap())
+        .collect();
+    for now in 0..3 {
+        play(&mut machines, now);
+    }
+
+    // The last machine hears nothing for a long time, and the others make a lot of history.
+    let end = 150;
+    for now in 3..end {
+        if now % 10 == 5 {
+            let tokens = 1 + now as i64 / 10;
+            let payment = Transaction::new(&mint.keypair(), bob, tokens, seed);
+            let message = machines[0].submit(Event::Transaction(payment)).unwrap();
+            deliver(&mut machines[..3], vec![message], now);
+        }
+        play(&mut machines[..3], now);
+    }
+
+    // It even wrote a turn by itself in the end, so what it has isn't a part of theirs.
+    let own = (3..end).rev().find(|turn| machines[3].leader(*turn) == keys[3].pubkey()).unwrap();
+    assert!(!machines[3].take_turn(own).is_empty());
+    assert_eq!(machines[3].history().len() as u64, 2 + own + 1);
+    assert_eq!(machines[3].balance(&bob), 0);
+
+    // Then it can hear them again. Nobody was told that it was away.
+    for now in end..end + 12 {
+        play(&mut machines, now);
+    }
+    let expected: i64 = (1..16).sum();
+    let last = machines[0].history().last().unwrap().id;
+    for machine in &machines {
+        assert!(machine.history() == machines[0].history());
+        assert_eq!(machine.decided().unwrap().id, last);
+        assert_eq!(machine.balance(&bob), expected);
+    }
+}
+
+#[test]
+fn a_machine_that_comes_back_catches_up_over_real_connections() {
+    let mint = Mint::new(1_000);
+    let (seed, bob) = (mint.seed(), KeyPair::new().pubkey());
+    let keys: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let sockets: Vec<UdpSocket> =
+        (0..5).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let clock = Clock::new(SystemTime::now(), Duration::from_secs(1));
+    let mut nodes = vec![];
+    for (key, socket) in keys.iter().zip(sockets) {
+        let opening = mint.create_entries();
+        let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+        nodes.push(Node::start(machine, socket, &addrs, clock).unwrap());
+    }
+    let pay = |tokens| Event::Transaction(Transaction::new(&mint.keypair(), bob, tokens, seed));
+    assert!(nodes[0].submit(pay(1)));
+    wait_for(&nodes, "all five have the first payment", |machine| machine.balance(&bob) == 1);
+
+    // One is switched off, and misses two payments and some turns.
+    let off = nodes.pop().unwrap().stop();
+    let left = clock.turn().unwrap();
+    assert!(nodes[1].submit(pay(20)));
+    wait_for(&nodes, "four have the second payment", |machine| machine.balance(&bob) == 21);
+    assert!(nodes[2].submit(pay(300)));
+    wait_for(&nodes, "four have the third payment", |machine| {
+        machine.balance(&bob) == 321 && machine.history().len() as u64 > left + 5
+    });
+    assert_eq!(off.balance(&bob), 1);
+
+    // It comes back at the same address, with what it had. Then somebody hands it a payment.
+    let socket = UdpSocket::bind(addrs[4]).unwrap();
+    nodes.push(Node::start(off, socket, &addrs, clock).unwrap());
+    wait_for(&nodes, "the one that was off has caught up", |machine| machine.balance(&bob) == 321);
+    let back = clock.turn().unwrap();
+    assert!(nodes[4].submit(pay(4)));
+    wait_for(&nodes, "all five decided on something later", |machine| {
+        machine.balance(&bob) == 325 && machine.decided().map_or(false, |vote| vote.slot > back)
+    });
+
+    // As far as everyone decided, all five have the same history.
+    let machines: Vec<Machine> = nodes.into_iter().map(|node| node.stop()).collect();
+    let length = |machine: &Machine| 2 + machine.decided().unwrap().slot as usize;
+    let shared = machines.iter().map(length).min().unwrap();
+    let history = &machines[0].history()[..shared];
+    assert!(verify_slice(history, &seed));
+    for machine in &machines {
+        assert!(&machine.history()[..shared] == history);
+        assert_eq!(machine.balance(&bob), 325);
+        assert_eq!(machine.balance(&mint.pubkey()), 675);
+    }
+}

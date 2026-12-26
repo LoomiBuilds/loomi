@@ -8,8 +8,14 @@
 //! When there is more than one history, a machine follows the one with the most votes behind it.
 //! Its `Tower` makes it wait before it may vote for a different one than before.
 //!
-//! Solana calls this a validator. What is missing here: a machine that lost a turn has no way
-//! to ask for it, and can't follow a history that has it.
+//! A machine that was away, or lost a turn, sees votes for a history it doesn't have. Then it
+//! says which turns it knows, and whoever it asks sends what comes after those. Solana calls
+//! this repair. The way to describe what you know, a few turns that lie further and further
+//! back, is how Bitcoin's block locator does it.
+//!
+//! Solana calls this a validator. What is missing here: answers have a limit, so when all turns
+//! are full, catching up takes long. A machine that lost its votes too shouldn't use the same
+//! key again, because nothing keeps it from voting against what it voted for before.
 //! And it keeps every turn it ever checked, also from branches that nobody follows any more.
 
 use accountant::{Accountant, Result};
@@ -44,6 +50,16 @@ const MAX_VERSIONS: usize = 4;
 /// wait longer than eight turns for a choice that they made alone.
 const MAX_VOTES_ALONE: usize = 3;
 
+/// An answer stops after the turn that brings it to this many pieces. Too many at once would
+/// get lost again.
+const MAX_ANSWER_PIECES: usize = 64;
+
+/// How often a machine may ask for more in one turn.
+const MAX_ASKS: usize = 16;
+
+/// A vote from this many turns ago no longer keeps a machine from writing.
+const RECENT_TURNS: u64 = 8;
+
 /// What machines send each other.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum Message {
@@ -51,6 +67,11 @@ pub enum Message {
     Event(Event),
     Piece(TurnPiece),
     Vote(SignedVote),
+    /// What comes after these? They are the last entries of some turns that the sender has.
+    /// One machine is enough to ask, and the answer is only for the one who asked.
+    Ask(Vec<Hash>),
+    /// The end of an answer, with the last turn that was in it. There may be more to ask for.
+    Answered(Hash),
 }
 
 /// Pieces that share all of these belong to the same turn: its number, the entry it comes
@@ -72,6 +93,13 @@ pub struct Machine {
     pieces: HashMap<TurnKey, Vec<TurnPiece>>,
     /// The turns that were put together and checked, good or bad.
     finished: HashSet<TurnKey>,
+    /// The pieces of every turn in `branches`, by the id of its last entry. Only its leader
+    /// could sign them, so they have to be kept to pass them on to someone who missed them.
+    kept: HashMap<Hash, Vec<TurnPiece>>,
+    /// How often it asked for something in this turn.
+    asks: usize,
+    /// Where the last answer ended.
+    answered: Option<Hash>,
     /// The last turn that this machine wrote. It never writes one twice.
     last_written: Option<u64>,
     /// The newest vote of each voter.
@@ -105,6 +133,9 @@ impl Machine {
             waiting: vec![],
             pieces: HashMap::new(),
             finished: HashSet::new(),
+            kept: HashMap::new(),
+            asks: 0,
+            answered: None,
             last_written: None,
             newest_votes: HashMap::new(),
             votes: vec![],
@@ -151,8 +182,10 @@ impl Machine {
         if let Some(vote) = self.newest_votes.get(&me).filter(|vote| vote.slot < now) {
             messages.push(Message::Vote(vote.clone()));
         }
+        self.asks = 0;
+        messages.extend(self.ask(now));
         let is_written = self.last_written.map_or(false, |turn| now <= turn);
-        if is_written || self.next_turn() > now || self.leader(now) != me {
+        if is_written || self.next_turn() > now || self.leader(now) != me || self.is_behind(now) {
             return messages;
         }
 
@@ -161,9 +194,9 @@ impl Machine {
             .write(&self.history, &self.keypair, now, events)
             .expect("it is this machine's turn");
         let pieces = turn.cut(&self.keypair).expect("a turn is small enough to cut");
-        messages.extend(pieces.into_iter().map(Message::Piece));
+        messages.extend(pieces.iter().cloned().map(Message::Piece));
         self.last_written = Some(now);
-        self.branches.add(turn.clone());
+        self.keep_turn(turn.clone(), pieces);
         self.append(turn);
         messages.extend(self.vote());
         messages
@@ -187,7 +220,77 @@ impl Machine {
                     vec![]
                 }
             }
+            Message::Ask(known) => self.answer(&known),
+            Message::Answered(last) => {
+                self.answered = Some(last);
+                // If a part of the answer got lost, wait for the next turn to ask again.
+                if self.branches.contains(&last) {
+                    self.ask(now).into_iter().collect()
+                } else {
+                    vec![]
+                }
+            }
         }
+    }
+
+    /// The votes for turns that are over, but that never came in here.
+    fn missed_votes(&self, now: u64) -> impl Iterator<Item = &SignedVote> {
+        // A vote's slot is one more than the number of the turn it is for.
+        let votes = self.newest_votes.values().filter(move |vote| vote.slot <= now);
+        votes.filter(move |vote| !self.branches.contains(&vote.id))
+    }
+
+    /// Has more than a third of the stake voted for something that isn't here? Then at least
+    /// one honest machine has it, and a turn written now would leave it out. Old votes don't
+    /// count, or everyone could wait forever for a turn that is gone.
+    fn is_behind(&self, now: u64) -> bool {
+        let recent = self.missed_votes(now).filter(|vote| vote.slot + RECENT_TURNS >= now);
+        let missed: u128 = recent.map(|vote| self.stakes[&vote.voter] as u128).sum();
+        missed * 3 > self.total_stake()
+    }
+
+    /// If something is missing, say what is here. That is where the last answer ended, and
+    /// then turns of this history, each time twice as far back.
+    fn ask(&mut self, now: u64) -> Option<Message> {
+        if self.asks >= MAX_ASKS || self.missed_votes(now).next().is_none() {
+            return None;
+        }
+        self.asks += 1;
+        let path = self.branches.path(&self.last_id()).expect("its own history is known");
+        let answered = self.answered.filter(|id| self.branches.contains(id));
+        let mut known: Vec<Hash> = answered.into_iter().collect();
+        let mut back = 1;
+        while back <= path.len() {
+            known.push(path[path.len() - back].0);
+            back *= 2;
+        }
+        Some(Message::Ask(known))
+    }
+
+    /// The turns of this machine's history that follow the last one that both have. If they
+    /// have none in common, start after the opening. The one who asked checks it all again.
+    fn answer(&self, known: &[Hash]) -> Vec<Message> {
+        let known: HashSet<&Hash> = known.iter().collect();
+        let path = self.branches.path(&self.last_id()).expect("its own history is known");
+        let shared = path.iter().rposition(|(id, _)| known.contains(id));
+        let mut messages = vec![];
+        let mut last = None;
+        for (id, _) in &path[shared.map_or(0, |index| index + 1)..] {
+            if messages.len() >= MAX_ANSWER_PIECES {
+                break;
+            }
+            messages.extend(self.kept[id].iter().cloned().map(Message::Piece));
+            last = Some(*id);
+        }
+        messages.extend(last.map(Message::Answered));
+        messages
+    }
+
+    /// Keep a turn that was checked, and its pieces for anyone who asks.
+    fn keep_turn(&mut self, turn: Turn, pieces: Vec<TurnPiece>) {
+        let id = turn.entries.last().expect("a checked turn has an entry").id;
+        self.kept.insert(id, pieces);
+        self.branches.add(turn);
     }
 
     fn next_turn(&self) -> u64 {
@@ -236,10 +339,10 @@ impl Machine {
     fn add_turns(&mut self, now: u64) -> Vec<Message> {
         let mut messages = vec![];
         while let Some((key, history, turn)) = self.complete_turn(now) {
-            self.pieces.remove(&key);
+            let pieces = self.pieces.remove(&key).expect("it was made from these");
             self.finished.insert(key);
             if self.rules.check(&history, &turn, now).is_ok() {
-                self.branches.add(turn);
+                self.keep_turn(turn, pieces);
                 messages.extend(self.follow());
             }
         }
@@ -361,8 +464,11 @@ impl Machine {
         }
         let vote = &votes[votes.len() - 1 - MAX_VOTES_ALONE];
         let support = self.branches.support(&vote.id, &self.vote_ids(), &self.stakes);
-        let total: u128 = self.stakes.values().map(|stake| (*stake).max(0) as u128).sum();
-        support * 3 > total * 2
+        support * 3 > self.total_stake() * 2
+    }
+
+    fn total_stake(&self) -> u128 {
+        self.stakes.values().map(|stake| (*stake).max(0) as u128).sum()
     }
 
     /// What each voter voted for last.

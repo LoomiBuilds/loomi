@@ -4,9 +4,12 @@
 //! Messages go over UDP, one in each packet, straight to every other machine. Solana sends its
 //! blocks over UDP too, but through a tree of machines (Turbine), so that the leader doesn't
 //! have to reach everyone itself. UDP doesn't promise that anything arrives. The spare pieces
-//! make up for some of that. Lost votes and payments are not sent again yet.
+//! make up for some of that, and a machine that still misses a turn asks another one for it.
+//! Each time it asks the next one, since any of them may be switched off. A lost payment is not
+//! sent again.
 //!
-//! Nothing here limits how much a stranger can send.
+//! Nothing here limits how much a stranger can send. A stranger who asks for turns gets no
+//! answer, but the address on a packet can be made up.
 
 use bincode::{deserialize, serialize};
 use event::Event;
@@ -117,16 +120,29 @@ impl Link {
         })
     }
 
+    /// Tell everyone.
     fn send<'a, I: IntoIterator<Item = &'a Message>>(&self, messages: I) {
         for message in messages {
-            let bytes = serialize(message).unwrap();
-            for other in &self.others {
-                // The other one may be switched off. That is no reason to stop.
-                if let Err(err) = self.socket.send_to(&bytes, other) {
-                    debug!("could not send to {}: {}", other, err);
-                }
+            self.send_to(message, &self.others);
+        }
+    }
+
+    fn send_to(&self, message: &Message, receivers: &[SocketAddr]) {
+        let bytes = serialize(message).unwrap();
+        for receiver in receivers {
+            // The other one may be switched off. That is no reason to stop.
+            if let Err(err) = self.socket.send_to(&bytes, receiver) {
+                debug!("could not send to {}: {}", receiver, err);
             }
         }
+    }
+}
+
+/// Is this between two machines, and of no use to the others?
+fn is_private(message: &Message) -> bool {
+    match *message {
+        Message::Ask(_) | Message::Answered(_) => true,
+        _ => false,
     }
 }
 
@@ -139,20 +155,39 @@ fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Mac
             if turn != last_turn {
                 last_turn = turn;
                 let messages = machine.lock().unwrap().take_turn(now);
-                link.send(&messages);
+                let (questions, rest): (Vec<_>, Vec<_>) =
+                    messages.iter().partition(|message| is_private(message));
+                link.send(rest);
+                // One answer is enough, so ask someone else each turn.
+                if !link.others.is_empty() {
+                    let someone = now as usize % link.others.len();
+                    for question in questions {
+                        link.send_to(question, &link.others[someone..someone + 1]);
+                    }
+                }
             }
         }
 
         // An error is nearly always that nothing came in, so go and look at the clock again.
-        let len = match link.socket.recv_from(&mut buffer) {
-            Ok((len, _)) => len,
+        let (len, from) = match link.socket.recv_from(&mut buffer) {
+            Ok(received) => received,
             Err(_) => continue,
         };
         // Anyone can send anything here. What doesn't make sense is skipped.
         if let Ok(message) = deserialize(&buffer[..len]) {
+            let is_private = is_private(&message);
+            if is_private && !link.others.contains(&from) {
+                continue;
+            }
             let now = clock.turn().unwrap_or(0);
             let messages = machine.lock().unwrap().receive(message, now);
-            link.send(&messages);
+            if is_private {
+                for message in &messages {
+                    link.send_to(message, &[from]);
+                }
+            } else {
+                link.send(&messages);
+            }
         }
     }
     machine
