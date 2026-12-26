@@ -79,6 +79,7 @@ impl ProgramBook {
             caller,
             paid,
             held,
+            time,
             input: input.to_vec(),
         };
         let outcome = run(&program.code, &call, &program.memory)?;
