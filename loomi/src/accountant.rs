@@ -159,9 +159,14 @@ impl Accountant {
             return Err(AccountingError::InvalidTransferSignature);
         }
 
-        // Someone's own coin has its own balances, and nothing to wait for.
-        if let Plan::Coin(ref action) = tr.plan {
-            let result = self.process_coin_action(tr, action);
+        // Someone's own coin has its own balances, a program has its own money, and neither has
+        // anything to wait for.
+        let result = match tr.plan {
+            Plan::Coin(ref action) => Some(self.process_coin_action(tr, action)),
+            Plan::Program(ref action) => Some(self.process_program_action(tr, action)),
+            _ => None,
+        };
+        if let Some(result) = result {
             if result.is_err() {
                 // Nothing happened, so the same transaction may be tried again.
                 self.historian.signatures.remove(&tr.sig);
