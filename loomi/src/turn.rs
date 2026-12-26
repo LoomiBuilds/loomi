@@ -215,7 +215,8 @@ impl TurnRules {
         if !turn.entries[..missed as usize].iter().all(|entry| entry.events.is_empty()) {
             return Err(TurnError::NotTaken);
         }
-        if !verify_slice(&turn.entries, &turn.after) {
+        let mut events = turn.entries.iter().flat_map(|entry| &entry.events);
+        if !verify_hashes(&turn.entries, &turn.after) || !events.all(is_good) {
             return Err(TurnError::BadHistory);
         }
         Ok(())
