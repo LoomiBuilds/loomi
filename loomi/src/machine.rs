@@ -406,14 +406,14 @@ impl Machine {
     }
 
     pub fn receive(&mut self, message: Message, now: u64) -> Vec<Message> {
+        self.now = now;
         match message {
             // Whoever it was handed to sent it to everyone, so there is no need to pass it on.
-            Message::Event(event) => {
-                self.submit(event);
-                vec![]
-            }
+            Message::Event(event) => self.receive(Message::Events(vec![event]), now),
             Message::Events(events) => {
-                self.submit_all(events);
+                for event in self.keep_good(events) {
+                    self.wait(event);
+                }
                 vec![]
             }
             Message::Vote(vote) => {
