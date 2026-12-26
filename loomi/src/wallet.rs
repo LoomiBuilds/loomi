@@ -245,6 +245,17 @@ impl Wallet {
         self.visitor.amount_of(&Holding::Program(*program), patience)
     }
 
+    /// How much of a coin that people made does this program hold?
+    pub fn coins_held_by(
+        &self,
+        program: &ProgramId,
+        coin: &CoinId,
+        patience: Duration,
+    ) -> Option<u64> {
+        let (program, coin) = (*program, *coin);
+        self.visitor.amount_of(&Holding::ProgramCoin { program, coin }, patience)
+    }
+
     /// What does this program keep in a memory slot? An empty one is zero.
     pub fn read_slot(&self, program: &ProgramId, slot: u8, patience: Duration) -> Option<Value> {
         let program = *program;
