@@ -169,6 +169,7 @@ fn write_op(op: &Op) -> String {
         Op::JumpIf(step) => return format!("jump-if step-{}", step),
         Op::Caller => "caller",
         Op::Paid => "paid",
+        Op::Now => "now",
         Op::Add => "add",
         Op::Subtract => "subtract",
         Op::Less => "less",
