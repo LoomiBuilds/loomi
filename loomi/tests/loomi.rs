@@ -4871,6 +4871,7 @@ fn a_wallet_can_say_which_machine_lied() {
     assert_eq!(amount.amount_of(&holding, patience), Some(100));
     let turns = visitor();
     assert!(turns.newest_turns(4, 50, patience).is_some());
+    println!("DBG lies {:?}", [&find, &balance, &amount, &turns].iter().map(|v| v.lies(&addrs[0])).collect::<Vec<_>>());
     for visitor in vec![&find, &balance, &amount, &turns] {
         assert!(visitor.lies(&addrs[0]) > 0);
         assert!(addrs[1..].iter().all(|addr| visitor.lies(addr) == 0));
