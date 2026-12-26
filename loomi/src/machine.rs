@@ -108,7 +108,7 @@ const MAX_ASKS: usize = 16;
 /// A vote from this many turns ago no longer keeps a machine from writing.
 const RECENT_TURNS: u64 = 8;
 
-/// How far ahead of this machine's clock a vote may be. A turn's own vote is one ahead, and the
+/// How far ahead of this machine's time a vote may be. A turn's own vote is one ahead, and the
 /// clock of whoever sent it may be one turn early. If there were no limit, a thief could give
 /// everyone a different vote about some far away time, and nothing newer would ever replace it.
 const VOTES_AHEAD: u64 = 2;
