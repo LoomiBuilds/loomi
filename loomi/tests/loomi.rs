@@ -42,6 +42,7 @@ use solana::meter::{Meter, Work, ALL_WORK};
 use solana::mint::Mint;
 use solana::node::{Clock, Node};
 use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, ReceiverKeys};
+use solana::packed::{self, pack, unpack, Packed};
 use solana::page::Page;
 use solana::piece::{join, split, Piece};
 use solana::plan::{Payment, Plan};
