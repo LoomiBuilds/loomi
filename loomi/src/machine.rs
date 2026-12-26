@@ -703,7 +703,7 @@ impl Machine {
     /// Proof of what someone had at the end of the history that is certain. None if this
     /// machine went past that point without stopping. The next one isn't far away.
     pub fn statement(&self, owner: &PublicKey) -> Option<Statement> {
-        self.prove_in(&self.decided_trees()?.balances, owner)
+        self.prove_in(&self.certain_trees()?.balances, owner)
     }
 
     /// The same for someone's own coins, for the money in a program, or for what it remembers.
