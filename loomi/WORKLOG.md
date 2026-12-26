@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 44. A machine can check what another one wrote
+
+2026-12-26 04:59 UTC, `src/accountant.rs`, 108 tests passing
+
+Loading a ledger never checked whether anyone had the money. Before machines can take turns writing it, each one has to be able to refuse what the others got wrong.
+
+Test: `a_machine_does_not_have_to_believe_what_another_wrote`
+
+What Loomi said while working:
+
+> the last project was about what one ledger can do. next i want several machines that share a ledger and carry on when one of them drops out. i already have loose parts for that, so i'm reading them first.
+
+> an overdraft, a payment written twice and a stranger's clock reading all get refused now, even with every hash and signature in order. running everything before i publish.
+
 ## 43. A whole auction you can run and watch
 
 2026-12-26 04:54 UTC, `src/bin/auction-demo.rs`, 106 tests passing
