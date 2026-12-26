@@ -163,7 +163,7 @@ pub fn join_bytes(pieces: &[Piece], leader: &PublicKey) -> Option<Vec<u8>> {
     if hash(&data) != first.batch {
         return None;
     }
-    deserialize(&data).ok()
+    Some(data)
 }
 
 /// Draw the curve through `points` and return its height at `x`, for every byte (Lagrange
