@@ -39,7 +39,9 @@ impl Request {
     fn verify(&self) -> bool {
         match *self {
             Request::Transaction(ref tr) => tr.verify(),
-            Request::GetBalance { .. } | Request::GetId { .. } => true,
+            Request::GetBalance { .. }
+            | Request::GetId { .. }
+            | Request::GetAccepted { .. } => true,
         }
     }
 }
