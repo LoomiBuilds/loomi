@@ -103,6 +103,16 @@ impl ProgramAction {
             }
         }
     }
+
+    /// The steps that this writes down. None if it is a call.
+    pub fn code(&self) -> Option<&[Op]> {
+        match *self {
+            ProgramAction::Publish { ref code }
+            | ProgramAction::Part { ref code, .. }
+            | ProgramAction::Finish { ref code, .. } => Some(code),
+            ProgramAction::Call { .. } | ProgramAction::CallWithCoins { .. } => None,
+        }
+    }
 }
 
 pub struct Program {
