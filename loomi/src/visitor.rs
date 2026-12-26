@@ -13,7 +13,7 @@ use machine::Message;
 use page::{Chapter, Page};
 use proof::Proof;
 use signature::PublicKey;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
