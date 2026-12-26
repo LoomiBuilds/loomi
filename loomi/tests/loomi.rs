@@ -8586,6 +8586,162 @@ fn what_was_settled_stays_settled_after_a_restart() {
 }
 
 #[test]
+fn a_damaged_ledger_is_made_whole_again() {
+    let folder = std::env::temp_dir().join(format!("loomi-mend-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let bob = KeyPair::new().pubkey();
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let new_machine =
+        |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let file = |i: usize| folder.join(format!("ledger-{}", i));
+    let promises = |i: usize| folder.join(format!("promises-{}", i));
+
+    // Four machines write twelve turns with a payment in each, and are switched off.
+    let mut machines: Vec<Machine> = (0..4).map(|i| {
+        let mut machine = new_machine(i);
+        machine.keep_ledger(&file(i)).unwrap();
+        machine.keep_promises(&promises(i)).unwrap();
+        machine
+    }).collect();
+    let end = 12;
+    for now in 0..end {
+        let payment = Transaction::new(&mint.keypair(), bob, 1 + now as i64, seed);
+        let message = machines[0].submit(Event::Transaction(payment)).unwrap();
+        deliver(&mut machines, vec![message], now);
+        play(&mut machines, now);
+    }
+    let history = machines[0].history().to_vec();
+    assert_eq!((history.len(), machines[0].balance(&bob)), (14, 78));
+    drop(machines);
+    let good = fs::read(file(0)).unwrap();
+    let name = Hash::clone_from_slice(&good[15..47]);
+    let (_, contents) = LedgerFile::open(&file(0), &name).unwrap();
+    assert_eq!((contents.turns.len(), contents.unfinished), (12, 0));
+    let mut places: Vec<usize> = contents.turns.iter().map(|(place, _)| *place as usize).collect();
+    places.push(good.len());
+
+    // With a whole file, mending is the same as opening, and nothing is moved.
+    let mend = || {
+        let mut machine = new_machine(0);
+        let mended = machine.mend_ledger(&file(0)).unwrap();
+        machine.keep_promises(&promises(0)).unwrap();
+        (machine, mended)
+    };
+    let (machine, mended) = mend();
+    assert!(machine.history() == &history[..]);
+    assert_eq!((mended.reopened.turns, mended.damage, mended.loose, mended.aside), (12, vec![], 0, None));
+    drop(machine);
+    assert!(fs::read(file(0)).unwrap() == good);
+
+    // Many ways to break it: what happens to the bytes, where the damage starts and ends, how
+    // many good turns are before it, and how many after.
+    let at = |turn: usize| places[turn];
+    let flip = |place: usize| {
+        let mut bytes = good.clone();
+        bytes[place] ^= 1;
+        bytes
+    };
+    let zeros = |from: usize, to: usize| {
+        let mut bytes = good.clone();
+        bytes[from..to].iter_mut().for_each(|byte| *byte = 0);
+        bytes
+    };
+    let without = |from: usize, to: usize| [&good[..from], &good[to..]].concat();
+    let cases = vec![
+        ("a byte in a turn", flip(at(5) + 100), (at(5), at(6)), 5, 6),
+        ("a length", flip(at(5)), (at(5), at(6)), 5, 6),
+        ("a hash", flip(at(5) + 10), (at(5), at(6)), 5, 6),
+        ("the first turn", flip(at(0) + 60), (at(0), at(1)), 0, 11),
+        ("the last turn", flip(at(11) + 60), (at(11), at(12)), 11, 0),
+        ("a stretch of zeros", zeros(at(3) + 20, at(6) + 30), (at(3), at(7)), 3, 5),
+        ("everything", zeros(at(0), at(12)), (at(0), at(12)), 0, 0),
+        ("a turn that was cut out", without(at(4), at(5)), (at(4), at(4)), 4, 7),
+        ("half a turn", without(at(4) + 50, at(5)), (at(4), at(4) + 50), 4, 7),
+        ("the first bytes", flip(3), (0, 15), 12, 0),
+    ];
+    let mut helper = new_machine(1);
+    helper.keep_ledger(&file(1)).unwrap();
+    helper.keep_promises(&promises(1)).unwrap();
+    for (i, (what, bytes, (from, to), before, after)) in cases.into_iter().enumerate() {
+        fs::write(file(0), &bytes).unwrap();
+        // An unfinished copy from the last try is in the way.
+        fs::write(folder.join("ledger-0.mending"), &good[..90]).unwrap();
+        assert!(new_machine(0).keep_ledger(&file(0)).is_err(), "{}: nobody noticed", what);
+        assert!(fs::read(file(0)).unwrap() == bytes);
+
+        // It says where, keeps the good turns, and puts the damaged file next to the new one.
+        let (mut machine, mended) = mend();
+        assert_eq!(mended.damage.len(), 1, "{}: {:?}", what, mended.damage);
+        let damage = &mended.damage[0];
+        assert_eq!((damage.place, damage.bytes), (from as u64, (to - from) as u64), "{}", what);
+        assert_eq!((mended.reopened.turns, mended.loose), (before, after), "{}", what);
+        assert_eq!(mended.reopened.settled, Some(11));
+        assert!(machine.history() == &history[..2 + before], "{}", what);
+        let aside = mended.aside.unwrap();
+        let end_of_name = if i == 0 { ".damaged".into() } else { format!(".damaged-{}", i + 1) };
+        assert!(aside.to_str().unwrap().ends_with(&end_of_name), "{:?}", aside);
+        assert!(fs::read(&aside).unwrap() == bytes);
+        assert!(!folder.join("ledger-0.mending").exists());
+        if before == 12 {
+            continue;
+        }
+
+        // However long everyone was off, it doesn't write while something settled is missing.
+        let own = (end + 100..).find(|now| machine.leader(*now) == keys[0].pubkey()).unwrap();
+        let said = machine.take_turn(own);
+        let wrote = |message: &Message| match *message {
+            Message::Piece(ref piece) => piece.number == own,
+            _ => false,
+        };
+        assert!(!said.iter().any(&wrote), "{}: it left out what was settled", what);
+
+        // Another machine sends what is missing. As soon as those are here, the rest fits again.
+        let ask = said.into_iter().find(|message| matches!(message, Message::Ask(_))).unwrap();
+        let missing = (before..12 - after).map(|number| number as u64);
+        let missing: Vec<u64> = missing.collect();
+        for message in helper.receive(ask, own) {
+            match message {
+                Message::Piece(ref piece) if !missing.contains(&piece.number) => continue,
+                _ => {}
+            }
+            machine.receive(message, own);
+        }
+        assert!(machine.history() == &history[..], "{}: it isn't whole", what);
+        assert_eq!((machine.balance(&bob), machine.certain().unwrap().slot), (78, 12));
+        assert!(machine.take_turn(own + 1).iter().all(|m| !matches!(m, Message::Ask(_))));
+        drop(machine);
+
+        // From then on, the new file is like any other.
+        let mut machine = new_machine(0);
+        let reopened = machine.keep_ledger(&file(0)).unwrap();
+        assert!(reopened.turns >= 12 && machine.history().starts_with(&history), "{}", what);
+    }
+
+    // Two places at once.
+    let mut bytes = flip(at(2) + 70);
+    bytes[at(8) + 70] ^= 1;
+    fs::write(file(0), &bytes).unwrap();
+    let (machine, mended) = mend();
+    let good_before: Vec<usize> = mended.damage.iter().map(|damage| damage.good_before).collect();
+    assert_eq!((good_before, mended.reopened.turns, mended.loose), (vec![2, 7], 2, 8));
+    drop(machine);
+
+    // Only a ledger of this network is ever mended.
+    let diary = folder.join("diary");
+    let other_name = flip(20);
+    for bytes in vec![&b"dear diary"[..], &other_name] {
+        fs::write(&diary, bytes).unwrap();
+        let err = new_machine(0).mend_ledger(&diary).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidInput);
+        assert!(fs::read(&diary).unwrap() == bytes);
+    }
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_damaged_ledger_does_not_look_like_a_short_one() {
     let folder = std::env::temp_dir().join(format!("loomi-damage-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
