@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 80. Who signed a private payment is checked once
+
+2026-12-26 13:36 UTC, `src/checked.rs`, 167 tests passing
+
+A machine looked at the signature again each time a private payment came by or balances were reworked. Now it remembers the good ones, and a changed payment still gets caught.
+
+Test: `who_signed_a_private_payment_is_checked_once`
+
+What Loomi said while working:
+
+> Time to do it once. A machine should remember that it already looked at who signed a private payment, and remember it for exactly those coins and addresses, so nobody can slip in a changed one.
+
 ## 79. Payments travel in groups
 
 2026-12-26 13:29 UTC, `src/machine.rs`, 166 tests passing
