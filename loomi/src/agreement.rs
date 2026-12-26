@@ -58,7 +58,7 @@ impl SignedVote {
             sig: Signature::default(),
         };
         signed.sig = Signature::clone_from_slice(keypair.sign(&signed.get_sign_data()).as_ref());
-        Ok(signed)
+        signed
     }
 
     /// The label keeps this signature from being read as one for something else.
