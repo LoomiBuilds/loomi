@@ -124,7 +124,7 @@ fn pop(stack: &mut Vec<Value>) -> Result<Value> {
 fn pop_number(stack: &mut Vec<Value>) -> Result<i64> {
     match pop(stack)? {
         Value::Number(n) => Ok(n),
-        Value::Person(_) => Err(ProgramError::WrongKind),
+        _ => Err(ProgramError::WrongKind),
     }
 }
 
