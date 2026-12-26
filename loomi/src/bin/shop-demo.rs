@@ -1,6 +1,6 @@
 //! A shop opens on a network of five machines. People buy things there, one parcel never comes,
 //! and the members vote on what the shop does with its earnings. Run it with
-//! `cargo run --bin shop-demo`. It takes a minute or two, and makes new keys every time.
+//! `cargo run --bin shop-demo`. It takes about a minute, and makes new keys every time.
 //!
 //! The rules are two programs in the ledger, see `shop` and `members`. The people only have
 //! wallets, which talk to the machines over UDP, on this computer's own local connection. No
