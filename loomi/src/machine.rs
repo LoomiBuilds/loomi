@@ -49,7 +49,7 @@ use event::Event;
 use hash::{hash, Hash};
 use holding::{self, Holding};
 use leader_schedule::LeaderSchedule;
-use ledger_file::{LedgerFile, SavedTurn};
+use ledger_file::{Damage, LedgerFile, SavedTurn};
 use meter::{Meter, Work};
 use packed::{self, Packed};
 use page::Page;
