@@ -218,8 +218,8 @@ impl Visitor {
         None
     }
 
-    /// Ask all machines, and take the newest answer. `check` returns what a good answer says,
-    /// and its slot. Anything older than what was seen before doesn't count.
+    /// Ask all machines, and take the newest answer that `check` calls good. Anything older than
+    /// what was seen before doesn't count.
     ///
     /// One machine can't lie about it, but it can give an answer that was true before. That is
     /// why everyone is asked. It takes one honest machine that is up to date to notice.
