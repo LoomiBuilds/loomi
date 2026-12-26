@@ -45,6 +45,7 @@ impl Follower {
             Event::Transaction(ref tr) => tr.from == self.person || self.is_in(&tr.plan),
             Event::Signature { from, .. } | Event::Timestamp { from, .. } => from == self.person,
             Event::HiddenDeposit(ref deposit) => deposit.from == self.person,
+            Event::HiddenWithdrawal(ref withdrawal) => withdrawal.to == self.person,
             Event::HiddenPayment { .. } | Event::AddressedPayment { .. } => false,
         }
     }
