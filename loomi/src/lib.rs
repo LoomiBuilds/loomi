@@ -40,6 +40,7 @@ pub mod transaction;
 pub mod turn;
 pub mod user_coin;
 pub mod vote_tower;
+pub mod wallet;
 extern crate bincode;
 extern crate chrono;
 extern crate curve25519_dalek;
