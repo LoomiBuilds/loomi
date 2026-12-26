@@ -402,6 +402,21 @@ impl Accountant {
             .map_err(AccountingError::HiddenCoin)
     }
 
+    /// Move hidden coins without knowing which ones.
+    pub fn process_ring_payment(&mut self, payment: RingPayment, last_id: Hash) -> Result<()> {
+        self.record_ring_payment(&payment, &last_id)?;
+        self.historian
+            .sender
+            .send(Signal::Event(Event::RingPayment { payment, last_id }))
+            .map_err(|_| AccountingError::SendError)
+    }
+
+    fn record_ring_payment(&mut self, payment: &RingPayment, last_id: &Hash) -> Result<()> {
+        self.hidden_coins
+            .process_ring_payment(payment, last_id)
+            .map_err(AccountingError::HiddenCoin)
+    }
+
     /// Take a signature that a waiting payment asked for, and write it down.
     /// `tx_sig` is the signature of the transaction that is waiting.
     pub fn process_signature(
