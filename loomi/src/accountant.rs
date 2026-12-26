@@ -284,23 +284,29 @@ impl Accountant {
 
     /// That whoever signed has enough was checked before.
     fn process_program_action(&mut self, tr: &Transaction, action: &ProgramAction) -> Result<()> {
-        match *action {
+        if let ProgramAction::Publish { ref code } = *action {
             // The signature was never used before, so no other program has this address.
-            ProgramAction::Publish { ref code } => self.programs.publish(tr.sig, code.clone()),
-            ProgramAction::Call {
-                ref program,
-                ref input,
-            } => {
-                let payments = self.programs
-                    .call(program, tr.from, tr.tokens, self.last_time.timestamp(), input)
-                    .map_err(AccountingError::Program)?;
-                // The program can't fail any more, so now the money moves.
-                if let Some(x) = self.balances.get_mut(&tr.from) {
-                    *x -= tr.tokens;
-                }
-                for payment in payments {
-                    complete_transaction(&mut self.balances, &Plan::Pay(payment));
-                }
+            self.programs.publish(tr.sig, code.clone());
+        }
+        if let Some((program, input, came)) = action.as_call() {
+            if came.map_or(false, |(coin, amount)| self.coins.balance(&coin, &tr.from) < amount) {
+                return Err(AccountingError::InsufficientFunds);
+            }
+            let outcome = self.programs
+                .call(program, tr.from, tr.tokens, came, self.last_time.timestamp(), input)
+                .map_err(AccountingError::Program)?;
+            // The program can't fail any more, so now the money and the coins move.
+            if let Some(x) = self.balances.get_mut(&tr.from) {
+                *x -= tr.tokens;
+            }
+            for payment in outcome.payments {
+                complete_transaction(&mut self.balances, &Plan::Pay(payment));
+            }
+            if let Some((coin, amount)) = came {
+                self.coins.take(coin, &tr.from, amount);
+            }
+            for payment in outcome.sent {
+                self.coins.give(payment.coin, payment.to, payment.amount);
             }
         }
         Ok(())
