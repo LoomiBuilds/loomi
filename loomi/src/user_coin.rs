@@ -22,6 +22,17 @@ pub enum CoinAction {
         amount: u64,
         to: PublicKey,
     },
+    /// Set some of a coin aside for whoever pays `price` in ordinary tokens. The signature of
+    /// this transaction becomes the offer's name.
+    Offer {
+        coin: CoinId,
+        amount: u64,
+        price: i64,
+    },
+    /// Take an offer. The transaction's `tokens` have to be exactly its price.
+    Buy { offer: Signature },
+    /// Take back an offer of your own that nobody bought.
+    Withdraw { offer: Signature },
 }
 
 impl CoinAction {
