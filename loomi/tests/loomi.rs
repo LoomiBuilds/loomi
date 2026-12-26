@@ -6799,7 +6799,7 @@ fn a_flood_of_junk_does_not_stop_anyone_else() {
         Event::Transaction(Transaction::new(&poor, bob, tokens, seed))
     }).collect();
     let junk = vec![
-        (Message::Find(vec![7; 60_000]), MAX_PILE_BYTES / 60_000 + 20),
+        (Message::Find(vec![7; 60_000]), MAX_PILE_BYTES / 60_000 + 100),
         (Message::Find(vec![7; 1_000]), 80),
         (Message::Find(vec![]), 120),
         (Message::Events(unpaid.clone()), MAX_PILE_BYTES / 25_000),
