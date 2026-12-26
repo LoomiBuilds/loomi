@@ -151,7 +151,7 @@ http.createServer(async (req, res) => {
     }
     res.writeHead(200, { ...head, "content-length": buf.length }); res.end(req.method === "HEAD" ? undefined : buf);
   } catch (e) {
-    if (e.code === "ENOENT") return send(res, 404, { error: "not found" });
+    if (["ENOENT", "EISDIR", "ENOTDIR", "ENAMETOOLONG"].includes(e.code) || e instanceof URIError) return send(res, 404, { error: "not found" });
     send(res, 500, { error: "server error" }); console.error(e);
   }
 }).listen(PORT, () => console.log(`loomi on http://127.0.0.1:${PORT}`));
