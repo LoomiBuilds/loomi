@@ -218,6 +218,8 @@ pub struct Machine {
     trees: Vec<Trees>,
     /// Where its time goes. Nothing it does depends on this.
     meter: Meter,
+    /// See `work_the_old_way`.
+    old_way: bool,
 }
 
 impl Machine {
