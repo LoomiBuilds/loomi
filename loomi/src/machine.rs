@@ -57,6 +57,13 @@ const MAX_GROUP_BYTES: usize = 8 * 1024;
 /// How many events may wait to be written.
 const MAX_WAITING: usize = 10_000;
 
+/// When there are more, only this many stay. Looking through the whole line takes a while, so
+/// it shouldn't happen for every single one that comes in.
+const ROOM_TO_WAIT: usize = 9_000;
+
+/// How many of those may be ones that nobody could pay for right now.
+const MAX_UNSURE: usize = 1_000;
+
 /// A turn with this many bytes left had room for nearly any event.
 const ROOM: usize = 4 * 1024;
 
@@ -368,17 +375,19 @@ impl Machine {
     }
 
     /// The same for many at once, which is faster. Returns the ones that were valid, to send to
-    /// the others. If there isn't room for all of them, the last ones are left out.
+    /// the others. If there isn't room for all of them, some are left out. See `Waiting`.
     pub fn submit_all(&mut self, events: Vec<Event>) -> Vec<Message> {
-        let events = self.keep_good(events);
-        let mut messages = vec![];
-        for event in events {
+        let mut events = self.keep_good(events);
+        for event in &events {
             // If it is in line already, it came from somebody else, who looks after it.
             if self.wait(event.clone()) {
                 self.handed.push_back(Handed { event: event.clone(), said: self.now, repeats: 0 });
             }
-            messages.push(Message::Event(event));
         }
+        if self.make_room() {
+            events.retain(|event| self.waiting.contains(event));
+        }
+        let messages = events.into_iter().map(Message::Event).collect();
         if self.handed.len() > MAX_WAITING {
             let waiting = &self.waiting;
             self.handed.retain(|handed| waiting.contains(&handed.event));
@@ -393,9 +402,19 @@ impl Machine {
         self.waiting.len() > before
     }
 
-    /// The events that there is room for and that are valid.
-    fn keep_good(&mut self, mut events: Vec<Event>) -> Vec<Event> {
-        events.truncate(MAX_WAITING.saturating_sub(self.waiting.len()));
+    /// If the line is too long, send some away. False if it isn't.
+    fn make_room(&mut self) -> bool {
+        if self.waiting.len() <= MAX_WAITING {
+            return false;
+        }
+        let accountant = &self.accountant;
+        self.waiting.make_room(ROOM_TO_WAIT, MAX_UNSURE, |event| accountant.backing(event));
+        true
+    }
+
+    /// The events that are valid. Only those get in line, or anyone could sign for somebody else
+    /// and use up their room. So a full line is no reason to skip the check.
+    fn keep_good(&mut self, events: Vec<Event>) -> Vec<Event> {
         let before = self.meter.switch(Some(Work::Checking));
         let all: Vec<&Event> = events.iter().collect();
         let answers = Self::are_good(self.old_way, &mut self.checked, &all);
@@ -476,6 +495,7 @@ impl Machine {
                 for event in self.keep_good(events) {
                     self.wait(event);
                 }
+                self.make_room();
                 vec![]
             }
             Message::Vote(vote) => {
@@ -653,21 +673,25 @@ impl Machine {
     }
 
     /// Carry out the waiting events, first come first served, until the turn is full. The ones
-    /// that aren't possible are dropped, but the next leader may still have them.
+    /// that aren't possible are dropped, but the next leader may still have them. They take up no
+    /// room in the turn, or a crowd without money could make it come out empty.
     fn choose_events(&mut self) -> Vec<Event> {
         let (mut chosen, mut packed, mut bytes) = (vec![], Packed::default(), 0);
         while let Some(event) = self.waiting.first() {
-            bytes += if self.old_way {
+            let size = if self.old_way {
                 serialized_size(event).unwrap() as usize
             } else {
                 packed.push(event)
             };
-            if bytes > MAX_TURN_BYTES && !chosen.is_empty() {
+            if bytes + size > MAX_TURN_BYTES && !chosen.is_empty() {
                 break;
             }
             let event = self.waiting.pop().expect("somebody is first in line");
             if self.accountant.accept_event(&event).is_ok() {
+                bytes += size;
                 chosen.push(event);
+            } else if !self.old_way {
+                packed.undo();
             }
         }
         chosen

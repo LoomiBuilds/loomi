@@ -7240,6 +7240,123 @@ fn a_machine_that_tells_two_stories_is_caught() {
 }
 
 #[test]
+fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
+    let mint = Mint::new(1_000_000);
+    let (seed, bank) = (mint.seed(), mint.keypair());
+    let (bob, carol, dave) = (KeyPair::new().pubkey(), KeyPair::new(), KeyPair::new().pubkey());
+    let (spender, rich) = (KeyPair::new(), KeyPair::new());
+    let pay = |from: &KeyPair, to, tokens| {
+        Event::Transaction(Transaction::new(from, to, tokens, seed))
+    };
+    let key = Mint::new(10);
+    let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
+    let opening = mint.create_entries();
+    let mut machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    // Nobody has to own these, and making a real key takes longer.
+    let someone = |n: i64| hash(&serialize(&n).unwrap());
+    // Signing thousands of payments takes long too, so every core does some.
+    fn sign_many<F: Fn(i64) -> Event + Sync>(count: i64, sign: F) -> Vec<Event> {
+        std::thread::scope(|scope| {
+            let sign = &sign;
+            let threads: Vec<_> = (0..4)
+                .map(|part| scope.spawn(move || {
+                    (part * count / 4..(part + 1) * count / 4).map(sign).collect::<Vec<_>>()
+                }))
+                .collect();
+            threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
+        })
+    }
+    let flood = |machine: &mut Machine, junk: &[Event], now| {
+        for group in junk.chunks(500) {
+            assert!(machine.receive(Message::Events(group.to_vec()), now).is_empty());
+        }
+    };
+
+    // Some hidden coins, one person with 5 and one with 20,000.
+    let owners: Vec<_> = (0..RING_SIZE).map(|_| ReceiverKeys::new()).collect();
+    let (mut coins, mut ring) = (vec![], vec![]);
+    for (i, keys) in owners.iter().enumerate() {
+        let (coin, note) = CoinNote::new(&keys.address(), 30).unwrap();
+        let deposit = HiddenDeposit::with_note(&bank, &coin, Some(note), hash(&[i as u8]));
+        ring.push((note.to, deposit.coin));
+        coins.push(note.open(keys, &deposit.coin).unwrap().0);
+        machine.submit(Event::HiddenDeposit(deposit)).unwrap();
+    }
+    machine.submit(pay(&bank, spender.pubkey(), 5)).unwrap();
+    machine.submit(pay(&bank, rich.pubkey(), 20_000)).unwrap();
+    machine.take_turn(0);
+    assert_eq!(machine.balance(&rich.pubkey()), 20_000);
+
+    // Carol has nothing yet, but her money is in the same line. And somebody pays in private.
+    let private = |coin: usize| {
+        let spent = [(coins[coin].clone(), ring.clone())];
+        let to = [(owners[1].address(), 20), (owners[2].address(), 10)];
+        let payment = RingPayment::new(&spent, &to, &seed).unwrap();
+        Event::RingPayment { payment, last_id: seed }
+    };
+    let early = vec![pay(&bank, carol.pubkey(), 9), pay(&carol, dave, 9), private(0)];
+    assert_eq!(machine.submit_all(early.clone()).len(), 3);
+
+    // The one with 5 promises them to six thousand people. All of that is signed, and any one of
+    // the promises alone would be fine. And then comes a crowd where nobody has anything, and
+    // everyone sends a single payment. Together that is more than there is room for.
+    let promises = sign_many(6_300, |n| pay(&spender, someone(n), 5));
+    let crowd = sign_many(4_200, |_| pay(&KeyPair::new(), dave, 1));
+    flood(&mut machine, &promises, 1);
+    flood(&mut machine, &crowd, 1);
+    let late = vec![pay(&bank, bob, 100), private(3)];
+    assert_eq!(machine.submit_all(late.clone()).len(), 2, "a real payment was turned away");
+    machine.take_turn(1);
+    let written = &machine.history().last().unwrap().events;
+    assert!(early.iter().chain(&late).all(|event| written.contains(event)));
+    assert_eq!(written.iter().filter(|event| promises.contains(event)).count(), 1);
+    assert_eq!((machine.balance(&bob), machine.balance(&dave)), (100, 9));
+    assert_eq!(machine.balance(&spender.pubkey()), 0);
+
+    // What was taken out of a packet again leaves nothing behind in it.
+    let elsewhere = Event::Transaction(Transaction::new(&bank, bob, 1, hash(b"elsewhere")));
+    let mut packed = Packed::new(&late[..1]);
+    let size = packed.push(&elsewhere);
+    packed.undo();
+    assert_eq!(serialize(&packed).unwrap(), serialize(&Packed::new(&late[..1])).unwrap());
+    assert_eq!(packed.push(&elsewhere), size);
+    assert_eq!(packed.unpack().unwrap(), vec![late[0].clone(), elsewhere]);
+
+    // This one can pay for all of it, so most of it stays in line. But not all the room is theirs.
+    let many = sign_many(10_500, |n| pay(&rich, someone(n), 1));
+    let taken = machine.submit_all(many.clone()).len();
+    assert!(taken >= 9_000 && taken <= 10_000, "{} were taken", taken);
+    // Up to the very last place, and then one more.
+    flood(&mut machine, &promises[..10_000 - taken], 2);
+    assert!(machine.submit(pay(&bank, bob, 400)).is_some(), "a real payment was turned away");
+    let mut now = 2;
+    while machine.balance(&bob) < 500 && now < 200 {
+        machine.take_turn(now);
+        now += 1;
+    }
+    assert_eq!(machine.balance(&bob), 500);
+    let paid = 20_000 - machine.balance(&rich.pubkey());
+    assert!(paid > 7_000 && paid <= 10_500, "{} were paid", paid);
+
+    // Anyone can copy old payments out of the ledger and send them again. That doesn't take the
+    // place of new ones from the same person, who still has money.
+    let old: Vec<Event> = machine.history()[3..].iter()
+        .flat_map(|entry| entry.events.clone())
+        .filter(|event| match *event {
+            Event::Transaction(ref tr) => tr.from == rich.pubkey(),
+            _ => false,
+        })
+        .collect();
+    flood(&mut machine, &old, now);
+    flood(&mut machine, &promises[..9_990 - old.len()], now);
+    flood(&mut machine, &crowd[..9], now);
+    let more: Vec<Event> = (800..803).map(|tokens| pay(&rich, bob, tokens)).collect();
+    assert_eq!(machine.submit_all(more).len(), 3, "a real payment was turned away");
+    machine.take_turn(now);
+    assert_eq!(machine.balance(&bob), 500 + 800 + 801 + 802);
+}
+
+#[test]
 fn the_speed_demo_runs_from_start_to_finish() {
     let demo = Command::new(env!("CARGO_BIN_EXE_speed-demo")).output().unwrap();
     let text = String::from_utf8(demo.stdout).unwrap();

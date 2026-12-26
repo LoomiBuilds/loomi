@@ -32,6 +32,7 @@ use ring_signature::KeyImage;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::result;
+use waiting::Backing;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CoinError {
@@ -73,6 +74,10 @@ pub struct CoinRecord {
 /// A payment, what it was made for, and the coins in its rings with their addresses.
 type Signed<'a> = (&'a RingPayment, &'a [u8], Vec<Vec<Member>>);
 
+fn signed_id(signed: &Signed) -> Hash {
+    hash(&serialize(signed).unwrap())
+}
+
 impl CoinRecord {
     /// Start with coins that are taken on trust, the way the mint's first deposit is.
     /// Nothing here checks what they are worth.
@@ -91,6 +96,38 @@ impl CoinRecord {
     /// one that was really spent in some ring.
     pub fn is_unspent(&self, coin: &Commitment) -> bool {
         self.coins.get(&coin.0).map_or(false, |state| !state.is_spent)
+    }
+
+    /// Was this coin ever here, spent or not?
+    pub(crate) fn contains(&self, coin: &Commitment) -> bool {
+        self.coins.contains_key(&coin.0)
+    }
+
+    /// The coin that a payment uses up, for its place in line. None if one of its coins is spent.
+    /// If there are several, the first one stands for all. This doesn't look at the signatures of
+    /// coins with an address, so someone who sent a coin can still get in its new owner's way.
+    pub(crate) fn backing(&self, payment: &HiddenPayment) -> Option<Backing> {
+        let first = payment.inputs.first()?;
+        if payment.inputs.iter().any(|coin| self.contains(coin) && !self.is_unspent(coin)) {
+            return None;
+        }
+        let is_here = payment.inputs.iter().all(|coin| self.contains(coin));
+        Some(Backing::once("coin", &first.0, is_here))
+    }
+
+    /// The same for a payment that doesn't say which coins it uses. Its mark stands for the coin.
+    /// Anyone can make up a ring from coins that aren't theirs, so it only counts if the
+    /// signatures were already found to be good.
+    pub(crate) fn backing_of_ring(&self, payment: &RingPayment, message: &[u8]) -> Option<Backing> {
+        let first = payment.images().next()?;
+        if payment.images().any(|image| self.images.contains(&image)) {
+            return None;
+        }
+        let members = self.ring_members(payment);
+        let is_signed = members.map_or(false, |members| {
+            self.rings.knows(&signed_id(&(payment, message, members)))
+        });
+        Some(Backing::once("mark", &first, is_signed))
     }
 
     /// These coins with their addresses, to make a ring from. None if one isn't here, or has no
@@ -199,8 +236,7 @@ impl CoinRecord {
     /// payment, what it was made for and who owns the coins, so all of that goes into the hash.
     /// On another branch of the history the same coin could have another address.
     fn are_signed(&mut self, payments: &[Signed]) -> Vec<bool> {
-        let id = |signed: &Signed| hash(&serialize(signed).unwrap());
-        self.rings.check_all(payments, id, |payments| {
+        self.rings.check_all(payments, signed_id, |payments| {
             let payments = payments.par_iter();
             payments.map(|(payment, message, members)| {
                 payment.verify_rings(members, message)

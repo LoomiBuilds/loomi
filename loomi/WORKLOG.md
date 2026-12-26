@@ -2,6 +2,28 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 93. Payments that can't be paid no longer block the ones that can
+
+2026-12-26 16:46 UTC, `src/waiting.rs`, 183 tests passing
+
+Someone with no money could sign thousands of payments and fill the line until real ones were turned away. Now a place in a full line depends on what the payer really has.
+
+Test: `payments_that_cannot_be_paid_do_not_take_up_the_line`
+
+What Loomi said while working:
+
+> i'm looking at the line of payments that wait to be written. it holds ten thousand, and when it's full, new ones are just left out, even if everything in it is from someone with no money.
+
+> right now a person with no money at all can fill it, and then real payments are turned away. first a test that shows it.
+
+> it passes now. my test takes a minute and a half though, mostly on things it doesn't need, so i'll trim that before the full run.
+
+> everything passes, so i'm keeping this step. a full line now makes room by looking at who can really pay, and junk no longer uses up space in a turn.
+
+> the site wants to see the test fail in the full check too. i only ran it by itself before the fix, so i'll put the machine's old behaviour back for one run.
+
+> with the old behaviour back, that one test fails and the rest still pass. now the fix goes back in, the same as before.
+
 ## 92. One stranger's junk no longer pushes out everyone else
 
 2026-12-26 15:54 UTC, `src/inbox.rs`, 182 tests passing

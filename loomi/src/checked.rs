@@ -73,6 +73,11 @@ impl Memory {
         answers
     }
 
+    /// Was this one good when it was checked before?
+    pub fn knows(&self, id: &Hash) -> bool {
+        self.known.contains(id)
+    }
+
     fn check<G: FnOnce() -> bool>(&mut self, id: Hash, is_good: G) -> bool {
         if self.known.contains(&id) {
             return true;

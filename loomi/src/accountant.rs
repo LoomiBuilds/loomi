@@ -26,6 +26,7 @@ use std::collections::{HashMap, HashSet};
 use std::result;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinBook};
+use waiting::Backing;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AccountingError {
@@ -214,11 +215,7 @@ impl Accountant {
                 }
             }
             Event::Signature { from, tx_sig, .. } => {
-                // Try it on a copy first, so a signature that changes nothing is refused.
-                let plan = self.pending.get(&tx_sig).cloned();
-                let mut plan = plan.ok_or(AccountingError::NothingToSign)?;
-                plan.apply_witness(&Witness::Signature(from));
-                if self.pending.get(&tx_sig) == Some(&plan) {
+                if !self.is_asked_to_sign(from, &tx_sig) {
                     return Err(AccountingError::NothingToSign);
                 }
             }
@@ -239,6 +236,56 @@ impl Accountant {
             | Event::RingPayment { .. } => {}
         }
         self.process_verified_event(event, false)
+    }
+
+    /// Does a waiting payment change if this person signs it? Try it on a copy, so a signature
+    /// that changes nothing can be refused.
+    fn is_asked_to_sign(&self, from: PublicKey, tx_sig: &Signature) -> bool {
+        self.pending.get(tx_sig).map_or(false, |plan| {
+            let mut signed = plan.clone();
+            signed.apply_witness(&Witness::Signature(from));
+            signed != *plan
+        })
+    }
+
+    /// What would pay for this event as things are now? None if it was carried out already, or
+    /// its coins are gone. This is only a quick look, to tell what deserves a place in line.
+    pub(crate) fn backing(&self, event: &Event) -> Option<Backing> {
+        match *event {
+            Event::Transaction(ref tr) => {
+                if self.historian.signatures.contains(&tr.sig) {
+                    return None;
+                }
+                let balance = self.get_balance(&tr.from).unwrap_or(0);
+                Some(Backing::new("balance", &tr.from, balance, tr.tokens))
+            }
+            Event::HiddenDeposit(ref deposit) => {
+                if self.hidden_coins.contains(&deposit.coin) {
+                    return None;
+                }
+                let balance = self.get_balance(&deposit.from).unwrap_or(0);
+                let tokens = deposit.tokens.min(i64::max_value() as u64) as i64;
+                Some(Backing::new("balance", &deposit.from, balance, tokens))
+            }
+            Event::Signature { from, tx_sig, .. } => {
+                let is_asked = self.is_asked_to_sign(from, &tx_sig);
+                Some(Backing::once("signature", &(from, tx_sig), is_asked))
+            }
+            Event::Timestamp { from, dt, .. } => {
+                let is_next = self.time_sources.contains(&from) && dt > self.last_time;
+                Some(Backing::once("clock", &from, is_next))
+            }
+            Event::RingPayment { ref payment, ref last_id } => {
+                self.hidden_coins.backing_of_ring(payment, last_id)
+            }
+            Event::HiddenPayment { ref payment, .. } => self.hidden_coins.backing(payment),
+            Event::AddressedPayment { ref payment, .. } => {
+                self.hidden_coins.backing(&payment.payment)
+            }
+            Event::HiddenWithdrawal(ref withdrawal) => {
+                self.hidden_coins.backing(&withdrawal.payment.payment)
+            }
+        }
     }
 
     fn process_verified_transaction(
