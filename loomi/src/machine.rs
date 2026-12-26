@@ -475,7 +475,13 @@ impl Machine {
         }
         let votes = self.newest_votes.values();
         let votes = votes.filter(|vote| vote.voter != me && vote.slot + RECENT_TURNS >= now);
-        votes.cloned().map(Message::Vote).collect()
+        let mut votes: Vec<SignedVote> = votes.cloned().collect();
+        for vote in &self.deciding_votes {
+            if !votes.contains(vote) {
+                votes.push(vote.clone());
+            }
+        }
+        votes.into_iter().map(Message::Vote).collect()
     }
 
     /// Hand in a payment or anything else to be written down. The others need it too, since
