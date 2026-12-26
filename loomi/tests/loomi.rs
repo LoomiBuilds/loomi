@@ -53,6 +53,7 @@ use solana::program::{run, Call, Op, ProgramError, Value, MAX_CODE_BYTES, MAX_IN
                       MEMORY_SLOTS};
 use solana::program_book::{ProgramAction, ProgramBook};
 use solana::program_text;
+use solana::promises::PromiseFile;
 use solana::proof::{Proof, Statement};
 use solana::range_proof::RangeProof;
 use solana::receipt::{history_root, Receipt};
