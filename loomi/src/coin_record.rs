@@ -4,8 +4,10 @@
 //! there. Bitcoin's nodes keep a set of unspent coins for that (Satoshi Nakamoto, 2008),
 //! and Confidential Transactions and Mimblewimble do the same with hidden ones.
 //!
-//! Spent coins stay in the record, so it only grows. It also shows which coin each payment
-//! uses. Hiding the sender will need something else, like Monero's key images.
+//! Spent coins stay in the record, so it only grows. A `RingPayment` doesn't say which coin it
+//! uses, and then nobody can cross that coin out. What it leaves is a key image, and those are
+//! kept here too, as Monero does. A coin with an address always leaves the same one, also when it
+//! is spent openly, so it works only once.
 //!
 //! The sender of a coin knows its secret, so the secret alone can't be what makes someone the
 //! owner. A coin that came with a note is recorded with its one-time address, and only a
