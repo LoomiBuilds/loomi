@@ -74,6 +74,7 @@ impl CoinBook {
     /// Carry out an action signed by `from` in a transaction with the signature `sig`.
     /// The caller checks that signature, and that it hasn't been used before.
     /// Returns false, and changes nothing, if `from` doesn't have enough.
+    /// Buying and withdrawing aren't done here. See `close_offer`.
     pub fn apply(&mut self, from: &PublicKey, sig: &Signature, action: &CoinAction) -> bool {
         match *action {
             CoinAction::Create { supply } => {
