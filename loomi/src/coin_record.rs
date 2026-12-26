@@ -111,7 +111,7 @@ impl CoinRecord {
         }
 
         // The proofs are the slow part, so they come after the lookups.
-        if !payment.verify(message) {
+        if !payment.verify_with_public(public, message) {
             return Err(CoinError::InvalidPayment);
         }
 
