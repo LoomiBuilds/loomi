@@ -35,6 +35,15 @@ const MAX_WAITING: usize = 10_000;
 /// How many votes to remember from one voter while nothing is decided.
 const MAX_VOTES_EACH: usize = 32;
 
+/// How many versions of the same turn to look at. An honest leader only writes one.
+const MAX_VERSIONS: usize = 4;
+
+/// Someone who hears nobody else shouldn't stack up votes, since the wait doubles each time.
+/// A vote may only get more votes on top than this if most of the stake went the same way.
+/// Solana has such a rule too. I believe it looks eight votes deep. With three, nobody has to
+/// wait longer than eight turns for a choice that they made alone.
+const MAX_VOTES_ALONE: usize = 3;
+
 /// What machines send each other.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum Message {
