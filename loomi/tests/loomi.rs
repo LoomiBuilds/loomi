@@ -3565,7 +3565,9 @@ fn a_wallet_knows_a_balance_without_trusting_one_machine() {
     assert!(few.verify(&bob, &stakes).is_none());
 
     // When only the liar is left, the wallet knows it has seen something newer than that.
-    drop(nodes);
+    for node in nodes {
+        node.stop();
+    }
     assert_eq!(wallet.balance_of(&bob, Duration::from_secs(1)), None);
     stop.store(true, Ordering::Relaxed);
     assert!(liar.join().unwrap() > 0, "nobody asked the liar");
