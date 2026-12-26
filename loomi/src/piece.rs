@@ -165,8 +165,13 @@ fn point_on_curve(points: &[(u8, &[u8])], x: u8) -> Vec<u8> {
             below = multiply(below, here ^ there);
         }
         let weight = multiply(above, invert(below));
+        // A byte has only 256 values, so work out each answer once and look it up after that.
+        let mut answers = [0; 256];
+        for (byte, answer) in answers.iter_mut().enumerate() {
+            *answer = multiply(weight, byte as u8);
+        }
         for (height, byte) in heights.iter_mut().zip(bytes) {
-            *height ^= multiply(weight, *byte);
+            *height ^= answers[*byte as usize];
         }
     }
     heights
