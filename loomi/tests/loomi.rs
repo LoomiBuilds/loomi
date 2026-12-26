@@ -2863,7 +2863,7 @@ fn a_machine_refuses_what_a_lying_leader_sends() {
     history.extend(honest.entries.clone());
     let next = rules.write(&history, &liar, two, vec![]).unwrap();
     history.extend(next.entries.clone());
-    assert_eq!(send_signed(&mut machine, &next, two), vec![]);
+    assert_eq!(send(&mut machine, &next, &liar, two), vec![]);
     let votes = send_signed(&mut machine, &honest, two);
     assert_eq!(votes.len(), 2);
     assert_eq!(machine.history(), &history[..]);
