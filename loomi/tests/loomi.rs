@@ -6728,76 +6728,78 @@ fn only_balances_that_changed_are_worked_out_again() {
 }
 
 #[test]
-fn five_machines_get_through_a_flood() {
+fn a_busy_machine_does_not_lose_its_mail() {
     let mint = Mint::new(1_000_000_000);
     let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
-    let keys: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
-    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
-    let sockets: Vec<UdpSocket> =
-        (0..5).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
-    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
-
-    // Before it starts, somebody hides sixteen coins.
-    let owners: Vec<_> = (0..16).map(|_| ReceiverKeys::new()).collect();
-    let (mut coins, mut ring, mut first) = (vec![], vec![], vec![]);
-    for (i, keys) in owners.iter().enumerate() {
-        let (coin, note) = CoinNote::new(&keys.address(), 30).unwrap();
-        let deposit = HiddenDeposit::with_note(&bank, &coin, Some(note), hash(&[i as u8]));
-        ring.push((note.to, deposit.coin));
-        coins.push(note.open(keys, &deposit.coin).unwrap().0);
-        first.push(Event::HiddenDeposit(deposit));
-    }
-    let t = Instant::now();
-    let private = coins.iter().enumerate().map(|(i, coin)| {
-        let start = i / RING_SIZE * RING_SIZE;
-        let ring = ring[start..start + RING_SIZE].to_vec();
-        let to = [(owners[0].address(), 20), (owners[1].address(), 10)];
-        let payment = RingPayment::new(&[(coin.clone(), ring)], &to, &seed).unwrap();
-        Event::RingPayment { payment, last_id: seed }
-    });
-    let mut flood: Vec<Event> = private.collect();
-    println!("16 private made in {:?}, {} bytes", t.elapsed(), serialize(&flood[0]).unwrap().len());
-    let count = std::env::var("FLOOD").ok().map_or(1500, |n| n.parse().unwrap());
-    let t = Instant::now();
     let bob = KeyPair::new().pubkey();
-    flood.extend((0..count).map(|n| Event::Transaction(Transaction::new(&bank, bob, n + 1, seed))));
-    println!("open made in {:?}", t.elapsed());
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let payments = (1..2_001)
+        .map(|tokens| Message::Event(Event::Transaction(Transaction::new(&bank, bob, tokens, seed))))
+        .collect();
+    let packets = Message::pack(payments);
+    assert!(packets.len() > 30);
 
-    let ms = std::env::var("TURN").ok().map_or(1000, |n| n.parse().unwrap());
-    let clock = Clock::new(SystemTime::now(), Duration::from_millis(ms));
-    let nodes: Vec<Node> = keys.iter().zip(sockets).map(|(key, socket)| {
-        let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
-        Node::start(machine, socket, &addrs, clock).unwrap()
-    }).collect();
-    assert_eq!(nodes[0].submit_all(first), 16);
-    wait_for(&nodes, "all have the coins", |m| m.decided().map_or(false, |d| {
-        let h = m.history(); let end = h.iter().position(|e| e.id == d.id).map_or(0, |i| i + 1);
-        h[..end].iter().map(|e| e.events.len()).sum::<usize>() == 17
-    }));
-    let total = flood.len();
+    let clock = Clock::new(SystemTime::now() + Duration::from_secs(3_600), Duration::from_secs(1));
+    let (sender, socket) =
+        (UdpSocket::bind("127.0.0.1:0").unwrap(), UdpSocket::bind("127.0.0.1:0").unwrap());
+    let addrs = vec![sender.local_addr().unwrap(), socket.local_addr().unwrap()];
+    let machine = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
+    let node = Node::start(machine, socket, &addrs, clock).unwrap();
+    let send = |message: &Message| {
+        sender.send_to(&serialize(message).unwrap(), addrs[1]).unwrap();
+        // This is about a machine that is busy, and not about how fast a computer can send.
+        sleep(Duration::from_millis(5));
+    };
+
+    // The machine can't do anything while someone looks at it. All of this comes in meanwhile,
+    // and the vote is last.
+    let vote = SignedVote::new(&mut Tower::new(seed, 50), &bank, &opening).unwrap();
+    node.look(|_| {
+        packets.iter().for_each(&send);
+        send(&Message::Vote(vote.clone()));
+    });
+
+    // The vote doesn't have to wait for the payments, and none of those is lost.
     let start = Instant::now();
-    let mut line = 0;
-    for (i, part) in flood.chunks(total / 5 + 1).enumerate() {
-        assert_eq!(nodes[i].submit_all(part.to_vec()), part.len());
-        println!("{:?} handed in to {}", start.elapsed(), i);
+    let (mut checks, mut at_vote) = (0, None);
+    while checks < 2_000 && start.elapsed() < Duration::from_secs(60) {
+        sleep(Duration::from_millis(5));
+        let decided = node.look(|machine| {
+            checks = machine.checks();
+            machine.decided().cloned()
+        });
+        if decided.is_some() && at_vote.is_none() {
+            assert_eq!(decided, Some(vote.clone()));
+            at_vote = Some(checks);
+        }
     }
-    loop {
-        sleep(Duration::from_millis(500));
-        let have: Vec<_> = nodes.iter().map(|n| n.look(|m| {
-            let end = m.decided().and_then(|d| m.history().iter().position(|e| e.id == d.id)).map_or(0, |i| i + 1);
-            let h = m.history();
-            (h.len(), h.iter().map(|e| e.events.len()).sum::<usize>() - 17,
-             h[..end].iter().map(|e| e.events.len()).sum::<usize>().saturating_sub(17), m.checks())
-        })).collect();
-        line += 1;
-        println!("{:?} {:?}", start.elapsed(), have);
-        if have.iter().all(|h| h.2 >= total) || line > 100 { break; }
-    }
-    println!("done {:?}: {} a second", start.elapsed(), total as f64 / start.elapsed().as_secs_f64());
-    for node in nodes {
-        let m = node.stop();
-        println!("{:?} total {:?}", ALL_WORK.iter().map(|w| (*w, m.meter().time(*w))).collect::<Vec<_>>(), m.meter().total());
-        println!("  {:?} rings {}", m.history().iter().map(|e| e.events.len()).collect::<Vec<_>>(), m.ring_checks());
-    }
-    panic!();
+    println!("{} of 2000 payments came in, and {:?} were checked before the vote", checks, at_vote);
+    assert_eq!(checks, 2_000);
+    assert!(at_vote.unwrap() < 1_000);
+}
+
+#[test]
+fn an_inbox_keeps_room_for_votes() {
+    let mint = Mint::new(1_000);
+    let vote = SignedVote::new(&mut Tower::new(mint.seed(), 50), &mint.keypair(),
+                               &mint.create_entries()).unwrap();
+    let payment = Transaction::new(&mint.keypair(), mint.pubkey(), 1, mint.seed());
+    let (payment, vote) = (Message::Event(Event::Transaction(payment)), Message::Vote(vote));
+    let from = "127.0.0.1:1".parse().unwrap();
+
+    // Fill it up with payments. It says no to more of those, but not to a vote.
+    let (inbox, half) = (Inbox::default(), MAX_PILE_BYTES / 2);
+    assert!(inbox.add(payment.clone(), from, half));
+    assert!(inbox.add(payment.clone(), from, half));
+    assert!(!inbox.add(payment.clone(), from, 1));
+    assert!(inbox.add(vote.clone(), from, 300));
+
+    // The vote comes out first. What was taken out makes room again.
+    let none = Duration::from_millis(0);
+    assert_eq!(inbox.take(none), Some((vote, from)));
+    assert_eq!(inbox.take(none), Some((payment.clone(), from)));
+    assert!(inbox.add(payment.clone(), from, half));
+    assert_eq!(inbox.take(none), Some((payment.clone(), from)));
+    assert_eq!(inbox.take(none), Some((payment, from)));
+    assert_eq!(inbox.take(none), None);
 }
