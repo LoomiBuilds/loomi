@@ -886,6 +886,13 @@ impl Machine {
             return false;
         }
         let signed = piece.signed();
+        // Pass one piece on, or two machines that heard different stories may never find out. An old
+        // turn comes from someone who has it already. Solana's machines pass on all pieces, so
+        // that the leader doesn't have to reach everyone, and this helps a little with that too.
+        let is_new = !self.first_versions.contains_key(&signed.number);
+        if is_new && leader != self.keypair.pubkey() && signed.number + RECENT_TURNS >= now {
+            self.heard.push(piece.clone());
+        }
         let first = self.first_versions.entry(signed.number).or_insert_with(|| signed.clone());
         if !self.caught.contains_key(&leader) {
             if let Some(stories) = TwoStories::from_turns(leader, first, &signed) {
