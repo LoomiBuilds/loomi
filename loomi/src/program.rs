@@ -40,6 +40,24 @@ pub enum Value {
 /// their balances like this, in what Solidity calls a mapping.
 pub type Notebook = HashMap<(Value, Value), Value>;
 
+/// Some of a coin that people made. A call can bring this along.
+pub type SomeCoins = (CoinId, i64);
+
+/// A program paying out coins that people made.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct CoinPayment {
+    pub coin: CoinId,
+    pub amount: i64,
+    pub to: PublicKey,
+}
+
+/// What a program has besides its slots and its money.
+#[derive(Default)]
+pub struct Belongings {
+    pub notebook: Notebook,
+    pub coins: HashMap<CoinId, u64>,
+}
+
 /// One step. Steps take their values from the top of the stack and put the result back there.
 /// Where two are taken, the one that was put down first is on the left.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
