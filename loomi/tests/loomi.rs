@@ -7801,7 +7801,7 @@ fn machines_do_not_wait_for_each_other_forever() {
 
     // The second turn has only three of the five behind it now. The machine can vote anyway,
     // because the vote for the fifth turn ran out, and this one just takes its place.
-    assert_eq!(tell(vec![vote(3, &best), vote(4, &best)], 8), vec![end(&best)]);
+    assert_eq!(tell(vec![vote(3, &best), vote(4, &best)], 7), vec![end(&best)]);
 
     // Another one on top would make it wait longer for a choice that too few agree with.
     let (next, pieces) = write(&best, 9);
