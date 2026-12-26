@@ -178,7 +178,7 @@ impl TurnRules {
     /// sent this, and there are no more hashes in it than the time that went by allows.
     /// Whether everyone had the money they spent is for `Accountant::replay` to say.
     pub fn check(&self, history: &[Entry], turn: &Turn, latest: u64) -> Result<(), TurnError> {
-        self.check_with(history, turn, latest, |event| event.verify())
+        self.check_with(history, turn, latest, |events| events.iter().all(|event| event.verify()))
     }
 
     /// The same, for someone who may have checked some of the events before. `is_good` has to
