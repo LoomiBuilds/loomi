@@ -62,6 +62,7 @@ use solana::receipt::{history_root, Receipt, Step};
 use solana::recorder::Signal;
 use solana::ring_payment::{Payout, RingPayment, RING_SIZE};
 use solana::ring_signature::RingSignature;
+use solana::settled::SettledFile;
 use solana::shop;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
 use solana::stranger::Stranger;
