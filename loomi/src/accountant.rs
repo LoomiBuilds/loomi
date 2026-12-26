@@ -215,11 +215,7 @@ impl Accountant {
                 }
             }
             Event::Signature { from, tx_sig, .. } => {
-                // Try it on a copy first, so a signature that changes nothing is refused.
-                let plan = self.pending.get(&tx_sig).cloned();
-                let mut plan = plan.ok_or(AccountingError::NothingToSign)?;
-                plan.apply_witness(&Witness::Signature(from));
-                if self.pending.get(&tx_sig) == Some(&plan) {
+                if !self.is_asked_to_sign(from, &tx_sig) {
                     return Err(AccountingError::NothingToSign);
                 }
             }
