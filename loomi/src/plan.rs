@@ -42,6 +42,12 @@ pub enum Plan {
     Race((Condition, Payment), (Condition, Payment)),
     /// Make or send a coin of someone's own. No ordinary tokens move.
     Coin(CoinAction),
+    /// Pay once both people have signed. If `otherwise` happens first, do that instead.
+    Both {
+        signers: (PublicKey, PublicKey),
+        payment: Payment,
+        otherwise: (Condition, Payment),
+    },
 }
 
 impl Plan {
