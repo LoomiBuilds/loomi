@@ -85,8 +85,8 @@ impl CheckUp {
         ));
         if self.left_out > 0 {
             lines.push(format!(
-                "{} more turns are in the file, but not in this history, because the machine \
-                 went on with others", self.left_out
+                "{} more turns are in the file, but not in this history. the machines went on with \
+                 others, or something in them wasn't allowed", self.left_out
             ));
         }
         for (damage, around) in self.damage.iter().zip(&self.around) {
