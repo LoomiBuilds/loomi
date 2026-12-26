@@ -49,19 +49,20 @@ use event::Event;
 use hash::{hash, Hash};
 use holding::{self, Holding};
 use leader_schedule::LeaderSchedule;
-use ledger_file::{LedgerFile, SavedTurn};
+use ledger_file::{Damage, LedgerFile, SavedTurn};
 use meter::{Meter, Work};
 use packed::{self, Packed};
 use page::Page;
 use promises::{PromiseFile, Promises};
 use proof::{Proof, Statement};
 use receipt::{history_root, Receipt, RunningRoot};
-use settled::{Settled, SettledFile};
+use settled::{with_end, Settled, SettledFile};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::fs::remove_file;
 use std::io;
 use std::mem;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use turn::{SignedTurn, Turn, TurnPiece, TurnRules};
 use two_stories::TwoStories;
 use vote_tower::Tower;
@@ -234,6 +235,18 @@ pub struct Reopened {
     pub settled: Option<u64>,
 }
 
+/// What a machine could still use of a damaged ledger.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Mended {
+    pub reopened: Reopened,
+    /// Where something was wrong. If this is empty, nothing had to be mended.
+    pub damage: Vec<Damage>,
+    /// How many good turns are only of use when it has the ones that are missing before them.
+    pub loose: usize,
+    /// Where the damaged file is now.
+    pub aside: Option<PathBuf>,
+}
+
 pub struct Machine {
     keypair: KeyPair,
     rules: TurnRules,
@@ -276,6 +289,9 @@ pub struct Machine {
     promises: Option<PromiseFile>,
     /// Where it writes down the turns that it has checked, if anywhere.
     ledger: Option<LedgerFile>,
+    /// Good turns from a damaged ledger, by the entry that they come after, which is missing. The
+    /// others only have to send what is missing, and then these fit again.
+    loose: HashMap<Hash, Vec<SavedTurn>>,
     /// Where it keeps the votes that settled its history. It goes with the ledger.
     settled: Option<SettledFile>,
     /// The newest vote of each voter.
@@ -347,6 +363,7 @@ impl Machine {
             last_written: None,
             promises: None,
             ledger: None,
+            loose: HashMap::new(),
             settled: None,
             newest_votes: HashMap::new(),
             votes: vec![],
@@ -411,12 +428,10 @@ impl Machine {
     /// If there are turns in it already, check all of them again and go on from there. This is
     /// for a machine that has no turns yet, and it goes together with `keep_promises`.
     ///
-    /// If this fails, don't use the machine. The file is still as it was.
+    /// If this fails, don't use the machine. The file is still as it was. If it is damaged, a new
+    /// machine can try `mend_ledger`.
     pub fn keep_ledger(&mut self, path: &Path) -> io::Result<Reopened> {
-        if self.ledger.is_some() || !self.kept.is_empty() {
-            let problem = "this machine has a ledger already";
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
-        }
+        self.check_no_ledger()?;
         let name = self.ledger_name();
         let (file, contents) = LedgerFile::open(path, &name)?;
         let turns = contents.turns.len();
@@ -431,6 +446,94 @@ impl Machine {
             }
         }
         self.ledger = Some(file);
+        let settled = self.read_settled(path)?;
+        Ok(Reopened { turns, unfinished: contents.unfinished, settled })
+    }
+
+    /// The same for a ledger that may be damaged. The machine keeps every good turn, and goes on
+    /// up to the first one that is missing. When it is on, it asks the others from there, and then
+    /// the good turns that come later fit again. Until then it doesn't write.
+    ///
+    /// The good turns go into a new file, and the damaged one gets another name. Turns that are
+    /// loose are only in the damaged one until they fit. If nothing is wrong with the file, this
+    /// is `keep_ledger`. A turn that isn't damaged but isn't true either didn't get in there by
+    /// accident. `keep_ledger` stops at it, and here it is left out if there is damage as well.
+    pub fn mend_ledger(&mut self, path: &Path) -> io::Result<Mended> {
+        self.check_no_ledger()?;
+        let name = self.ledger_name();
+        // A file that was never finished has nothing in it to mend.
+        let found = match LedgerFile::salvage(path, &name) {
+            Err(ref err) if err.kind() == io::ErrorKind::InvalidInput => None,
+            result => Some(result?),
+        };
+        let mut damage = found.as_ref().map_or(vec![], |found| found.damage.clone());
+        if damage.is_empty() {
+            // Somebody may also have cut out whole turns, and that leaves no broken bytes.
+            let mut known: HashSet<Hash> = Some(self.branches.root()).into_iter().collect();
+            let turns = found.iter().flat_map(|found| &found.contents.turns);
+            for (i, &(place, ref saved)) in turns.enumerate() {
+                if !known.contains(&saved.turn.after) {
+                    damage.push(Damage { place, bytes: 0, good_before: i });
+                    break;
+                }
+                known.extend(saved.turn.entries.last().map(|entry| entry.id));
+            }
+        }
+        let found = match found {
+            Some(ref found) if !damage.is_empty() => found,
+            _ => {
+                drop(found);
+                let reopened = self.keep_ledger(path)?;
+                return Ok(Mended { reopened, damage, loose: 0, aside: None });
+            }
+        };
+
+        // This may be there if it stopped the last time while it was mending. It is only a copy.
+        let new = with_end(path, ".mending");
+        match remove_file(&new) {
+            Err(ref err) if err.kind() == io::ErrorKind::NotFound => {}
+            result => result?,
+        }
+        self.ledger = Some(LedgerFile::open(&new, &name)?.0);
+        for (_, saved) in &found.contents.turns {
+            self.loose.entry(saved.turn.after).or_insert_with(Vec::new).push(saved.clone());
+        }
+        let root = self.branches.root();
+        self.load_after(root);
+        let file = self.ledger.as_mut().expect("it was just opened");
+        let aside = Some(file.replace(&new, path)?);
+        let settled = self.read_settled(path)?;
+        let unfinished = found.contents.unfinished;
+        let reopened = Reopened { turns: self.kept.len(), unfinished, settled };
+        let loose = self.loose.values().map(Vec::len).sum();
+        Ok(Mended { reopened, damage, loose, aside })
+    }
+
+    fn check_no_ledger(&self) -> io::Result<()> {
+        if self.ledger.is_some() || !self.kept.is_empty() {
+            let problem = "this machine has a ledger already";
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
+        }
+        Ok(())
+    }
+
+    /// Load the loose turns that come after this entry, and the ones after those.
+    fn load_after(&mut self, id: Hash) {
+        let mut known = vec![id];
+        while let Some(id) = known.pop() {
+            for saved in self.loose.remove(&id).unwrap_or_default() {
+                let id = saved.turn.entries.last().map(|entry| entry.id);
+                if self.load(saved) {
+                    known.extend(id);
+                }
+            }
+        }
+    }
+
+    /// Read the votes that go with the ledger in `path`, and go to the history that they are for.
+    /// Returns the last turn that is settled.
+    fn read_settled(&mut self, path: &Path) -> io::Result<Option<u64>> {
+        let name = self.ledger_name();
         // These go the same way as votes that come in, so whoever changed the file gains nothing.
         let settled = SettledFile::new(path);
         if let Some(old) = settled.read(&name)? {
@@ -444,8 +547,7 @@ impl Machine {
         // That is about turns from before, and says nothing about what gets lost now.
         self.had_room = None;
         // A turn's own vote has a slot that is one higher.
-        let settled = self.certain.as_ref().map(|vote| vote.slot - 1);
-        Ok(Reopened { turns, unfinished: contents.unfinished, settled })
+        Ok(self.certain.as_ref().map(|vote| vote.slot - 1))
     }
 
     /// Is there anything from this machine in the ledger or in the votes that it kept?
@@ -933,8 +1035,12 @@ impl Machine {
     /// Has more than a third of the stake voted for something that isn't here? Then at least
     /// one honest machine has it, and a turn written now would leave it out. Old votes don't
     /// count, or everyone could wait forever for a turn that is gone. If the vote is its own, it
-    /// had the turn itself before it stopped.
+    /// had the turn itself before it stopped. And it is always behind if it doesn't have what was
+    /// decided, no matter how long everyone was off.
     fn is_behind(&self, now: u64) -> bool {
+        if self.decided.as_ref().map_or(false, |vote| !self.branches.has_entry(&vote.id)) {
+            return true;
+        }
         let recent = self.missed_votes(now).filter(|vote| vote.slot + RECENT_TURNS >= now);
         let recent: Vec<&PublicKey> = recent.map(|vote| &vote.voter).collect();
         let missed: u128 = recent.iter().map(|voter| self.stakes[*voter] as u128).sum();
@@ -1131,6 +1237,7 @@ impl Machine {
             self.finished.insert(key);
             if let Some(turn) = turn.filter(|turn| self.check_turn(next, turn, now)) {
                 self.keep_turn(turn, heap.pieces);
+                self.load_after(key.2);
                 messages.extend(self.follow());
             }
         }

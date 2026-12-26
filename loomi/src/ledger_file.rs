@@ -13,6 +13,10 @@
 //! says where it is. If whole turns are gone from the end, nothing in here can show that, but the
 //! votes in `settled` can.
 //!
+//! `salvage` is for a damaged file. It finds the good turns on both sides of the damage, and the
+//! machine writes those to a new file, which then takes the place of the old one. The old one
+//! stays next to it under another name, because nothing in it should ever be lost by mending.
+//!
 //! What is in the file is what everyone on the network can read anyway: turns, with their leader's
 //! signatures. It never says who handed in a payment, from which address, or when. Payments
 //! that are still waiting for a turn aren't in here, so those get lost when a machine stops.
@@ -21,10 +25,11 @@ use bincode::{deserialize, serialize};
 use hash::{hash, Hash};
 use packed::{pack, unpack};
 use promises::sync_folder;
+use settled::with_end;
 use signature::Signature;
-use std::fs::{File, OpenOptions, TryLockError};
+use std::fs::{copy, hard_link, rename, File, OpenOptions, TryLockError};
 use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use turn::Turn;
 
 /// What every file starts with. The number is for when the format changes.
@@ -70,6 +75,24 @@ pub struct Contents {
     pub unfinished: u64,
 }
 
+/// A place in the file where something is wrong.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Damage {
+    /// Where it starts, and how many bytes can't be read from there. If there are none, the file
+    /// looks fine there, but at least one turn is missing.
+    pub place: u64,
+    pub bytes: u64,
+    /// How many good turns there are in front of it.
+    pub good_before: usize,
+}
+
+/// What can still be read of a damaged file. Nobody else can open it while this is around.
+pub(crate) struct Salvage {
+    pub contents: Contents,
+    pub damage: Vec<Damage>,
+    _file: File,
+}
+
 pub struct LedgerFile {
     file: File,
     /// Where the next turn goes.
@@ -85,27 +108,12 @@ impl LedgerFile {
     /// for. This never changes a file that has anything else in it, or that is damaged, and only
     /// one machine can have it open at a time.
     pub fn open(path: &Path, name: &Hash) -> Result<(Self, Contents)> {
-        let mut file = OpenOptions::new().read(true).write(true).create(true).open(path)?;
-        let problem = |kind, problem: &str| Err(Error::new(kind, problem));
-        if !file.metadata()?.is_file() {
-            return problem(ErrorKind::InvalidInput, "this isn't an ordinary file");
-        }
-        match file.try_lock() {
-            Err(TryLockError::WouldBlock) => {
-                return problem(ErrorKind::WouldBlock, "another machine is using this ledger");
-            }
-            Err(TryLockError::Error(err)) => return Err(err),
-            Ok(()) => {}
-        }
-
-        let mut bytes = vec![];
-        file.read_to_end(&mut bytes)?;
+        let (mut file, mut bytes) = read_locked(path)?;
         let header = [MARK, name].concat();
         if !bytes.starts_with(&header) {
             // It can also have stopped while it wrote the very first bytes.
             if !header.starts_with(&bytes) {
-                let text = "this file isn't a ledger, or it is one of another network";
-                return problem(ErrorKind::InvalidInput, text);
+                return Err(not_a_ledger());
             }
             file.seek(SeekFrom::Start(0))?;
             file.write_all(&header)?;
@@ -114,24 +122,59 @@ impl LedgerFile {
             bytes = header.clone();
         }
 
-        let (mut turns, mut end) = (vec![], header.len());
-        while let Some(len) = whole_record(&bytes[end..]).map_err(|_| damaged(end, turns.len()))? {
-            let record = &bytes[end + LENGTH_BYTES..end + len];
-            let (seal, body) = record.split_at(SEAL_BYTES);
-            let turn = SavedTurn::from_bytes(body).filter(|_| hash(body)[..] == *seal);
-            let turn = turn.ok_or_else(|| damaged(end, turns.len()))?;
-            turns.push((end as u64, turn));
-            end += len;
+        let (contents, damage) = read_turns(&bytes, header.len());
+        if let Some(damage) = damage.first() {
+            let problem = format!(
+                "the ledger is damaged at byte {}, after {} good turns",
+                damage.place, damage.good_before
+            );
+            return Err(Error::new(ErrorKind::InvalidData, problem));
         }
-        let unfinished = (bytes.len() - end) as u64;
-        if unfinished > 0 {
-            file.set_len(end as u64)?;
+        let end = bytes.len() as u64 - contents.unfinished;
+        if contents.unfinished > 0 {
+            file.set_len(end)?;
             file.sync_all()?;
         }
-        let end = end as u64;
         file.seek(SeekFrom::Start(end))?;
         let ledger = LedgerFile { file, end, is_ahead: false, is_broken: false };
-        Ok((ledger, Contents { turns, unfinished }))
+        Ok((ledger, contents))
+    }
+
+    /// Read every good turn, also behind places that are damaged. This changes nothing. Damage in
+    /// the name of the ledger can't be told from the name of another one, so that is an error.
+    pub(crate) fn salvage(path: &Path, name: &Hash) -> Result<Salvage> {
+        let (file, bytes) = read_locked(path)?;
+        let start = MARK.len() + name.len();
+        if bytes.len() < start || bytes[MARK.len()..start] != name[..] {
+            return Err(not_a_ledger());
+        }
+        let (contents, mut damage) = read_turns(&bytes, start);
+        if !bytes.starts_with(MARK) {
+            damage.insert(0, Damage { place: 0, bytes: MARK.len() as u64, good_before: 0 });
+        }
+        Ok(Salvage { contents, damage, _file: file })
+    }
+
+    /// Let this file, which is at `here`, take the place of the one at `path`. The old one stays,
+    /// and this returns where. If the machine stops halfway, there is a whole file at `path` all
+    /// the same, either the old one or this.
+    pub(crate) fn replace(&mut self, here: &Path, path: &Path) -> Result<PathBuf> {
+        self.sync()?;
+        let mut aside = with_end(path, ".damaged");
+        let mut count = 1;
+        while aside.exists() {
+            count += 1;
+            aside = with_end(path, &format!(".damaged-{}", count));
+        }
+        // A second name for the same file costs nothing, but not every disk can do that.
+        if hard_link(path, &aside).is_err() {
+            copy(path, &aside)?;
+            File::open(&aside)?.sync_all()?;
+        }
+        sync_folder(path)?;
+        rename(here, path)?;
+        sync_folder(path)?;
+        Ok(aside)
     }
 
     /// Write a turn at the end. It is only safe after the next `sync`.
@@ -186,6 +229,64 @@ fn length_of(len: u32) -> [u8; LENGTH_BYTES] {
     bytes
 }
 
+/// Everything in this file, which nobody else can open from now on until it is closed.
+fn read_locked(path: &Path) -> Result<(File, Vec<u8>)> {
+    let mut file = OpenOptions::new().read(true).write(true).create(true).open(path)?;
+    let problem = |kind, problem: &str| Err(Error::new(kind, problem));
+    if !file.metadata()?.is_file() {
+        return problem(ErrorKind::InvalidInput, "this isn't an ordinary file");
+    }
+    match file.try_lock() {
+        Err(TryLockError::WouldBlock) => {
+            return problem(ErrorKind::WouldBlock, "another machine is using this ledger");
+        }
+        Err(TryLockError::Error(err)) => return Err(err),
+        Ok(()) => {}
+    }
+    let mut bytes = vec![];
+    file.read_to_end(&mut bytes)?;
+    Ok((file, bytes))
+}
+
+fn not_a_ledger() -> Error {
+    let problem = "this file isn't a ledger, or it is one of another network";
+    Error::new(ErrorKind::InvalidInput, problem)
+}
+
+/// Read all good turns from `start` on, and find out what is between them.
+fn read_turns(bytes: &[u8], start: usize) -> (Contents, Vec<Damage>) {
+    let (mut turns, mut damage, mut unfinished) = (vec![], vec![], 0);
+    let mut place = start;
+    while place < bytes.len() {
+        if let Some((len, turn)) = good_record(&bytes[place..]) {
+            turns.push((place as u64, turn));
+            place += len;
+            continue;
+        }
+        // The length can be what is broken, so look for the next good turn at every byte.
+        let next = (place + 1..bytes.len()).find(|next| good_record(&bytes[*next..]).is_some());
+        let end = next.unwrap_or(bytes.len());
+        if next.is_none() && whole_record(&bytes[place..]) == Ok(None) {
+            unfinished = (end - place) as u64;
+        } else {
+            let (place, bytes) = (place as u64, (end - place) as u64);
+            damage.push(Damage { place, bytes, good_before: turns.len() });
+        }
+        place = end;
+    }
+    (Contents { turns, unfinished }, damage)
+}
+
+/// The turn that these bytes start with, and how long it is in the file.
+fn good_record(bytes: &[u8]) -> Option<(usize, SavedTurn)> {
+    let len = whole_record(bytes).ok()??;
+    let (seal, body) = bytes[LENGTH_BYTES..len].split_at(SEAL_BYTES);
+    if hash(body)[..] != *seal {
+        return None;
+    }
+    SavedTurn::from_bytes(body).map(|turn| (len, turn))
+}
+
 /// How long the first turn in here is, with everything in front of it. None if there is none, or
 /// if it was cut off. An error if the length is damaged.
 fn whole_record(bytes: &[u8]) -> ::std::result::Result<Option<usize>, ()> {
@@ -200,9 +301,4 @@ fn whole_record(bytes: &[u8]) -> ::std::result::Result<Option<usize>, ()> {
     }
     let len = LENGTH_BYTES + SEAL_BYTES + len as usize;
     Ok(Some(len).filter(|len| *len <= bytes.len()))
-}
-
-fn damaged(place: usize, before: usize) -> Error {
-    let problem = format!("the ledger is damaged at byte {}, after {} good turns", place, before);
-    Error::new(ErrorKind::InvalidData, problem)
 }

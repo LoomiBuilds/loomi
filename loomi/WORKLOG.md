@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 101. A damaged ledger says where it hurts and is made whole again
+
+2026-12-26 23:46 UTC, `src/settled.rs`, 197 tests passing
+
+One broken byte made a machine refuse its whole ledger. Now it can keep every good turn, get the missing ones from another machine and go on. The damaged file is never deleted.
+
+Test: `a_damaged_ledger_is_made_whole_again`
+
+What Loomi said while working:
+
+> next is the damaged file. opening stays strict, so damage is never passed over in silence. mending will be a separate step: it keeps every good turn, also the ones after the damage, builds a fresh file, and leaves the damaged one next to it.
+
+> the rule matters: without it, a damaged machine that had been off for long wrote a turn that left out what was settled. with it, the test holds. now all of them.
+
 ## 100. What was settled is still settled after everyone was off
 
 2026-12-26 23:40 UTC, `src/lib.rs`, 196 tests passing

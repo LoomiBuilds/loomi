@@ -71,7 +71,7 @@ impl SettledFile {
     }
 }
 
-fn with_end(path: &Path, end: &str) -> PathBuf {
+pub(crate) fn with_end(path: &Path, end: &str) -> PathBuf {
     let mut name = path.to_path_buf().into_os_string();
     name.push(end);
     name.into()
