@@ -123,11 +123,12 @@ impl Turn {
     }
 }
 
-fn sign_data(number: u64, after: &Hash, entries: &Hash) -> Vec<u8> {
-    serialize(&("loomi turn", number, after, entries)).unwrap()
+fn sign_data(number: u64, after: &Hash, id: &Hash, entries: &Hash) -> Vec<u8> {
+    serialize(&("loomi turn", number, after, id, entries)).unwrap()
 }
 
-/// What a leader puts its name under: this number, after this entry, with a hash of what is in it.
+/// What a leader puts its name under: this number, after this entry, the id that it ends with,
+/// and a hash of what is in it.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct SignedTurn {
     pub number: u64,
