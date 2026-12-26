@@ -8390,6 +8390,159 @@ fn a_ledger_is_still_there_when_everyone_was_switched_off() {
 }
 
 #[test]
+fn what_was_settled_stays_settled_after_a_restart() {
+    let folder = std::env::temp_dir().join(format!("loomi-settled-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let bob = KeyPair::new().pubkey();
+
+    // The last of five machines is a thief. Try ledgers until its first turn comes after a while.
+    let keys: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let thief = keys[4].keypair();
+    let (mint, theft) = (0..).filter_map(|_| {
+        let mint = Mint::new(1_000);
+        let schedule = LeaderSchedule::new(&stakes, mint.seed()).unwrap();
+        let theft = (0..).find(|turn| schedule.leader(*turn) == thief.pubkey()).unwrap();
+        Some((mint, theft)).filter(|_| theft >= 3 && theft < 8)
+    }).next().unwrap();
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let new_machine =
+        |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let file = |i: usize| folder.join(format!("ledger-{}", i));
+    let votes = |i: usize| folder.join(format!("ledger-{}.votes", i));
+    let promises = |i: usize| folder.join(format!("promises-{}", i));
+    let start = |i: usize| {
+        let mut machine = new_machine(i);
+        let reopened = machine.keep_ledger(&file(i)).unwrap();
+        machine.keep_promises(&promises(i)).unwrap();
+        (machine, reopened)
+    };
+    let pay = |tokens| Event::Transaction(Transaction::new(&mint.keypair(), bob, tokens, seed));
+
+    // Bob is paid, the thief writes its turn twice, and the others go on after one of those.
+    let mut machines: Vec<Machine> = (0..4).map(|i| start(i).0).collect();
+    assert_eq!(start_settled(&machines[0]), None);
+    let paid = pay(100);
+    let message = machines[0].submit(paid.clone()).unwrap();
+    deliver(&mut machines, vec![message], 0);
+    for now in 0..theft {
+        play(&mut machines, now);
+    }
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    for tokens in vec![1, 2] {
+        let history = machines[0].history()[..2 + theft as usize].to_vec();
+        let turn = rules.write(&history, &thief, theft, vec![pay(tokens)]).unwrap();
+        let pieces = turn.cut(&thief).unwrap();
+        deliver(&mut machines, pieces.into_iter().map(Message::Piece).collect(), theft);
+    }
+    let end = theft + 8;
+    for now in theft..end {
+        play(&mut machines, now);
+    }
+
+    // This is what each machine could show to people just before all of them are switched off.
+    let shows = |machine: &Machine| {
+        let caught: Vec<TwoStories> = machine.caught().into_iter().cloned().collect();
+        let certain = machine.certain().cloned();
+        (certain, machine.find(&paid.seal()), machine.statement(&bob), caught)
+    };
+    let history = machines[0].history().to_vec();
+    let before: Vec<_> = machines.iter().map(&shows).collect();
+    drop(machines);
+
+    // One of them alone can show the same right away, without hearing from anyone.
+    for i in 0..4 {
+        let (machine, reopened) = start(i);
+        assert!(machine.history() == &history[..]);
+        let (certain, proof, statement, caught) = shows(&machine);
+        assert!((&certain, &proof, &statement, &caught)
+            == (&before[i].0, &before[i].1, &before[i].2, &before[i].3));
+        let certain = certain.unwrap();
+        assert!(certain.slot > theft + 1);
+        assert_eq!(reopened.settled, Some(certain.slot - 1));
+        assert!(proof.unwrap().verify(&stakes).is_some());
+        let (tokens, _) = statement.unwrap().verify(&bob, &stakes).unwrap();
+        assert!(tokens == 101 || tokens == 102, "bob has {}", tokens);
+        assert_eq!(caught.len(), 1);
+        assert_eq!(caught[0].liar(), thief.pubkey());
+    }
+
+    // The votes also show when turns are gone from the end of the ledger, which the file with
+    // the turns can't. The machine knows then that it is behind, and leaves the writing to others.
+    let (whole, good) = (fs::read(file(0)).unwrap(), fs::read(votes(0)).unwrap());
+    let own = (end..).find(|turn| rules.schedule.leader(*turn) == keys[0].pubkey()).unwrap();
+    let cut_off = |bytes: &[u8]| {
+        fs::write(file(0), &bytes[..bytes.len() - 1]).unwrap();
+        let (_, reopened) = start(0);
+        assert!(reopened.unfinished > 0);
+        fs::read(file(0)).unwrap()
+    };
+    fs::write(file(0), cut_off(&cut_off(&whole))).unwrap();
+    let (mut machine, reopened) = start(0);
+    assert_eq!((reopened.unfinished, reopened.settled), (0, Some(before[0].0.as_ref().unwrap().slot - 1)));
+    assert_eq!(machine.history().len(), history.len() - 2);
+    assert!(machine.find(&paid.seal()).is_none(), "it showed a proof for a history that it doesn't have");
+    assert!(machine.take_turn(own.min(end + 3)).iter().any(|m| matches!(m, Message::Ask(_))));
+    drop(machine);
+    fs::write(file(0), &whole).unwrap();
+
+    // Nothing in the file with votes is believed without the signatures. If someone breaks it,
+    // it is put aside, and the others can say it all again. Nobody has to be asked for the turns.
+    let changed = |place: usize| {
+        let mut bytes = good.clone();
+        bytes[place] ^= 1;
+        bytes
+    };
+    let aside = folder.join("ledger-0.votes.damaged");
+    for bytes in vec![vec![], good[..good.len() / 2].to_vec(), changed(0), changed(good.len() / 2)] {
+        fs::write(votes(0), &bytes).unwrap();
+        let (machine, reopened) = start(0);
+        assert_eq!(reopened.settled, None);
+        assert_eq!(machine.history().len(), history.len());
+        assert!(fs::read(&aside).unwrap() == bytes && !votes(0).exists());
+    }
+    fs::write(votes(0), &good).unwrap();
+    let name = Hash::clone_from_slice(&whole[15..47]);
+    let settled = SettledFile::new(&file(0));
+    let real = settled.read(&name).unwrap().unwrap();
+    let mut lie = real.clone();
+    for vote in lie.deciding.iter_mut().chain(&mut lie.proving) {
+        vote.slot += 1;
+    }
+    settled.write(&lie).unwrap();
+    assert_eq!(start(0).1.settled, None);
+    settled.write(&real).unwrap();
+
+    // If only the promises are gone, its own votes say that it made some. It must not go on then.
+    let kept = fs::read(promises(0)).unwrap();
+    fs::remove_file(promises(0)).unwrap();
+    let mut machine = new_machine(0);
+    machine.keep_ledger(&file(0)).unwrap();
+    assert_eq!(machine.keep_promises(&promises(0)).unwrap_err().kind(), ErrorKind::NotFound);
+    assert!(!promises(0).exists());
+    drop(machine);
+    fs::write(promises(0), &kept).unwrap();
+
+    // All together, they go on from there.
+    let mut machines: Vec<Machine> = (0..4).map(|i| start(i).0).collect();
+    for now in end..end + 12 {
+        play(&mut machines, now);
+    }
+    for machine in &machines {
+        assert!(machine.history().starts_with(&history));
+        assert!(machine.history() == machines[0].history());
+        assert!(machine.certain().unwrap().slot > end + 6);
+        assert_eq!(machine.caught().len(), 1);
+    }
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+/// The last turn that is settled, as far as this machine knows.
+fn start_settled(machine: &Machine) -> Option<u64> {
+    machine.certain().map(|vote| vote.slot - 1)
+}
+
+#[test]
 fn a_damaged_ledger_does_not_look_like_a_short_one() {
     let folder = std::env::temp_dir().join(format!("loomi-damage-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
