@@ -261,7 +261,26 @@ fn explain_value(value: &Value) -> String {
     match *value {
         Value::Number(n) => n.to_string(),
         Value::Person(ref person) => short(person),
+        Value::Coin(ref coin) => format!("the coin {}", short(coin)),
     }
+}
+
+fn explain_call(
+    tr: &Transaction,
+    program: &ProgramId,
+    input: &[Value],
+    came: Option<(CoinId, u64)>,
+) -> String {
+    let coins = came.map(|(coin, amount)| format!(" and {} of the coin {}", amount, short(&coin)));
+    let said: Vec<_> = input.iter().map(explain_value).collect();
+    let said = if said.is_empty() {
+        String::new()
+    } else {
+        format!(" and says {}", said.join(", "))
+    };
+    let (from, program) = (short(&tr.from), short(program));
+    let coins = coins.unwrap_or_default();
+    format!("{} calls the program {} with {}{}{}", from, program, tr.tokens, coins, said)
 }
 
 fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
