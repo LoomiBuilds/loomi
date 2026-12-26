@@ -8,6 +8,13 @@
 //! When there is more than one history, a machine follows the one with the most votes behind it.
 //! Its `Tower` makes it wait before it may vote for a different one than before.
 //!
+//! Once a machine has seen that more than two thirds voted for something, it stays with that,
+//! and tells the others when it has the turn. Only when more than two thirds voted for something
+//! else later does it follow them. That is the lock in Tendermint and HotStuff. They also have a
+//! second round, in which everyone says that they have seen the first. That part is missing here.
+//! So if hardly anyone hears of a decision, it can still be undone, but now that takes a lot more
+//! bad luck.
+//!
 //! A machine that was away, or lost a turn, sees votes for a history it doesn't have. Then it
 //! says which turns it knows, and whoever it asks sends what comes after those. Solana calls
 //! this repair. The way to describe what you know, a few turns that lie further and further
