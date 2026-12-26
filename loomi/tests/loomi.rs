@@ -4796,7 +4796,8 @@ where
                 Err(_) => continue,
             };
             let answers = match deserialize(&buffer[..len]) {
-                Ok(Message::Event(_)) | Ok(Message::Piece(_)) | Ok(Message::Vote(_)) => continue,
+                Ok(Message::Event(_)) | Ok(Message::Piece(_)) => continue,
+                Ok(Message::Vote(_)) | Ok(Message::Pledge(_)) => continue,
                 Ok(question) => machine.receive(question, 0),
                 Err(_) => continue,
             };
