@@ -7637,8 +7637,8 @@ fn live_through_a_bad_day(day: u64) {
         }
     }
 
-    // It is over. They all have the same history, and nothing that five have seen was undone. One
-    // that fewer have seen could still be, on a very unlucky day.
+    // It is over. On a very unlucky day, something that was decided is undone later. That can still
+    // happen, so it is counted here and not ruled out. See the top of `machine`.
     let history = machines[0].history();
     let ids: HashSet<Hash> = history.iter().map(|entry| entry.id).collect();
     println!("day {}: {} messages arrived, {} got lost, {} payments, {} decisions, {} undone",
