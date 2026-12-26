@@ -65,7 +65,10 @@ impl Packed {
     /// Take out the last event again, as if it had never been added.
     pub fn undo(&mut self) {
         if let Some(Short::Payment { id, .. }) = self.events.pop() {
-            let is_same = |other: &Short| matches!(other, Short::Payment { id: other, .. } if *other == id);
+            let is_same = |other: &Short| match *other {
+                Short::Payment { id: other, .. } => other == id,
+                Short::Other(_) => false,
+            };
             // The recent entry was listed for this one if nobody else needs it.
             if id as usize + 1 == self.ids.len() && !self.events.iter().rev().any(is_same) {
                 self.ids.pop();
