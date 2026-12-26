@@ -1411,6 +1411,7 @@ impl Machine {
                 self.trees.drain(..index);
             }
             self.certain = Some(certain);
+            self.save_settled();
         }
     }
 
