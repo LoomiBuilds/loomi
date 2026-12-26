@@ -277,7 +277,7 @@ pub fn run_with(
             Op::Recall => {
                 let second = pop(&mut stack)?;
                 let place = (pop(&mut stack)?, second);
-                let note = written.get(&place).or_else(|| notebook.get(&place));
+                let note = written.get(&place).or_else(|| belongings.notebook.get(&place));
                 stack.push(note.cloned().unwrap_or(Value::Number(0)));
             }
             Op::Remember => {
