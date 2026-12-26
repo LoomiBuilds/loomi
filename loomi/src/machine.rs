@@ -596,7 +596,8 @@ impl Machine {
                 vec![]
             }
             Message::Vote(vote) => {
-                if vote.slot > now.saturating_add(VOTES_AHEAD) {
+                // Its own history shows how much time went by too, even if its clock is behind.
+                if vote.slot > now.max(self.next_turn()).saturating_add(VOTES_AHEAD) {
                     return vec![];
                 }
                 self.count_vote(vote);
