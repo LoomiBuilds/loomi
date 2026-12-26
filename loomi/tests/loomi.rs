@@ -5158,11 +5158,10 @@ fn a_program_can_call_another_one() {
     let ids = [t, b, tip.sig];
 
     let mut acc = Accountant::new(&mint, None);
-    let mut ledger = mint.create_entries();
+    let mut id = seed;
     let mut call = |acc: &mut Accountant, who: &KeyPair, program, tokens, input| {
         // The same call can be made again, so each needs another id.
-        ledger.push(next_tick(&ledger.last().unwrap().clone(), 1));
-        let id = ledger.last().unwrap().id;
+        id = hash(&id);
         acc.process_transaction(Transaction::new_program_call(who, program, tokens, input, id))
     };
     for tr in vec![till, boss, tip, echo] {
