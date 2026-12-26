@@ -131,8 +131,22 @@ fn pop_number(stack: &mut Vec<Value>) -> Result<i64> {
 fn pop_person(stack: &mut Vec<Value>) -> Result<PublicKey> {
     match pop(stack)? {
         Value::Person(person) => Ok(person),
-        Value::Number(_) => Err(ProgramError::WrongKind),
+        _ => Err(ProgramError::WrongKind),
     }
+}
+
+fn pop_coin(stack: &mut Vec<Value>) -> Result<CoinId> {
+    match pop(stack)? {
+        Value::Coin(coin) => Ok(coin),
+        _ => Err(ProgramError::WrongKind),
+    }
+}
+
+/// There can be more of a coin than fits in a number here. Such an amount is refused, because
+/// it would turn negative.
+fn amount(coins: u64) -> Result<Value> {
+    let number = i64::try_from(coins).map_err(|_| ProgramError::TooBig)?;
+    Ok(Value::Number(number))
 }
 
 fn read(values: &[Value], index: u8) -> Result<Value> {
