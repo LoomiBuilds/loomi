@@ -22,6 +22,7 @@ use bincode::serialize;
 use checked::Memory;
 use coin_ring::Member;
 use commitment::Commitment;
+use hash::{hash, Hash};
 use hidden_payment::{all_different, HiddenPayment};
 use hidden_withdrawal::HiddenWithdrawal;
 use one_time_address::OneTimeAddress;
