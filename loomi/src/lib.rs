@@ -43,6 +43,7 @@ pub mod transaction;
 pub mod turn;
 pub mod user_coin;
 pub mod visitor;
+pub mod visitor;
 pub mod vote_tower;
 pub mod wallet;
 extern crate bincode;
