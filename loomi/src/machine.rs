@@ -570,9 +570,10 @@ impl Machine {
             proving: self.proving.clone(),
             caught: self.caught.values().map(|(stories, _)| stories.clone()).collect(),
         };
-        if let Err(err) = file.write(&settled) {
+        if let Some(Err(err)) = self.settled.as_ref().map(|file| file.write(&settled)) {
             warn!("could not write down the votes that settled the history: {}", err);
         }
+        self.meter.switch(before);
     }
 
     /// Stands for everything that has to be the same on all machines.
