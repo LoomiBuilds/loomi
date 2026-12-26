@@ -40,6 +40,7 @@ pub const ALL_WORK: [Work; 7] = [
     Work::Balances,
     Work::Pieces,
     Work::Voting,
+    Work::Saving,
 ];
 
 pub struct Meter {
