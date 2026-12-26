@@ -39,16 +39,11 @@ impl Checked {
             return true;
         }
         self.count += 1;
-        if !event.verify() {
-            return false;
+        let is_good = event.verify();
+        if is_good {
+            self.remember(id);
         }
-        if self.order.len() >= MAX_CHECKED {
-            let oldest = self.order.pop_front().expect("it is full");
-            self.known.remove(&oldest);
-        }
-        self.known.insert(id);
-        self.order.push_back(id);
-        true
+        is_good
     }
 
     /// The same answers as `verify` gives one by one, but on all processor cores at once. An
