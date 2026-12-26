@@ -1250,3 +1250,94 @@ fn a_vote_becomes_permanent_after_enough_votes_on_top() {
     voter.vote(&history).unwrap();
     assert_eq!(voter.settled().unwrap().slot, 2);
 }
+
+#[test]
+fn anyone_can_make_a_coin_and_send_it() {
+    let alice = Mint::new(1_000);
+    let (bob, carol) = (KeyPair::new(), KeyPair::new());
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+
+    // Bob has no money here at all, and makes two coins. Only the signature tells them apart.
+    let make = Transaction::new_coin(&bob, 100, alice.seed());
+    let make_other = Transaction::new_coin(&bob, 7, alice.seed());
+    let (coin, other) = (make.sig, make_other.sig);
+    acc.process_transaction(make).unwrap();
+    acc.process_transaction(make_other).unwrap();
+    assert_eq!(acc.coins.balance(&coin, &bob.pubkey()), 100);
+
+    // A coin payment travels like any other request.
+    let send = Transaction::new_coin_payment(&bob, coin, carol.pubkey(), 30, alice.seed());
+    let data = serialize(&Request::Transaction(send)).unwrap();
+    assert!(data.len() <= PACKET_SIZE);
+    match deserialize(&data).unwrap() {
+        Request::Transaction(send) => acc.process_transaction(send).unwrap(),
+        _ => panic!("not a transaction"),
+    }
+
+    // Carol can pass it on, and sending it to yourself makes no more of it.
+    let back = Transaction::new_coin_payment(&carol, coin, bob.pubkey(), 10, alice.seed());
+    acc.process_transaction(back).unwrap();
+    let to_self = Transaction::new_coin_payment(&carol, coin, carol.pubkey(), 20, alice.seed());
+    acc.process_transaction(to_self).unwrap();
+
+    // Someone who only has the ledger works out the same balances.
+    record(acc, &mut ledger);
+    assert!(verify_slice(&ledger, &alice.seed()));
+    let acc = Accountant::new_from_entries(ledger, None);
+    assert_eq!(acc.coins.balance(&coin, &bob.pubkey()), 80);
+    assert_eq!(acc.coins.balance(&coin, &carol.pubkey()), 20);
+    assert_eq!(acc.coins.balance(&other, &bob.pubkey()), 7);
+    assert_eq!(acc.coins.balance(&other, &carol.pubkey()), 0);
+    assert_eq!(acc.get_balance(&alice.pubkey()), Some(1_000));
+    assert_eq!(acc.get_balance(&carol.pubkey()), None);
+}
+
+#[test]
+fn a_coin_cannot_be_made_up_or_overspent() {
+    let alice = Mint::new(1_000);
+    let (bob, thief) = (KeyPair::new(), KeyPair::new());
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    let make = Transaction::new_coin(&bob, 100, alice.seed());
+    let coin = make.sig;
+    acc.process_transaction(make.clone()).unwrap();
+    let send = Transaction::new_coin_payment(&bob, coin, thief.pubkey(), 10, alice.seed());
+    acc.process_transaction(send.clone()).unwrap();
+
+    // Making the same coin again or taking the same payment twice is refused.
+    let repeated = Err(AccountingError::InvalidTransferSignature);
+    assert_eq!(acc.process_transaction(make), repeated);
+    assert_eq!(acc.process_transaction(send.clone()), repeated);
+
+    // Holding ten doesn't let you send eleven, and holding this coin doesn't give you another.
+    let unknown = Signature::default();
+    for &(coin, amount) in &[(coin, 11), (coin, u64::max_value()), (unknown, 1)] {
+        let bad = Transaction::new_coin_payment(&thief, coin, thief.pubkey(), amount, alice.seed());
+        assert_eq!(acc.process_transaction(bad), Err(AccountingError::InsufficientFunds));
+    }
+
+    // Nor does changing a signed payment, sending nothing, or making a coin with none of it.
+    let invalid = Err(AccountingError::InvalidTransfer);
+    let mut changed = send;
+    changed.plan = Plan::Coin(CoinAction::Send { coin, amount: 90, to: thief.pubkey() });
+    assert_eq!(acc.process_transaction(changed), invalid);
+    let nothing = Transaction::new_coin_payment(&bob, coin, thief.pubkey(), 0, alice.seed());
+    assert_eq!(acc.process_transaction(nothing), invalid);
+    let empty = Transaction::new_coin(&bob, 0, alice.seed());
+    assert_eq!(acc.process_transaction(empty), invalid);
+
+    // Ordinary money can't be attached to a coin, where it would just disappear.
+    let mut attached = Transaction::new_coin(&alice.keypair(), 5, alice.seed());
+    attached.tokens = 50;
+    attached.sign(&alice.keypair());
+    assert_eq!(acc.process_transaction(attached), invalid);
+
+    assert_eq!(acc.coins.balance(&coin, &bob.pubkey()), 90);
+    assert_eq!(acc.coins.balance(&coin, &thief.pubkey()), 10);
+    assert_eq!(acc.get_balance(&alice.pubkey()), Some(1_000));
+
+    // Only the two good ones were written down.
+    record(acc, &mut ledger);
+    assert_eq!(ledger.iter().skip(2).map(|entry| entry.events.len()).sum::<usize>(), 2);
+}
