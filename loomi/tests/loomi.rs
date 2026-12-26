@@ -6781,88 +6781,6 @@ fn a_busy_machine_does_not_lose_its_mail() {
 }
 
 #[test]
-fn payments_without_money_do_not_hold_up_the_rest() {
-    let mint = Mint::new(1_000_000);
-    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
-    let (poor, bob) = (KeyPair::new(), KeyPair::new().pubkey());
-    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
-    let mut machine = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
-    let pay = |from: &KeyPair, tokens| {
-        Event::Transaction(Transaction::new(from, bob, tokens, seed))
-    };
-
-    // Somebody who has nothing signs more payments than fit into one turn. One of them is for
-    // another ledger, and that makes it longer. Then a person who has money makes five payments.
-    let mut junk: Vec<Event> = (1..451).map(|tokens| pay(&poor, tokens)).collect();
-    junk.push(Event::Transaction(Transaction::new(&poor, bob, 1, hash(b"another ledger"))));
-    machine.receive(Message::Events(junk), 0);
-    let good: Vec<Event> = (1..6).map(|tokens| pay(&bank, tokens)).collect();
-    machine.receive(Message::Events(good.clone()), 0);
-
-    // All five are in the very next turn, and the junk is gone.
-    machine.take_turn(0);
-    assert_eq!(machine.balance(&bob), 15);
-    let written: Vec<Event> =
-        machine.history()[2..].iter().flat_map(|entry| entry.events.clone()).collect();
-    assert_eq!(written, good);
-}
-
-#[test]
-fn nobody_can_fill_the_whole_line() {
-    // Nobody checks these in the line. What counts is who signed them, or that nobody did.
-    let people: Vec<PublicKey> = (0..4).map(|_| KeyPair::new().pubkey()).collect();
-    let (greedy, bob, carol, dave) = (people[0], people[1], people[2], people[3]);
-    let sig = |n: u64| {
-        Signature::clone_from_slice(hash(&serialize(&n).unwrap()).repeat(2).as_slice())
-    };
-    let open = |from, n| Event::Signature { from, tx_sig: sig(0), sig: sig(n) };
-    let secret = Event::new_hidden_payment(&[Coin::new(5)], &[Coin::new(5)], hash(b"")).unwrap();
-    let secret = |n: u64| match secret.clone() {
-        Event::HiddenPayment { payment, .. } => {
-            Event::HiddenPayment { payment, last_id: hash(&serialize(&n).unwrap()) }
-        }
-        _ => unreachable!(),
-    };
-    let left = |line: &mut Waiting| -> Vec<Event> {
-        std::iter::from_fn(|| line.pop()).collect()
-    };
-
-    // One person fills the line. The others still get in, and each time it is the last thing of
-    // the greedy one that goes. Nobody who has as much as the others can push them out.
-    let mut line = Waiting::default();
-    assert!((0..6).all(|n| line.push_within(open(greedy, n), 6)));
-    assert!(!line.push_within(open(greedy, 6), 6));
-    assert!(line.push_within(open(greedy, 5), 6), "this one was in line already");
-    assert!(line.push_within(open(bob, 10), 6));
-    assert!(line.push_within(open(carol, 20), 6));
-    assert!(line.push_within(open(bob, 11), 6));
-    assert!(!line.push_within(open(bob, 12), 6));
-    assert!(!line.push_within(open(greedy, 7), 6));
-    assert!(line.push_within(open(dave, 30), 6));
-    let order = vec![
-        open(greedy, 0), open(greedy, 1), open(bob, 10), open(carol, 20), open(bob, 11),
-        open(dave, 30),
-    ];
-    assert_eq!(left(&mut line), order);
-
-    // Private payments always have half of it, and never keep more if others need that.
-    assert!((0..6).all(|n| line.push_within(secret(n), 6)));
-    assert!(!line.push_within(secret(6), 6));
-    assert!((0..3).all(|n| line.push_within(open(greedy, n), 6)));
-    assert!(!line.push_within(open(greedy, 3), 6));
-    assert_eq!(line.len(), 6);
-    assert!((0..3).all(|n| line.contains(&secret(n)) && line.contains(&open(greedy, n))));
-    left(&mut line);
-    assert!((0..6).all(|n| line.push_within(open(greedy, n), 6)));
-    assert!((0..3).all(|n| line.push_within(secret(n), 6)));
-    assert!(!line.push_within(secret(3), 6));
-
-    // Taking out what is hopeless makes room for anyone.
-    line.drop_hopeless(|event| event.signer() == Some(greedy));
-    assert_eq!(left(&mut line), (0..3).map(secret).collect::<Vec<_>>());
-}
-
-#[test]
 fn a_flood_of_junk_does_not_stop_anyone_else() {
     let mint = Mint::new(1_000_000);
     let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
@@ -7319,6 +7237,99 @@ fn a_machine_that_tells_two_stories_is_caught() {
         told += said.iter().filter(|message| matches!(message, Message::Caught(_))).count();
     }
     assert!(told > 0 && told < 10, "it was told {} times", told);
+}
+
+#[test]
+fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
+    let mint = Mint::new(1_000_000);
+    let (seed, bank) = (mint.seed(), mint.keypair());
+    let (bob, carol, dave) = (KeyPair::new().pubkey(), KeyPair::new(), KeyPair::new().pubkey());
+    let (spender, rich) = (KeyPair::new(), KeyPair::new());
+    let pay = |from: &KeyPair, to, tokens| {
+        Event::Transaction(Transaction::new(from, to, tokens, seed))
+    };
+    let new_machine = || {
+        let key = Mint::new(10);
+        let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
+        let opening = mint.create_entries();
+        Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap()
+    };
+    let flood = |machine: &mut Machine, junk: &[Event], now| {
+        for group in junk.chunks(500) {
+            assert!(machine.receive(Message::Events(group.to_vec()), now).is_empty());
+        }
+    };
+
+    // Some hidden coins, one person with 5 and one with 20,000.
+    let mut machine = new_machine();
+    let owners: Vec<_> = (0..RING_SIZE).map(|_| ReceiverKeys::new()).collect();
+    let (mut coins, mut ring) = (vec![], vec![]);
+    for (i, keys) in owners.iter().enumerate() {
+        let (coin, note) = CoinNote::new(&keys.address(), 30).unwrap();
+        let deposit = HiddenDeposit::with_note(&bank, &coin, Some(note), hash(&[i as u8]));
+        ring.push((note.to, deposit.coin));
+        coins.push(note.open(keys, &deposit.coin).unwrap().0);
+        machine.submit(Event::HiddenDeposit(deposit)).unwrap();
+    }
+    machine.submit(pay(&bank, spender.pubkey(), 5)).unwrap();
+    machine.submit(pay(&bank, rich.pubkey(), 20_000)).unwrap();
+    machine.take_turn(0);
+    assert_eq!(machine.balance(&rich.pubkey()), 20_000);
+
+    // Carol has nothing yet, but her money is in the same line. And somebody pays in private.
+    let private = |coin: usize| {
+        let spent = [(coins[coin].clone(), ring.clone())];
+        let to = [(owners[1].address(), 20), (owners[2].address(), 10)];
+        let payment = RingPayment::new(&spent, &to, &seed).unwrap();
+        Event::RingPayment { payment, last_id: seed }
+    };
+    let early = vec![pay(&bank, carol.pubkey(), 9), pay(&carol, dave, 9), private(0)];
+    assert_eq!(machine.submit_all(early.clone()).len(), 3);
+
+    // The one with 5 promises them to ten thousand people, more than there is room for. All of
+    // that is signed, and any one of the promises alone would be fine.
+    let promises: Vec<Event> =
+        (0..10_500).map(|_| pay(&spender, KeyPair::new().pubkey(), 5)).collect();
+    flood(&mut machine, &promises, 1);
+    let late = vec![pay(&bank, bob, 100), private(3)];
+    assert_eq!(machine.submit_all(late.clone()).len(), 2, "a real payment was turned away");
+    machine.take_turn(1);
+    let written = &machine.history().last().unwrap().events;
+    assert!(early.iter().chain(&late).all(|event| written.contains(event)));
+    assert_eq!(written.iter().filter(|event| promises.contains(event)).count(), 1);
+    assert_eq!((machine.balance(&bob), machine.balance(&dave)), (100, 9));
+    assert_eq!(machine.balance(&spender.pubkey()), 0);
+
+    // A crowd where nobody has anything, and everyone sends a single payment.
+    let crowd: Vec<Event> = (0..10_500).map(|_| pay(&KeyPair::new(), dave, 1)).collect();
+    flood(&mut machine, &crowd, 2);
+    let start = Instant::now();
+    assert!(machine.submit(pay(&bank, bob, 200)).is_some(), "a real payment was turned away");
+    println!("one more payment with a full line took {:?}", start.elapsed());
+    machine.take_turn(2);
+    assert_eq!((machine.balance(&bob), machine.balance(&dave)), (300, 9));
+
+    // This one can pay for all of it, so most of it stays in line. But not all the room is theirs.
+    let many: Vec<Event> = (0..10_500).map(|_| pay(&rich, KeyPair::new().pubkey(), 1)).collect();
+    flood(&mut machine, &many, 3);
+    assert!(machine.submit(pay(&bank, bob, 400)).is_some(), "a real payment was turned away");
+    let mut now = 3;
+    while machine.balance(&bob) < 700 && now < 200 {
+        machine.take_turn(now);
+        now += 1;
+    }
+    assert_eq!(machine.balance(&bob), 700);
+    let paid = 20_000 - machine.balance(&rich.pubkey());
+    assert!(paid > 8_000 && paid <= 10_500, "{} were paid", paid);
+
+    // What a machine says it took is really in its line, also if it was handed too much at once.
+    let mut other = new_machine();
+    let too_many: Vec<Event> = (1..10_801).map(|n| pay(&bank, bob, n % 7 + 1)).collect();
+    let taken = other.submit_all(too_many).len();
+    (0..200).for_each(|now| { other.take_turn(now); });
+    let count: usize = other.history()[2..].iter().map(|entry| entry.events.len()).sum();
+    assert!(taken >= 9_000 && taken <= 10_000, "{} were taken", taken);
+    assert_eq!(count, taken);
 }
 
 #[test]
