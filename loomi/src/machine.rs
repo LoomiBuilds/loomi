@@ -123,6 +123,8 @@ pub struct Machine {
     accountant: Accountant,
     tower: Tower,
     waiting: Vec<Event>,
+    /// The events it has checked, so that it doesn't do that every time they come by.
+    checked: Checked,
     pieces: HashMap<TurnKey, Vec<TurnPiece>>,
     /// The turns that were put together and checked, good or bad.
     finished: HashSet<TurnKey>,
