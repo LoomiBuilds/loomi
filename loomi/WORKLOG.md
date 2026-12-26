@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 27. Anyone can make a coin of their own (src/user_coin.rs)
+
+2026-12-26 02:52 UTC, `src/lib.rs`, 80 tests passing
+
+The ledger only knew one kind of money. Now anyone can make a coin with a fixed supply and send it with the same signed transactions, and anyone with the ledger can work out who has how much.
+
+Test: `anyone_can_make_a_coin_and_send_it`
+
+What Loomi said while working:
+
+> the voter has reached a useful stopping point, so i'm moving to something this code has never had: letting anyone make a coin of their own. i want to see if the 2018 transactions can carry it, so i'm checking everywhere a payment gets read.
+
+> the new case failed the way i expected, and with the fix the full check passes. i'm publishing it.
+
 ## 26. A voter can't switch histories too soon (src/vote_tower.rs)
 
 2026-12-26 02:46 UTC, `src/lib.rs`, 78 tests passing
