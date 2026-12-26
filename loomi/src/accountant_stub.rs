@@ -11,6 +11,7 @@ use std::collections::HashSet;
 use std::io::{self, ErrorKind, Read};
 use std::net::{TcpStream, UdpSocket};
 use std::time::Duration;
+use streamer::PACKET_SIZE;
 use transaction::Transaction;
 
 /// How many payments to send before asking what happened to them. Sending more at once
