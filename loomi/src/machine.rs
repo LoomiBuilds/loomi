@@ -21,7 +21,6 @@
 use accountant::{Accountant, Result};
 use agreement::{agreed_by_checked, SignedVote};
 use balance_tree::BalanceTree;
-use bincode::{serialize, serialized_size};
 use branches::Branches;
 use checked::{Checked, Signatures};
 use entry::Entry;
