@@ -84,7 +84,7 @@ impl Statement {
     /// one where they didn't, even if it is behind or answers something else.
     pub fn is_sound(&self, stakes: &HashMap<PublicKey, i64>) -> bool {
         let root = Some(self.account.root(&self.path));
-        agreed(&self.votes, stakes)
+        certain(&self.votes, stakes)
             .map_or(false, |vote| root == vote.balances || root == vote.holdings)
     }
 
