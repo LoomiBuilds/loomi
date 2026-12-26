@@ -423,7 +423,12 @@ impl Day {
 
     /// Play the bad part of the day, until the thief was caught by everyone and the machine that
     /// stopped is back.
-    fn go_through(&mut self, struck: &Receiver<u64>, is_struck: &AtomicBool, (bob, carol): (PublicKey, PublicKey)) {
+    fn go_through(
+        &mut self,
+        struck: &Receiver<u64>,
+        is_struck: &AtomicBool,
+        (bob, carol): (PublicKey, PublicKey),
+    ) {
         let thief = self.keys[THIEF].pubkey();
         let mut theft = None;
         let (mut for_bob, mut for_carol) = (BTreeSet::new(), BTreeSet::new());
