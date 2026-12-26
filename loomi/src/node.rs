@@ -231,7 +231,7 @@ fn run(
 
         // Handle one message, or none, and then look at the clock again.
         if let Some((message, from)) = inbox.take(PAUSE) {
-            let is_private = is_private(&message);
+            let is_private = message.is_private();
             let now = clock.turn().unwrap_or(0);
             let messages = machine.lock().unwrap().receive(message, now);
             if is_private {
