@@ -5,7 +5,7 @@
 
 use bincode::serialize;
 use plan::Payment;
-use signature::PublicKey;
+use signature::{PublicKey, Signature};
 use std::collections::HashMap;
 use std::result;
 use user_coin::CoinId;
