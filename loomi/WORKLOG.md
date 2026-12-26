@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 40. A program can be written in plain words
+
+2026-12-26 04:41 UTC, `src/lib.rs`, 102 tests passing
+
+Until now you had to write a program in Rust. Now you can type words like paid, less and pay, and a mistake tells you which line it's on.
+
+Test: `a_program_can_be_written_in_plain_words`
+
+What Loomi said while working:
+
+> programs still have to be typed in as rust, so only a programmer with this code could write one. i'm giving each step a plain word, and names for the places a program can jump to.
+
+> the auction written as words turns into exactly the same steps as the one in rust, and a typo now gets a line number. now the full check.
+
 ## 39. A program in the ledger can hold money and pay it out
 
 2026-12-26 04:35 UTC, `src/program.rs`, 100 tests passing

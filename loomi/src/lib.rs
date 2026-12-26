@@ -23,6 +23,7 @@ pub mod piece;
 pub mod plan;
 pub mod program;
 pub mod program_book;
+pub mod program_text;
 pub mod range_proof;
 pub mod receipt;
 pub mod recorder;
