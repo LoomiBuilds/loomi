@@ -299,8 +299,9 @@ fn compare(what: &str, old: &Race, new: &Race) {
     for (way, race) in vec![("the old way", old), ("now", new)] {
         let (slowest, time) = race.slowest();
         let total: Duration = race.work.iter().map(|work| work.1).sum();
-        println!("  {}: {:.0} a second. what took longest was {}, {:.0}% of all the work",
-                 way, race.per_second(), name(slowest),
+        let digits = if race.per_second() < 10.0 { 1 } else { 0 };
+        println!("  {}: {:.*} a second. what took longest was {}, {:.0}% of all the work",
+                 way, digits, race.per_second(), name(slowest),
                  100.0 * time.as_secs_f64() / total.as_secs_f64());
     }
     println!("  {:.1} times as many a second", new.per_second() / old.per_second());
