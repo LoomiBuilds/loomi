@@ -89,8 +89,12 @@ impl AddressedPayment {
 
     /// Check the payment, and that its notes are the ones the sender wrote.
     pub fn verify(&self, message: &[u8]) -> bool {
+        self.verify_with_public(0, message)
+    }
+
+    pub(crate) fn verify_with_public(&self, public: u64, message: &[u8]) -> bool {
         match self.proof_message(message) {
-            Some(proof_message) => self.payment.verify(&proof_message),
+            Some(proof_message) => self.payment.verify_with_public(public, &proof_message),
             None => false,
         }
     }
