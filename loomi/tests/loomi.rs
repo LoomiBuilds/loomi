@@ -1377,8 +1377,11 @@ fn a_batch_gives_the_same_answers_as_one_at_a_time() {
         ask(&carol),
     ];
     // Enough payments to be shared out between threads, and every third one is forged.
+    // Each builds on a different hash, or they would all be one payment sent 300 times.
+    let mut last_id = alice.seed();
     for i in 0..300 {
-        let mut payment = pay(&alice.keypair(), &carol, 1);
+        last_id = hash(&last_id);
+        let mut payment = Transaction::new(&alice.keypair(), carol.pubkey(), 1, last_id);
         if i % 3 == 0 {
             payment.tokens = 2;
         }
