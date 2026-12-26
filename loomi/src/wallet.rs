@@ -126,6 +126,11 @@ impl Wallet {
         None
     }
 
+    /// How often this machine tried to fool this wallet. See `Visitor::lies`.
+    pub fn lies(&self, machine: &SocketAddr) -> usize {
+        self.visitor.lies(machine)
+    }
+
     /// What does this person have? Anything older than what this wallet has seen doesn't count.
     /// So after `prove`, the payment is in the balance too.
     pub fn balance_of(&self, owner: &PublicKey, patience: Duration) -> Option<i64> {

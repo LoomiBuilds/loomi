@@ -4073,6 +4073,114 @@ fn the_same_payment_can_be_made_twice() {
     node.stop();
 }
 
+/// Answer questions with what `machine` knows, which never changes, until told to stop.
+fn answer_from_the_past<F>(machine: Machine, socket: UdpSocket, stop: Arc<AtomicBool>, change: F)
+where
+    F: Fn(Message) -> Vec<Message> + Send + 'static,
+{
+    socket.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    spawn(move || {
+        let (mut machine, mut buffer) = (machine, vec![0; 65_536]);
+        while !stop.load(Ordering::Relaxed) {
+            let (len, from) = match socket.recv_from(&mut buffer) {
+                Ok(received) => received,
+                Err(_) => continue,
+            };
+            let answers = match deserialize(&buffer[..len]) {
+                Ok(Message::Event(_)) | Ok(Message::Piece(_)) | Ok(Message::Vote(_)) => continue,
+                Ok(question) => machine.receive(question, 0),
+                Err(_) => continue,
+            };
+            for answer in answers.into_iter().flat_map(&change) {
+                socket.send_to(&serialize(&answer).unwrap(), from).unwrap();
+            }
+        }
+    });
+}
+
+#[test]
+fn a_wallet_can_say_which_machine_lied() {
+    let mint = Mint::new(1_000);
+    let (seed, bob) = (mint.seed(), KeyPair::new().pubkey());
+    let keys: Vec<Mint> = (0..7).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut machines: Vec<Machine> = keys.iter()
+        .map(|key| Machine::new(key.keypair(), &mint.create_entries(), &seed, &stakes, 50).unwrap())
+        .collect();
+    let first = Transaction::new(&mint.keypair(), bob, 30, seed);
+    let coin = Transaction::new_coin(&mint.keypair(), 100, seed);
+    for event in vec![Event::Transaction(first.clone()), Event::Transaction(coin.clone())] {
+        let message = machines[0].submit(event).unwrap();
+        deliver(&mut machines, vec![message], 0);
+    }
+    for now in 0..4 {
+        play(&mut machines, now);
+    }
+
+    let mut sockets: Vec<UdpSocket> =
+        (0..7).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let stop = Arc::new(AtomicBool::new(false));
+
+    // The first one changes something in each answer. It leaves the real votes in.
+    answer_from_the_past(machines.remove(0), sockets.remove(0), stop.clone(), |mut answer| {
+        match answer {
+            Message::Found(ref mut proof) => proof.receipt.path.clear(),
+            Message::Statement(ref mut statement) => statement.account.tokens += 900,
+            Message::Page(ref mut page) => *page = without_a_payment(page),
+            _ => {}
+        }
+        vec![answer]
+    });
+
+    // The second one is honest, but it stopped hearing anything new. It also sends an answer
+    // to something that it wasn't asked, as if that had been on the way for long.
+    let late = machines[0].statement(&mint.pubkey()).map(Message::Statement).unwrap();
+    answer_from_the_past(machines.remove(0), sockets.remove(0), stop.clone(), move |answer| {
+        vec![late.clone(), answer]
+    });
+
+    let clock = Clock::new(SystemTime::now() - Duration::from_secs(4), Duration::from_secs(1));
+    let nodes: Vec<Node> = machines.into_iter()
+        .zip(sockets)
+        .map(|(machine, socket)| Node::start(machine, socket, &addrs, clock).unwrap())
+        .collect();
+    let patience = Duration::from_secs(60);
+
+    // Whatever is asked, the lie is noticed, and the right answer still comes.
+    let visitor = || Visitor::new(stakes.clone(), &addrs).unwrap();
+    let find = visitor();
+    let proof = find.find(&first.sig).unwrap();
+    assert_eq!(proof.receipt.event, Event::Transaction(first));
+    assert_eq!(find.lies(&addrs[0]), 1);
+    let balance = visitor();
+    assert_eq!(balance.balance_of(&bob, patience), Some(30));
+    let amount = visitor();
+    let holding = Holding::Coin { coin: coin.sig, owner: mint.pubkey() };
+    assert_eq!(amount.amount_of(&holding, patience), Some(100));
+    let turns = visitor();
+    assert!(turns.newest_turns(4, 50, patience).is_some());
+    for visitor in vec![&find, &balance, &amount, &turns] {
+        assert!(visitor.lies(&addrs[0]) > 0);
+        assert!(addrs[1..].iter().all(|addr| visitor.lies(addr) == 0));
+    }
+
+    // After a new payment the second machine is out of date. That is still not a lie.
+    let bank = Wallet::new(mint.keypair(), seed, stakes.clone(), &addrs).unwrap();
+    assert!(bank.prove(&bank.pay(bob, 12), patience).is_some());
+    assert_eq!(bank.balance_of(&bob, patience), Some(42));
+    assert!(bank.lies(&addrs[0]) > 0);
+    assert!(addrs[1..].iter().all(|addr| bank.lies(addr) == 0));
+
+    // Somebody who isn't one of the machines isn't counted, whatever they send.
+    let stranger = UdpSocket::bind("127.0.0.1:0").unwrap();
+    assert_eq!(bank.lies(&stranger.local_addr().unwrap()), 0);
+    stop.store(true, Ordering::Relaxed);
+    for node in nodes {
+        node.stop();
+    }
+}
+
 #[test]
 fn even_a_full_turn_fits_on_a_page() {
     let mint = Mint::new(1_000_000);

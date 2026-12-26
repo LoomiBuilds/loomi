@@ -69,6 +69,14 @@ impl Statement {
         Some((amount as u64, decision))
     }
 
+    /// Did the votes really decide on this, whatever it is about? An honest machine never sends
+    /// one where they didn't, even if it is behind or answers something else.
+    pub fn is_sound(&self, stakes: &HashMap<PublicKey, i64>) -> bool {
+        let root = Some(self.account.root(&self.path));
+        agreed(&self.votes, stakes)
+            .map_or(false, |vote| root == vote.balances || root == vote.holdings)
+    }
+
     /// Look in the tree with the root that `root_of` takes from the vote.
     fn verify_in<F>(
         &self,

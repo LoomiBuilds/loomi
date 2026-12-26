@@ -13,7 +13,7 @@ use machine::Message;
 use page::{Chapter, Page};
 use proof::Proof;
 use signature::PublicKey;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
@@ -25,12 +25,24 @@ const MAX_PACKET: usize = 64 * 1024;
 /// How long to wait for one machine before asking the next.
 const WAIT: Duration = Duration::from_millis(200);
 
+/// What a message turns out to be when it is checked.
+enum Answer<T> {
+    /// It answers the question, and was true at this slot.
+    Good(u64, T),
+    /// Its own proof doesn't fit. No honest machine sends that.
+    Lie,
+    /// It is about something else, such as an earlier question.
+    Other,
+}
+
 pub struct Visitor {
     stakes: HashMap<PublicKey, i64>,
     machines: Vec<SocketAddr>,
     socket: UdpSocket,
     /// The slot of the newest history that anything was proven for. It never goes back.
     newest: Cell<u64>,
+    /// How often each machine sent something that was made up.
+    lies: RefCell<HashMap<SocketAddr, usize>>,
 }
 
 impl Visitor {
@@ -42,7 +54,23 @@ impl Visitor {
             machines: machines.to_vec(),
             socket,
             newest: Cell::new(0),
+            lies: RefCell::new(HashMap::new()),
         })
+    }
+
+    /// How many answers from this machine had a proof that doesn't fit. An old answer isn't
+    /// counted, because a slow machine can give one too.
+    ///
+    /// This is only a hint about where to stop asking. The address on a packet can be made up,
+    /// so it doesn't show anyone else that the machine did it.
+    pub fn lies(&self, machine: &SocketAddr) -> usize {
+        self.lies.borrow().get(machine).cloned().unwrap_or(0)
+    }
+
+    fn count_lie(&self, from: SocketAddr) {
+        if self.machines.contains(&from) {
+            *self.lies.borrow_mut().entry(from).or_insert(0) += 1;
+        }
     }
 
     /// Ask one machine after another for proof that the event with this `Event::seal` was
@@ -54,12 +82,16 @@ impl Visitor {
             self.send(&Message::Find(seal.to_vec()), machine);
             let start = Instant::now();
             // The answer is checked, so it doesn't matter who it comes from.
-            while let Some((message, _)) = self.receive(start) {
+            while let Some((message, from)) = self.receive(start) {
                 if let Message::Found(proof) = message {
-                    let slot = proof.verify(&self.stakes).map(|vote| vote.slot);
-                    if let Some(slot) = slot.filter(|_| proof.receipt.event.seal() == seal) {
-                        self.newest.set(self.newest.get().max(slot));
-                        return Some(proof);
+                    match proof.verify(&self.stakes).map(|vote| vote.slot) {
+                        Some(slot) if proof.receipt.event.seal() == seal => {
+                            self.newest.set(self.newest.get().max(slot));
+                            return Some(proof);
+                        }
+                        // A real proof of something else may just have been slow.
+                        Some(_) => {}
+                        None => self.count_lie(from),
                     }
                 }
             }
@@ -70,11 +102,12 @@ impl Visitor {
     /// What does this person have? None if nobody could prove anything in time.
     pub fn balance_of(&self, owner: &PublicKey, patience: Duration) -> Option<i64> {
         self.ask_everyone(&Message::Balance(*owner), patience, |message| match message {
-            Message::Statement(statement) => {
-                let (tokens, vote) = statement.verify(owner, &self.stakes)?;
-                Some((vote.slot, tokens))
-            }
-            _ => None,
+            Message::Statement(statement) => match statement.verify(owner, &self.stakes) {
+                Some((tokens, vote)) => Answer::Good(vote.slot, tokens),
+                None if statement.is_sound(&self.stakes) => Answer::Other,
+                None => Answer::Lie,
+            },
+            _ => Answer::Other,
         })
     }
 
@@ -83,11 +116,12 @@ impl Visitor {
     pub fn amount_of(&self, holding: &Holding, patience: Duration) -> Option<u64> {
         let question = Message::Holding(holding.clone());
         self.ask_everyone(&question, patience, |message| match message {
-            Message::Statement(statement) => {
-                let (amount, vote) = statement.verify_holding(holding, &self.stakes)?;
-                Some((vote.slot, amount))
-            }
-            _ => None,
+            Message::Statement(statement) => match statement.verify_holding(holding, &self.stakes) {
+                Some((amount, vote)) => Answer::Good(vote.slot, amount),
+                None if statement.is_sound(&self.stakes) => Answer::Other,
+                None => Answer::Lie,
+            },
+            _ => Answer::Other,
         })
     }
 
@@ -105,12 +139,17 @@ impl Visitor {
         let start = Instant::now();
         let (slot, page) =
             self.ask_everyone(&Message::Read(None), patience, |message| match message {
+                // Only the newest page comes with votes, so this is an earlier one.
+                Message::Page(ref page) if page.votes.is_empty() => Answer::Other,
                 Message::Page(page) => {
-                    let (slot, end) = agreed(&page.votes, &self.stakes).map(|v| (v.slot, v.id))?;
-                    let is_good = page.leads_to(&end, hashes_per_turn);
-                    Some((slot, (slot, page))).filter(|_| is_good)
+                    match agreed(&page.votes, &self.stakes).map(|vote| (vote.slot, vote.id)) {
+                        Some((slot, end)) if page.leads_to(&end, hashes_per_turn) => {
+                            Answer::Good(slot, (slot, page))
+                        }
+                        _ => Answer::Lie,
+                    }
                 }
-                _ => None,
+                _ => Answer::Other,
             })?;
 
         // The slot of a vote is how many turns there are. Go back until there are enough.
@@ -179,14 +218,14 @@ impl Visitor {
         None
     }
 
-    /// Ask all machines, and take the newest answer. `check` returns what a good answer says,
-    /// and its slot. Anything older than what was seen before doesn't count.
+    /// Ask all machines, and take the newest answer that `check` calls good. Anything older than
+    /// what was seen before doesn't count.
     ///
     /// One machine can't lie about it, but it can give an answer that was true before. That is
     /// why everyone is asked. It takes one honest machine that is up to date to notice.
     fn ask_everyone<T, F>(&self, question: &Message, patience: Duration, check: F) -> Option<T>
     where
-        F: Fn(Message) -> Option<(u64, T)>,
+        F: Fn(Message) -> Answer<T>,
     {
         let start = Instant::now();
         while start.elapsed() <= patience {
@@ -198,14 +237,18 @@ impl Visitor {
                     Some(received) => received,
                     None => break,
                 };
-                if let Some((slot, answer)) = check(message) {
-                    if slot >= self.newest.get() {
-                        self.newest.set(slot);
-                        best = Some(answer);
+                match check(message) {
+                    Answer::Good(slot, answer) => {
+                        if slot >= self.newest.get() {
+                            self.newest.set(slot);
+                            best = Some(answer);
+                        }
+                        if self.machines.contains(&from) {
+                            answered.insert(from);
+                        }
                     }
-                    if self.machines.contains(&from) {
-                        answered.insert(from);
-                    }
+                    Answer::Lie => self.count_lie(from),
+                    Answer::Other => {}
                 }
             }
             if best.is_some() {
