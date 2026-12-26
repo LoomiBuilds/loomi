@@ -110,7 +110,12 @@ impl Accountant {
         if !tr.verify() {
             return Err(AccountingError::InvalidTransfer);
         }
+        self.process_checked_transaction(tr)
+    }
 
+    /// Process a transaction whose `verify` already returned true. That check needs no
+    /// balances, so many can be done at once before the money moves in order.
+    pub(crate) fn process_checked_transaction(&mut self, tr: Transaction) -> Result<()> {
         if self.get_balance(&tr.from).unwrap_or(0) < tr.tokens {
             return Err(AccountingError::InsufficientFunds);
         }
