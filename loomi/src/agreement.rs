@@ -9,13 +9,16 @@
 //! against it, and the balances at the end of the history, to check a `Statement` against.
 //! They do need to know the stakes, from a source they trust.
 //!
-//! An agreement isn't the end of it. A voter may still switch once the wait in its tower is
-//! over, and nobody is punished here for voting for two histories. With one liar among seven, I
-//! have seen machines decide on two different things when many messages got lost: in about one try
-//! out of twenty-five with six lost out of ten, and in one out of three hundred with two lost.
-//! They all end on one history again, but for a while a wallet could get proof of a payment that
-//! is then undone. What is missing is a second round, where voters say that they saw the
-//! agreement and won't leave it. PBFT and Tendermint work like that, as far as I know.
+//! An agreement isn't the end of it. Not everyone hears of it at once, and a voter may still
+//! switch when the wait in its tower is over. A thief that tells everyone something else can use
+//! that to have it undone. So there is a second round: whoever sees that more than two thirds
+//! voted for something makes a `pledge`, never to vote for a history without it, unless as many
+//! voted for something later. What more than two thirds pledged is `certain`. As long as less
+//! than a third of the stake lies, nothing else can get enough votes after that.
+//!
+//! Two rounds like this are from PBFT (Castro and Liskov, 1999), and the way out of a pledge is
+//! how Tendermint unlocks. Solana's name for the first round is optimistic confirmation, as far
+//! as I know, and it waits for many more votes before it calls something final.
 
 use accountant::Accountant;
 use balance_tree::BalanceTree;
