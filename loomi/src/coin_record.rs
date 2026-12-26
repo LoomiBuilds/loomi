@@ -26,6 +26,7 @@ use hash::{hash, Hash};
 use hidden_payment::{all_different, HiddenPayment};
 use hidden_withdrawal::HiddenWithdrawal;
 use one_time_address::OneTimeAddress;
+use rayon::prelude::*;
 use ring_payment::RingPayment;
 use ring_signature::KeyImage;
 use std::collections::{HashMap, HashSet};
