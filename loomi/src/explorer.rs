@@ -265,6 +265,47 @@ fn explain_program(
     }
 }
 
+/// What one program did. `moved` are the coins that came with the call.
+fn explain_work(
+    work: &Work,
+    name: &str,
+    mut moved: Vec<CoinId>,
+    programs: &ProgramBook,
+) -> Vec<String> {
+    let mut lines = vec![];
+    for payment in &work.payments {
+        lines.push(format!("{} pays {} {}", name, short(&payment.to), payment.tokens));
+    }
+    for payment in &work.coin_payments {
+        let (to, coin) = (short(&payment.to), short(&payment.coin));
+        lines.push(format!("{} pays {} {} of the coin {}", name, to, payment.amount, coin));
+        // Name each coin that came or went only once at the end.
+        if !moved.contains(&payment.coin) {
+            moved.push(payment.coin);
+        }
+    }
+    for call in &work.calls {
+        let (program, said) = (short(&call.program), explain_input(&call.input));
+        lines.push(format!("{} calls the program {} with {}{}", name, program, call.tokens, said));
+    }
+    lines.push(format!("{} holds {} now", name, work.held));
+    let program = programs.get(&work.program).expect("it was just called");
+    for coin in &moved {
+        let (held, coin) = (program.coins(coin), short(coin));
+        lines.push(format!("{} holds {} of the coin {} now", name, held, coin));
+    }
+    lines
+}
+
+fn explain_input(input: &[Value]) -> String {
+    let said: Vec<_> = input.iter().map(explain_value).collect();
+    if said.is_empty() {
+        String::new()
+    } else {
+        format!(" and says {}", said.join(", "))
+    }
+}
+
 fn explain_value(value: &Value) -> String {
     match *value {
         Value::Number(n) => n.to_string(),
@@ -317,12 +358,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             let brought = brought.map_or(String::new(), |(coin, amount)| {
                 format!(" and {} of the coin {}", amount, short(&coin))
             });
-            let said: Vec<_> = input.iter().map(explain_value).collect();
-            let said = if said.is_empty() {
-                String::new()
-            } else {
-                format!(" and says {}", said.join(", "))
-            };
+            let said = explain_input(input);
             let program = short(program);
             return format!(
                 "{} calls the program {} with {}{}{}",
