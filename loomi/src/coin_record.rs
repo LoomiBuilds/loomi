@@ -189,6 +189,43 @@ impl CoinRecord {
         Ok(())
     }
 
+    fn ring_members(&self, payment: &RingPayment) -> Option<Vec<Vec<Member>>> {
+        payment.rings.iter().map(|ring| self.members(ring)).collect()
+    }
+
+    /// Did the owner of one coin in each ring sign? The answer depends on nothing but the
+    /// payment, what it was made for and who owns the coins, so all of that goes into the hash.
+    /// On another branch of the history the same coin could have another address.
+    fn are_signed(&mut self, payments: &[Signed]) -> Vec<bool> {
+        let id = |signed: &Signed| hash(&serialize(signed).unwrap());
+        self.rings.check_all(payments, id, |(payment, message, members)| {
+            payment.verify_rings(members, message)
+        })
+    }
+
+    /// Look at the signatures of many payments at once, before any of them moves a coin. The
+    /// good ones don't have to be looked at when they do. One that uses coins that aren't here
+    /// yet is skipped, and so is one that was spent already.
+    pub(crate) fn check_rings(&mut self, payments: &[(&RingPayment, &Hash)]) {
+        let ready: Vec<Signed> = payments.iter()
+            .filter(|(payment, _)| !payment.images().any(|image| self.images.contains(&image)))
+            .filter_map(|(payment, message)| {
+                Some((*payment, &message[..], self.ring_members(payment)?))
+            })
+            .collect();
+        self.are_signed(&ready);
+    }
+
+    /// How many times it had to look at the ring signatures of a payment.
+    pub(crate) fn ring_checks(&self) -> usize {
+        self.rings.count()
+    }
+
+    /// Take over what another record remembers about signatures, but not its coins.
+    pub(crate) fn learn_rings_from(&mut self, other: &mut CoinRecord) {
+        self.rings = mem::replace(&mut other.rings, Memory::default());
+    }
+
     fn add_with_owners(&mut self, addressed: &AddressedPayment) {
         for (output, note) in addressed.payment.outputs.iter().zip(&addressed.notes) {
             self.coins.insert(output.amount.0, State::new(Some(note.to)));
