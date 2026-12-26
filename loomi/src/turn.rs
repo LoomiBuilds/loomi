@@ -96,7 +96,7 @@ impl Turn {
         Some(Turn {
             number: first.number,
             after: first.after,
-            entries: join(&parts, leader)?,
+            entries: unpack(&join_bytes(&parts, leader)?)?,
             sig: first.sig,
         })
     }
