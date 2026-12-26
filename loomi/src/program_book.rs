@@ -109,6 +109,14 @@ impl ProgramBook {
         let paid_out: i64 = outcome.payments.iter().map(|payment| payment.tokens).sum();
         program.held = held - paid_out;
         program.memory = outcome.memory;
+        for (place, value) in written {
+            // No note reads as zero too, so a zero doesn't have to be kept.
+            if value == Value::Number(0) {
+                program.notebook.remove(&place);
+            } else {
+                program.notebook.insert(place, value);
+            }
+        }
         Ok(outcome.payments)
     }
 }
