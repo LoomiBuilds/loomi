@@ -2395,9 +2395,6 @@ fn the_explorer_shows_what_a_program_did() {
     acc.process_transaction(bid(&alice.keypair(), 50, input)).unwrap();
     record(acc, &mut ledger);
 
-    let short = |bytes: &[u8]| -> String {
-        bytes[..4].iter().map(|byte| format!("{:02x}", byte)).collect()
-    };
     let (a, b, p) = (short(&alice.pubkey()), short(&bob.pubkey()), short(&address));
     let lines = explain(&ledger, &alice.seed());
     let find = |line: String| {
