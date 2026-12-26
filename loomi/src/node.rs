@@ -168,7 +168,7 @@ fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Mac
         }
 
         // An error is nearly always that nothing came in, so go and look at the clock again.
-        let len = match link.socket.recv_from(&mut buffer) {
+        let (len, from) = match link.socket.recv_from(&mut buffer) {
             Ok(received) => received,
             Err(_) => continue,
         };
