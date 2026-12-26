@@ -75,7 +75,12 @@ impl Turn {
     /// the entries in many ways. The label keeps this from being read as another signature.
     fn get_sign_data(&self) -> Vec<u8> {
         let entries = hash(&pack(&self.entries));
-        sign_data(self.number, &self.after, &entries)
+        sign_data(self.number, &self.after, &self.id(), &entries)
+    }
+
+    /// The id of its last entry, which is what a vote for this turn names.
+    fn id(&self) -> Hash {
+        self.entries.last().map_or(self.after, |entry| entry.id)
     }
 
     /// Cut the turn into pieces. More than half of them can get lost. `leader` has to be the
