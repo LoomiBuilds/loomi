@@ -55,6 +55,14 @@ pub struct CoinPayment {
     pub to: PublicKey,
 }
 
+/// A program calling another one.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct NextCall {
+    pub program: Signature,
+    pub tokens: i64,
+    pub input: Vec<Value>,
+}
+
 /// What a program has besides its slots and its money.
 #[derive(Default)]
 pub struct Belongings {
