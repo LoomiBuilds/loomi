@@ -182,8 +182,10 @@ impl Machine {
         if let Some(vote) = self.newest_votes.get(&me).filter(|vote| vote.slot < now) {
             messages.push(Message::Vote(vote.clone()));
         }
+        self.asks = 0;
+        messages.extend(self.ask(now));
         let is_written = self.last_written.map_or(false, |turn| now <= turn);
-        if is_written || self.next_turn() > now || self.leader(now) != me {
+        if is_written || self.next_turn() > now || self.leader(now) != me || self.is_behind(now) {
             return messages;
         }
 
