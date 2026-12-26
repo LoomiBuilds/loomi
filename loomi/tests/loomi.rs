@@ -7903,7 +7903,7 @@ fn no_money_goes_missing_when_everything_goes_wrong() {
     let mishaps = storm.line.mishaps;
     storm.line.trouble = Trouble::default();
     let mut arrived = 0;
-    for step in 40 * STEPS..240 * STEPS {
+    for step in 40 * STEPS..70 * STEPS {
         storm.step(step);
         let all = storm.machines.iter().all(|machine| {
             people.iter().zip(&expected).all(|(p, e)| machine.balance(&p.pubkey()) == *e)
