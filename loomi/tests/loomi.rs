@@ -6792,15 +6792,19 @@ fn a_flood_of_junk_does_not_stop_anyone_else() {
         Message::Event(Event::Transaction(Transaction::new(&bank, to, tokens, seed)))
     };
 
-    // Two packets of junk, nearly as big as they can be: a question that makes no sense, and
-    // payments that somebody changed after they were signed.
-    let bad = (1..200).map(|tokens| {
-        let mut payment = Transaction::new(&bank, bob, tokens, seed);
-        payment.last_id = hash(b"another ledger");
-        Event::Transaction(payment)
-    });
-    let junk = vec![Message::Find(vec![7; 60_000]), Message::Events(bad.collect())];
-    let junk: Vec<Vec<u8>> = junk.iter().map(|message| serialize(message).unwrap()).collect();
+    // Junk: questions that make no sense, and payments from someone who has nothing. A pile that
+    // is full for big messages may still have a gap for small ones, so those come last.
+    let poor = KeyPair::new();
+    let unpaid: Vec<Event> = (1..200).map(|tokens| {
+        Event::Transaction(Transaction::new(&poor, bob, tokens, seed))
+    }).collect();
+    let junk = vec![
+        (Message::Find(vec![7; 60_000]), MAX_PILE_BYTES / 60_000 + 20),
+        (Message::Find(vec![7; 1_000]), 80),
+        (Message::Find(vec![]), 120),
+        (Message::Event(unpaid[0].clone()), 200),
+        (Message::Events(unpaid), MAX_PILE_BYTES / 25_000),
+    ];
 
     let clock = Clock::new(SystemTime::now() + Duration::from_secs(3_600), Duration::from_secs(1));
     let bind = || UdpSocket::bind("127.0.0.1:0").unwrap();
