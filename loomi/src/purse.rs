@@ -37,6 +37,7 @@ impl Purse {
         let mut purse = Purse {
             coins: vec![],
             seen: HashSet::new(),
+            crowd: Crowd::default(),
         };
         for event in history.iter().flat_map(|entry| &entry.events) {
             match *event {
