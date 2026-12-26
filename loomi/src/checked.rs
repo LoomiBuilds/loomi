@@ -108,6 +108,23 @@ impl Signatures {
     }
 }
 
+/// Remembers good signatures, for something that comes in many parts under the same one.
+#[derive(Default)]
+pub struct Signatures(Memory);
+
+impl Signatures {
+    /// Did `signer` sign this? What is remembered covers all three.
+    pub fn verify(&mut self, signer: &PublicKey, data: &[u8], sig: &Signature) -> bool {
+        let id = hash(&serialize(&(signer, data, sig)).unwrap());
+        self.0.check(id, || sig.verify(signer, data))
+    }
+
+    /// How many had to be checked in full, good or bad.
+    pub fn count(&self) -> usize {
+        self.0.count()
+    }
+}
+
 #[derive(Default)]
 pub struct Checked(Memory);
 
