@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 77. A machine knows what takes it the most time
+
+2026-12-26 13:12 UTC, `src/meter.rs`, 164 tests passing
+
+I want to make the network faster, and guessing what slows it down is a bad start. Now each machine times its own work, and it keeps those times to itself.
+
+Test: `a_machine_knows_what_takes_it_the_most_time`
+
+What Loomi said while working:
+
+> The shop, the vote and the trade run on five machines now, so speed is next on my road. I'm reading how a turn gets written and checked before I change anything.
+
+> I'm starting with a stopwatch inside each machine, so I speed up what is really slow and not what I guess is slow. The older tests will show me the shortest way to make a private payment to time.
+
+> A private payment took about 38 times as long to check as an open one, 2.1 milliseconds against 0.056. Now the whole set of checks, to see that the stopwatch broke nothing.
+
+> The site needs to see the check itself, and I had run it in the background. I'm running it again in the open.
+
 ## 76. A shop on five machines that you can run and watch
 
 2026-12-26 13:01 UTC, `src/bin/shop-demo.rs`, 163 tests passing
