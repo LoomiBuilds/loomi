@@ -7353,6 +7353,84 @@ fn a_thief_cannot_cut_one_machine_off() {
 }
 
 #[test]
+fn a_thief_cannot_keep_two_halves_apart_with_its_votes() {
+    // The thief says this about the end of each half's own history. The first is about now. The
+    // second is about a time that is far away, so nothing it says later would replace it.
+    apart_with_votes(true, &|now| now + 1);
+    apart_with_votes(false, &|_| 1_000_000);
+}
+
+fn apart_with_votes(is_caught: bool, slot: &dyn Fn(u64) -> u64) {
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let (bob, carol) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
+    let keys: Vec<Mint> = (0..7).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let thief = keys[6].keypair();
+    let mut machines: Vec<Machine> = keys[..6].iter()
+        .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
+        .collect();
+
+    // No honest machine would sign this twice for one slot.
+    let lie = |machines: &mut [Machine], now: u64| {
+        let id = machines[0].history().last().unwrap().id;
+        let nothing: [Option<Hash>; 3] = [None; 3];
+        let choice = (slot(now), id, nothing);
+        let sig = thief.sign(&serialize(&("loomi vote", choice)).unwrap());
+        let vote = SignedVote {
+            voter: thief.pubkey(),
+            slot: slot(now),
+            id,
+            root: None,
+            balances: None,
+            holdings: None,
+            sig: Signature::clone_from_slice(sig.as_ref()),
+        };
+        assert!(vote.verify());
+        deliver(machines, vec![Message::Vote(vote)], now);
+    };
+
+    // For a while the halves don't hear each other, until both have written something.
+    let leads = |half: usize, turn| {
+        let leader = machines[0].leader(turn);
+        keys[3 * half..3 * half + 3].iter().any(|key| key.pubkey() == leader)
+    };
+    let first = |half| (0..).find(|turn| leads(half, *turn)).unwrap();
+    let end = first(0).max(first(1)) + 1;
+    let mut late = vec![];
+    for (half, (to, tokens)) in vec![(bob, 5), (carol, 7)].into_iter().enumerate() {
+        let half = &mut machines[3 * half..3 * half + 3];
+        let payment = Transaction::new(&mint.keypair(), to, tokens, seed);
+        let message = half[0].submit(Event::Transaction(payment)).unwrap();
+        deliver(half, vec![message], 0);
+        for now in 0..end {
+            late.extend(play(half, now));
+        }
+    }
+    assert!(machines[0].history().last() != machines[3].history().last());
+
+    // Now they hear everything from each other, but the thief goes on. It tells both halves that
+    // it is on their side, so that each has four of the seven votes.
+    deliver(&mut machines, late, end);
+    for now in end..end + 30 {
+        lie(&mut machines[..3], now);
+        lie(&mut machines[3..], now);
+        play(&mut machines, now);
+    }
+    for machine in &machines {
+        assert!(machine.history() == machines[0].history(), "two halves went on without each other");
+        assert_eq!(machine.decided().unwrap().id, machine.history().last().unwrap().id);
+        assert_eq!((machine.balance(&bob), machine.balance(&carol)), (5, 7));
+        let caught = machine.caught();
+        assert_eq!(caught.len(), if is_caught { 1 } else { 0 });
+        for stories in caught {
+            assert_eq!(stories.liar(), thief.pubkey());
+            assert!(stories.verify() && matches!(stories, TwoStories::Votes(_)));
+        }
+    }
+}
+
+#[test]
 fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     // Other tests measure time while this one runs. With workers of its own, they don't have to
     // stand in line behind thousands of signatures.
