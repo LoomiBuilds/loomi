@@ -101,7 +101,7 @@ impl Program {
 
     /// How many notes it has.
     pub fn notes(&self) -> usize {
-        self.notebook.len()
+        self.belongings.notebook.len()
     }
 }
 
