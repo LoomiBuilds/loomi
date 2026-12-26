@@ -1,0 +1,154 @@
+//! The `turn` crate is what one machine writes when the `leader_schedule` says it may.
+//!
+//! Every turn is one entry and takes the same number of hashes. When a machine is off, nobody
+//! writes its turn, and whoever writes next first has to do the hashes of the turns that were
+//! missed. So skipping somebody costs as much time as waiting for them, and everyone can see
+//! where the gaps are. Solana does this with the ticks of its Proof of History, as far as I know.
+//!
+//! Solana's leaders send their entries out bit by bit during their turn. Here a turn is
+//! sent whole, when it is done.
+//!
+//! A leader can still sign two different turns with the same number. Nothing here notices that.
+
+use bincode::serialize;
+use entry::{next_hash, Entry};
+use event::Event;
+use hash::{hash, Hash};
+use leader_schedule::LeaderSchedule;
+use ledger::{next_ticks, verify_slice};
+use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
+
+/// A history starts with two entries that say who has all the money. Turn 0 comes after them.
+const OPENING_ENTRIES: usize = 2;
+
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub enum TurnError {
+    /// It was written after a different history than this one.
+    DoesNotFollow,
+    /// This turn is already over, or it hasn't come yet.
+    WrongTime,
+    /// Whoever has this turn didn't sign it, or it was changed after that.
+    WrongLeader,
+    /// It has too many hashes or too few, or leaves out turns that nobody took.
+    WrongLength,
+    /// Something was written into a turn that nobody took.
+    NotTaken,
+    /// The hashes were not really done, or an event in it isn't valid.
+    BadHistory,
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Turn {
+    pub number: u64,
+    /// The last entry of the history that this one continues.
+    pub after: Hash,
+    /// An empty entry for each turn that nobody took, and then the leader's own.
+    pub entries: Vec<Entry>,
+    pub sig: Signature,
+}
+
+impl Turn {
+    /// Sign a turn. This checks nothing, so use `TurnRules::write` to make one that is right.
+    pub fn new(leader: &KeyPair, number: u64, after: Hash, entries: Vec<Entry>) -> Self {
+        let mut turn = Turn {
+            number,
+            after,
+            entries,
+            sig: Signature::default(),
+        };
+        turn.sig = Signature::clone_from_slice(leader.sign(&turn.get_sign_data()).as_ref());
+        turn
+    }
+
+    /// The last hash alone isn't enough to sign, because the same hashes can be divided over
+    /// the entries in many ways. The label keeps this from being read as another signature.
+    fn get_sign_data(&self) -> Vec<u8> {
+        let entries = hash(&serialize(&self.entries).unwrap());
+        serialize(&("loomi turn", self.number, &self.after, &entries)).unwrap()
+    }
+
+    fn is_signed_by(&self, leader: &PublicKey) -> bool {
+        self.sig.verify(leader, &self.get_sign_data())
+    }
+}
+
+/// What all machines have to agree on before they start.
+pub struct TurnRules {
+    pub schedule: LeaderSchedule,
+    hashes_per_turn: u64,
+}
+
+impl TurnRules {
+    pub fn new(schedule: LeaderSchedule, hashes_per_turn: u64) -> Self {
+        assert!(hashes_per_turn > 0, "a turn needs at least one hash");
+        TurnRules {
+            schedule,
+            hashes_per_turn,
+        }
+    }
+
+    /// The first turn that isn't in this history. None if the history has no opening.
+    pub fn next_turn(history: &[Entry]) -> Option<u64> {
+        history.len().checked_sub(OPENING_ENTRIES).map(|n| n as u64)
+    }
+
+    /// Continue a history with `events`, and make up for every turn that was missed before
+    /// this one. None if the turn is over, or belongs to someone else. The events should have
+    /// been accepted by an `Accountant`, or the others will refuse them.
+    pub fn write(
+        &self,
+        history: &[Entry],
+        leader: &KeyPair,
+        number: u64,
+        events: Vec<Event>,
+    ) -> Option<Turn> {
+        let missed = number.checked_sub(Self::next_turn(history)?)?;
+        if self.schedule.leader(number) != leader.pubkey() {
+            return None;
+        }
+        let after = history.last()?.id;
+        let mut entries = next_ticks(&after, self.hashes_per_turn, missed as usize);
+        let start = entries.last().map_or(after, |entry| entry.id);
+        entries.push(Entry {
+            num_hashes: self.hashes_per_turn,
+            id: next_hash(&start, self.hashes_per_turn, &events),
+            events,
+        });
+        Some(Turn::new(leader, number, after, entries))
+    }
+
+    /// Can this turn be added to the end of `history`? That has to be a history that was
+    /// checked before. `latest` is the turn it is now, by the caller's own clock.
+    ///
+    /// Hashing is the slow part, so it comes last. By then only the real leader could have
+    /// sent this, and there are no more hashes in it than the time that went by allows.
+    /// Whether everyone had the money they spent is for `Accountant::replay` to say.
+    pub fn check(&self, history: &[Entry], turn: &Turn, latest: u64) -> Result<(), TurnError> {
+        let next = Self::next_turn(history).ok_or(TurnError::DoesNotFollow)?;
+        if history.last().map(|entry| entry.id) != Some(turn.after) {
+            return Err(TurnError::DoesNotFollow);
+        }
+        if turn.number < next || turn.number > latest {
+            return Err(TurnError::WrongTime);
+        }
+        if !turn.is_signed_by(&self.schedule.leader(turn.number)) {
+            return Err(TurnError::WrongLeader);
+        }
+
+        let missed = turn.number - next;
+        let right_length = |entry: &Entry| entry.num_hashes == self.hashes_per_turn;
+        // The number of entries is one more than the missed turns, for the leader's own.
+        if turn.entries.len().checked_sub(1).map(|n| n as u64) != Some(missed)
+            || !turn.entries.iter().all(right_length)
+        {
+            return Err(TurnError::WrongLength);
+        }
+        if !turn.entries[..missed as usize].iter().all(|entry| entry.events.is_empty()) {
+            return Err(TurnError::NotTaken);
+        }
+        if !verify_slice(&turn.entries, &turn.after) {
+            return Err(TurnError::BadHistory);
+        }
+        Ok(())
+    }
+}
