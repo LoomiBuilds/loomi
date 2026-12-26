@@ -301,9 +301,21 @@ impl Machine {
     /// Proof of what someone had at the end of the history that was decided. None if this
     /// machine went past that point without stopping. The next decision isn't far away.
     pub fn statement(&self, owner: &PublicKey) -> Option<Statement> {
+        self.prove_in(&self.decided_trees()?.balances, owner)
+    }
+
+    /// The same for someone's own coins, or for the money in a program.
+    pub fn holding(&self, holding: &Holding) -> Option<Statement> {
+        self.prove_in(&self.decided_trees()?.holdings, &holding.key())
+    }
+
+    fn decided_trees(&self) -> Option<&Trees> {
         let decided = self.decided.as_ref()?;
-        let &(_, ref tree) = self.trees.iter().find(|tree| tree.0 == decided.id)?;
-        let (account, path) = tree.prove(owner);
+        self.trees.iter().find(|trees| trees.id == decided.id)
+    }
+
+    fn prove_in(&self, tree: &BalanceTree, key: &PublicKey) -> Option<Statement> {
+        let (account, path) = tree.prove(key);
         Some(Statement {
             account,
             path,
