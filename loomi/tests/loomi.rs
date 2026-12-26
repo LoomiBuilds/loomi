@@ -4459,7 +4459,7 @@ fn a_stranger_and_an_owner_read_the_same_ledger() {
     let his = "  someone sends you 12 in secret. nobody else can see how much, or that it is you";
     assert_eq!(last(read(&nobody, &bob)), his);
     assert_eq!(last(read(&carol, &no_keys)), "  someone gives you 3 in public");
-    assert!(read(&nobody, &ReceiverKeys::new()).is_empty());
+    assert!(read(&nobody, &no_keys).is_empty());
 
     // Then the seven others all name their coins. That leaves only hers, and a stranger can work
     // out which one she used. It isn't her fault, but the explorer shouldn't hide it.
