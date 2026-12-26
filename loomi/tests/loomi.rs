@@ -8480,7 +8480,8 @@ fn what_was_settled_stays_settled_after_a_restart() {
     };
     fs::write(file(0), cut_off(&cut_off(&whole))).unwrap();
     let (mut machine, reopened) = start(0);
-    assert_eq!((reopened.unfinished, reopened.settled), (0, Some(before[0].0.as_ref().unwrap().slot - 1)));
+    let settled = before[0].0.as_ref().unwrap().slot - 1;
+    assert_eq!((reopened.unfinished, reopened.settled), (0, Some(settled)));
     // One turn can also make up for some that nobody took, so this may be more than two entries.
     assert!(machine.history().len() < history.len() && history.starts_with(machine.history()));
     assert!(machine.find(&paid.seal()).is_none(), "it showed a proof for a history that it doesn't have");
