@@ -3,6 +3,7 @@
 extern crate bincode;
 extern crate chrono;
 extern crate curve25519_dalek;
+extern crate rayon;
 extern crate solana;
 
 use bincode::{deserialize, serialize};
@@ -53,6 +54,7 @@ use solana::program::{run, Call, Op, ProgramError, Value, MAX_CODE_BYTES, MAX_IN
                       MEMORY_SLOTS};
 use solana::program_book::{ProgramAction, ProgramBook};
 use solana::program_text;
+use solana::promises::PromiseFile;
 use solana::proof::{Proof, Statement};
 use solana::range_proof::RangeProof;
 use solana::receipt::{history_root, Receipt};
@@ -7241,6 +7243,13 @@ fn a_machine_that_tells_two_stories_is_caught() {
 
 #[test]
 fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
+    // Other tests measure time while this one runs. With workers of its own, they don't have to
+    // stand in line behind thousands of signatures.
+    let workers = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+    workers.install(flood_a_line_with_what_cannot_be_paid);
+}
+
+fn flood_a_line_with_what_cannot_be_paid() {
     let mint = Mint::new(1_000_000);
     let (seed, bank) = (mint.seed(), mint.keypair());
     let (bob, carol, dave) = (KeyPair::new().pubkey(), KeyPair::new(), KeyPair::new().pubkey());
@@ -7354,6 +7363,171 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     assert_eq!(machine.submit_all(more).len(), 3, "a real payment was turned away");
     machine.take_turn(now);
     assert_eq!(machine.balance(&bob), 500 + 800 + 801 + 802);
+}
+
+#[test]
+fn a_machine_that_stops_halfway_keeps_its_promises() {
+    let folder = std::env::temp_dir().join(format!("loomi-promises-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (bob, carol) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
+
+    // The first machine is the one that stops. It leads a turn, and the one after that belongs to
+    // the last machine, which is a thief. Try ledgers until it comes out that way.
+    let keys: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let (mint, own, theft) = (0..).filter_map(|_| {
+        let mint = Mint::new(1_000);
+        let schedule = LeaderSchedule::new(&stakes, mint.seed()).unwrap();
+        let own = (2..).find(|turn| schedule.leader(*turn) == keys[0].pubkey()).unwrap();
+        Some((mint, own, own + 1))
+            .filter(|_| (0..=own).all(|turn| schedule.leader(turn) != keys[4].pubkey()))
+            .filter(|_| schedule.leader(own + 1) == keys[4].pubkey())
+    }).next().unwrap();
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let new_machine =
+        |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let pay = |to, tokens| {
+        Event::Transaction(Transaction::new(&mint.keypair(), to, tokens, seed))
+    };
+    let is_piece = |message: &Message| matches!(message, Message::Piece(_));
+
+    // Play the same day twice: once without a file, and once with one.
+    let play_day = |path: Option<&std::path::Path>| {
+        let start = || {
+            let mut machine = new_machine(0);
+            if let Some(path) = path {
+                machine.keep_promises(path).unwrap();
+            }
+            machine
+        };
+        let mut machines: Vec<Machine> = (1..4).map(&new_machine).collect();
+        machines.push(start());
+        for now in 0..own {
+            play(&mut machines, now);
+        }
+
+        // It writes its turn, but stops when only two pieces of it are out. When it starts again
+        // in the same turn it knows nothing, and somebody hands it another payment.
+        let mut stopped = machines.pop().unwrap();
+        stopped.submit(pay(bob, 5)).unwrap();
+        let mut said = stopped.take_turn(own);
+        assert!(said.iter().any(|message| matches!(message, Message::Vote(_))));
+        said.retain(&is_piece);
+        assert!(!said.is_empty());
+        deliver(&mut machines, said[1..2].to_vec(), own);
+        drop(stopped);
+        let mut back = start();
+        assert_eq!(back.history(), &opening[..]);
+        back.submit(pay(carol, 7)).unwrap();
+        let again = back.take_turn(own);
+        let wrote = again.iter().any(&is_piece);
+        machines.push(back);
+        deliver(&mut machines, again, own);
+        (machines, wrote)
+    };
+
+    // Without a file it writes the turn again, with something else in it. That is just what a
+    // thief would do, and nobody can tell that it wasn't on purpose.
+    let (machines, wrote) = play_day(None);
+    assert!(wrote);
+    let blamed = |machine: &Machine| {
+        machine.caught().iter().any(|stories| stories.liar() == keys[0].pubkey())
+    };
+    assert!(machines[..3].iter().all(&blamed));
+
+    // With one it keeps quiet, asks for what it missed, and then goes on like the others.
+    let path = folder.join("promises");
+    let (mut machines, wrote) = play_day(Some(&path));
+    assert!(!wrote);
+    for now in own + 1..own + 30 {
+        play(&mut machines, now);
+    }
+    for machine in &machines {
+        assert!(machine.history() == machines[0].history());
+        assert_eq!(machine.decided().unwrap().id, machines[0].decided().unwrap().id);
+        assert!(machine.caught().is_empty());
+        assert_eq!(machine.balance(&carol), 7);
+    }
+    let votes = |messages: &[Message]| -> Vec<SignedVote> {
+        messages.iter().filter_map(|message| match *message {
+            Message::Vote(ref vote) if vote.voter == keys[0].pubkey() => Some(vote.clone()),
+            _ => None,
+        }).collect()
+    };
+    let last = PromiseFile::new(&path).read().unwrap().unwrap().last_vote.unwrap();
+    assert!(last.slot > own + 20, "its last vote was at {}, and it came back at {}", last.slot, own);
+    assert!(last.verify());
+
+    // Its votes are safe too. The thief writes one turn twice. The machine votes for the first
+    // story, and stops before anyone hears of it. The second story is the one it hears next.
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let thief = keys[4].keypair();
+    let story = |to| -> Vec<Message> {
+        let turn = rules.write(&opening, &thief, theft, vec![pay(to, 900)]).unwrap();
+        turn.cut(&thief).unwrap().into_iter().map(Message::Piece).collect()
+    };
+    let (one, other) = (story(bob), story(carol));
+    let tell = |machine: &mut Machine, story: &[Message]| -> Vec<Message> {
+        story.iter().flat_map(|piece| machine.receive(piece.clone(), theft)).collect()
+    };
+    let path = folder.join("votes");
+    let mut machine = new_machine(0);
+    machine.keep_promises(&path).unwrap();
+    let first = votes(&tell(&mut machine, &one)).pop().unwrap();
+    drop(machine);
+    let mut forgot = new_machine(0);
+    let second = votes(&tell(&mut forgot, &other)).pop().unwrap();
+    assert!(TwoStories::from_votes(&first, &second).is_some());
+    let mut machine = new_machine(0);
+    machine.keep_promises(&path).unwrap();
+    assert_eq!(votes(&tell(&mut machine, &other)), vec![]);
+    // The vote that nobody heard is said again, and it asks for the turn that it was for.
+    let said = machine.take_turn(theft + 2);
+    assert_eq!(votes(&said), vec![first.clone()]);
+    assert!(said.iter().any(|message| matches!(message, Message::Ask(_))));
+
+    // It can also stop while it writes the file. What it was writing is of no use then, but it
+    // also never left the machine, and the one from before is still whole.
+    let good = fs::read(&path).unwrap();
+    fs::write(folder.join("votes.new"), &good[..good.len() / 2]).unwrap();
+    let mut machine = new_machine(0);
+    machine.keep_promises(&path).unwrap();
+    assert_eq!(votes(&machine.take_turn(theft + 2)), vec![first]);
+
+    // A damaged file doesn't count as no promises. Nor does one of somebody else, or of another
+    // ledger, and a machine that already voted can't take on other promises.
+    let kind = |mut machine: Machine| machine.keep_promises(&path).unwrap_err().kind();
+    for len in 0..good.len() {
+        fs::write(&path, &good[..len]).unwrap();
+        assert_eq!(kind(new_machine(0)), ErrorKind::InvalidData, "after {} bytes", len);
+    }
+    for place in 0..good.len() {
+        let mut changed = good.clone();
+        changed[place] ^= 1;
+        fs::write(&path, &changed).unwrap();
+        assert_eq!(kind(new_machine(0)), ErrorKind::InvalidData, "changed at {}", place);
+    }
+    fs::write(&path, &good).unwrap();
+    assert_eq!(kind(new_machine(1)), ErrorKind::InvalidInput);
+    let elsewhere = Mint::new(1_000);
+    let (opening, seed) = (elsewhere.create_entries(), elsewhere.seed());
+    let other = Machine::new(keys[0].keypair(), &opening, &seed, &stakes, 50).unwrap();
+    assert_eq!(kind(other), ErrorKind::InvalidInput);
+    assert_eq!(kind(forgot), ErrorKind::InvalidInput);
+
+    // If the promise can't be written down, it isn't made.
+    let gone = folder.join("gone");
+    fs::create_dir_all(&gone).unwrap();
+    let mut machine = new_machine(0);
+    machine.keep_promises(&gone.join("promises")).unwrap();
+    fs::remove_dir_all(&gone).unwrap();
+    assert_eq!(votes(&tell(&mut machine, &one)), vec![]);
+    let mut machine = new_machine(0);
+    fs::create_dir_all(&gone).unwrap();
+    machine.keep_promises(&gone.join("promises")).unwrap();
+    fs::remove_dir_all(&gone).unwrap();
+    assert!(!machine.take_turn(own).iter().any(&is_piece));
+    fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]

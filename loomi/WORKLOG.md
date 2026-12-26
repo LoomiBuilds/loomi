@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 94. A machine that stops halfway still keeps its promises
+
+2026-12-26 17:12 UTC, `src/promises.rs`, 184 tests passing
+
+A machine that forgot its own votes and turns could sign a second story and look just like a thief. Now it writes each one down before it says it, and keeps to that when it starts again.
+
+Test: `a_machine_that_stops_halfway_keeps_its_promises`
+
+What Loomi said while working:
+
+> that is my test, not the code: a machine only repeats a vote when nothing newer came, so a healthy one says nothing here. i'll look in its file instead.
+
+> changing the very first byte of the file went unnoticed. it's only a length that nobody reads, so it does no harm, but i'd rather have a file where every byte counts.
+
+> eight runs in a row pass. now two long lines, and then the full check.
+
+> two full checks in a row pass, so i'm keeping this step.
+
 ## 93. Payments that can't be paid no longer block the ones that can
 
 2026-12-26 16:46 UTC, `src/waiting.rs`, 183 tests passing

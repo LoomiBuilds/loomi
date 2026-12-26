@@ -14,9 +14,10 @@
 //! back, is how Bitcoin's block locator does it.
 //!
 //! Solana calls this a validator. What is missing here: answers have a limit, so when all turns
-//! are full, catching up takes long. A machine that lost its votes too shouldn't use the same
-//! key again, because nothing keeps it from voting against what it voted for before.
-//! And it keeps every turn it ever checked, also from branches that nobody follows any more.
+//! are full, catching up takes long. A machine that starts again without the file from
+//! `keep_promises` shouldn't use the same key, because nothing keeps it from voting against what
+//! it voted for before. And it keeps every turn it ever checked, also from branches that nobody
+//! follows any more.
 
 use accountant::{Accountant, Result};
 use agreement::{agreed_by_checked, SignedVote};
@@ -32,11 +33,14 @@ use leader_schedule::LeaderSchedule;
 use meter::{Meter, Work};
 use packed::{self, Packed};
 use page::Page;
+use promises::{PromiseFile, Promises};
 use proof::{Proof, Statement};
 use receipt::{history_root, Receipt, RunningRoot};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::io;
 use std::mem;
+use std::path::Path;
 use turn::{SignedTurn, Turn, TurnPiece, TurnRules};
 use two_stories::TwoStories;
 use vote_tower::Tower;
@@ -217,6 +221,8 @@ pub struct Machine {
     answered: Option<Hash>,
     /// The last turn that this machine wrote. It never writes one twice.
     last_written: Option<u64>,
+    /// Where it writes down its votes and turns before it sends them, if anywhere.
+    promises: Option<PromiseFile>,
     /// The newest vote of each voter.
     newest_votes: HashMap<PublicKey, SignedVote>,
     /// Votes for something later than what was decided.
@@ -271,6 +277,7 @@ impl Machine {
             asks: 0,
             answered: None,
             last_written: None,
+            promises: None,
             newest_votes: HashMap::new(),
             votes: vec![],
             decided: None,
@@ -281,6 +288,55 @@ impl Machine {
             meter: Meter::default(),
             old_way: false,
         })
+    }
+
+    /// From now on, write down every vote and every turn in this file before anyone hears of it.
+    /// If there is something in it already, keep to that. So a machine that stopped can start
+    /// again with the same key. It needs nothing else, because it can ask the others for the
+    /// ledger. This is for a machine that hasn't said anything yet.
+    pub fn keep_promises(&mut self, path: &Path) -> io::Result<()> {
+        let wrong = |problem| Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
+        let me = self.keypair.pubkey();
+        if self.last_written.is_some() || self.newest_votes.contains_key(&me) {
+            return wrong("this machine has made promises already");
+        }
+        let file = PromiseFile::new(path);
+        match file.read()? {
+            Some(old) => {
+                if old.owner != me || !old.tower.is_like(&self.tower) {
+                    return wrong("these promises are from another machine or for another ledger");
+                }
+                self.tower = old.tower;
+                self.last_written = old.last_written;
+                // It may have stopped before anyone got this one.
+                old.last_vote.into_iter().for_each(|vote| self.count_vote(vote));
+            }
+            // See now whether it can be written, and not only when it's time to vote.
+            None => file.write(&self.promised())?,
+        }
+        self.promises = Some(file);
+        Ok(())
+    }
+
+    fn promised(&self) -> Promises {
+        let me = self.keypair.pubkey();
+        Promises {
+            owner: me,
+            tower: self.tower.clone(),
+            last_vote: self.newest_votes.get(&me).cloned(),
+            last_written: self.last_written,
+        }
+    }
+
+    /// False if this couldn't be written down. Then it must not be said either.
+    fn promise(&self, promises: &Promises) -> bool {
+        match self.promises.as_ref().map(|file| file.write(promises)) {
+            Some(Err(err)) => {
+                warn!("could not write down a promise, so it isn't made: {}", err);
+                false
+            }
+            _ => true,
+        }
     }
 
     /// From now on, do things the way they were done before I made them faster, to see what the
@@ -468,6 +524,10 @@ impl Machine {
         if is_written || self.next_turn() > now || self.leader(now) != me || self.is_behind(now) {
             return messages;
         }
+        self.last_written = Some(now);
+        if !self.promise(&self.promised()) {
+            return messages;
+        }
 
         let before = self.meter.switch(Some(Work::Moving));
         let events = self.choose_events();
@@ -479,7 +539,6 @@ impl Machine {
         let pieces = turn.cut(&self.keypair).expect("a turn is small enough to cut");
         self.meter.switch(before);
         messages.extend(pieces.iter().cloned().map(Message::Piece));
-        self.last_written = Some(now);
         self.keep_turn(turn.clone(), pieces);
         self.append(turn);
         messages.extend(self.vote());
@@ -617,11 +676,13 @@ impl Machine {
 
     /// Has more than a third of the stake voted for something that isn't here? Then at least
     /// one honest machine has it, and a turn written now would leave it out. Old votes don't
-    /// count, or everyone could wait forever for a turn that is gone.
+    /// count, or everyone could wait forever for a turn that is gone. If the vote is its own, it
+    /// had the turn itself before it stopped.
     fn is_behind(&self, now: u64) -> bool {
         let recent = self.missed_votes(now).filter(|vote| vote.slot + RECENT_TURNS >= now);
-        let missed: u128 = recent.map(|vote| self.stakes[&vote.voter] as u128).sum();
-        missed * 3 > self.total_stake()
+        let recent: Vec<&PublicKey> = recent.map(|vote| &vote.voter).collect();
+        let missed: u128 = recent.iter().map(|voter| self.stakes[*voter] as u128).sum();
+        missed * 3 > self.total_stake() || recent.contains(&&self.keypair.pubkey())
     }
 
     /// If something is missing, say what is here. That is where the last answer ended, and
@@ -893,6 +954,14 @@ impl Machine {
             SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, root, roots);
         let vote = vote.ok()?;
         if !self.others_agree(&tower) {
+            return None;
+        }
+        let promises = Promises {
+            tower: tower.clone(),
+            last_vote: Some(vote.clone()),
+            ..self.promised()
+        };
+        if !self.promise(&promises) {
             return None;
         }
         self.tower = tower;

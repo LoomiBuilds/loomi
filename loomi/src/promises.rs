@@ -1,0 +1,93 @@
+//! The `promises` crate writes down what a machine has promised, before anyone else hears of it.
+//!
+//! A vote promises not to vote for something else for a while, and a turn promises that there is
+//! no other one with the same number. A machine that stops halfway and starts again may have lost
+//! everything it knew, and then it could break both without meaning to. For the others that looks
+//! just like a thief, see `two_stories`. The ledger can be asked for again, but nobody else can
+//! tell a machine what it said. Solana's validators keep a file with their tower for the same
+//! reason, as far as I know.
+//!
+//! A computer can also stop halfway through writing a file. So the new version goes into a file
+//! next to the old one, and takes its name only when all of it is on the disk. After that the
+//! machine may speak. If it stops in between, it made a promise that nobody heard, and keeping
+//! that does no harm.
+//!
+//! This only helps if the file is still there and belongs to one machine. Someone who deletes it,
+//! puts back an old copy, or runs two machines with the same key can still end up as a liar.
+
+use agreement::SignedVote;
+use bincode::{deserialize, serialize};
+use hash::hash;
+use signature::PublicKey;
+use std::fs::{read, rename, File};
+use std::io::{Error, ErrorKind, Result, Write};
+use std::path::{Path, PathBuf};
+use vote_tower::Tower;
+
+/// Everything a machine has to remember to stay honest.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Promises {
+    pub owner: PublicKey,
+    /// The votes that still hold, and which ledger they are for.
+    pub tower: Tower,
+    /// The newest vote, as it was sent. Maybe nobody got it.
+    pub last_vote: Option<SignedVote>,
+    /// The last turn that the machine wrote. It never writes one twice.
+    pub last_written: Option<u64>,
+}
+
+/// Where the promises of one machine are.
+pub struct PromiseFile {
+    path: PathBuf,
+}
+
+impl PromiseFile {
+    pub fn new(path: &Path) -> Self {
+        PromiseFile { path: path.to_path_buf() }
+    }
+
+    /// What was promised before. None only if there is no file at all. If it is damaged, someone
+    /// has to look at it, because a machine that goes on as if it was new could break its word.
+    pub fn read(&self) -> Result<Option<Promises>> {
+        let bytes = match read(&self.path) {
+            Err(ref err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+            result => result?,
+        };
+        let damaged = || Error::new(ErrorKind::InvalidData, "the file with promises is damaged");
+        let (seal, promises): ([u8; 32], Vec<u8>) = deserialize(&bytes).map_err(|_| damaged())?;
+        if hash(&promises)[..] != seal {
+            return Err(damaged());
+        }
+        deserialize(&promises).map(Some).map_err(|_| damaged())
+    }
+
+    /// Write them down. When this returns, they are on the disk.
+    pub fn write(&self, promises: &Promises) -> Result<()> {
+        let promises = serialize(promises).unwrap();
+        // A `Hash` would come with a length in front that nobody looks at. Here every byte counts.
+        let mut seal = [0; 32];
+        seal.copy_from_slice(&hash(&promises));
+        let bytes = serialize(&(seal, promises)).unwrap();
+
+        let mut name = self.path.clone().into_os_string();
+        name.push(".new");
+        let mut file = File::create(&name)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        rename(&name, &self.path)?;
+        self.sync_folder()
+    }
+
+    /// The new name is written in the folder, and that has to be on the disk too.
+    #[cfg(unix)]
+    fn sync_folder(&self) -> Result<()> {
+        let folder = self.path.parent().filter(|folder| !folder.as_os_str().is_empty());
+        File::open(folder.unwrap_or_else(|| Path::new(".")))?.sync_all()
+    }
+
+    // Other systems have other rules for this, and I haven't looked into them.
+    #[cfg(not(unix))]
+    fn sync_folder(&self) -> Result<()> {
+        Ok(())
+    }
+}
