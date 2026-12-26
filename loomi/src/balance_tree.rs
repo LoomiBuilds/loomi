@@ -12,6 +12,7 @@
 
 use bincode::serialize;
 use hash::{hash, Hash};
+use program::Value;
 use receipt::{climb, top, Step};
 use signature::PublicKey;
 use std::collections::HashMap;
