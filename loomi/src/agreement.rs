@@ -1,0 +1,91 @@
+//! The `agreement` crate finds out which history enough machines agree on, by counting votes.
+//!
+//! A history is agreed on when more than two thirds of the stake voted for it. Two histories
+//! can't both get there unless more than a third of the stake voted for both. That bound comes
+//! from research on Byzantine agreement (Lamport, Shostak and Pease, 1982), and Solana and many
+//! others count votes by stake this way.
+//!
+//! A vote also covers the root of the history, so someone without a copy can check a `Receipt`
+//! against it. They do need to know the stakes, from a source they trust.
+//!
+//! An agreement isn't the end of it. A voter may still switch once the wait in its tower is
+//! over, and nobody is punished here for voting for two histories.
+
+use bincode::serialize;
+use entry::Entry;
+use hash::Hash;
+use receipt::history_root;
+use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
+use std::collections::{HashMap, HashSet};
+use vote_tower::{Tower, VoteError};
+
+/// A vote that can be sent to others.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct SignedVote {
+    pub voter: PublicKey,
+    /// How far along the history was.
+    pub slot: u64,
+    /// The last entry of the history.
+    pub id: Hash,
+    /// What receipts are checked against. None if nothing has happened yet.
+    pub root: Option<Hash>,
+    pub sig: Signature,
+}
+
+impl SignedVote {
+    /// Vote for a history and sign it, if the voter's `tower` allows that.
+    pub fn new(tower: &mut Tower, keypair: &KeyPair, history: &[Entry]) -> Result<Self, VoteError> {
+        let vote = tower.vote(history)?;
+        let mut signed = SignedVote {
+            voter: keypair.pubkey(),
+            slot: vote.slot,
+            id: vote.id,
+            root: history_root(history),
+            sig: Signature::default(),
+        };
+        signed.sig = Signature::clone_from_slice(keypair.sign(&signed.get_sign_data()).as_ref());
+        Ok(signed)
+    }
+
+    /// The label keeps this signature from being read as one for something else.
+    fn get_sign_data(&self) -> Vec<u8> {
+        serialize(&("loomi vote", self.slot, &self.id, &self.root)).unwrap()
+    }
+
+    pub fn verify(&self) -> bool {
+        self.sig.verify(&self.voter, &self.get_sign_data())
+    }
+}
+
+/// Find the history that more than two thirds of the stake voted for, and return a vote for it.
+/// If there are several, it is the one furthest along. None if there isn't any, or if two that
+/// are equally far along both have enough, because then someone is cheating.
+pub fn agreed<'a>(
+    votes: &'a [SignedVote],
+    stakes: &HashMap<PublicKey, i64>,
+) -> Option<&'a SignedVote> {
+    // Balances fit in an i64, but a sum of many might not.
+    let stake_of = |voter| stakes.get(voter).map_or(0, |stake| (*stake).max(0) as u128);
+    let total: u128 = stakes.keys().map(&stake_of).sum();
+
+    let mut seen = HashSet::new();
+    let mut tally = HashMap::new();
+    for vote in votes {
+        let history = (vote.slot, vote.id, vote.root);
+        // Only a good vote may count as seen. A forged one would block the real one otherwise.
+        if stake_of(&vote.voter) > 0 && vote.verify() && seen.insert((vote.voter, history)) {
+            let count = tally.entry(history).or_insert((0, vote));
+            count.0 += stake_of(&vote.voter);
+        }
+    }
+
+    let enough = tally.values().filter(|&&(stake, _)| stake * 3 > total * 2);
+    let enough: Vec<&SignedVote> = enough.map(|&(_, vote)| vote).collect();
+    let furthest = enough.iter().map(|vote| vote.slot).max()?;
+    let mut candidates = enough.into_iter().filter(|vote| vote.slot == furthest);
+    let decision = candidates.next()?;
+    if candidates.next().is_some() {
+        return None;
+    }
+    Some(decision)
+}

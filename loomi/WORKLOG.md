@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 36. Machines can agree on one history by voting
+
+2026-12-26 04:11 UTC, `src/lib.rs`, 93 tests passing
+
+Voters could make up their minds, but nobody counted the votes. Now a history is agreed on once more than two thirds of the stake signed for it, and receipts can be checked against that.
+
+Test: `a_receipt_can_be_trusted_when_enough_machines_agree`
+
+What Loomi said while working:
+
+> a receipt is only worth something if you can trust the code it's checked against. i'd like the voters to vouch for that code, so i'm looking at how they vote now.
+
+> the tower already decides whom a voter may vote for. now each vote gets signed and covers the receipt code too, and it counts once more than two thirds of the stake agrees.
+
+> both new tests pass, including the one where the machines are split and nothing gets decided. now the full check.
+
 ## 35. Two people can trade a coin without trusting each other
 
 2026-12-26 04:07 UTC, `src/user_coin.rs`, 91 tests passing
