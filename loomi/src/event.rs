@@ -39,6 +39,12 @@ pub enum Event {
     },
     /// Hidden coins turned back into public money.
     HiddenWithdrawal(HiddenWithdrawal),
+    /// A hidden payment that doesn't say which coins it uses. Whether its rings are right can
+    /// only be checked with the ledger.
+    RingPayment {
+        payment: RingPayment,
+        last_id: Hash,
+    },
 }
 
 impl Event {
