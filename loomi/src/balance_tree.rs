@@ -89,7 +89,13 @@ impl BalanceTree {
         let accounts: Vec<Account> = owners
             .iter()
             .zip(nexts)
-            .map(|(&(owner, tokens), next)| Account { owner, tokens, next })
+            .map(|(&(owner, value), next)| {
+                let (tokens, person) = match value {
+                    Value::Number(tokens) => (tokens, None),
+                    Value::Person(person) => (0, Some(person)),
+                };
+                Account { owner, tokens, person, next }
+            })
             .collect();
         let leaves = accounts.iter().map(Account::leaf).collect();
         let (root, _) = climb(leaves, 0).expect("there is always one account");
