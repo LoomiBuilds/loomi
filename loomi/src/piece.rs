@@ -93,20 +93,28 @@ pub fn split(entries: &[Entry], needed: u8, extra: u8, leader: &KeyPair) -> Opti
     data.resize(size * needed as usize, 0);
 
     let real: Vec<(u8, &[u8])> = (0..needed).zip(data.chunks(size)).collect();
-    let pieces = (0..total).map(|index| {
-        let index = index as u8;
-        let mut piece = Piece {
+    let mut pieces: Vec<Piece> = (0..total)
+        .map(|index| Piece {
             batch,
             len,
             needed,
-            index,
-            bytes: point_on_curve(&real, index),
+            index: index as u8,
+            bytes: match real.get(index as usize) {
+                Some(piece) => piece.1.to_vec(),
+                None => point_on_curve(&real, index as u8),
+            },
+            path: vec![],
             sig: Signature::default(),
-        };
-        piece.sign(leader);
-        piece
-    });
-    Some(pieces.collect())
+        })
+        .collect();
+
+    let (root, paths) = climb_all(pieces.iter().map(Piece::leaf).collect())?;
+    let sig = sign_root(&root, leader);
+    for (piece, path) in pieces.iter_mut().zip(paths) {
+        piece.path = path;
+        piece.sig = sig;
+    }
+    Some(pieces)
 }
 
 /// Rebuild the history from any `needed` different pieces that `leader` signed. The first good
