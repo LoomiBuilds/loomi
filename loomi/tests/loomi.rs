@@ -4449,6 +4449,7 @@ fn a_stranger_and_an_owner_read_the_same_ledger() {
     assert_eq!(seen, whole);
 
     // Everybody in it can read their own part of the same line, and nobody else can.
+    let no_keys = ReceiverKeys::new();
     let read = |person, keys| explain_to_owner(&ledger, &seed, person, keys);
     let hers = read(&nobody, alice);
     assert_eq!(hers.len(), 4, "{:?}", hers);
