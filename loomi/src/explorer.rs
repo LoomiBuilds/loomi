@@ -234,6 +234,10 @@ fn explain_program(
             if let Some(line) = missing {
                 return (vec![line.to_string()], vec![]);
             }
+            // Afterwards an order may be closed, so work out what this means before.
+            let meaning = programs.get(program).and_then(|program| {
+                retell(program, &Told { caller: &tr.from, tokens: tr.tokens, brought, input })
+            });
             let time = clock.time;
             let result = programs.call_with(program, tr.from, tr.tokens, brought, time, input);
             let done = match result {
