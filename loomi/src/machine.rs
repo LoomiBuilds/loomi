@@ -276,6 +276,8 @@ pub struct Machine {
     promises: Option<PromiseFile>,
     /// Where it writes down the turns that it has checked, if anywhere.
     ledger: Option<LedgerFile>,
+    /// Where it keeps the votes that settled its history. It goes with the ledger.
+    settled: Option<SettledFile>,
     /// The newest vote of each voter.
     newest_votes: HashMap<PublicKey, SignedVote>,
     /// Votes for something later than what was decided.
