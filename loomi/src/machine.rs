@@ -292,9 +292,7 @@ impl Machine {
         self.check_rings(&events.iter().collect::<Vec<_>>());
         let mut messages = vec![];
         for event in events {
-            if !self.waiting.contains(&event) {
-                self.waiting.push(event.clone());
-            }
+            self.waiting.push(event.clone());
             messages.push(Message::Event(event));
         }
         messages
