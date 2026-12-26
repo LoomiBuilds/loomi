@@ -372,8 +372,10 @@ impl Machine {
 
     /// Call this once in every turn. If it is this machine's own, it writes it.
     pub fn take_turn(&mut self, now: u64) -> Vec<Message> {
+        self.now = now;
         // Something may have come in before its time, by this machine's clock.
         let mut messages = self.add_turns(now);
+        messages.extend(self.say_again(now));
         let me = self.keypair.pubkey();
         // If it had nothing new to vote for, its last vote may be one that got lost.
         if let Some(vote) = self.newest_votes.get(&me).filter(|vote| vote.slot < now) {
