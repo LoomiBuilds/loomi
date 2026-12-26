@@ -140,7 +140,7 @@ pub struct SignedTurn {
 
 impl SignedTurn {
     pub fn verify_with(&self, leader: &PublicKey, signatures: &mut Signatures) -> bool {
-        let signed = sign_data(self.number, &self.after, &self.batch);
+        let signed = sign_data(self.number, &self.after, &self.id, &self.batch);
         signatures.verify(leader, &signed, &self.sig)
     }
 }
