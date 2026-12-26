@@ -168,8 +168,16 @@ impl Message {
 }
 
 /// Pieces that share all of these belong to the same turn: its number, the entry it comes
-/// after, and the hash of what is in it.
-type TurnKey = (u64, Hash, Hash);
+/// after, the id it ends with, and the root of everything that was cut together. A thief can
+/// sign broken pieces of a good turn, but not under the same root, so they don't get mixed up.
+type TurnKey = (u64, Hash, Hash, Hash);
+
+/// The pieces of one turn that came in so far.
+struct Heap {
+    pieces: Vec<TurnPiece>,
+    /// When the last one came in, counted in pieces.
+    touched: u64,
+}
 
 /// An event that somebody handed to this machine, so it has to make sure that others get it.
 struct Handed {
