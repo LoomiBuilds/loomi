@@ -49,7 +49,7 @@ impl SignedVote {
             let holdings = holding::tree(&acc.coins, &acc.programs);
             (BalanceTree::new(&acc.balances).root(), holdings.root())
         });
-        Ok(Self::sign(vote, keypair, history, roots))
+        Ok(Self::sign(vote, keypair, history_root(history), roots))
     }
 
     /// The same for a history whose `verify_slice` already returned true, and that leads to
