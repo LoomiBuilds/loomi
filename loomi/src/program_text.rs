@@ -183,6 +183,9 @@ fn write_op(op: &Op) -> String {
         Op::Pay => "pay",
         Op::Recall => "recall",
         Op::Remember => "remember",
+        Op::Coin => "coin",
+        Op::CoinsPaid => "coins-paid",
+        Op::PayCoins => "pay-coins",
     };
     word.to_string()
 }
