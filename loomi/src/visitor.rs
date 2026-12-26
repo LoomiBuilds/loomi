@@ -4,7 +4,7 @@
 //! It has to be told the machines and their stakes by somebody it trusts. Anyone who wants to
 //! know something can use this, so a `Wallet` does too, and so can an explorer.
 
-use agreement::agreed;
+use agreement::certain;
 use bincode::{deserialize, serialize};
 use checked::Checked;
 use entry::Entry;
