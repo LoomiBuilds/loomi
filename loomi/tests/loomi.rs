@@ -7682,9 +7682,26 @@ fn garbage_with_a_good_signature_changes_nothing() {
         piece.piece.bytes.iter_mut().for_each(|byte| *byte ^= 1);
         piece.piece.sign(&liar);
         piece
-    });
-    let machine = after(garbage.chain(pieces.clone()).collect());
+    }).collect();
+    let machine = after(garbage[..1].iter().chain(&pieces).cloned().collect());
     assert_eq!(machine.balance(&bob), 5);
+
+    // Each of these is another version of the turn. After four of them a machine doesn't look at
+    // more, until somebody else votes for something that it doesn't have.
+    assert_eq!(garbage.len(), 4);
+    let mut machine = after(garbage.iter().chain(&pieces).cloned().collect());
+    assert_eq!(machine.balance(&bob), 0);
+    let history: Vec<Entry> = opening.iter().chain(&real.entries).cloned().collect();
+    let vote = |key: &Mint| {
+        SignedVote::new(&mut Tower::new(seed, 50), &key.keypair(), &history).unwrap()
+    };
+    for (key, balance) in vec![(&keys[3], 0), (&keys[1], 5)] {
+        machine.receive(Message::Vote(vote(key)), 1);
+        for piece in &pieces {
+            machine.receive(Message::Piece(piece.clone()), 1);
+        }
+        assert_eq!(machine.balance(&bob), balance);
+    }
 
     // If not all pieces were cut like they should be, nobody takes the turn, whichever they got.
     let first = &pieces[0];
