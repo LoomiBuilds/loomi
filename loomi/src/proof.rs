@@ -15,6 +15,7 @@ use agreement::{agreed, SignedVote};
 use balance_tree::Account;
 use hash::Hash;
 use holding::Holding;
+use program::Value;
 use receipt::{Receipt, Step};
 use signature::PublicKey;
 use std::collections::HashMap;
