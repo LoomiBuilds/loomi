@@ -80,7 +80,8 @@ const MAX_REPEATS: usize = 5;
 /// How many votes to remember from one voter while nothing is decided.
 const MAX_VOTES_EACH: usize = 32;
 
-/// How many versions of the same turn to look at. An honest leader only writes one.
+/// How many versions of the same turn to look at. An honest leader only writes one. See
+/// `has_room_for` for what happens when there are more.
 const MAX_VERSIONS: usize = 4;
 
 /// Someone who hears nobody else shouldn't stack up votes, since the wait doubles each time.
@@ -167,8 +168,16 @@ impl Message {
 }
 
 /// Pieces that share all of these belong to the same turn: its number, the entry it comes
-/// after, and the hash of what is in it.
-type TurnKey = (u64, Hash, Hash);
+/// after, the id it ends with, and the root of everything that was cut together. A thief can
+/// sign broken pieces of a good turn, but not under the same root, so they don't get mixed up.
+type TurnKey = (u64, Hash, Hash, Hash);
+
+/// The pieces of one turn that came in so far.
+struct Heap {
+    pieces: Vec<TurnPiece>,
+    /// When the last one came in, counted in pieces.
+    touched: u64,
+}
 
 /// An event that somebody handed to this machine, so it has to make sure that others get it.
 struct Handed {
@@ -209,7 +218,9 @@ pub struct Machine {
     checked: Checked,
     /// The signatures on pieces that it has checked. All pieces of a turn have the same two.
     signatures: Signatures,
-    pieces: HashMap<TurnKey, Vec<TurnPiece>>,
+    pieces: HashMap<TurnKey, Heap>,
+    /// How many pieces it kept so far.
+    kept_pieces: u64,
     /// The turns that were put together and checked, good or bad.
     finished: HashSet<TurnKey>,
     /// The pieces of every turn in `branches`, by the id of its last entry. Only its leader
@@ -272,6 +283,7 @@ impl Machine {
             checked: Checked::default(),
             signatures: Signatures::default(),
             pieces: HashMap::new(),
+            kept_pieces: 0,
             finished: HashSet::new(),
             kept: HashMap::new(),
             asks: 0,
@@ -760,7 +772,7 @@ impl Machine {
 
     /// Keep a piece if it is of use. Clocks differ a little, so it may be one turn early.
     fn keep_piece(&mut self, piece: TurnPiece, now: u64) -> bool {
-        let key = (piece.number, piece.after, piece.piece.batch);
+        let key = (piece.number, piece.after, piece.id, piece.piece.root());
         if piece.number > now.saturating_add(1) || self.finished.contains(&key) {
             return false;
         }
@@ -778,17 +790,44 @@ impl Machine {
                 self.catch(stories);
             }
         }
-        if !self.pieces.contains_key(&key) {
-            let others = self.pieces.keys().chain(&self.finished);
-            if others.filter(|other| other.0 == key.0).count() >= MAX_VERSIONS {
-                return false;
-            }
-        }
-        let pieces = self.pieces.entry(key).or_insert_with(Vec::new);
-        if pieces.iter().any(|other| other.piece.index == piece.piece.index) {
+        if !self.pieces.contains_key(&key) && !self.has_room_for(&key, &leader) {
             return false;
         }
-        pieces.push(piece);
+        self.kept_pieces += 1;
+        let heap = self.pieces.entry(key).or_insert_with(|| Heap { pieces: vec![], touched: 0 });
+        if heap.pieces.iter().any(|other| other.piece.index == piece.piece.index) {
+            return false;
+        }
+        heap.pieces.push(piece);
+        heap.touched = self.kept_pieces;
+        true
+    }
+
+    /// May pieces of one more version of this turn come in? The first few always may. A thief can
+    /// use those up, so there is also room for one that somebody else voted for, or that a later
+    /// turn follows. Otherwise a machine that heard the wrong versions first could never go on
+    /// with the others.
+    ///
+    /// The thief can sign broken pieces for that one too. Nobody can see which are broken before
+    /// there are enough of them, so when it gets too many, the heap where nothing was added for
+    /// the longest time goes. Good pieces come in one after the other, so theirs isn't that one.
+    fn has_room_for(&mut self, key: &TurnKey, leader: &PublicKey) -> bool {
+        let others = self.pieces.keys().chain(&self.finished);
+        if others.filter(|other| other.0 == key.0).count() < MAX_VERSIONS {
+            return true;
+        }
+        let mut votes = self.newest_votes.values();
+        let is_wanted = votes.any(|vote| vote.id == key.2 && vote.voter != *leader)
+            || self.pieces.keys().any(|other| other.1 == key.2 && other.0 > key.0);
+        if !is_wanted {
+            return false;
+        }
+        let same = self.pieces.iter().filter(|(other, _)| (other.0, other.2) == (key.0, key.2));
+        let mut same: Vec<(u64, TurnKey)> = same.map(|(key, heap)| (heap.touched, *key)).collect();
+        if same.len() >= MAX_VERSIONS {
+            same.sort_by_key(|(touched, _)| *touched);
+            self.pieces.remove(&same[0].1);
+        }
         true
     }
 
@@ -804,10 +843,10 @@ impl Machine {
                 Some(complete) => complete,
                 None => return messages,
             };
-            let pieces = self.pieces.remove(&key).expect("it was made from these");
+            let heap = self.pieces.remove(&key).expect("it was made from these");
             self.finished.insert(key);
-            if self.check_turn(next, &turn, now) {
-                self.keep_turn(turn, pieces);
+            if let Some(turn) = turn.filter(|turn| self.check_turn(next, turn, now)) {
+                self.keep_turn(turn, heap.pieces);
                 messages.extend(self.follow());
             }
         }
@@ -829,17 +868,16 @@ impl Machine {
         result.is_ok()
     }
 
-    /// A turn that can be put together, and the first one that the history it follows doesn't have.
-    fn complete_turn(&self, now: u64) -> Option<(TurnKey, u64, Turn)> {
-        let known = self.pieces.iter().filter(|&(key, pieces)| {
+    /// A turn that has enough pieces, and the first one that the history it follows doesn't have.
+    /// None in place of the turn if the pieces are broken.
+    fn complete_turn(&self, now: u64) -> Option<(TurnKey, u64, Option<Turn>)> {
+        let mut enough = self.pieces.iter().filter(|(key, heap)| {
             key.0 <= now && self.branches.contains(&key.1)
-                && pieces.len() >= pieces[0].piece.needed as usize
+                && heap.pieces.len() >= heap.pieces[0].piece.needed as usize
         });
-        let mut turns = known.filter_map(|(key, pieces)| {
-            let turn = Turn::rebuild(pieces, &self.leader(key.0))?;
-            Some((*key, self.branches.next_turn(&key.1)?, turn))
-        });
-        turns.next()
+        let (key, heap) = enough.next()?;
+        let turn = Turn::rebuild(&heap.pieces, &self.leader(key.0));
+        Some((*key, self.branches.next_turn(&key.1)?, turn))
     }
 
     fn last_id(&self) -> Hash {

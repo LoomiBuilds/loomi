@@ -57,7 +57,7 @@ use solana::program_text;
 use solana::promises::PromiseFile;
 use solana::proof::{Proof, Statement};
 use solana::range_proof::RangeProof;
-use solana::receipt::{history_root, Receipt};
+use solana::receipt::{history_root, Receipt, Step};
 use solana::recorder::Signal;
 use solana::ring_payment::{Payout, RingPayment, RING_SIZE};
 use solana::ring_signature::RingSignature;
@@ -7239,6 +7239,117 @@ fn a_machine_that_tells_two_stories_is_caught() {
         told += said.iter().filter(|message| matches!(message, Message::Caught(_))).count();
     }
     assert!(told > 0 && told < 10, "it was told {} times", told);
+}
+
+/// Put pieces that don't belong together under one signature, as only the leader could.
+fn sign_together(pieces: &mut [TurnPiece; 3], leader: &KeyPair) {
+    let leaves: Vec<Hash> = pieces.iter().map(|piece| {
+        let piece = &piece.piece;
+        let parts = (piece.batch, piece.len, piece.needed, piece.index, &piece.bytes);
+        hash(&[vec![3], serialize(&parts).unwrap()].concat())
+    }).collect();
+    let pair = |left: &Hash, right: &Hash| hash(&[&[1], &left[..], &right[..]].concat());
+    let first = pair(&leaves[0], &leaves[1]);
+    let root = pair(&first, &leaves[2]);
+    let sig = leader.sign(&serialize(&("loomi pieces", root)).unwrap());
+    let paths = vec![
+        vec![Step::Right(leaves[1]), Step::Right(leaves[2])],
+        vec![Step::Left(leaves[0]), Step::Right(leaves[2])],
+        vec![Step::Left(first)],
+    ];
+    for (piece, path) in pieces.iter_mut().zip(paths) {
+        piece.piece.path = path;
+        piece.piece.sig = Signature::clone_from_slice(sig.as_ref());
+        assert!(piece.verify(&leader.pubkey()));
+    }
+}
+
+#[test]
+fn a_thief_cannot_cut_one_machine_off() {
+    let bob = KeyPair::new().pubkey();
+    let mint = Mint::new(1_000_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let thief = keys[4].keypair();
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let theft = (0..).find(|turn| rules.schedule.leader(*turn) == thief.pubkey()).unwrap();
+    let write = |amounts: std::ops::Range<i64>| {
+        let pay = |tokens| Transaction::new(&mint.keypair(), bob, tokens, seed);
+        let events = amounts.map(|tokens| Event::Transaction(pay(tokens))).collect();
+        rules.write(&opening, &thief, theft, events).unwrap().cut(&thief).unwrap()
+    };
+    // Broken on purpose, but signed by the one whose turn it is.
+    let spoil = |piece: &TurnPiece, with: u8| {
+        let mut spoiled = piece.clone();
+        spoiled.piece.bytes.iter_mut().for_each(|byte| *byte ^= with);
+        spoiled.piece.sign(&thief);
+        spoiled
+    };
+    let start = |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 50).unwrap();
+
+    // The first machine gets something else than the three others, and then it hears nothing for
+    // a while. After that it has to find its way back to them.
+    let play_day = |name: &str, first: Vec<TurnPiece>, rest: &[TurnPiece]| {
+        let mut machines: Vec<Machine> = (0..4).map(&start).collect();
+        for piece in first {
+            machines[0].receive(Message::Piece(piece), theft);
+        }
+        let rest = rest.iter().cloned().map(Message::Piece).collect();
+        deliver(&mut machines[1..], rest, theft);
+        for now in theft + 1..theft + 12 {
+            play(&mut machines[1..], now);
+        }
+        for now in theft + 12..theft + 24 {
+            play(&mut machines, now);
+        }
+        for machine in &machines {
+            assert!(machine.history() == machines[1].history(), "{}: one is cut off", name);
+            assert_eq!(machine.decided().unwrap().id, machine.history().last().unwrap().id);
+        }
+        machines[0].balance(&bob)
+    };
+
+    // Broken pieces of a turn that the others got whole. Then four other versions of it.
+    let real = write(900..901);
+    let broken = (1..5).map(|n| spoil(&real[1], n)).collect();
+    assert_eq!(play_day("broken pieces", broken, &real), 900);
+    // In the first of those, the payment is a real one too. So the machine that saw it passes it
+    // on, and it can still go through later.
+    let versions = (1..5).flat_map(|n| write(n..n + 1)).collect();
+    let paid = play_day("many versions", versions, &real);
+    assert!(paid >= 900 && paid <= 900 + 1 + 2 + 3 + 4, "{}", paid);
+
+    // Now some pieces of one and the same cut are good, and others aren't. Who gets which would
+    // decide who believes the turn. So nobody may, whatever they got.
+    let mut mixed = [spoil(&real[0], 1), real[1].clone(), spoil(&real[2], 1)];
+    sign_together(&mut mixed, &thief);
+    assert_eq!(play_day("a mixed cut", vec![mixed[0].clone()], &mixed), 0);
+
+    // The thief can also go on forever, with one broken piece for each good one. When the others
+    // voted for a turn, its pieces still get through.
+    let real = write(1..60);
+    let needed = real[0].piece.needed as usize;
+    assert!(needed > 4);
+    let (mut machine, mut voter) = (start(0), start(1));
+    let votes: Vec<Message> = real.iter()
+        .flat_map(|piece| voter.receive(Message::Piece(piece.clone()), theft))
+        .collect();
+    assert_eq!(votes.len(), 1);
+    let mut junk = 0;
+    let mut annoy = |machine: &mut Machine, piece| {
+        junk += 1;
+        machine.receive(Message::Piece(spoil(piece, junk)), theft);
+    };
+    (0..20).for_each(|_| annoy(&mut machine, &real[0]));
+    machine.receive(votes[0].clone(), theft);
+    for piece in &real[..needed] {
+        assert_eq!(machine.history(), &opening[..]);
+        annoy(&mut machine, piece);
+        machine.receive(Message::Piece(piece.clone()), theft);
+        annoy(&mut machine, piece);
+    }
+    assert!(machine.history() == voter.history());
 }
 
 #[test]
