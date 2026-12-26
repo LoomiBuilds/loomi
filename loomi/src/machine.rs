@@ -260,7 +260,17 @@ pub struct Machine {
     decided: Option<SignedVote>,
     /// The votes that `decided` comes from, to show to someone who has no copy of the ledger.
     deciding_votes: Vec<SignedVote>,
-    /// One for each history it had. The oldest is the one that was decided, if this machine had
+    /// This machine's newest pledge.
+    pledge: Option<SignedVote>,
+    /// The slot of its last vote on a history that it went away from. It can't pledge anything
+    /// from before that, because it voted for something else since.
+    left: u64,
+    /// Pledges for something later than what is certain.
+    pledges: Vec<SignedVote>,
+    certain: Option<SignedVote>,
+    /// The pledges that `certain` comes from, to show to someone who has no copy of the ledger.
+    proving: Vec<SignedVote>,
+    /// One for each history it had. The oldest is the one that is certain, if this machine had
     /// exactly that.
     trees: Vec<Trees>,
     /// The first version of each turn that it saw.
