@@ -4492,9 +4492,15 @@ fn a_wallet_can_take_money_out_of_hiding() {
     let clock = Clock::new(SystemTime::now(), Duration::from_secs(1));
     let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
     let node = Node::start(machine, socket, &addrs, clock).unwrap();
-    let bank = Wallet::new(mint.keypair(), seed, stakes, &addrs).unwrap();
+    let bank = Wallet::new(mint.keypair(), seed, stakes.clone(), &addrs).unwrap();
     let patience = Duration::from_secs(60);
     let purse = || bank.purse(&opening, 50, patience).expect("no history came");
+
+    // A friend hides some coins too, so that there is a crowd.
+    let friend = Wallet::new(KeyPair::new(), seed, stakes, &addrs).unwrap();
+    assert!(bank.prove(&bank.pay(friend.pubkey(), 10), patience).is_some());
+    let crowd: Vec<Event> = (1..RING_SIZE).map(|_| friend.hide(1)).collect();
+    assert!(crowd.iter().all(|event| friend.prove(event, patience).is_some()));
 
     assert!(bank.prove(&bank.hide(100), patience).is_some());
     let full = purse();
