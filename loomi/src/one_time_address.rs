@@ -71,6 +71,31 @@ impl ReceiverKeys {
         }
     }
 
+    /// The keys that belong to an ordinary key, so that one key file is enough for both.
+    ///
+    /// They come from a signature that nobody else can make, and that is always the same. Some
+    /// wallets for other chains get extra keys in this way too. It means that this message must
+    /// never be signed for anyone: whoever has the signature has the keys.
+    pub fn from_keypair(keypair: &KeyPair) -> Self {
+        let secret = keypair.sign(b"loomi hidden keys, never sign this for anyone");
+        ReceiverKeys {
+            view: number(b"loomi view key", &[secret.as_ref()]),
+            spend: number(b"loomi spend key", &[secret.as_ref()]),
+        }
+    }
+
+    /// The coin for a deposit of your own. Its secret comes from the keys and from things that
+    /// are in the ledger, so it can always be worked out again. Use each `last_id` only once.
+    pub fn deposit_coin(&self, tokens: u64, last_id: &Hash) -> Coin {
+        let view = self.view.to_bytes();
+        let secret = number(b"loomi deposit", &[&view, &tokens.to_le_bytes(), last_id]);
+        Coin {
+            tokens,
+            blinding: Blinding(secret),
+            key: None,
+        }
+    }
+
     pub fn address(&self) -> Address {
         Address {
             view: public(&self.view),
