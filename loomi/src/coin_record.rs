@@ -116,12 +116,12 @@ impl CoinRecord {
     {
         for (i, input) in payment.inputs.iter().enumerate() {
             match self.coins.get(&input.0) {
-                Some(&State::Unspent(ref owner)) => {
-                    if !may_spend(i, owner) {
+                Some(state) if state.is_spent => return Err(CoinError::AlreadySpent),
+                Some(state) => {
+                    if !may_spend(i, &state.owner) {
                         return Err(CoinError::NotSignedByOwner);
                     }
                 }
-                Some(&State::Spent) => return Err(CoinError::AlreadySpent),
                 None => return Err(CoinError::UnknownCoin),
             }
         }
