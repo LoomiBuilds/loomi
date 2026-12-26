@@ -210,12 +210,11 @@ fn explain_program(
     clock: &Clock,
 ) -> (Vec<String>, Vec<PublicKey>) {
     match tr.plan {
-        Plan::Program(ProgramAction::Publish { ref code }) => {
-            programs.publish(tr.sig, code.clone());
-            (program_text::write(code).lines().map(String::from).collect(), vec![])
-        }
         Plan::Program(ref action) => {
-            let (program, brought, input) = action.as_call().expect("the rest are calls");
+            let (program, brought, input) = match action.as_call() {
+                Some(call) => call,
+                None => return (explain_steps(&tr.sig, action, programs), vec![]),
+            };
             let has_clock = |program: &Program| program.code.contains(&Op::Now);
             // It may call another one that needs the clock. Which one can depend on the call.
             let needs_clock = programs.get(program).map(|program| {
