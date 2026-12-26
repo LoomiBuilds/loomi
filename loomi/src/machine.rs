@@ -824,6 +824,7 @@ impl Machine {
     /// room in the turn, or a crowd without money could make it come out empty.
     fn choose_events(&mut self) -> Vec<Event> {
         let (mut chosen, mut packed, mut bytes) = (vec![], Packed::default(), 0);
+        let mut refused = HashSet::new();
         while let Some(event) = self.waiting.first() {
             let size = if self.old_way {
                 serialized_size(event).unwrap() as usize
