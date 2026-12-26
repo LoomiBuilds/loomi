@@ -73,6 +73,34 @@ impl Transaction {
         tr
     }
 
+    /// Make a coin of your own. The signature of this transaction becomes its name.
+    pub fn new_coin(from_keypair: &KeyPair, supply: u64, last_id: Hash) -> Self {
+        Self::new_coin_action(from_keypair, CoinAction::Create { supply }, last_id)
+    }
+
+    /// Send some of a coin that somebody made.
+    pub fn new_coin_payment(
+        from_keypair: &KeyPair,
+        coin: CoinId,
+        to: PublicKey,
+        amount: u64,
+        last_id: Hash,
+    ) -> Self {
+        Self::new_coin_action(from_keypair, CoinAction::Send { coin, amount, to }, last_id)
+    }
+
+    fn new_coin_action(from_keypair: &KeyPair, action: CoinAction, last_id: Hash) -> Self {
+        let mut tr = Transaction {
+            from: from_keypair.pubkey(),
+            plan: Plan::Coin(action),
+            tokens: 0,
+            last_id,
+            sig: Signature::default(),
+        };
+        tr.sign(from_keypair);
+        tr
+    }
+
     fn get_sign_data(&self) -> Vec<u8> {
         serialize(&(&self.from, &self.plan, &self.tokens, &self.last_id)).unwrap()
     }
