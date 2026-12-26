@@ -311,10 +311,11 @@ impl Machine {
         for &(id, ref turn) in ahead {
             if !self.carry_out(turn) {
                 self.branches.remove(&id);
-                return;
+                break;
             }
             self.append(turn.clone());
         }
+        left
     }
 
     /// Do what is in someone else's turn. If any of it isn't allowed, none of it happened.
