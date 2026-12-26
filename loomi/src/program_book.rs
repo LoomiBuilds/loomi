@@ -1,0 +1,49 @@
+//! The `program_book` module keeps the programs that people published to the ledger.
+//!
+//! On Solana a program lives in an account, and its memory lives in other accounts. On Ethereum
+//! a contract has its code and its memory together at one address, and that is closer to this.
+//! The address here is the signature of the transaction that published it, as with a `CoinId`.
+
+use program::{check, Op, Value, MEMORY_SLOTS};
+use signature::Signature;
+use std::collections::HashMap;
+
+/// The signature of the transaction that published the program.
+pub type ProgramId = Signature;
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub enum ProgramAction {
+    /// Put a program in the ledger. Nobody can change its steps after that, not even its author.
+    Publish { code: Vec<Op> },
+}
+
+impl ProgramAction {
+    /// Check what can be checked without knowing which programs there are.
+    pub fn verify(&self) -> bool {
+        match *self {
+            ProgramAction::Publish { ref code } => check(code),
+        }
+    }
+}
+
+pub struct Program {
+    pub code: Vec<Op>,
+    pub memory: Vec<Value>,
+}
+
+#[derive(Default)]
+pub struct ProgramBook {
+    programs: HashMap<ProgramId, Program>,
+}
+
+impl ProgramBook {
+    pub fn get(&self, id: &ProgramId) -> Option<&Program> {
+        self.programs.get(id)
+    }
+
+    /// Add a program with an empty memory. The caller checks that `id` hasn't been used before.
+    pub fn publish(&mut self, id: ProgramId, code: Vec<Op>) {
+        let memory = vec![Value::Number(0); MEMORY_SLOTS];
+        self.programs.insert(id, Program { code, memory });
+    }
+}
