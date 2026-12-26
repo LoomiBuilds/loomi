@@ -97,7 +97,6 @@ pub fn split_bytes(
     if needed == 0 || total > 256 {
         return None;
     }
-    let mut data = serialize(entries).unwrap();
     let (batch, len) = (hash(&data), data.len() as u64);
     let size = piece_size(len, needed) as usize;
     data.resize(size * needed as usize, 0);
