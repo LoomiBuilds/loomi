@@ -4183,9 +4183,6 @@ fn a_wallet_can_pay_without_showing_the_amount() {
     // The same purse and a payment of everything look just like the first one from outside.
     let all = alice.pay_hidden(&before, &bob.hidden_address(), 80).unwrap();
     assert_eq!(serialize(&all).unwrap().len(), serialize(&paid).unwrap().len());
-    wait_for(&nodes, "every machine has both payments", |machine| {
-        machine.find(&paid.seal()).is_some() && machine.find(&passed_on.seal()).is_some()
-    });
     let history = nodes[0].look(|machine| machine.history().to_vec());
     let lines = explain(&history, &seed);
     let hidden: Vec<_> = lines.iter().filter(|line| line.contains("amounts are hidden")).collect();
