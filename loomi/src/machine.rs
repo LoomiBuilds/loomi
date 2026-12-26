@@ -61,6 +61,9 @@ pub struct Machine {
     keypair: KeyPair,
     rules: TurnRules,
     stakes: HashMap<PublicKey, i64>,
+    /// Every turn that passed the check, also the ones that aren't in `history`.
+    branches: Branches,
+    /// The branch this machine follows.
     history: Vec<Entry>,
     /// The balances at the end of `history`.
     accountant: Accountant,
