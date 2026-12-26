@@ -109,9 +109,11 @@ impl Wallet {
 
     /// Turn public money into a hidden coin of your own. Everyone sees this, and how much it is.
     pub fn hide(&self, tokens: u64) -> Event {
+        let made = CoinNote::new(&self.hidden_address(), tokens);
+        let (coin, note) = made.expect("a wallet's own address is valid");
         let id = self.new_id();
-        let coin = self.hidden_keys.deposit_coin(tokens, &id);
-        self.submit_event(Event::HiddenDeposit(HiddenDeposit::new(&self.keypair, &coin, id)))
+        let deposit = HiddenDeposit::with_note(&self.keypair, &coin, Some(note), id);
+        self.submit_event(Event::HiddenDeposit(deposit))
     }
 
     /// Where others can send hidden money. It never appears in the ledger, so it can be handed
