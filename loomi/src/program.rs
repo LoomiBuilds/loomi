@@ -109,6 +109,19 @@ fn read(values: &[Value], index: u8) -> Result<Value> {
     value.ok_or(ProgramError::NothingThere)
 }
 
+/// Look for mistakes that show without running anything: jumps to nowhere and memory that isn't
+/// there. Solana also checks a program before it can be used, and looks at far more.
+/// Passing this doesn't mean the program works. `run` still checks every step.
+pub fn check(code: &[Op]) -> bool {
+    let steps_exist = code.iter().all(|op| match *op {
+        Op::Load(slot) | Op::Store(slot) => (slot as usize) < MEMORY_SLOTS,
+        Op::Jump(step) | Op::JumpIf(step) => step as usize <= code.len(),
+        _ => true,
+    });
+    let bytes = serialize(code).unwrap().len();
+    !code.is_empty() && bytes <= MAX_CODE_BYTES && steps_exist
+}
+
 /// Run a program from its first step. The same call on the same memory always ends the same way,
 /// so everyone who replays the ledger gets the same answer.
 pub fn run(code: &[Op], call: &Call, memory: &[Value]) -> Result<Outcome> {
