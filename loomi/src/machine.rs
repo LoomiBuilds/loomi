@@ -590,6 +590,7 @@ impl Machine {
         if let Some(vote) = self.newest_votes.get(&me).filter(|vote| vote.slot < now) {
             messages.push(Message::Vote(vote.clone()));
         }
+        messages.extend(self.pledge.clone().map(Message::Pledge));
         messages.extend(self.pass_on_votes(now));
         self.asks = 0;
         messages.extend(self.ask(now));
