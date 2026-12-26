@@ -368,7 +368,7 @@ impl Machine {
     }
 
     /// The same for many at once, which is faster. Returns the ones that were valid, to send to
-    /// the others. If there isn't room for all of them, the last ones are left out.
+    /// the others. The ones that there is no room for are left out.
     pub fn submit_all(&mut self, events: Vec<Event>) -> Vec<Message> {
         let events = self.keep_good(events);
         let mut messages = vec![];
