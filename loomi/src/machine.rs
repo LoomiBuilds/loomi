@@ -490,7 +490,10 @@ impl Machine {
         }
         let votes = self.newest_votes.values();
         let votes = votes.filter(|vote| vote.voter != me && vote.slot + RECENT_TURNS >= now);
-        votes.cloned().map(Message::Vote).collect()
+        let pledges = self.proving.iter().chain(&self.pledges).filter(|pledge| !pledge.verify());
+        votes.chain(&self.deciding_votes).cloned().map(Message::Vote)
+            .chain(pledges.cloned().map(Message::Pledge))
+            .collect()
     }
 
     /// Hand in a payment or anything else to be written down. The others need it too, since
