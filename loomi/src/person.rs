@@ -11,7 +11,6 @@
 use event::Event;
 use plan::{Condition, Payment, Plan};
 use program::{Op, Value};
-use program_book::ProgramAction;
 use signature::{PublicKey, Signature};
 use std::collections::HashSet;
 use user_coin::CoinAction;
