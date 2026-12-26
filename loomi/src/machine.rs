@@ -417,7 +417,8 @@ impl Machine {
             let problem = "this machine has a ledger already";
             return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
         }
-        let (file, contents) = LedgerFile::open(path, &self.ledger_name())?;
+        let name = self.ledger_name();
+        let (file, contents) = LedgerFile::open(path, &name)?;
         let turns = contents.turns.len();
         for (place, saved) in contents.turns {
             let number = saved.turn.number;
