@@ -874,7 +874,8 @@ impl Machine {
             return messages;
         }
         self.last_written = Some(now);
-        if !self.promise(&self.promised()) {
+        let promises = self.promised();
+        if !self.promise(&promises) {
             return messages;
         }
 
