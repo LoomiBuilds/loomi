@@ -221,19 +221,27 @@ impl Machine {
     /// Hand in a payment or anything else to be written down. The others need it too, since
     /// any of them may have the next turn. None if it isn't valid or there is no room.
     pub fn submit(&mut self, event: Event) -> Option<Message> {
-        if self.waiting.len() >= MAX_WAITING {
-            return None;
-        }
+        self.submit_all(vec![event]).pop()
+    }
+
+    /// The same for many at once, which is faster. Returns the ones that were valid, to send to
+    /// the others. If there isn't room for all of them, the last ones are left out.
+    pub fn submit_all(&mut self, mut events: Vec<Event>) -> Vec<Message> {
+        events.truncate(MAX_WAITING.saturating_sub(self.waiting.len()));
         let before = self.meter.switch(Some(Work::Checking));
-        let is_good = self.checked.verify(&event);
+        let answers = self.checked.verify_all(&events.iter().collect::<Vec<_>>());
         self.meter.switch(before);
-        if !is_good {
-            return None;
+        let mut messages = vec![];
+        for (event, is_good) in events.into_iter().zip(answers) {
+            if !is_good {
+                continue;
+            }
+            if !self.waiting.contains(&event) {
+                self.waiting.push(event.clone());
+            }
+            messages.push(Message::Event(event));
         }
-        if !self.waiting.contains(&event) {
-            self.waiting.push(event.clone());
-        }
-        Some(Message::Event(event))
+        messages
     }
 
     /// Call this once in every turn. If it is this machine's own, it writes it.
@@ -508,13 +516,13 @@ impl Machine {
     fn check_turn(&mut self, history: &[Entry], turn: &Turn, now: u64) -> bool {
         let before = self.meter.switch(Some(Work::Hashing));
         let (checked, meter) = (&mut self.checked, &mut self.meter);
-        let is_good = |event: &Event| {
+        let are_good = |events: &[&Event]| {
             let before = meter.switch(Some(Work::Checking));
-            let is_good = checked.verify(event);
+            let answers = checked.verify_all(events);
             meter.switch(before);
-            is_good
+            answers.iter().all(|is_good| *is_good)
         };
-        let result = self.rules.check_with(history, turn, now, is_good);
+        let result = self.rules.check_with(history, turn, now, are_good);
         self.meter.switch(before);
         result.is_ok()
     }

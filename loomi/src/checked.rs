@@ -5,10 +5,17 @@
 //! Only good events are remembered, and only what `Event::verify` says, which is the same
 //! forever. Whether the coins are still there is up to the ledger, and is always looked up again.
 //! Bitcoin keeps such a memory of signatures. Each machine has its own and trusts no other.
+//!
+//! Whether one event is good has nothing to do with the others, so many can be checked at the
+//! same time, each processor core taking some of them. Solana does this on graphics cards. There
+//! is also a way to add many Ed25519 signatures up and check them in one sum. I don't use it,
+//! because for a few strangely made signatures it can say something else than checking each
+//! alone, and then two machines could disagree about a turn.
 
 use bincode::serialize;
 use event::Event;
 use hash::{hash, Hash};
+use rayon::prelude::*;
 use std::collections::{HashSet, VecDeque};
 
 /// How many events to remember. The oldest one makes room for a new one.
@@ -32,16 +39,46 @@ impl Checked {
             return true;
         }
         self.count += 1;
-        if !event.verify() {
-            return false;
+        let is_good = event.verify();
+        if is_good {
+            self.remember(id);
         }
+        is_good
+    }
+
+    /// The same answers as `verify` gives one by one, but on all processor cores at once. An
+    /// event that is in here twice is checked once.
+    pub fn verify_all(&mut self, events: &[&Event]) -> Vec<bool> {
+        // For a single one, handing it to another core takes longer than it saves.
+        if events.len() == 1 {
+            return vec![self.verify(events[0])];
+        }
+        let ids: Vec<Hash> =
+            events.par_iter().map(|event| hash(&serialize(event).unwrap())).collect();
+        let mut seen = HashSet::new();
+        let new: Vec<(Hash, &Event)> = ids.iter()
+            .zip(events)
+            .filter(|(id, _)| !self.known.contains(*id) && seen.insert(**id))
+            .map(|(id, event)| (*id, *event))
+            .collect();
+        self.count += new.len();
+        let good: Vec<Hash> =
+            new.par_iter().filter(|(_, event)| event.verify()).map(|(id, _)| *id).collect();
+
+        // Answer first. If there are very many, remembering the new ones pushes out others.
+        let fresh: HashSet<&Hash> = good.iter().collect();
+        let answers = ids.iter().map(|id| self.known.contains(id) || fresh.contains(id)).collect();
+        good.iter().for_each(|id| self.remember(*id));
+        answers
+    }
+
+    fn remember(&mut self, id: Hash) {
         if self.order.len() >= MAX_CHECKED {
             let oldest = self.order.pop_front().expect("it is full");
             self.known.remove(&oldest);
         }
         self.known.insert(id);
         self.order.push_back(id);
-        true
     }
 
     /// How many events had to be checked in full.

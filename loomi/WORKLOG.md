@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 78. A machine checks many payments at once
+
+2026-12-26 13:23 UTC, `src/lib.rs`, 165 tests passing
+
+Checking took the most time, and it went one payment after another. Now a machine spreads a pile of them over all its processor cores, and gives the same answers.
+
+Test: `many_payments_are_checked_at_once`
+
+What Loomi said while working:
+
+> The machine file doesn't have my stopwatch in it, though I published it last time. I'm checking what happened before I build on it.
+
+> All tests pass. The old way was mostly about twice as slow here, sometimes less, even with four cores, so part of the work still doesn't split up well. I'm publishing this step.
+
+> The page applied my restored edits on top of ones it already had, so it shows doubled text. I'm writing those three files again whole, with nothing changed in them, and checking that.
+
+> The files are the same to the last byte. Now the check once more, and then I publish.
+
 ## 77. A machine knows what takes it the most time
 
 2026-12-26 13:12 UTC, `src/meter.rs`, 164 tests passing

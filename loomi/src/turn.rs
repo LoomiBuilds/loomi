@@ -178,20 +178,20 @@ impl TurnRules {
     /// sent this, and there are no more hashes in it than the time that went by allows.
     /// Whether everyone had the money they spent is for `Accountant::replay` to say.
     pub fn check(&self, history: &[Entry], turn: &Turn, latest: u64) -> Result<(), TurnError> {
-        self.check_with(history, turn, latest, |event| event.verify())
+        self.check_with(history, turn, latest, |events| events.iter().all(|event| event.verify()))
     }
 
-    /// The same, for someone who may have checked some of the events before. `is_good` has to
-    /// say what `Event::verify` would.
+    /// The same, for someone who may have checked some of the events before, or can check many at
+    /// once. `are_good` has to say whether `Event::verify` would be true for all of them.
     pub fn check_with<F>(
         &self,
         history: &[Entry],
         turn: &Turn,
         latest: u64,
-        is_good: F,
+        are_good: F,
     ) -> Result<(), TurnError>
     where
-        F: FnMut(&Event) -> bool,
+        F: FnOnce(&[&Event]) -> bool,
     {
         let next = Self::next_turn(history).ok_or(TurnError::DoesNotFollow)?;
         if history.last().map(|entry| entry.id) != Some(turn.after) {
@@ -215,8 +215,8 @@ impl TurnRules {
         if !turn.entries[..missed as usize].iter().all(|entry| entry.events.is_empty()) {
             return Err(TurnError::NotTaken);
         }
-        let mut events = turn.entries.iter().flat_map(|entry| &entry.events);
-        if !verify_hashes(&turn.entries, &turn.after) || !events.all(is_good) {
+        let events: Vec<&Event> = turn.entries.iter().flat_map(|entry| &entry.events).collect();
+        if !verify_hashes(&turn.entries, &turn.after) || !are_good(&events) {
             return Err(TurnError::BadHistory);
         }
         Ok(())
