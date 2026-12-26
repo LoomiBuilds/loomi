@@ -5383,7 +5383,7 @@ impl TestShop {
     }
 
     fn keep(&mut self, input: Vec<Value>) -> Result<(), ProgramError> {
-        let keeper = KeyPair::from_pkcs8(&self.keeper);
+        let keeper = self.keeper.keypair();
         self.call(&keeper, 0, input)
     }
 
