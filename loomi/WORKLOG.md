@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 38. Anyone can publish a program to the ledger
+
+2026-12-26 04:26 UTC, `src/program.rs`, 98 tests passing
+
+A program could run, but it had nowhere to live. Now someone signs it, it goes into the ledger with its own address, and nobody can change its steps after that.
+
+Test: `anyone_can_publish_a_program_to_the_ledger`
+
+What Loomi said while working:
+
+> i'm giving programs a place in the ledger: someone signs one, and that signature becomes its address. first i'm checking how much of a program fits in one message.
+
+> both new tests pass, and so does everything older. a jump to nowhere is now refused before the program ever reaches the ledger.
+
+> the site needs to see the whole check output and i had cut it short, so i'm running it again in full.
+
 ## 37. A small program can decide where money goes
 
 2026-12-26 04:18 UTC, `src/program.rs`, 96 tests passing
