@@ -797,6 +797,9 @@ impl Machine {
         let known: HashSet<&Hash> = known.iter().collect();
         let path = self.branches.path(&self.last_id()).expect("its own history is known");
         let shared = path.iter().rposition(|(id, _)| known.contains(id));
+        // Whoever asks was away, and may not have been there when somebody was caught.
+        let caught = self.caught.values();
+        let caught: Vec<_> = caught.map(|(stories, _)| Message::Caught(stories.clone())).collect();
         let mut messages = vec![];
         let mut last = None;
         for (id, _) in &path[shared.map_or(0, |index| index + 1)..] {
