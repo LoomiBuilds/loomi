@@ -29,6 +29,7 @@ use one_time_address::OneTimeAddress;
 use ring_payment::RingPayment;
 use ring_signature::KeyImage;
 use std::collections::{HashMap, HashSet};
+use std::mem;
 use std::result;
 
 #[derive(Debug, PartialEq, Eq)]
