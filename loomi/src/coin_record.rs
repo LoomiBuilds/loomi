@@ -69,16 +69,22 @@ impl CoinRecord {
         CoinRecord {
             coins: coins
                 .iter()
-                .map(|coin| (coin.0, State::Unspent(None)))
+                .map(|coin| (coin.0, State::new(None)))
                 .collect(),
+            images: HashSet::new(),
         }
     }
 
+    /// Is the coin here, and has no payment named it yet? Nobody can tell whether it was the
+    /// one that was really spent in some ring.
     pub fn is_unspent(&self, coin: &Commitment) -> bool {
-        match self.coins.get(&coin.0) {
-            Some(&State::Unspent(_)) => true,
-            _ => false,
-        }
+        self.coins.get(&coin.0).map_or(false, |state| !state.is_spent)
+    }
+
+    /// These coins with their addresses, to make a ring from. None if one isn't here, or has no
+    /// address. Coins that were spent openly are allowed, since that can happen at any moment.
+    pub fn members(&self, coins: &[Commitment]) -> Option<Vec<Member>> {
+        coins.iter().map(|coin| Some((self.coins.get(&coin.0)?.owner?, *coin))).collect()
     }
 
     /// Add a coin that has been paid for. The caller checks what it is worth.
