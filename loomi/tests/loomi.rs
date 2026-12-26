@@ -6781,6 +6781,77 @@ fn a_busy_machine_does_not_lose_its_mail() {
 }
 
 #[test]
+fn a_flood_of_junk_does_not_stop_anyone_else() {
+    let mint = Mint::new(1_000_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let (own, voter) = (KeyPair::new(), KeyPair::new());
+    let (bob, carol) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
+    let stakes: HashMap<_, _> =
+        vec![(own.pubkey(), 1), (voter.pubkey(), 10)].into_iter().collect();
+    let pay = |to, tokens| {
+        Message::Event(Event::Transaction(Transaction::new(&bank, to, tokens, seed)))
+    };
+
+    // Two packets of junk, nearly as big as they can be: a question that makes no sense, and
+    // payments that somebody changed after they were signed.
+    let bad = (1..200).map(|tokens| {
+        let mut payment = Transaction::new(&bank, bob, tokens, seed);
+        payment.data.tokens += 1;
+        Event::Transaction(payment)
+    });
+    let junk = vec![Message::Find(vec![7; 60_000]), Message::Events(bad.collect())];
+    let junk: Vec<Vec<u8>> = junk.iter().map(|message| serialize(message).unwrap()).collect();
+
+    let clock = Clock::new(SystemTime::now() + Duration::from_secs(3_600), Duration::from_secs(1));
+    let bind = || UdpSocket::bind("127.0.0.1:0").unwrap();
+    let (friend, stranger, wallet, socket) = (bind(), bind(), bind(), bind());
+    let addrs = vec![friend.local_addr().unwrap(), socket.local_addr().unwrap()];
+    let machine = Machine::new(own, &opening, &seed, &stakes, 50).unwrap();
+    let node = Node::start(machine, socket, &addrs, clock).unwrap();
+    let send = |from: &UdpSocket, bytes: &[u8]| {
+        from.send_to(bytes, addrs[1]).unwrap();
+    };
+
+    // The stranger sends more of both than there is room for, and everyone else comes after that.
+    // The machine can't do anything while someone looks at it, so none of the junk is gone yet.
+    let vote = SignedVote::new(&mut Tower::new(seed, 50), &voter, &opening).unwrap();
+    node.look(|_| {
+        for bytes in &junk {
+            for _ in 0..(MAX_PILE_BYTES / bytes.len() + 20) {
+                send(&stranger, bytes);
+                sleep(Duration::from_millis(4));
+            }
+        }
+        send(&friend, &serialize(&Message::Vote(vote.clone())).unwrap());
+        send(&friend, &serialize(&pay(bob, 5)).unwrap());
+        send(&wallet, &serialize(&pay(carol, 7)).unwrap());
+        send(&wallet, &serialize(&Message::Balance(mint.pubkey())).unwrap());
+        sleep(Duration::from_millis(100));
+    });
+
+    // The vote counts, and the wallet gets an answer.
+    wallet.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    let mut buffer = vec![0; 64 * 1024];
+    let answer = wallet.recv_from(&mut buffer).map(|(len, _)| deserialize(&buffer[..len]).unwrap());
+    match answer {
+        Ok(Message::Statement(_)) => (),
+        other => panic!("the wallet should have an answer: {:?}", other),
+    }
+    assert_eq!(node.look(|machine| machine.decided().cloned()), Some(vote));
+
+    // Both payments came in too. The machine writes them down when it has a turn.
+    let start = Instant::now();
+    while node.look(|machine| machine.checks()) < 201 {
+        assert!(start.elapsed() < Duration::from_secs(60), "a payment got lost");
+        sleep(Duration::from_millis(5));
+    }
+    let mut machine = node.stop();
+    let turn = (0..).find(|turn| machine.leader(*turn) != voter.pubkey()).unwrap();
+    machine.take_turn(turn);
+    assert_eq!((machine.balance(&bob), machine.balance(&carol)), (5, 7));
+}
+
+#[test]
 fn an_inbox_keeps_room_for_votes() {
     let mint = Mint::new(1_000);
     let vote = SignedVote::new(&mut Tower::new(mint.seed(), 50), &mint.keypair(),
