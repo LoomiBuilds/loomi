@@ -7019,8 +7019,14 @@ fn the_old_way_and_the_new_way_give_the_same_answers() {
         for message in sent {
             let votes: Vec<Message> =
                 machines.iter_mut().flat_map(|m| m.receive(message.clone(), now)).collect();
-            for vote in votes {
-                machines.iter_mut().for_each(|m| assert!(m.receive(vote.clone(), now).is_empty()));
+            // Both votes together are enough for a pledge, and nobody has more to say after that.
+            let pledges: Vec<Message> = votes.iter()
+                .flat_map(|vote| machines.iter_mut().map(move |m| (m, vote)))
+                .flat_map(|(m, vote)| m.receive(vote.clone(), now))
+                .collect();
+            assert!(pledges.iter().all(|answer| matches!(answer, Message::Pledge(_))));
+            for pledge in pledges {
+                machines.iter_mut().for_each(|m| assert!(m.receive(pledge.clone(), now).is_empty()));
             }
         }
         // It takes both votes, so they have to be for the same balances and the same events.
