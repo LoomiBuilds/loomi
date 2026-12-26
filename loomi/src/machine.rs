@@ -264,8 +264,9 @@ impl Machine {
     }
 
     /// Go to the history with the most votes, and vote for it if it is a different one now.
-    fn follow(&mut self) -> Option<Message> {
+    fn follow(&mut self) -> Vec<Message> {
         let before = self.last_id();
+        let mut left = vec![];
         loop {
             let best = self.branches.heaviest(&self.vote_ids(), &self.stakes);
             if best == self.last_id() {
