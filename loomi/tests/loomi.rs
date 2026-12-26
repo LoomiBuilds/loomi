@@ -3235,7 +3235,8 @@ fn a_machine_that_was_away_for_long_catches_up() {
     let end = 150;
     for now in 3..end {
         if now % 10 == 5 {
-            let payment = Transaction::new(&mint.keypair(), bob, now as i64, seed);
+            let tokens = 1 + now as i64 / 10;
+            let payment = Transaction::new(&mint.keypair(), bob, tokens, seed);
             let message = machines[0].submit(Event::Transaction(payment)).unwrap();
             deliver(&mut machines[..3], vec![message], now);
         }
