@@ -8246,6 +8246,27 @@ fn seven_machines_survive_a_very_bad_day() {
 }
 
 #[test]
+fn a_machine_does_not_put_its_own_turn_together_again() {
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let new_machine = |key| Machine::new(key, &opening, &seed, &stakes, 50).unwrap();
+    let (mut writer, mut reader) = (new_machine(mint.keypair()), new_machine(KeyPair::new()));
+    let pieces: Vec<Message> = writer.take_turn(0).into_iter()
+        .filter(|message| matches!(message, Message::Piece(_)))
+        .collect();
+    let before = writer.meter().time(Work::Hashing);
+    for piece in pieces {
+        writer.receive(piece.clone(), 0);
+        reader.receive(piece, 0);
+    }
+    // It wrote them, so there is nothing to check, and no hashes to do again.
+    assert_eq!((writer.piece_checks(), reader.piece_checks()), (0, 2));
+    assert_eq!(writer.meter().time(Work::Hashing), before);
+    assert!(writer.history() == reader.history());
+}
+
+#[test]
 fn a_ledger_is_still_there_when_everyone_was_switched_off() {
     let folder = std::env::temp_dir().join(format!("loomi-ledger-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
