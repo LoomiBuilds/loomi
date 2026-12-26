@@ -478,13 +478,17 @@ impl Machine {
         }
     }
 
-    /// Pass on what was caught. A message can get lost, so do it a few times.
+    /// Pass on what was caught. A message can get lost, so do it a few times. Somebody may be off
+    /// all that time, so do it again later, and each time wait twice as long.
     fn tell_on(&mut self) -> Vec<Message> {
-        let news = self.caught.values_mut().filter(|(_, told)| *told < MAX_REPEATS);
-        news.map(|(stories, told)| {
-            *told += 1;
-            Message::Caught(stories.clone())
-        }).collect()
+        let mut messages = vec![];
+        for (stories, turns) in self.caught.values_mut() {
+            if *turns < MAX_REPEATS || turns.is_power_of_two() {
+                messages.push(Message::Caught(stories.clone()));
+            }
+            *turns += 1;
+        }
+        messages
     }
 
     /// What the others voted for last, as far as this machine heard, and what decided and proved
