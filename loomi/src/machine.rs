@@ -1026,7 +1026,7 @@ impl Machine {
         let vote =
             SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, root, roots);
         let vote = vote.ok()?;
-        if !self.others_agree(&tower) {
+        if !self.others_agree(&tower) || !self.may_switch() {
             return None;
         }
         let promises = Promises {
