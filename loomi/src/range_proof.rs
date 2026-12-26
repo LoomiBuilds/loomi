@@ -261,8 +261,7 @@ fn fold(
                 if is_lower == lower_left {
                     let number = if lower_left { r[place + half] } else { r[place] };
                     // The base on the right is in the lower half when r is in the upper one.
-                    numbers.push(number * right_shares[i]);
-                    points.push(bases().right[i]);
+                    numbers[BITS + i] = number * right_shares[i];
                 } else {
                     let number = if lower_left { l[place] } else { l[place + half] };
                     numbers.push(number * left_shares[i]);
