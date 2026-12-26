@@ -27,7 +27,7 @@ use packed::{pack, unpack};
 use promises::sync_folder;
 use settled::with_end;
 use signature::Signature;
-use std::fs::{copy, hard_link, rename, File, OpenOptions, TryLockError};
+use std::fs::{copy, hard_link, read, rename, File, OpenOptions, TryLockError};
 use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use turn::Turn;
