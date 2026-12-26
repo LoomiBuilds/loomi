@@ -56,6 +56,8 @@ pub struct Accountant {
     pub hidden_coins: CoinRecord,
     /// The coins that people made themselves.
     pub coins: CoinBook,
+    /// The programs that people published.
+    pub programs: ProgramBook,
     pending: HashMap<Signature, Plan>,
     time_sources: HashSet<PublicKey>,
     last_time: DateTime<Utc>,
