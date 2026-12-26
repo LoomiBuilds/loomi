@@ -10,6 +10,7 @@ use commitment::Blinding;
 use entry::Entry;
 use event::Event;
 use hash::{extend_and_hash, Hash};
+use hidden_deposit::HiddenDeposit;
 use holding::Holding;
 use key_file;
 use machine::Message;
