@@ -186,6 +186,7 @@ impl Machine {
             decided: None,
             deciding_votes: vec![],
             trees: vec![],
+            meter: Meter::default(),
         })
     }
 
@@ -200,6 +201,11 @@ impl Machine {
     /// How many events it had to check in full, good or bad. Seeing one again doesn't count.
     pub fn checks(&self) -> usize {
         self.checked.count()
+    }
+
+    /// How long it was busy with each kind of work since it was made.
+    pub fn meter(&self) -> &Meter {
+        &self.meter
     }
 
     pub fn leader(&self, turn: u64) -> PublicKey {
