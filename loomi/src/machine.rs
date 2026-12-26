@@ -686,9 +686,9 @@ impl Machine {
 
     /// Put a turn at the end of the history, after its events were carried out.
     fn append(&mut self, turn: Turn) {
-        let events = turn.entries.iter().flat_map(|entry| &entry.events);
-        let written: HashSet<Vec<u8>> = events.map(|event| event.seal()).collect();
-        self.waiting.retain(|event| !written.contains(&event.seal()));
+        for event in turn.entries.iter().flat_map(|entry| &entry.events) {
+            self.waiting.remove(&event.seal());
+        }
         self.root.add(&turn.entries);
         self.history.extend(turn.entries);
     }
