@@ -71,11 +71,25 @@ pub struct Program {
     belongings: Belongings,
 }
 
-/// Everything that a call pays out.
+/// What one program did.
 #[derive(Debug, PartialEq, Eq, Clone)]
-pub struct Payout {
+pub struct Work {
+    pub program: ProgramId,
     pub payments: Vec<Payment>,
     pub coin_payments: Vec<CoinPayment>,
+    /// What it asked other programs to do. That comes later in the same list.
+    pub calls: Vec<NextCall>,
+    /// How much money it held afterwards.
+    pub held: i64,
+}
+
+/// How a program was before a call, as far as the call changed it.
+struct Before {
+    id: ProgramId,
+    memory: Vec<Value>,
+    held: i64,
+    coins: HashMap<CoinId, u64>,
+    notes: Notebook,
 }
 
 impl Program {
