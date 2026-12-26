@@ -7816,8 +7816,12 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
         Some(machine)
     };
     let mut machines: Vec<Option<Machine>> = (0..HONEST).map(&start).collect();
+    let mut dice = Dice(hash(&serialize(&("a bad day", day)).unwrap()));
     let mut post = Post {
-        dice: Dice(hash(&serialize(&("a bad day", day)).unwrap())),
+        lost: dice.roll(60),
+        slow: dice.roll(50),
+        sides: vec![0; HONEST + 1],
+        dice,
         is_stormy: false,
         tick: 0,
         letters: vec![],
