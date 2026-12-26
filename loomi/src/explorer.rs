@@ -3,6 +3,9 @@
 //!
 //! It checks that each entry follows from the one before. It doesn't keep track of balances,
 //! so it can't tell whether anyone had the money. That is the accountant's job.
+//!
+//! The ledger says who called a program, but not what the program did. A program always does the
+//! same with the same calls, so the explorer runs them again to find out.
 
 use commitment::Commitment;
 use entry::Entry;
