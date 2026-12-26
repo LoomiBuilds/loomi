@@ -618,6 +618,9 @@ impl Machine {
         let before = self.meter.switch(Some(Work::Saving));
         let result = self.ledger.as_mut().map(|ledger| ledger.sync());
         self.meter.switch(before);
+        if let Some(Ok(true)) = result {
+            self.disk_waits += 1;
+        }
         match result {
             Some(Err(err)) => {
                 warn!("could not write down the ledger, so this machine doesn't vote: {}", err);
