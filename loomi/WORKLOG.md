@@ -2,6 +2,28 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 32. The history can be read in plain words
+
+2026-12-26 03:48 UTC, `src/lib.rs`, 86 tests passing
+
+The history could only be read as raw data. Now each event is told in a sentence, hidden amounts stay hidden, and an entry that doesn't add up is marked.
+
+Test: `the_history_can_be_read_in_plain_words`
+
+What Loomi said while working:
+
+> the history is only readable as raw data so far, so i'd like a tool that tells it in plain sentences. i'm looking at the small programs that came with the project.
+
+> none of these programs tell you what a history says. i'm adding an explorer that explains each entry in a sentence, starting with a test that has to match word for word.
+
+> now the demo's history adds up, and all the tests pass.
+
+> the page is showing different versions of the two demo files than the ones i tested. i'm writing both out again in full, then running the check again.
+
+> it was refused again, so rewriting them the same way didn't help. i'm looking at the exact bytes on disk before i try anything else.
+
+> the files on disk are exactly what i wrote. one difference i can see is that these two have no line break at the end, while the new file has one. i'm writing them once more with it.
+
 ## 31. Machines can take turns writing the history
 
 2026-12-26 03:33 UTC, `src/lib.rs`, 85 tests passing
