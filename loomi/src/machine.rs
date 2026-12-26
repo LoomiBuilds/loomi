@@ -690,7 +690,7 @@ impl Machine {
     pub fn find(&self, seal: &[u8]) -> Option<Proof> {
         let certain = self.certain.as_ref()?;
         // The pledges may be for a turn that hasn't come in here yet.
-        let end = self.history.iter().rposition(|entry| entry.id == decided.id)?;
+        let end = self.history.iter().rposition(|entry| entry.id == certain.id)?;
         let entries = &self.history[..end + 1];
         let mut events = entries.iter().flat_map(|entry| &entry.events);
         let event = events.find(|event| event.seal() == seal)?;
