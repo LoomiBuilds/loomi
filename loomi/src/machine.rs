@@ -309,7 +309,32 @@ impl Machine {
 
     /// The same for many at once, which is faster. Returns the ones that were valid, to send to
     /// the others. If there isn't room for all of them, the last ones are left out.
-    pub fn submit_all(&mut self, mut events: Vec<Event>) -> Vec<Message> {
+    pub fn submit_all(&mut self, events: Vec<Event>) -> Vec<Message> {
+        let events = self.keep_good(events);
+        let mut messages = vec![];
+        for event in events {
+            // If it is in line already, it came from somebody else, who looks after it.
+            if self.wait(event.clone()) {
+                self.handed.push_back(Handed { event: event.clone(), said: self.now, repeats: 0 });
+            }
+            messages.push(Message::Event(event));
+        }
+        if self.handed.len() > MAX_WAITING {
+            let waiting = &self.waiting;
+            self.handed.retain(|handed| waiting.contains(&handed.event));
+        }
+        messages
+    }
+
+    /// Put an event in line. False if it was there already.
+    fn wait(&mut self, event: Event) -> bool {
+        let before = self.waiting.len();
+        self.waiting.push(event);
+        self.waiting.len() > before
+    }
+
+    /// The events that there is room for and that are valid.
+    fn keep_good(&mut self, mut events: Vec<Event>) -> Vec<Event> {
         events.truncate(MAX_WAITING.saturating_sub(self.waiting.len()));
         let before = self.meter.switch(Some(Work::Checking));
         let answers = self.checked.verify_all(&events.iter().collect::<Vec<_>>());
