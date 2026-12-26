@@ -27,6 +27,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use transaction::Transaction;
+use two_views::explain_to_owner;
 use user_coin::CoinId;
 use visitor::Visitor;
 
