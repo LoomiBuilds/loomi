@@ -159,8 +159,29 @@ fn is_private(message: &Message) -> bool {
     }
 }
 
-fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Machine>> {
+/// Take in everything that comes, until told to stop.
+fn listen(socket: &UdpSocket, inbox: &Inbox, stop: &AtomicBool) {
     let mut buffer = vec![0; MAX_PACKET];
+    while !stop.load(Ordering::Relaxed) {
+        // An error is nearly always that nothing came in.
+        if let Ok((len, from)) = socket.recv_from(&mut buffer) {
+            // Anyone can send anything here. What doesn't make sense is skipped.
+            if let Ok(message) = deserialize(&buffer[..len]) {
+                if !inbox.add(message, from, len) {
+                    debug!("no room for a message from {}", from);
+                }
+            }
+        }
+    }
+}
+
+fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Machine>> {
+    let (inbox, stop) = (Arc::new(Inbox::default()), Arc::new(AtomicBool::new(false)));
+    let listener = {
+        let socket = link.socket.try_clone().expect("a socket can be shared");
+        let (inbox, stop) = (inbox.clone(), stop.clone());
+        spawn(move || listen(&socket, &inbox, &stop))
+    };
     let mut last_turn = None;
     while Arc::strong_count(&machine) > 1 {
         let turn = clock.turn();
