@@ -549,11 +549,11 @@ impl Machine {
             None => return vec![],
         };
         let waiting = &self.waiting;
-        self.handed.retain(|handed| {
-            handed.repeats < MAX_REPEATS && waiting.contains(&handed.event)
-        });
+        self.handed.retain(|handed| waiting.contains(&handed.event));
         // Something said in the turn just before may still have been on its way.
-        let lost = self.handed.iter_mut().filter(|handed| handed.said + 1 < had_room);
+        let lost = self.handed.iter_mut().filter(|handed| {
+            handed.repeats < MAX_REPEATS && handed.said + 1 < had_room
+        });
         let lost = lost.take(MAX_SAID_AGAIN).map(|handed| {
             handed.said = now;
             handed.repeats += 1;
