@@ -233,7 +233,7 @@ fn main() {
     let bank = Wallet::new(mint.keypair(), seed, stakes.clone(), &addrs).unwrap();
     let (a, b, c) = (alice.pubkey(), bob.pubkey(), carol.pubkey());
     let people = vec![("alice", a), ("bob", b), ("carol", c), ("the bank", mint.pubkey())];
-    let names = people.iter().map(|(name, key)| (short(key), name.to_string())).collect();
+    let names = people.iter().map(|(name, key)| (whole(key), name.to_string())).collect();
     let mut demo = Demo { names, told };
     for &(name, ref key) in &people[..3] {
         println!("  {} is {}", name, short(key));
