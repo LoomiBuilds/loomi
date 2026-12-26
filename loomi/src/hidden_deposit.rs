@@ -32,6 +32,17 @@ pub struct HiddenDeposit {
 impl HiddenDeposit {
     /// Pay for `coin` from the public balance of `from_keypair`.
     pub fn new(from_keypair: &KeyPair, coin: &Coin, last_id: Hash) -> Self {
+        Self::with_note(from_keypair, coin, None, last_id)
+    }
+
+    /// The same for a coin that was made together with a note. This doesn't check that they
+    /// belong together, and if they don't, the coin is lost.
+    pub fn with_note(
+        from_keypair: &KeyPair,
+        coin: &Coin,
+        note: Option<CoinNote>,
+        last_id: Hash,
+    ) -> Self {
         let from = from_keypair.pubkey();
         let commitment = coin.commitment();
         let secret = Blinding(Scalar::ZERO).minus(&coin.blinding);
