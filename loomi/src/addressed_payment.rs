@@ -35,6 +35,16 @@ impl AddressedPayment {
     /// Use up the coins in `spent` to pay each address its amount. Change is an output to
     /// the sender's own address. None if the amounts don't add up or an address isn't valid.
     pub fn new(spent: &[Coin], to: &[(Address, u64)], message: &[u8]) -> Option<Self> {
+        Self::new_with_public(spent, to, 0, message)
+    }
+
+    /// See `HiddenPayment::new_with_public`.
+    pub(crate) fn new_with_public(
+        spent: &[Coin],
+        to: &[(Address, u64)],
+        public: u64,
+        message: &[u8],
+    ) -> Option<Self> {
         let mut created = vec![];
         let mut notes = vec![];
         for &(ref address, tokens) in to {
