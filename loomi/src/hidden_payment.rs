@@ -10,6 +10,7 @@
 use balance_proof::BalanceProof;
 use commitment::{Blinding, Commitment};
 use curve25519_dalek::scalar::Scalar;
+use hidden_deposit::in_public;
 use one_time_address::OneTimeKey;
 use range_proof::RangeProof;
 use std::collections::HashSet;
