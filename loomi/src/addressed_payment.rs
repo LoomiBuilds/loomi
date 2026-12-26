@@ -82,6 +82,7 @@ impl AddressedPayment {
             payment,
             notes,
             signatures: vec![],
+            images: vec![],
         };
         let sign_data = addressed.get_sign_data(message);
         addressed.signatures = spent
