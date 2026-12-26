@@ -632,7 +632,7 @@ impl Machine {
             let mut waiting = left.clone();
             waiting.append(&mut self.waiting);
             self.waiting = waiting;
-            self.accountant = Accountant::new_from_entries(self.history.clone(), None);
+            self.accountant.start_again(&self.history);
         }
         for &(id, ref turn) in ahead {
             if !self.carry_out(turn) {
