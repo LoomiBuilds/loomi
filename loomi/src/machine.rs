@@ -125,9 +125,11 @@ impl Message {
                     continue;
                 }
             };
-            let size = serialized_size(&event).unwrap() as usize;
+            let mut size = group.push(&event);
             if groups.is_empty() || bytes + size > MAX_GROUP_BYTES {
                 groups.push(vec![]);
+                group = Packed::default();
+                size = group.push(&event);
                 bytes = 0;
             }
             bytes += size;
