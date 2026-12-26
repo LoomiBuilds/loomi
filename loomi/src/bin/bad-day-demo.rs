@@ -546,7 +546,7 @@ fn main() {
     (0..THIEF).zip(&mut sockets).for_each(|(i, socket)| day.switch_on(i, socket));
     let thief = Thief {
         start: start.clone(),
-        key: Mint { pkcs8: day.keys[THIEF].pkcs8.clone(), ..serde_copy(&day.keys[THIEF]) },
+        key: deserialize(&serialize(&day.keys[THIEF]).unwrap()).unwrap(),
         socket: sockets.next().expect("the last one"),
         others: post.others(THIEF),
         payments: payments.clone(),
