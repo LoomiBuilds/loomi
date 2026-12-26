@@ -31,6 +31,8 @@ pub struct Wallet {
     stakes: HashMap<PublicKey, i64>,
     machines: Vec<SocketAddr>,
     socket: UdpSocket,
+    /// The slot of the newest history that anything was proven for. The wallet never goes back.
+    newest: Cell<u64>,
 }
 
 impl Wallet {
