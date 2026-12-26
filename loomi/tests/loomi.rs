@@ -7033,6 +7033,7 @@ fn the_old_way_and_the_new_way_give_the_same_answers() {
         let end = machines[0].history().last().unwrap().id;
         assert!(machines[0].history() == machines[1].history());
         assert!(machines.iter().all(|machine| machine.decided().unwrap().id == end));
+        assert!(machines.iter().all(|machine| machine.certain().unwrap().id == end));
     };
 
     let owners: Vec<_> = (0..RING_SIZE).map(|_| ReceiverKeys::new()).collect();
