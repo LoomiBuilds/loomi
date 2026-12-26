@@ -1,0 +1,6 @@
+[package]
+name = "untrusted"
+version = "0.5.1"
+edition = "2021"
+description = "Stand-in for untrusted 0.5.1, which was pulled from crates.io."
+publish = false
