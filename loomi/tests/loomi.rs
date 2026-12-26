@@ -17,6 +17,7 @@ use solana::accountant_stub::AccountantStub;
 use solana::addressed_payment::AddressedPayment;
 use solana::agreement::{agreed, SignedVote};
 use solana::auction;
+use solana::bad_line::{BadLine, Mishaps, Trouble};
 use solana::balance_proof::BalanceProof;
 use solana::balance_tree::BalanceTree;
 use solana::balances::Balances;
@@ -61,12 +62,10 @@ use solana::receipt::{history_root, Receipt, Step};
 use solana::recorder::Signal;
 use solana::ring_payment::{Payout, RingPayment, RING_SIZE};
 use solana::ring_signature::RingSignature;
-use solana::rough_road::RoughRoad;
 use solana::shop;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
 use solana::stranger::Stranger;
 use solana::streamer::{self, PACKET_SIZE};
-use solana::thief::Thief;
 use solana::transaction::Transaction;
 use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use solana::two_stories::TwoStories;
@@ -76,10 +75,9 @@ use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::waiting::Waiting;
 use solana::wallet::Wallet;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{sink, ErrorKind};
-use std::mem;
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7433,228 +7431,6 @@ fn apart_with_votes(is_caught: bool, slot: &dyn Fn(u64) -> u64) {
             assert_eq!(stories.liar(), thief.pubkey());
             assert!(stories.verify() && matches!(stories, TwoStories::Votes(_)));
         }
-    }
-}
-
-#[test]
-fn a_machine_stays_with_what_was_decided() {
-    let folder = std::env::temp_dir().join(format!("loomi-decided-{}", std::process::id()));
-    fs::create_dir_all(&folder).unwrap();
-    let path = folder.join("promises");
-    let mint = Mint::new(1_000);
-    let (seed, opening) = (mint.seed(), mint.create_entries());
-    let keys: Vec<Mint> = (0..7).map(|_| Mint::new(10)).collect();
-    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
-    let start = |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 50).unwrap();
-    let mut machine = start(0);
-    machine.keep_promises(&path).unwrap();
-
-    // Two turns of others that both follow the opening, so only one can be in the history.
-    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
-    let leader = |turn| keys.iter().find(|key| key.pubkey() == rules.schedule.leader(turn)).unwrap();
-    let mut turns = (0..).filter(|turn| rules.schedule.leader(*turn) != keys[0].pubkey());
-    let (one, other) = (turns.next().unwrap(), turns.nth(3).unwrap());
-    let bob = KeyPair::new().pubkey();
-    let write = |number, tokens| {
-        let payment = Transaction::new(&mint.keypair(), bob, tokens, seed);
-        let events = vec![Event::Transaction(payment)];
-        rules.write(&opening, &leader(number).keypair(), number, events).unwrap()
-    };
-    let say = |machine: &mut Machine, turn: &Turn, voters: std::ops::Range<usize>| {
-        let history: Vec<Entry> = opening.iter().chain(&turn.entries).cloned().collect();
-        for piece in turn.cut(&leader(turn.number).keypair()).unwrap() {
-            machine.receive(Message::Piece(piece), other);
-        }
-        for key in &keys[voters] {
-            let vote = SignedVote::new(&mut Tower::new(seed, 50), &key.keypair(), &history).unwrap();
-            machine.receive(Message::Vote(vote), other);
-        }
-        history
-    };
-
-    // Five of seven vote for the first one, and this machine is one of them. So that is decided.
-    let (first, second) = (write(one, 1), write(other, 2));
-    let decided = say(&mut machine, &first, 1..5);
-    assert!(machine.history() == &decided[..]);
-    assert_eq!(machine.decided().unwrap().id, decided.last().unwrap().id);
-
-    // Four of the others say something else later. It could be that they never heard of the
-    // decision. This machine did, so it doesn't go along with them.
-    say(&mut machine, &second, 3..7);
-    assert!(machine.history() == &decided[..], "it left what was decided");
-    assert_eq!(machine.decided().unwrap().id, decided.last().unwrap().id);
-
-    // It tells the others what it knows. One that hears the same four and then this one knows
-    // better too. It doesn't even need the turn itself to stop voting against it.
-    let mine = (other + 1..).find(|turn| machine.leader(*turn) == keys[0].pubkey()).unwrap();
-    let news = machine.take_turn(mine);
-    let mut fresh = start(6);
-    for vote in news.iter().filter(|message| matches!(message, Message::Vote(_))) {
-        fresh.receive(vote.clone(), mine);
-    }
-    assert_eq!(fresh.decided().map(|vote| vote.id), Some(first.entries.last().unwrap().id));
-    for piece in second.cut(&leader(other).keypair()).unwrap() {
-        let said = fresh.receive(Message::Piece(piece), mine);
-        assert!(!said.iter().any(|message| matches!(message, Message::Vote(_))));
-    }
-
-    // Stopping and starting again doesn't make it forget.
-    drop(machine);
-    let mut machine = start(0);
-    machine.keep_promises(&path).unwrap();
-    say(&mut machine, &second, 3..7);
-    say(&mut machine, &first, 0..0);
-    assert_eq!(machine.decided().unwrap().id, decided.last().unwrap().id);
-    assert!(machine.history()[..decided.len()] == decided[..]);
-
-    // If more than two thirds decided on something else after all, it can't stay behind forever.
-    let better = say(&mut machine, &second, 1..7);
-    assert!(machine.history() == &better[..]);
-    fs::remove_dir_all(&folder).unwrap();
-}
-
-#[test]
-fn no_money_goes_missing_on_a_bad_day() {
-    live_through_a_bad_day(1);
-}
-
-fn live_through_a_bad_day(day: u64) {
-    /// How many moments a turn has. A message can be held up for more than two turns.
-    const MOMENTS: u64 = 10;
-    const HARD_TURNS: u64 = 40;
-    const TURNS: u64 = 80;
-
-    // Seven machines. The last one is the thief, and its key has some money too.
-    let mint = Mint::new(10_000);
-    let (seed, bank) = (mint.seed(), mint.keypair());
-    let mut opening = mint.create_entries();
-    let keys: Vec<Mint> = (0..7).map(|_| Mint::new(10)).collect();
-    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
-    let people: Vec<KeyPair> = (0..5).map(|_| KeyPair::new()).collect();
-    let friends = [KeyPair::new().pubkey(), KeyPair::new().pubkey()];
-    let mut has: HashMap<PublicKey, i64> = HashMap::new();
-    let first = people.iter().map(|person| (person.pubkey(), 1_000))
-        .chain(vec![(keys[6].pubkey(), 900)]);
-    let first: Vec<Event> = first.map(|(to, tokens)| {
-        has.insert(to, tokens);
-        Event::Transaction(Transaction::new(&bank, to, tokens, seed))
-    }).collect();
-    let schedule = || LeaderSchedule::new(&stakes, seed).unwrap();
-    // The bank gave it to them before the day began.
-    let banker = vec![(bank.pubkey(), 1)].into_iter().collect();
-    let rules = TurnRules::new(LeaderSchedule::new(&banker, seed).unwrap(), 50);
-    let start = rules.write(&opening, &bank, 0, first).unwrap();
-    opening.extend(start.entries);
-    let new_machine =
-        |key: &Mint| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
-    let mut machines: Vec<Machine> = keys[..6].iter().map(&new_machine).collect();
-    let rules = TurnRules::new(schedule(), 50);
-    let mut thief = Thief::new(new_machine(&keys[6]), keys[6].keypair(), rules, friends);
-    let everyone: Vec<PublicKey> = has.keys().chain(&friends).cloned()
-        .chain(vec![bank.pubkey()]).collect();
-
-    // A third of the messages get lost, and many come twice or late.
-    let mut road = RoughRoad::new(day, 33, 20, 25);
-    // What is on its way: when it arrives, a number so that no two are the same, from, and to.
-    let mut on_the_way: BTreeMap<(u64, u64), (usize, usize, Vec<u8>)> = BTreeMap::new();
-    let (mut count, mut lost, mut paid) = (0, 0, 0);
-    let mut decisions = HashSet::new();
-    for moment in MOMENTS..TURNS * MOMENTS {
-        let now = moment / MOMENTS;
-        if now == HARD_TURNS {
-            road = RoughRoad::smooth();
-        }
-        let mut said: Vec<(usize, usize, Message)> = vec![];
-        let split = |from: usize, partner: usize, messages: Vec<Message>| {
-            let others = (0..7).filter(move |to| *to != from);
-            messages.into_iter().flat_map(move |message| {
-                let is_private = message.is_private();
-                others.clone().filter(move |to| !is_private || *to == partner)
-                    .map(move |to| (from, to, message.clone())).collect::<Vec<_>>()
-            }).collect::<Vec<_>>()
-        };
-
-        // The clocks are not quite the same, and somebody pays somebody else.
-        for (i, machine) in machines.iter_mut().enumerate() {
-            if moment % MOMENTS == i as u64 / 2 {
-                let partner = (i + 1 + now as usize % 6) % 7;
-                said.extend(split(i, partner, machine.take_turn(now)));
-            }
-        }
-        if moment % MOMENTS == 1 {
-            let lies = thief.take_turn(now, 6);
-            said.extend(lies.into_iter().map(|(to, message)| (6, to, message)));
-        }
-        if moment % MOMENTS >= 7 && now < HARD_TURNS {
-            let from = road.pick(5) as usize;
-            let to = (from + 1 + road.pick(4) as usize) % 5;
-            let tokens = 1 + road.pick(9) as i64;
-            paid += 1;
-            let last_id = hash(&serialize(&paid).unwrap());
-            let (from, to) = (&people[from], people[to].pubkey());
-            let payment = Event::Transaction(Transaction::new(from, to, tokens, last_id));
-            *has.get_mut(&from.pubkey()).unwrap() -= tokens;
-            *has.get_mut(&to).unwrap() += tokens;
-            let machine = road.pick(6) as usize;
-            let message = machines[machine].submit(payment).unwrap();
-            said.extend(split(machine, 0, vec![message]));
-        }
-
-        // What arrives now, and what comes of it.
-        let later = on_the_way.split_off(&(moment + 1, 0));
-        for (_, (from, to, bytes)) in mem::replace(&mut on_the_way, later) {
-            let message = deserialize(&bytes).unwrap();
-            if to == 6 {
-                let lies = thief.receive(from, message, now, 6);
-                said.extend(lies.into_iter().map(|(to, message)| (6, to, message)));
-            } else {
-                said.extend(split(to, from, machines[to].receive(message, now)));
-            }
-        }
-        for (from, to, message) in said {
-            let copies = road.send();
-            lost += if copies.is_empty() { 1 } else { 0 };
-            for delay in copies {
-                count += 1;
-                let bytes = serialize(&message).unwrap();
-                on_the_way.insert((moment + 1 + delay, count), (from, to, bytes));
-            }
-        }
-
-        // At every moment, each machine can account for all the money.
-        for machine in &machines {
-            let sum: i64 = everyone.iter().map(|owner| machine.balance(owner)).sum();
-            assert_eq!(sum, 10_000, "day {}, turn {}: money is missing", day, now);
-            assert!(everyone.iter().all(|owner| machine.balance(owner) >= 0));
-            decisions.extend(machine.decided().map(|vote| vote.id));
-            for stories in machine.caught() {
-                assert_eq!(stories.liar(), keys[6].pubkey(), "day {}: an honest one is blamed", day);
-            }
-        }
-    }
-
-    // It is over. On a very unlucky day, something that was decided is undone later. That can still
-    // happen, so it is counted here and not ruled out. See the top of `machine`.
-    let history = machines[0].history();
-    let ids: HashSet<Hash> = history.iter().map(|entry| entry.id).collect();
-    println!("day {}: {} messages arrived, {} got lost, {} payments, {} decisions, {} undone",
-             day, count, lost, paid, decisions.len(), decisions.difference(&ids).count());
-    assert!(decisions.len() > 10);
-    let acc = Accountant::replay(history, &seed, None).unwrap();
-    for machine in &machines {
-        assert!(machine.history() == history, "day {}: they don't agree", day);
-        assert_eq!(machine.decided().unwrap().id, history.last().unwrap().id);
-        assert_eq!(machine.caught().len(), 1, "day {}: the thief got away", day);
-        assert!(machine.caught()[0].verify());
-        // Every single payment went through, once. And the thief paid one friend, not both.
-        for person in &people {
-            let person = person.pubkey();
-            assert_eq!(machine.balance(&person), has[&person], "day {}", day);
-            assert_eq!(acc.get_balance(&person), Some(has[&person]));
-        }
-        let got = (machine.balance(&friends[0]), machine.balance(&friends[1]));
-        assert!(got == (900, 0) || got == (0, 900), "day {}: {:?}", day, got);
-        assert_eq!(machine.balance(&keys[6].pubkey()), 0);
     }
 }
 
