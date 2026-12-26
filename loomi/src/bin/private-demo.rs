@@ -99,7 +99,10 @@ fn main() {
 
     println!("\nthe bank pays eight people, and each of them hides some of it. everyone sees this.");
     let paid: Vec<Event> = people.iter().map(|who| bank.pay(who.pubkey(), 60)).collect();
-    paid.iter().for_each(|event| prove(&[&bank], event, "the bank pays 60"));
+    if paid.iter().any(|event| bank.prove(event, PATIENCE).is_none()) {
+        give_up("this took too long");
+    }
+    println!("  the bank pays each of them 60. there is proof that it was all written down.");
     for ((who, tokens), name) in people.iter().zip(&HIDDEN).zip(&names) {
         prove(&[who], &who.hide(*tokens), &format!("{} hides {}", name, tokens));
     }
