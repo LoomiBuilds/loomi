@@ -6124,6 +6124,76 @@ fn a_machine_knows_what_takes_it_the_most_time() {
 }
 
 #[test]
+fn many_payments_are_checked_at_once() {
+    let mint = Mint::new(10_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let bob = KeyPair::new().pubkey();
+    let pay = |tokens| Transaction::new(&bank, bob, tokens, seed);
+    let mut open: Vec<Event> = (1..101).map(|n| Event::Transaction(pay(n))).collect();
+
+    // Eight people each pay someone in private, and hide among each other.
+    let owners: Vec<_> = (0..RING_SIZE).map(|_| ReceiverKeys::new()).collect();
+    let mut coins = vec![];
+    let mut ring = vec![];
+    for keys in &owners {
+        let (coin, note) = CoinNote::new(&keys.address(), 30).unwrap();
+        coins.push(note.open(keys, &coin.commitment()).unwrap().0);
+        ring.push((note.to, coin.commitment()));
+    }
+    let private = |coin: &Coin| {
+        let to = [(owners[0].address(), 20), (owners[1].address(), 10)];
+        let payment = RingPayment::new(&[(coin.clone(), ring.clone())], &to, &seed).unwrap();
+        Event::RingPayment { payment, last_id: seed }
+    };
+    let mut hidden: Vec<Event> = coins.iter().map(private).collect();
+
+    // One of each kind was changed after it was made, and one comes twice.
+    let mut changed = pay(500);
+    changed.tokens = 400;
+    changed.plan = Plan::new_payment(400, bob);
+    open[70] = Event::Transaction(changed);
+    open[71] = open[3].clone();
+    match hidden[5] {
+        Event::RingPayment { ref mut last_id, .. } => *last_id = hash(b"another ledger"),
+        _ => unreachable!(),
+    }
+
+    for (name, events) in vec![("open", &open), ("private", &hidden)] {
+        let (mut one, mut all) = (Checked::default(), Checked::default());
+        // It knows one of them already.
+        assert!(one.verify(&events[0]) && all.verify(&events[0]));
+        let start = Instant::now();
+        let answers: Vec<bool> = events.iter().map(|event| one.verify(event)).collect();
+        let slow = start.elapsed();
+        let start = Instant::now();
+        let together = all.verify_all(&events.iter().collect::<Vec<_>>());
+        println!("{} {} payments: {:?} one by one, {:?} at once",
+                 events.len(), name, slow, start.elapsed());
+        assert_eq!(together, answers);
+        assert_eq!(answers.iter().filter(|good| !**good).count(), 1);
+        assert_eq!(all.count(), one.count());
+        // The good ones are remembered, and the bad one is looked at again.
+        assert_eq!(all.verify_all(&events.iter().collect::<Vec<_>>()), answers);
+        assert_eq!(all.count(), one.count() + 1);
+    }
+
+    // A machine takes a pile of payments, and only passes on what is good and new.
+    let stakes = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let mut writer = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let mut reader = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
+    assert_eq!(writer.submit_all(open).len(), 99);
+    assert_eq!(writer.checks(), 99);
+
+    // The reader sees them for the first time in the turn, and checks them all together too.
+    for message in writer.take_turn(0) {
+        reader.receive(message, 0);
+    }
+    assert_eq!(reader.checks(), 98);
+    assert_eq!(reader.balance(&bob), (1..101).sum::<i64>() - 71 - 72);
+    assert!(reader.history() == writer.history());
+}
+
+#[test]
 fn a_machine_knows_what_takes_it_the_most_time() {
     // Work inside other work counts once, for the inner kind.
     let (start, mut meter) = (Instant::now(), Meter::default());
