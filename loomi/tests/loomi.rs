@@ -25,6 +25,7 @@ use solana::coin_ring::CoinRing;
 use solana::commitment::{Blinding, Commitment};
 use solana::entry::{create_entry, next_tick, Entry};
 use solana::event::Event;
+use solana::crowd::Crowd;
 use solana::explorer::{explain, explain_person, explain_turns};
 use solana::hash::{hash, Hash};
 use solana::hidden_deposit::HiddenDeposit;
