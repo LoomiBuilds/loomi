@@ -8662,6 +8662,8 @@ fn a_damaged_ledger_is_made_whole_again() {
         ("half a turn", without(at(4) + 50, at(5)), (at(4), at(4) + 50), 4, 7),
         ("the first bytes", flip(3), (0, 15), 12, 0),
     ];
+    let others = vec![promises(0), folder.join("ledger-0.votes")];
+    let others: Vec<_> = others.into_iter().map(|path| (fs::read(&path).unwrap(), path)).collect();
     let mut helper = new_machine(1);
     helper.keep_ledger(&file(1)).unwrap();
     helper.keep_promises(&promises(1)).unwrap();
