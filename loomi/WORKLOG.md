@@ -2,6 +2,14 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 65. See what a stranger can work out, next to what the owner reads
+
+2026-12-26 08:18 UTC, `src/stranger.rs`, 136 tests passing
+
+Hiding something is only worth as much as what others can't work out. This tries to narrow down which coin was spent and how much it could be, and says so when a payment gave itself away.
+
+Test: `a_stranger_and_an_owner_read_the_same_ledger`
+
 ## 64. A wallet hides its coin among seven others
 
 2026-12-26 08:11 UTC, `src/crowd.rs`, 136 tests passing

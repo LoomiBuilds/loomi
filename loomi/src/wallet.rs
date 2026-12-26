@@ -27,6 +27,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use transaction::Transaction;
+use two_views::explain_to_owner;
 use user_coin::CoinId;
 use visitor::Visitor;
 
@@ -133,6 +134,18 @@ impl Wallet {
     ) -> Option<Purse> {
         let history = self.visitor.whole_history(opening, hashes_per_turn, patience)?;
         Some(Purse::new(&history, &self.pubkey(), &self.hidden_keys))
+    }
+
+    /// Read the whole history and tell what happened to your hidden money, in plain words. Compare
+    /// it with `explain_to_stranger`, which is what everyone else gets out of the same history.
+    pub fn hidden_story(
+        &self,
+        opening: &[Entry],
+        hashes_per_turn: u64,
+        patience: Duration,
+    ) -> Option<Vec<String>> {
+        let history = self.visitor.whole_history(opening, hashes_per_turn, patience)?;
+        Some(explain_to_owner(&history, &self.seed, &self.pubkey(), &self.hidden_keys))
     }
 
     /// Pay without showing how much, to whom, or with which coins. None if there isn't enough in

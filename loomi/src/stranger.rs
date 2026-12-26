@@ -1,0 +1,145 @@
+//! The `stranger` crate works out what somebody without any keys can still know about hidden
+//! money. It is here to be honest about how much a hidden payment really hides.
+//!
+//! A ring names eight coins, but some of them may be known to be spent somewhere else. That
+//! can start a chain: when only one coin is left in a ring, it can't be the real one in any
+//! other. Miller, Möser and others did this to Monero (2017, 2018), and found the real coin in
+//! most of its early payments, because many of those rings had no other coins in them.
+//!
+//! Amounts have a limit too. A payment can't make more than the largest coins it may have used,
+//! and there is never more hidden money than was put in.
+//!
+//! This believes what is in the history, so check it before. A real stranger may know more: when
+//! somebody was awake, which coins they made themselves, or what people say in public.
+
+use commitment::Commitment;
+use entry::Entry;
+use event::Event;
+use hidden_payment::HiddenPayment;
+use ring_payment::RingPayment;
+use ring_signature::KeyImage;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Default)]
+pub struct Stranger {
+    /// The coins that each mark may stand for. A mark appears only once in the ledger.
+    rings: HashMap<KeyImage, Vec<Commitment>>,
+    /// The most that can be in each coin.
+    most: HashMap<[u8; 32], u64>,
+    hidden_total: u64,
+}
+
+impl Stranger {
+    /// Read a whole history. What comes late can give away something from early on.
+    pub fn new(history: &[Entry]) -> Self {
+        let mut stranger = Stranger {
+            rings: narrow_down(history),
+            ..Stranger::default()
+        };
+        for event in history.iter().flat_map(|entry| &entry.events) {
+            stranger.limit(event);
+        }
+        stranger
+    }
+
+    /// The coins that this mark can still stand for.
+    pub fn candidates(&self, image: &KeyImage) -> Option<&[Commitment]> {
+        self.rings.get(image).map(|coins| &coins[..])
+    }
+
+    /// The most that can be in this coin. None if it isn't in the history.
+    pub fn most(&self, coin: &Commitment) -> Option<u64> {
+        self.most.get(&coin.0).cloned()
+    }
+
+    fn limit(&mut self, event: &Event) {
+        match *event {
+            Event::HiddenDeposit(ref deposit) => {
+                self.most.insert(deposit.coin.0, deposit.tokens);
+                self.hidden_total = self.hidden_total.saturating_add(deposit.tokens);
+            }
+            Event::RingPayment { ref payment, .. } => {
+                let spent = self.most_in_rings(payment);
+                let public = payment.payout.as_ref().map_or(0, |payout| payout.tokens);
+                self.make(&payment.hidden.payment, spent, public);
+            }
+            Event::HiddenWithdrawal(ref taken) => {
+                let payment = &taken.payment.payment;
+                self.make(payment, self.most_named(payment), taken.tokens);
+            }
+            Event::AddressedPayment { ref payment, .. } => {
+                self.make(&payment.payment, self.most_named(&payment.payment), 0);
+            }
+            Event::HiddenPayment { ref payment, .. } => {
+                self.make(payment, self.most_named(payment), 0);
+            }
+            Event::Transaction(_) | Event::Signature { .. } | Event::Timestamp { .. } => {}
+        }
+    }
+
+    /// The new coins of a payment can't have more in them than went in and didn't come out.
+    fn make(&mut self, payment: &HiddenPayment, spent: u64, public: u64) {
+        self.hidden_total = self.hidden_total.saturating_sub(public);
+        let left = spent.saturating_sub(public).min(self.hidden_total);
+        self.most.extend(payment.outputs.iter().map(|output| (output.amount.0, left)));
+    }
+
+    fn most_named(&self, payment: &HiddenPayment) -> u64 {
+        let coins = payment.inputs.iter().map(|coin| self.most_or_all(coin));
+        coins.fold(0, u64::saturating_add)
+    }
+
+    /// For each ring, the largest coin that may be the real one.
+    fn most_in_rings(&self, payment: &RingPayment) -> u64 {
+        let rings = payment.images().map(|image| self.candidates(&image).unwrap_or(&[]));
+        let most = rings.map(|coins| coins.iter().map(|coin| self.most_or_all(coin)).max());
+        most.fold(0, |sum, most| sum.saturating_add(most.unwrap_or(self.hidden_total)))
+    }
+
+    /// A coin that nobody saw being made can hold all there is.
+    fn most_or_all(&self, coin: &Commitment) -> u64 {
+        self.most(coin).unwrap_or(self.hidden_total)
+    }
+}
+
+/// Take coins out of rings until nothing more can be ruled out.
+fn narrow_down(history: &[Entry]) -> HashMap<KeyImage, Vec<Commitment>> {
+    let (mut rings, mut named) = (vec![], HashSet::new());
+    for event in history.iter().flat_map(|entry| &entry.events) {
+        match *event {
+            Event::RingPayment { ref payment, .. } => {
+                rings.extend(payment.images().zip(payment.rings.iter().cloned()));
+            }
+            Event::HiddenPayment { ref payment, .. } => named.extend(names(payment)),
+            Event::AddressedPayment { ref payment, .. } => named.extend(names(&payment.payment)),
+            Event::HiddenWithdrawal(ref taken) => named.extend(names(&taken.payment.payment)),
+            _ => {}
+        }
+    }
+    // Whoever names a coin leaves its mark, so it wasn't spent in a ring before or after.
+    rings.iter_mut().for_each(|(_, ring)| ring.retain(|coin| !named.contains(&coin.0)));
+
+    // Three rings that all have the same three coins use up all three, whichever is whose. So
+    // they can't be the real one anywhere else. With one ring and one coin it is the same.
+    let mut is_done = false;
+    while !is_done {
+        is_done = true;
+        for i in 0..rings.len() {
+            let group = rings[i].1.clone();
+            let is_inside = |ring: &[Commitment]| ring.iter().all(|coin| group.contains(coin));
+            if rings.iter().filter(|(_, ring)| is_inside(ring)).count() < group.len() {
+                continue;
+            }
+            for (_, ring) in rings.iter_mut().filter(|(_, ring)| !is_inside(ring)) {
+                let before = ring.len();
+                ring.retain(|coin| !group.contains(coin));
+                is_done &= ring.len() == before;
+            }
+        }
+    }
+    rings.into_iter().collect()
+}
+
+fn names<'a>(payment: &'a HiddenPayment) -> impl Iterator<Item = [u8; 32]> + 'a {
+    payment.inputs.iter().map(|coin| coin.0)
+}

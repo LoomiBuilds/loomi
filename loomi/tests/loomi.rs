@@ -49,12 +49,14 @@ use solana::proof::{Proof, Statement};
 use solana::range_proof::RangeProof;
 use solana::receipt::{history_root, Receipt};
 use solana::recorder::Signal;
-use solana::ring_payment::{RingPayment, RING_SIZE};
+use solana::ring_payment::{Payout, RingPayment, RING_SIZE};
 use solana::ring_signature::RingSignature;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
+use solana::stranger::Stranger;
 use solana::streamer::{self, PACKET_SIZE};
 use solana::transaction::Transaction;
 use solana::turn::{Turn, TurnError, TurnRules};
+use solana::two_views::{explain_to_owner, explain_to_stranger};
 use solana::user_coin::CoinAction;
 use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
@@ -4396,6 +4398,95 @@ fn a_coin_gets_lost_in_the_crowd() {
 }
 
 #[test]
+fn a_stranger_and_an_owner_read_the_same_ledger() {
+    let mint = Mint::new(1_000);
+    let (seed, bank) = (mint.seed(), mint.keypair());
+    let owners: Vec<_> = (0..RING_SIZE).map(|_| ReceiverKeys::new()).collect();
+    let (alice, bob, carol) = (&owners[0], ReceiverKeys::new(), KeyPair::new().pubkey());
+    let nobody = KeyPair::new().pubkey();
+    let mut ledger = mint.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+
+    // Alice has a hidden coin of 30, and the others have 31 to 37.
+    for (i, keys) in owners.iter().enumerate() {
+        let (coin, note) = CoinNote::new(&keys.address(), 30 + i as u64).unwrap();
+        let deposit = HiddenDeposit::with_note(&bank, &coin, Some(note), hash(&[i as u8]));
+        acc.process_hidden_deposit(deposit).unwrap();
+    }
+    record(acc, &mut ledger);
+    let coins: Vec<Coin> = owners.iter()
+        .zip(ledger.iter().flat_map(|entry| &entry.events).skip(1))
+        .map(|(keys, event)| match *event {
+            Event::HiddenDeposit(ref deposit) => {
+                deposit.note.unwrap().open(keys, &deposit.coin).unwrap().0
+            }
+            _ => panic!("only deposits so far"),
+        })
+        .collect();
+    let mine = coins[0].commitment();
+
+    // She pays Bob 12 and Carol 3 of it. Bob is new, and Carol gets hers in public.
+    let mut acc = Accountant::replay(&ledger, &seed, None).unwrap();
+    let names: Vec<_> = coins.iter().map(|coin| coin.commitment()).collect();
+    let ring = acc.hidden_coins.members(&names).unwrap();
+    let to = [(bob.address(), 12), (alice.address(), 15)];
+    let payout = Some(Payout { to: carol, tokens: 3 });
+    let paid = RingPayment::with_payout(&[(coins[0].clone(), ring)], &to, payout, &seed).unwrap();
+    let image = paid.proofs[0].image;
+    let created = paid.hidden.payment.outputs[0].amount;
+    acc.process_ring_payment(paid, seed).unwrap();
+    record(acc, &mut ledger);
+
+    // A stranger sees the 3. The rest came from any of the eight, so what is left can be up to
+    // 34 as far as anyone can tell.
+    let stranger = Stranger::new(&ledger);
+    assert_eq!(stranger.candidates(&image).map(|coins| coins.len()), Some(RING_SIZE));
+    assert_eq!((stranger.most(&mine), stranger.most(&created)), (Some(30), Some(34)));
+    let last = |lines: Vec<String>| lines.last().unwrap().clone();
+    let seen = last(explain_to_stranger(&ledger, &seed));
+    let whole = format!("  {} gets 3 out of hiding, and someone may get more in secret. it comes \
+                         from one of 8 coins, and the new coins hold 34 at most together", short(&carol));
+    assert_eq!(seen, whole);
+
+    // Everybody in it can read their own part of the same line, and nobody else can.
+    let no_keys = ReceiverKeys::new();
+    let read = |person, keys| explain_to_owner(&ledger, &seed, person, keys);
+    let hers = read(&nobody, alice);
+    assert_eq!(hers.len(), 4, "{:?}", hers);
+    assert!(hers[1].starts_with(&format!("  {} hides 30 for you", short(&mint.pubkey()))));
+    assert_eq!(hers[3], format!("  you use 30. {} gets 3 of it in public, 12 goes to someone \
+                                 in secret, and 15 comes back to you", short(&carol)));
+    let his = "  someone sends you 12 in secret. nobody else can see how much, or that it is you";
+    assert_eq!(last(read(&nobody, &bob)), his);
+    assert_eq!(last(read(&carol, &no_keys)), "  someone gives you 3 in public");
+    assert!(read(&nobody, &no_keys).is_empty());
+
+    // Then the seven others all name their coins. That leaves only hers, and a stranger can work
+    // out which one she used. It isn't her fault, but the explorer shouldn't hide it.
+    let mut acc = Accountant::replay(&ledger, &seed, None).unwrap();
+    let sum = (31..38).sum();
+    let open = AddressedPayment::new(&coins[1..], &[(bob.address(), sum)], &seed).unwrap();
+    acc.process_addressed_payment(open, seed).unwrap();
+    record(acc, &mut ledger);
+    let stranger = Stranger::new(&ledger);
+    assert_eq!(stranger.candidates(&image), Some(&[mine][..]));
+    assert_eq!(stranger.most(&created), Some(27));
+    let name = short(&serialize(&mine).unwrap());
+    let lines = explain_to_stranger(&ledger, &seed);
+    let given_away = format!("it can only come from the coin {}", name);
+    assert_eq!(lines.iter().filter(|line| line.contains(&given_away)).count(), 1, "{:?}", lines);
+
+    // Changing the ledger shows in both.
+    ledger[3].num_hashes += 1;
+    for lines in vec![
+        explain_to_stranger(&ledger, &seed),
+        explain_to_owner(&ledger, &seed, &nobody, alice),
+    ] {
+        assert!(lines.iter().any(|line| line.contains("doesn't add up")), "{:?}", lines);
+    }
+}
+
+#[test]
 fn a_machine_checks_the_same_event_only_once() {
     let (mint, bob) = (Mint::new(1_000), KeyPair::new().pubkey());
     let (seed, opening) = (mint.seed(), mint.create_entries());
@@ -4466,6 +4557,9 @@ fn a_wallet_never_names_the_coin_it_spends() {
     done(&bob, &taken);
     assert_eq!(bob.balance_of(&carol, patience), Some(3));
     assert_eq!((purse(&bob).total(), purse(&bob).crowd()), (5, 11));
+    let read = |wallet: &Wallet| wallet.hidden_story(&opening, 50, patience).unwrap().join("\n");
+    assert!(read(&alice).contains("8 goes to someone in secret, and 12 comes back to you"));
+    assert!(read(&bob).contains("someone sends you 8 in secret"));
 
     // Nobody can change what is taken out, or for whom.
     let (payment, last_id) = match taken.clone() {
