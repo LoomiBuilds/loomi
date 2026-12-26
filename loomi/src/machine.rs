@@ -595,8 +595,8 @@ impl Machine {
         result.is_ok()
     }
 
-    /// A turn that can be put together, and the history that it follows.
-    fn complete_turn(&self, now: u64) -> Option<(TurnKey, Vec<Entry>, Turn)> {
+    /// A turn that can be put together, and the first one that the history it follows doesn't have.
+    fn complete_turn(&self, now: u64) -> Option<(TurnKey, u64, Turn)> {
         let known = self.pieces.iter().filter(|&(key, pieces)| {
             key.0 <= now && self.branches.contains(&key.1)
                 && pieces.len() >= pieces[0].piece.needed as usize
