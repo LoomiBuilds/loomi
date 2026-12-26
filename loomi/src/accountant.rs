@@ -211,7 +211,8 @@ impl Accountant {
             Event::HiddenDeposit(_)
             | Event::HiddenPayment { .. }
             | Event::AddressedPayment { .. }
-            | Event::HiddenWithdrawal(_) => {}
+            | Event::HiddenWithdrawal(_)
+            | Event::RingPayment { .. } => {}
         }
         self.process_verified_event(event, false)
     }
