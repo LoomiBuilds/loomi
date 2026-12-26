@@ -154,12 +154,12 @@ impl Accountant {
 
         // Someone's own coin has its own balances, and nothing to wait for.
         if let Plan::Coin(ref action) = tr.plan {
-            if !self.coins.apply(&tr.from, &tr.sig, action) {
+            let result = self.process_coin_action(tr, action);
+            if result.is_err() {
                 // Nothing happened, so the same transaction may be tried again.
                 self.historian.signatures.remove(&tr.sig);
-                return Err(AccountingError::InsufficientFunds);
             }
-            return Ok(());
+            return result;
         }
 
         if !Self::is_deposit(allow_deposits, &tr.from, &tr.plan) {
