@@ -284,24 +284,37 @@ impl Accountant {
 
     /// That whoever signed has enough was checked before.
     fn process_program_action(&mut self, tr: &Transaction, action: &ProgramAction) -> Result<()> {
-        match *action {
-            // The signature was never used before, so no other program has this address.
-            ProgramAction::Publish { ref code } => self.programs.publish(tr.sig, code.clone()),
-            ProgramAction::Call {
-                ref program,
-                ref input,
-            } => {
-                let payments = self.programs
-                    .call(program, tr.from, tr.tokens, self.last_time.timestamp(), input)
-                    .map_err(AccountingError::Program)?;
-                // The program can't fail any more, so now the money moves.
-                if let Some(x) = self.balances.get_mut(&tr.from) {
-                    *x -= tr.tokens;
+        let (program, brought, input) = match action.as_call() {
+            Some(call) => call,
+            None => {
+                if let ProgramAction::Publish { ref code } = *action {
+                    // The signature was never used before, so no other program has this address.
+                    self.programs.publish(tr.sig, code.clone());
                 }
-                for payment in payments {
-                    complete_transaction(&mut self.balances, &Plan::Pay(payment));
-                }
+                return Ok(());
             }
+        };
+        if let Some((coin, amount)) = brought {
+            if self.coins.balance(&coin, &tr.from) < amount as u64 {
+                return Err(AccountingError::InsufficientFunds);
+            }
+        }
+        let time = self.last_time.timestamp();
+        let payout = self.programs
+            .call_with(program, tr.from, tr.tokens, brought, time, input)
+            .map_err(AccountingError::Program)?;
+        // The program can't fail any more, so now the money and the coins move.
+        if let Some(x) = self.balances.get_mut(&tr.from) {
+            *x -= tr.tokens;
+        }
+        if let Some((coin, amount)) = brought {
+            self.coins.take(coin, &tr.from, amount as u64);
+        }
+        for payment in payout.payments {
+            complete_transaction(&mut self.balances, &Plan::Pay(payment));
+        }
+        for payment in payout.coin_payments {
+            self.coins.give(payment.coin, payment.to, payment.amount as u64);
         }
         Ok(())
     }

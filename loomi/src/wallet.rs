@@ -15,7 +15,7 @@ use holding::Holding;
 use key_file;
 use machine::Message;
 use one_time_address::{Address, ReceiverKeys};
-use program::{Op, Value};
+use program::{Op, SomeCoins, Value};
 use program_book::ProgramId;
 use proof::Proof;
 use purse::{with_change, Purse};
@@ -95,6 +95,19 @@ impl Wallet {
     pub fn call(&self, program: ProgramId, tokens: i64, input: Vec<Value>) -> Event {
         let id = self.new_id();
         self.submit(Transaction::new_program_call(&self.keypair, program, tokens, input, id))
+    }
+
+    /// Run a program, and give it some of a coin that people made besides the `tokens`.
+    pub fn call_with_coins(
+        &self,
+        program: ProgramId,
+        tokens: i64,
+        coins: SomeCoins,
+        input: Vec<Value>,
+    ) -> Event {
+        let (key, id) = (&self.keypair, self.new_id());
+        let tr = Transaction::new_program_call_with_coins(key, program, tokens, coins, input, id);
+        self.submit(tr)
     }
 
     /// A different `last_id` for everything that is signed. The same words always lead to the
@@ -230,6 +243,17 @@ impl Wallet {
     /// How much money does this program hold?
     pub fn held_by(&self, program: &ProgramId, patience: Duration) -> Option<u64> {
         self.visitor.amount_of(&Holding::Program(*program), patience)
+    }
+
+    /// How much of a coin that people made does this program hold?
+    pub fn coins_held_by(
+        &self,
+        program: &ProgramId,
+        coin: &CoinId,
+        patience: Duration,
+    ) -> Option<u64> {
+        let (program, coin) = (*program, *coin);
+        self.visitor.amount_of(&Holding::ProgramCoin { program, coin }, patience)
     }
 
     /// What does this program keep in a memory slot? An empty one is zero.

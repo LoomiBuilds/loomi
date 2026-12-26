@@ -10,12 +10,14 @@
 //! done:
 //! ```
 //!
-//! A person is written as the 64 hex digits of their public key.
+//! A person is written as the 64 hex digits of their public key, and a coin as the 128 hex digits
+//! of the signature that made it.
 
 use program::{check, Op, Value, MEMORY_SLOTS};
 use signature::PublicKey;
 use std::collections::HashMap;
 use std::fmt;
+use user_coin::CoinId;
 
 /// What is wrong with a text, and the line it is on. The first line is one.
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -81,6 +83,9 @@ pub fn parse(text: &str) -> Result<Vec<Op>, Mistake> {
             "pay" => Op::Pay,
             "recall" => Op::Recall,
             "remember" => Op::Remember,
+            "coin" => Op::Coin,
+            "coins-paid" => Op::CoinsPaid,
+            "pay-coins" => Op::PayCoins,
             // The place may come later in the text, so fill in the step at the end.
             "jump" | "jump-if" => {
                 jumps.push((code.len(), line, after()?));
@@ -126,14 +131,30 @@ pub fn parse(text: &str) -> Result<Vec<Op>, Mistake> {
 
 /// A key can be all digits, so look for one before trying a number.
 fn parse_value(word: &str) -> Option<Value> {
-    if word.len() == 64 && word.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        let mut person = PublicKey::default();
-        for (i, byte) in person.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&word[2 * i..2 * i + 2], 16).ok()?;
+    if word.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        if word.len() == 64 {
+            let mut person = PublicKey::default();
+            read_hex(word, &mut person)?;
+            return Some(Value::Person(person));
         }
-        return Some(Value::Person(person));
+        if word.len() == 128 {
+            let mut coin = CoinId::default();
+            read_hex(word, &mut coin)?;
+            return Some(Value::Coin(coin));
+        }
     }
     word.parse().ok().map(Value::Number)
+}
+
+fn read_hex(word: &str, bytes: &mut [u8]) -> Option<()> {
+    for (i, byte) in bytes.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&word[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(())
+}
+
+fn write_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{:02x}", byte)).collect()
 }
 
 /// Write a program with one step on each line. Names and comments aren't in the ledger, so the
@@ -161,9 +182,8 @@ pub fn write(code: &[Op]) -> String {
 fn write_op(op: &Op) -> String {
     let word = match *op {
         Op::Push(Value::Number(n)) => return n.to_string(),
-        Op::Push(Value::Person(ref person)) => {
-            return person.iter().map(|byte| format!("{:02x}", byte)).collect();
-        }
+        Op::Push(Value::Person(ref person)) => return write_hex(person),
+        Op::Push(Value::Coin(ref coin)) => return write_hex(coin),
         Op::Input(index) => return format!("input {}", index),
         Op::Load(slot) => return format!("load {}", slot),
         Op::Store(slot) => return format!("store {}", slot),
@@ -180,6 +200,9 @@ fn write_op(op: &Op) -> String {
         Op::Pay => "pay",
         Op::Recall => "recall",
         Op::Remember => "remember",
+        Op::Coin => "coin",
+        Op::CoinsPaid => "coins-paid",
+        Op::PayCoins => "pay-coins",
     };
     word.to_string()
 }

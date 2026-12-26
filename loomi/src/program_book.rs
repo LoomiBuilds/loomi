@@ -5,10 +5,15 @@
 //! The address here is the signature of the transaction that published it, as with a `CoinId`.
 
 use plan::Payment;
-use program::{check, run_with_notes, Call, Notebook, Op, ProgramError, Result, Value, MAX_INPUTS,
-              MEMORY_SLOTS};
+use bincode::serialize;
+use program::{check, run_with, Belongings, Call, CoinPayment, Notebook, Op, ProgramError, Result,
+              SomeCoins, Value, MAX_INPUTS, MEMORY_SLOTS};
 use signature::{PublicKey, Signature};
 use std::collections::HashMap;
+use user_coin::CoinId;
+
+/// How long a call may be. The transaction around it has to fit in one packet.
+const MAX_CALL_BYTES: usize = 310;
 
 /// The signature of the transaction that published the program.
 pub type ProgramId = Signature;
@@ -22,6 +27,12 @@ pub enum ProgramAction {
         program: ProgramId,
         input: Vec<Value>,
     },
+    /// The same, and give it some of a coin that people made too.
+    CallWithCoins {
+        program: ProgramId,
+        coins: SomeCoins,
+        input: Vec<Value>,
+    },
 }
 
 impl ProgramAction {
@@ -29,7 +40,25 @@ impl ProgramAction {
     pub fn verify(&self, tokens: i64) -> bool {
         match *self {
             ProgramAction::Publish { ref code } => tokens == 0 && check(code),
-            ProgramAction::Call { ref input, .. } => tokens >= 0 && input.len() <= MAX_INPUTS,
+            ProgramAction::Call { ref input, .. } => tokens >= 0 && self.is_short(input),
+            ProgramAction::CallWithCoins { coins, ref input, .. } => {
+                tokens >= 0 && coins.1 > 0 && self.is_short(input)
+            }
+        }
+    }
+
+    fn is_short(&self, input: &[Value]) -> bool {
+        input.len() <= MAX_INPUTS && serialize(self).unwrap().len() <= MAX_CALL_BYTES
+    }
+
+    /// The program that this calls, what it brings and what it says. None if it is no call.
+    pub fn as_call(&self) -> Option<(&ProgramId, Option<SomeCoins>, &[Value])> {
+        match *self {
+            ProgramAction::Publish { .. } => None,
+            ProgramAction::Call { ref program, ref input } => Some((program, None, input)),
+            ProgramAction::CallWithCoins { ref program, coins, ref input } => {
+                Some((program, Some(coins), input))
+            }
         }
     }
 }
@@ -39,23 +68,40 @@ pub struct Program {
     pub memory: Vec<Value>,
     /// The money it was paid and hasn't paid out.
     pub held: i64,
-    notebook: Notebook,
+    belongings: Belongings,
+}
+
+/// Everything that a call pays out.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Payout {
+    pub payments: Vec<Payment>,
+    pub coin_payments: Vec<CoinPayment>,
 }
 
 impl Program {
     /// The note that is filed under these two values, or zero if there is none.
     pub fn recall(&self, first: Value, second: Value) -> Value {
-        self.notebook.get(&(first, second)).cloned().unwrap_or(Value::Number(0))
+        self.belongings.notebook.get(&(first, second)).cloned().unwrap_or(Value::Number(0))
     }
 
     /// All of its notes, and the two values that each one is filed under.
     pub fn notebook(&self) -> &Notebook {
-        &self.notebook
+        &self.belongings.notebook
+    }
+
+    /// How much of this coin it holds.
+    pub fn coins(&self, coin: &CoinId) -> u64 {
+        self.belongings.coins.get(coin).cloned().unwrap_or(0)
+    }
+
+    /// Every coin it holds, and how much.
+    pub fn all_coins(&self) -> &HashMap<CoinId, u64> {
+        &self.belongings.coins
     }
 
     /// How many notes it has.
     pub fn notes(&self) -> usize {
-        self.notebook.len()
+        self.belongings.notebook.len()
     }
 }
 
@@ -81,7 +127,7 @@ impl ProgramBook {
             code,
             memory,
             held: 0,
-            notebook: Notebook::new(),
+            belongings: Belongings::default(),
         };
         self.programs.insert(id, program);
     }
@@ -97,6 +143,20 @@ impl ProgramBook {
         time: i64,
         input: &[Value],
     ) -> Result<Vec<Payment>> {
+        self.call_with(id, caller, paid, None, time, input).map(|payout| payout.payments)
+    }
+
+    /// The same for a call that may bring coins that people made. Those are the caller's to move
+    /// too, in and out.
+    pub fn call_with(
+        &mut self,
+        id: &ProgramId,
+        caller: PublicKey,
+        paid: i64,
+        brought: Option<SomeCoins>,
+        time: i64,
+        input: &[Value],
+    ) -> Result<Payout> {
         let program = self.programs.get_mut(id);
         let program = program.ok_or(ProgramError::NoSuchProgram)?;
         let held = program.held.checked_add(paid).ok_or(ProgramError::TooBig)?;
@@ -107,21 +167,32 @@ impl ProgramBook {
             time,
             input: input.to_vec(),
         };
-        let (outcome, written) =
-            run_with_notes(&program.code, &call, &program.memory, &program.notebook)?;
+        let outcome =
+            run_with(&program.code, &call, &program.memory, &program.belongings, brought)?;
 
         // `run` made sure that the payments don't add up to more than `held`.
         let paid_out: i64 = outcome.payments.iter().map(|payment| payment.tokens).sum();
         program.held = held - paid_out;
         program.memory = outcome.memory;
-        for (place, value) in written {
-            // No note reads as zero too, so a zero doesn't have to be kept.
-            if value == Value::Number(0) {
-                program.notebook.remove(&place);
+        for (coin, amount) in outcome.coins {
+            if amount == 0 {
+                program.belongings.coins.remove(&coin);
             } else {
-                program.notebook.insert(place, value);
+                program.belongings.coins.insert(coin, amount);
             }
         }
-        Ok(outcome.payments)
+        let notebook = &mut program.belongings.notebook;
+        for (place, value) in outcome.written {
+            // No note reads as zero too, so a zero doesn't have to be kept.
+            if value == Value::Number(0) {
+                notebook.remove(&place);
+            } else {
+                notebook.insert(place, value);
+            }
+        }
+        Ok(Payout {
+            payments: outcome.payments,
+            coin_payments: outcome.coin_payments,
+        })
     }
 }

@@ -30,9 +30,9 @@ impl Follower {
         }
     }
 
-    /// Show it every event, in order. `paid` is every payment that a program made because of it.
-    pub fn is_about(&mut self, event: &Event, paid: &[Payment]) -> bool {
-        let is_about = self.names(event) || paid.iter().any(|payment| self.gets(payment))
+    /// Show it every event, in order. `paid` is everyone whom a program paid because of it.
+    pub fn is_about(&mut self, event: &Event, paid: &[PublicKey]) -> bool {
+        let is_about = self.names(event) || paid.contains(&self.person)
             || earlier(event).map_or(false, |sig| self.known.contains(&sig));
         if let (true, &Event::Transaction(ref tr)) = (is_about, event) {
             self.known.insert(tr.sig);
@@ -71,7 +71,8 @@ impl Follower {
             Plan::Program(ProgramAction::Publish { ref code }) => {
                 code.contains(&Op::Push(Value::Person(self.person)))
             }
-            Plan::Program(ProgramAction::Call { ref input, .. }) => {
+            Plan::Program(ref call) => {
+                let input = call.as_call().map_or(&[][..], |(_, _, input)| input);
                 input.contains(&Value::Person(self.person))
             }
         }

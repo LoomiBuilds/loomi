@@ -8,6 +8,7 @@ use plan::Payment;
 use signature::PublicKey;
 use std::collections::HashMap;
 use std::result;
+use user_coin::CoinId;
 
 /// How many values a program can remember.
 pub const MEMORY_SLOTS: usize = 8;
@@ -30,12 +31,32 @@ pub const MAX_NOTES: usize = 16;
 pub enum Value {
     Number(i64),
     Person(PublicKey),
+    /// A coin that somebody made. This is which one, not how much of it.
+    Coin(CoinId),
 }
 
 /// What a program remembers besides its slots. Each note is filed under two values, such as a
 /// number that says what it is about and the person it is about. Contracts on Ethereum keep
 /// their balances like this, in what Solidity calls a mapping.
 pub type Notebook = HashMap<(Value, Value), Value>;
+
+/// Some of a coin that people made. A call can bring this along.
+pub type SomeCoins = (CoinId, i64);
+
+/// A program paying out coins that people made.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct CoinPayment {
+    pub coin: CoinId,
+    pub amount: i64,
+    pub to: PublicKey,
+}
+
+/// What a program has besides its slots and its money.
+#[derive(Default)]
+pub struct Belongings {
+    pub notebook: Notebook,
+    pub coins: HashMap<CoinId, u64>,
+}
 
 /// One step. Steps take their values from the top of the stack and put the result back there.
 /// Where two are taken, the one that was put down first is on the left.
@@ -74,6 +95,13 @@ pub enum Op {
     Recall,
     /// Take the two values to file a note under, and then what to write in it.
     Remember,
+    /// Which coin came with this call. Zero if it was only money.
+    Coin,
+    /// How much of that coin came with it.
+    CoinsPaid,
+    /// Take a person, a coin and an amount, and pay them that. On Solana too, a program can hold
+    /// tokens that anybody made, through an account that only it can sign for.
+    PayCoins,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -92,6 +120,8 @@ pub enum ProgramError {
     NotEnoughMoney,
     /// It wrote more notes than one call may.
     TooMuchToRemember,
+    /// It doesn't hold that much of the coin.
+    NotEnoughCoins,
 }
 
 pub type Result<T> = result::Result<T, ProgramError>;
@@ -111,6 +141,12 @@ pub struct Call {
 pub struct Outcome {
     pub memory: Vec<Value>,
     pub payments: Vec<Payment>,
+    /// What it pays out in coins that people made.
+    pub coin_payments: Vec<CoinPayment>,
+    /// How much it holds now of every coin that came or went.
+    pub coins: HashMap<CoinId, u64>,
+    /// The notes that it wrote. The others stay as they are.
+    pub written: Notebook,
 }
 
 fn pop(stack: &mut Vec<Value>) -> Result<Value> {
@@ -120,14 +156,21 @@ fn pop(stack: &mut Vec<Value>) -> Result<Value> {
 fn pop_number(stack: &mut Vec<Value>) -> Result<i64> {
     match pop(stack)? {
         Value::Number(n) => Ok(n),
-        Value::Person(_) => Err(ProgramError::WrongKind),
+        _ => Err(ProgramError::WrongKind),
     }
 }
 
 fn pop_person(stack: &mut Vec<Value>) -> Result<PublicKey> {
     match pop(stack)? {
         Value::Person(person) => Ok(person),
-        Value::Number(_) => Err(ProgramError::WrongKind),
+        _ => Err(ProgramError::WrongKind),
+    }
+}
+
+fn pop_coin(stack: &mut Vec<Value>) -> Result<CoinId> {
+    match pop(stack)? {
+        Value::Coin(coin) => Ok(coin),
+        _ => Err(ProgramError::WrongKind),
     }
 }
 
@@ -152,18 +195,25 @@ pub fn check(code: &[Op]) -> bool {
 /// Run a program from its first step. The same call on the same memory always ends the same way,
 /// so everyone who replays the ledger gets the same answer.
 pub fn run(code: &[Op], call: &Call, memory: &[Value]) -> Result<Outcome> {
-    run_with_notes(code, call, memory, &Notebook::new()).map(|(outcome, _)| outcome)
+    run_with(code, call, memory, &Belongings::default(), None)
 }
 
-/// The same for a program that has a notebook. Also returns the notes that it wrote. The others
-/// stay as they are, so a big notebook doesn't have to be copied for every call.
-pub fn run_with_notes(
+/// The same for a program that has `belongings`, and a call that may bring coins. The outcome
+/// only names what changed, so a big notebook doesn't have to be copied for every call.
+pub fn run_with(
     code: &[Op],
     call: &Call,
     memory: &[Value],
-    notebook: &Notebook,
-) -> Result<(Outcome, Notebook)> {
+    belongings: &Belongings,
+    brought: Option<SomeCoins>,
+) -> Result<Outcome> {
     let mut written = Notebook::new();
+    let (mut coins, mut coin_payments) = (HashMap::new(), vec![]);
+    let held_before = |coin: &CoinId| belongings.coins.get(coin).cloned().unwrap_or(0);
+    if let Some((coin, amount)) = brought {
+        let held = held_before(&coin).checked_add(amount.max(0) as u64);
+        coins.insert(coin, held.ok_or(ProgramError::TooBig)?);
+    }
     let mut memory = memory.to_vec();
     let mut payments = vec![];
     let mut held = call.held;
@@ -172,7 +222,7 @@ pub fn run_with_notes(
 
     for _ in 0..MAX_STEPS {
         if next == code.len() {
-            return Ok((Outcome { memory, payments }, written));
+            return Ok(Outcome { memory, payments, coin_payments, coins, written });
         }
         let op = *code.get(next).ok_or(ProgramError::NothingThere)?;
         next += 1;
@@ -227,7 +277,7 @@ pub fn run_with_notes(
             Op::Recall => {
                 let second = pop(&mut stack)?;
                 let place = (pop(&mut stack)?, second);
-                let note = written.get(&place).or_else(|| notebook.get(&place));
+                let note = written.get(&place).or_else(|| belongings.notebook.get(&place));
                 stack.push(note.cloned().unwrap_or(Value::Number(0)));
             }
             Op::Remember => {
@@ -237,6 +287,19 @@ pub fn run_with_notes(
                 if written.len() > MAX_NOTES {
                     return Err(ProgramError::TooMuchToRemember);
                 }
+            }
+            Op::Coin => stack.push(brought.map_or(Value::Number(0), |(coin, _)| Value::Coin(coin))),
+            Op::CoinsPaid => stack.push(Value::Number(brought.map_or(0, |(_, amount)| amount))),
+            Op::PayCoins => {
+                let amount = pop_number(&mut stack)?;
+                let coin = pop_coin(&mut stack)?;
+                let to = pop_person(&mut stack)?;
+                let held = coins.entry(coin).or_insert_with(|| held_before(&coin));
+                if amount < 0 || amount as u64 > *held {
+                    return Err(ProgramError::NotEnoughCoins);
+                }
+                *held -= amount as u64;
+                coin_payments.push(CoinPayment { coin, amount, to });
             }
         }
     }

@@ -4,7 +4,7 @@ use bincode::serialize;
 use chrono::prelude::*;
 use hash::Hash;
 use plan::{Condition, Payment, Plan};
-use program::{Op, Value};
+use program::{Op, SomeCoins, Value};
 use program_book::{ProgramAction, ProgramId};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use user_coin::{CoinAction, CoinId};
@@ -175,6 +175,19 @@ impl Transaction {
         last_id: Hash,
     ) -> Self {
         let action = ProgramAction::Call { program, input };
+        Self::new_program_action(from_keypair, action, tokens, last_id)
+    }
+
+    /// Run a program, and give it some of a coin that people made besides the `tokens`.
+    pub fn new_program_call_with_coins(
+        from_keypair: &KeyPair,
+        program: ProgramId,
+        tokens: i64,
+        coins: SomeCoins,
+        input: Vec<Value>,
+        last_id: Hash,
+    ) -> Self {
+        let action = ProgramAction::CallWithCoins { program, coins, input };
         Self::new_program_action(from_keypair, action, tokens, last_id)
     }
 

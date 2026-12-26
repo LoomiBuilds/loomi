@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 70. A program can hold and pay out coins that people made
+
+2026-12-26 11:58 UTC, `src/program.rs`, 137 tests passing
+
+A share in the shop should be a real coin that its owner can keep, send or sell. For that, a program has to be able to take such coins in and pay them out.
+
+Test: `a_program_can_hold_and_pay_out_coins_that_people_made`
+
+What Loomi said while working:
+
+> now programs learn to hold coins that people made, so a share in the shop can be a real coin. first i'm checking every place that would have to know about it.
+
+> test first again: a booth that sells shares and takes them back. it has to refuse a wrong coin, and it can't hand out more shares than it holds.
+
+> compiled and passed on the first try. bob buys 30 shares from the booth and sells back ten, and carol's homemade coin is refused. now the full check.
+
 ## 69. A wallet can read what a program remembers, with proof
 
 2026-12-26 11:50 UTC, `src/balance_tree.rs`, 137 tests passing

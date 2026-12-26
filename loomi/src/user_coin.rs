@@ -134,7 +134,7 @@ impl CoinBook {
     }
 
     /// Returns false, and takes nothing, if `from` doesn't have enough.
-    fn take(&mut self, coin: CoinId, from: &PublicKey, amount: u64) -> bool {
+    pub(crate) fn take(&mut self, coin: CoinId, from: &PublicKey, amount: u64) -> bool {
         match self.balance(&coin, from).checked_sub(amount) {
             Some(left) => {
                 self.balances.insert((coin, *from), left);
@@ -144,8 +144,9 @@ impl CoinBook {
         }
     }
 
-    /// This can't overflow. A coin's balances and offers add up to its supply.
-    fn give(&mut self, coin: CoinId, to: PublicKey, amount: u64) {
+    /// This can't overflow. A coin's balances, its offers and what programs hold of it add up to
+    /// its supply.
+    pub(crate) fn give(&mut self, coin: CoinId, to: PublicKey, amount: u64) {
         *self.balances.entry((coin, to)).or_insert(0) += amount;
     }
 }

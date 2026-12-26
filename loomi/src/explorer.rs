@@ -20,7 +20,7 @@ use program_book::{ProgramAction, ProgramBook};
 use program_text;
 use signature::PublicKey;
 use transaction::Transaction;
-use user_coin::CoinAction;
+use user_coin::{CoinAction, CoinId};
 
 /// The ledger's clock, as far as these entries show it.
 struct Clock {
@@ -136,15 +136,15 @@ impl Story {
         }
     }
 
-    /// The lines about an event, and what a program paid because of it.
-    fn tell(&mut self, event: &Event, entry_index: usize) -> (Vec<String>, Vec<Payment>) {
+    /// The lines about an event, and everyone whom a program paid because of it.
+    fn tell(&mut self, event: &Event, entry_index: usize) -> (Vec<String>, Vec<PublicKey>) {
         let mut lines = vec![format!("  {}", explain_event(event, entry_index))];
         let mut paid = vec![];
         match *event {
             Event::Transaction(ref tr) => {
-                let (details, payments) = explain_program(tr, &mut self.programs, &self.clock);
+                let (details, receivers) = explain_program(tr, &mut self.programs, &self.clock);
                 lines.extend(details.iter().map(|line| format!("    {}", line)));
-                paid = payments;
+                paid = receivers;
             }
             Event::Timestamp { ref from, dt, .. } => self.clock.hear(from, dt.timestamp()),
             _ => {}
@@ -208,16 +208,14 @@ fn explain_program(
     tr: &Transaction,
     programs: &mut ProgramBook,
     clock: &Clock,
-) -> (Vec<String>, Vec<Payment>) {
+) -> (Vec<String>, Vec<PublicKey>) {
     match tr.plan {
         Plan::Program(ProgramAction::Publish { ref code }) => {
             programs.publish(tr.sig, code.clone());
             (program_text::write(code).lines().map(String::from).collect(), vec![])
         }
-        Plan::Program(ProgramAction::Call {
-            ref program,
-            ref input,
-        }) => {
+        Plan::Program(ref action) => {
+            let (program, brought, input) = action.as_call().expect("the rest are calls");
             let needs_clock = programs.get(program).map(|program| program.code.contains(&Op::Now));
             let missing = match needs_clock {
                 None => Some("the program isn't in these entries, so its work isn't shown"),
@@ -229,20 +227,37 @@ fn explain_program(
             if let Some(line) = missing {
                 return (vec![line.to_string()], vec![]);
             }
-            let payments = match programs.call(program, tr.from, tr.tokens, clock.time, input) {
-                Ok(payments) => payments,
+            let time = clock.time;
+            let result = programs.call_with(program, tr.from, tr.tokens, brought, time, input);
+            let payout = match result {
+                Ok(payout) => payout,
                 Err(error) => {
                     let line = format!("(the program refuses this: {:?})", error);
                     return (vec![line], vec![]);
                 }
             };
-            let mut lines: Vec<_> = payments
-                .iter()
-                .map(|payment| format!("it pays {} {}", short(&payment.to), payment.tokens))
-                .collect();
-            let held = programs.get(program).map_or(0, |program| program.held);
-            lines.push(format!("it holds {} now", held));
-            (lines, payments)
+            let mut lines = vec![];
+            for payment in &payout.payments {
+                lines.push(format!("it pays {} {}", short(&payment.to), payment.tokens));
+            }
+            // The coins that came or went, each once.
+            let mut moved: Vec<CoinId> = brought.iter().map(|coins| coins.0).collect();
+            for payment in &payout.coin_payments {
+                let (to, coin) = (short(&payment.to), short(&payment.coin));
+                lines.push(format!("it pays {} {} of the coin {}", to, payment.amount, coin));
+                if !moved.contains(&payment.coin) {
+                    moved.push(payment.coin);
+                }
+            }
+            let program = programs.get(program).expect("it was just called");
+            lines.push(format!("it holds {} now", program.held));
+            for coin in &moved {
+                let held = program.coins(coin);
+                lines.push(format!("it holds {} of the coin {} now", held, short(coin)));
+            }
+            let receivers = payout.payments.iter().map(|payment| payment.to);
+            let receivers = receivers.chain(payout.coin_payments.iter().map(|payment| payment.to));
+            (lines, receivers.collect())
         }
         _ => (vec![], vec![]),
     }
@@ -252,6 +267,7 @@ fn explain_value(value: &Value) -> String {
     match *value {
         Value::Number(n) => n.to_string(),
         Value::Person(ref person) => short(person),
+        Value::Coin(ref coin) => format!("the coin {}", short(coin)),
     }
 }
 
@@ -294,10 +310,11 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             let id = short(&tr.sig);
             return format!("{} publishes a program with {} steps, {}", from, code.len(), id);
         }
-        Plan::Program(ProgramAction::Call {
-            ref program,
-            ref input,
-        }) => {
+        Plan::Program(ref action) => {
+            let (program, brought, input) = action.as_call().expect("the rest are calls");
+            let brought = brought.map_or(String::new(), |(coin, amount)| {
+                format!(" and {} of the coin {}", amount, short(&coin))
+            });
             let said: Vec<_> = input.iter().map(explain_value).collect();
             let said = if said.is_empty() {
                 String::new()
@@ -305,7 +322,10 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
                 format!(" and says {}", said.join(", "))
             };
             let program = short(program);
-            return format!("{} calls the program {} with {}{}", from, program, tr.tokens, said);
+            return format!(
+                "{} calls the program {} with {}{}{}",
+                from, program, tr.tokens, brought, said
+            );
         }
         Plan::After(ref condition, ref payment) => explain_way(condition, payment),
         Plan::Race(ref a, ref b) => {

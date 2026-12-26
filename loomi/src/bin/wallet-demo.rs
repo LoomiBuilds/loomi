@@ -128,6 +128,9 @@ fn change(question: &Message, answer: &mut Message) -> Option<String> {
                         Holding::Coin { ref coin, ref owner } => {
                             format!("{} has {{}} {}", short(owner), short(coin))
                         }
+                        Holding::ProgramCoin { ref program, ref coin } => {
+                            format!("the {} holds {{}} {}", short(program), short(coin))
+                        }
                         Holding::Program(ref program) => format!("the {} holds {{}}", short(program)),
                         Holding::Slot { ref program, .. } | Holding::Note { ref program, .. } => {
                             format!("the {} remembers {{}}", short(program))

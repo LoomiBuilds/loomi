@@ -16,6 +16,7 @@ use program::Value;
 use receipt::{climb, top, Step};
 use signature::PublicKey;
 use std::collections::HashMap;
+use user_coin::CoinId;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Account {
@@ -23,6 +24,8 @@ pub struct Account {
     pub tokens: i64,
     /// Who is here, if it isn't about an amount. Only what a program remembers can be a person.
     pub person: Option<PublicKey>,
+    /// Which coin is here. That is only for what a program remembers too.
+    pub coin: Option<CoinId>,
     /// The next owner in order. None for the last one.
     pub next: Option<PublicKey>,
 }
@@ -33,14 +36,16 @@ impl Account {
     pub fn balance_of(&self, owner: &PublicKey) -> Option<i64> {
         match self.value_of(owner)? {
             Value::Number(tokens) => Some(tokens),
-            Value::Person(_) => None,
+            _ => None,
         }
     }
 
     /// The same for something that can also be a person.
     pub fn value_of(&self, owner: &PublicKey) -> Option<Value> {
         if self.owner == *owner {
-            return Some(self.person.map_or(Value::Number(self.tokens), Value::Person));
+            let person = self.person.map(Value::Person);
+            let other = person.or_else(|| self.coin.map(Value::Coin));
+            return Some(other.unwrap_or(Value::Number(self.tokens)));
         }
         let is_before = self.next.map_or(true, |next| owner.as_slice() < next.as_slice());
         if self.owner.as_slice() < owner.as_slice() && is_before {
@@ -90,11 +95,12 @@ impl BalanceTree {
             .iter()
             .zip(nexts)
             .map(|(&(owner, value), next)| {
-                let (tokens, person) = match value {
-                    Value::Number(tokens) => (tokens, None),
-                    Value::Person(person) => (0, Some(person)),
+                let (tokens, person, coin) = match value {
+                    Value::Number(tokens) => (tokens, None, None),
+                    Value::Person(person) => (0, Some(person), None),
+                    Value::Coin(coin) => (0, None, Some(coin)),
                 };
-                Account { owner, tokens, person, next }
+                Account { owner, tokens, person, coin, next }
             })
             .collect();
         let leaves = accounts.iter().map(Account::leaf).collect();
