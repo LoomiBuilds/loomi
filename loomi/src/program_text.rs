@@ -178,6 +178,8 @@ fn write_op(op: &Op) -> String {
         Op::Equal => "equal",
         Op::Require => "require",
         Op::Pay => "pay",
+        Op::Recall => "recall",
+        Op::Remember => "remember",
     };
     word.to_string()
 }
