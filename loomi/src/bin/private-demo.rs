@@ -204,6 +204,6 @@ fn main() {
     println!("  eight coins that a spent coin may be, and who hid some of them. that helps to guess.");
     println!("  the most that a payment can be worth.");
     println!("  the machine you hand a payment to can also see where on the network it came from.");
-    println!("no expert has checked any of this, so it is something to learn from and not to rely on.");
+    println!("no expert has checked any of this. it is something to learn from, not to rely on.");
     nodes.into_iter().for_each(|node| drop(node.stop()));
 }
