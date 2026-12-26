@@ -7445,9 +7445,9 @@ fn a_machine_that_stops_halfway_keeps_its_promises() {
             _ => None,
         }).collect()
     };
-    let now = own + 30;
-    let last = votes(&play(&mut machines, now)).pop().unwrap();
-    assert!(last.slot > own, "it never voted again");
+    let last = PromiseFile::new(&path).read().unwrap().unwrap().last_vote.unwrap();
+    assert!(last.slot > own + 20, "its last vote was at {}, and it came back at {}", last.slot, own);
+    assert!(last.verify());
 
     // Its votes are safe too. The thief writes one turn twice. The machine votes for the first
     // story, and stops before anyone hears of it. The second story is the one it hears next.
