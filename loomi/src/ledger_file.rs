@@ -196,7 +196,7 @@ impl LedgerFile {
     }
 
     /// Wait until everything in here is really on the disk. This is slow, so it does nothing when
-    /// nothing was added since the last time.
+    /// nothing was added since the last time. Returns whether it had to wait.
     ///
     /// After one failure this never succeeds again. The system may have thrown away what it
     /// couldn't write, and then a second try can look fine although a turn is missing. That
