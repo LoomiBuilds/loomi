@@ -790,17 +790,44 @@ impl Machine {
                 self.catch(stories);
             }
         }
-        if !self.pieces.contains_key(&key) {
-            let others = self.pieces.keys().chain(&self.finished);
-            if others.filter(|other| other.0 == key.0).count() >= MAX_VERSIONS {
-                return false;
-            }
-        }
-        let pieces = self.pieces.entry(key).or_insert_with(Vec::new);
-        if pieces.iter().any(|other| other.piece.index == piece.piece.index) {
+        if !self.pieces.contains_key(&key) && !self.has_room_for(&key, &leader) {
             return false;
         }
-        pieces.push(piece);
+        self.kept_pieces += 1;
+        let heap = self.pieces.entry(key).or_insert_with(|| Heap { pieces: vec![], touched: 0 });
+        if heap.pieces.iter().any(|other| other.piece.index == piece.piece.index) {
+            return false;
+        }
+        heap.pieces.push(piece);
+        heap.touched = self.kept_pieces;
+        true
+    }
+
+    /// May pieces of one more version of this turn come in? The first few always may. A thief can
+    /// use those up, so there is also room for one that somebody else voted for, or that a later
+    /// turn follows. Otherwise a machine that heard the wrong versions first could never go on
+    /// with the others.
+    ///
+    /// The thief can sign broken pieces for that one too. Nobody can see which are broken before
+    /// there are enough of them, so when it gets too many, the heap where nothing was added for
+    /// the longest time goes. Good pieces come in one after the other, so theirs isn't that one.
+    fn has_room_for(&mut self, key: &TurnKey, leader: &PublicKey) -> bool {
+        let others = self.pieces.keys().chain(&self.finished);
+        if others.filter(|other| other.0 == key.0).count() < MAX_VERSIONS {
+            return true;
+        }
+        let mut votes = self.newest_votes.values();
+        let is_wanted = votes.any(|vote| vote.id == key.2 && vote.voter != *leader)
+            || self.pieces.keys().any(|other| other.1 == key.2 && other.0 > key.0);
+        if !is_wanted {
+            return false;
+        }
+        let same = self.pieces.iter().filter(|(other, _)| (other.0, other.2) == (key.0, key.2));
+        let mut same: Vec<(u64, TurnKey)> = same.map(|(key, heap)| (heap.touched, *key)).collect();
+        if same.len() >= MAX_VERSIONS {
+            same.sort_by_key(|(touched, _)| *touched);
+            self.pieces.remove(&same[0].1);
+        }
         true
     }
 
