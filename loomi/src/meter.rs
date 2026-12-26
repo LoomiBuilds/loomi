@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Work {
-    /// Is each event signed, and are the proofs of the hidden ones right?
+    /// Is each event signed, and are the proofs of the hidden ones right? This includes who
+    /// signed for the coins of a private payment, if those coins are in the ledger already.
     Checking,
     /// Making the hashes of a turn, or doing them again to see that they are right.
     Hashing,
