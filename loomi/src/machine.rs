@@ -1089,6 +1089,7 @@ impl Machine {
         let me = self.keypair.pubkey();
         let mut votes: Vec<&SignedVote> = self.honest_votes()
             .filter(|vote| vote.voter != me && vote.slot < now)
+            .filter(|vote| self.decided.as_ref().map_or(true, |decided| vote.id != decided.id))
             .collect();
         votes.sort_by(|a, b| a.voter.cmp(&b.voter));
         let index = (now as usize).checked_rem(votes.len())?;
