@@ -651,7 +651,7 @@ impl Machine {
             return true;
         }
         // Part of it may have been carried out, so work out the balances again without it.
-        self.accountant = Accountant::new_from_entries(self.history.clone(), None);
+        self.accountant.start_again(&self.history);
         false
     }
 
