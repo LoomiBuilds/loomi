@@ -868,17 +868,16 @@ impl Machine {
         result.is_ok()
     }
 
-    /// A turn that can be put together, and the first one that the history it follows doesn't have.
-    fn complete_turn(&self, now: u64) -> Option<(TurnKey, u64, Turn)> {
-        let known = self.pieces.iter().filter(|&(key, pieces)| {
+    /// A turn that has enough pieces, and the first one that the history it follows doesn't have.
+    /// None in place of the turn if the pieces are broken.
+    fn complete_turn(&self, now: u64) -> Option<(TurnKey, u64, Option<Turn>)> {
+        let mut enough = self.pieces.iter().filter(|(key, heap)| {
             key.0 <= now && self.branches.contains(&key.1)
-                && pieces.len() >= pieces[0].piece.needed as usize
+                && heap.pieces.len() >= heap.pieces[0].piece.needed as usize
         });
-        let mut turns = known.filter_map(|(key, pieces)| {
-            let turn = Turn::rebuild(pieces, &self.leader(key.0))?;
-            Some((*key, self.branches.next_turn(&key.1)?, turn))
-        });
-        turns.next()
+        let (key, heap) = enough.next()?;
+        let turn = Turn::rebuild(&heap.pieces, &self.leader(key.0));
+        Some((*key, self.branches.next_turn(&key.1)?, turn))
     }
 
     fn last_id(&self) -> Hash {
