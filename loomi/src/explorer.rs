@@ -352,6 +352,6 @@ pub(crate) fn coin_names(coins: &[Commitment]) -> String {
 
 /// The first four bytes are enough to follow someone by eye. They are not enough to be sure:
 /// anyone can keep making keys until one starts the same way.
-fn short(bytes: &[u8]) -> String {
+pub(crate) fn short(bytes: &[u8]) -> String {
     bytes[..4].iter().map(|byte| format!("{:02x}", byte)).collect()
 }
