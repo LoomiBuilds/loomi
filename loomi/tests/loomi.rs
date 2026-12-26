@@ -1280,6 +1280,58 @@ fn a_stranger_cannot_set_the_clock() {
     assert_eq!(acc.get_balance(&bob.pubkey()), None, "bob was believed");
 }
 
+#[test]
+fn a_payment_arrives_when_its_date_comes() {
+    let alice = Mint::new(1_000);
+    let bob = KeyPair::new();
+    let one = Utc.ymd(2018, 3, 28).and_hms(13, 0, 0);
+    let (noon, two) = (one - chrono::Duration::hours(1), one + chrono::Duration::hours(1));
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    acc.transfer_on_date(300, &alice.keypair(), bob.pubkey(), one, alice.seed()).unwrap();
+    acc.transfer_on_date(200, &alice.keypair(), bob.pubkey(), two, alice.seed()).unwrap();
+
+    let tell = |acc: &mut Accountant, clock: &KeyPair, dt| {
+        match Event::new_timestamp(clock, dt) {
+            Event::Timestamp { from, dt, sig } => acc.process_timestamp(from, dt, sig),
+            _ => unreachable!(),
+        }
+    };
+
+    // It's too early at noon. Bob can't hurry it along, not even in Alice's name.
+    tell(&mut acc, &alice.keypair(), noon).unwrap();
+    assert_eq!(tell(&mut acc, &bob, two), Err(AccountingError::UntrustedClock));
+    if let Event::Timestamp { sig, .. } = Event::new_timestamp(&bob, two) {
+        let forged = acc.process_timestamp(alice.pubkey(), two, sig);
+        assert_eq!(forged, Err(AccountingError::InvalidTransferSignature));
+    }
+    assert_eq!(acc.get_balance(&bob.pubkey()), None);
+
+    // At one the first payment arrives, and the second keeps waiting. Time doesn't go back.
+    tell(&mut acc, &alice.keypair(), one).unwrap();
+    assert_eq!(acc.get_balance(&bob.pubkey()), Some(300));
+    assert_eq!(tell(&mut acc, &alice.keypair(), one), Err(AccountingError::OldTime));
+    assert_eq!(tell(&mut acc, &alice.keypair(), noon), Err(AccountingError::OldTime));
+
+    // The two readings that counted are in the ledger, and nothing that was refused is.
+    record(acc, &mut ledger);
+    assert!(verify_slice(&ledger, &alice.seed()));
+    let is_time = |event: &&Event| match **event {
+        Event::Timestamp { .. } => true,
+        _ => false,
+    };
+    let readings = ledger.iter().flat_map(|entry| &entry.events).filter(is_time);
+    assert_eq!(readings.count(), 2);
+
+    // After a restart the clock carries on from there, and the second payment still arrives.
+    let mut acc = Accountant::new_from_entries(ledger, None);
+    assert_eq!(acc.get_balance(&bob.pubkey()), Some(300));
+    assert_eq!(tell(&mut acc, &alice.keypair(), one), Err(AccountingError::OldTime));
+    tell(&mut acc, &alice.keypair(), two).unwrap();
+    assert_eq!(acc.get_balance(&bob.pubkey()), Some(500));
+    assert_eq!(acc.get_balance(&alice.pubkey()), Some(500));
+}
+
 /// Work out whose turn it is from nothing but a copy of the history.
 fn schedule_from(ledger: &[Entry]) -> LeaderSchedule {
     let acc = Accountant::new_from_entries(ledger.to_vec(), None);
