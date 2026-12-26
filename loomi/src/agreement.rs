@@ -84,6 +84,14 @@ impl SignedVote {
         signed
     }
 
+    /// The same vote in the name of somebody else. An honest machine works out for itself what to
+    /// vote for, so only a `Thief` needs this.
+    pub(crate) fn repeat(&self, keypair: &KeyPair) -> Self {
+        let vote = Vote { slot: self.slot, id: self.id, confirmations: 1 };
+        let roots = self.balances.and_then(|balances| Some((balances, self.holdings?)));
+        Self::sign(vote, keypair, self.root, roots)
+    }
+
     /// The label keeps this signature from being read as one for something else.
     fn get_sign_data(&self) -> Vec<u8> {
         serialize(&("loomi vote", self.choice())).unwrap()
