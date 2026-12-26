@@ -76,7 +76,11 @@ impl Recorder {
 
             // Between ticks there are hashes to do, so only look whether something came in.
             // Without ticks there is nothing to do until then, so sleep.
-            let signal = self.receiver.try_recv();
+            let signal = if ms_per_tick.is_some() {
+                self.receiver.try_recv()
+            } else {
+                self.receiver.recv().map_err(|_| TryRecvError::Disconnected)
+            };
             match signal {
                 Ok(signal) => match signal {
                     Signal::Tick => {
