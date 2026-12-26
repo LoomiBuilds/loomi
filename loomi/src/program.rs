@@ -18,6 +18,9 @@ pub const MAX_STEPS: usize = 1_000;
 /// How long a program may be. The transaction that publishes it has to fit in one packet.
 pub const MAX_CODE_BYTES: usize = 340;
 
+/// How many values a caller can send along. They have to fit in a packet too.
+pub const MAX_INPUTS: usize = 5;
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Value {
     Number(i64),
@@ -59,6 +62,8 @@ pub enum Op {
 pub enum ProgramError {
     /// The program itself said no.
     Refused,
+    /// Nobody published a program at this address.
+    NoSuchProgram,
     TooManySteps,
     /// It reached for a value, a slot or a step that doesn't exist.
     NothingThere,

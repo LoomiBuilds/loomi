@@ -96,6 +96,9 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             let id = short(&tr.sig);
             return format!("{} publishes a program with {} steps, {}", from, code.len(), id);
         }
+        Plan::Program(ProgramAction::Call { ref program, .. }) => {
+            return format!("{} calls the program {} with {}", from, short(program), tr.tokens);
+        }
         Plan::After(ref condition, ref payment) => explain_way(condition, payment),
         Plan::Race(ref a, ref b) => {
             format!("{}, or {}", explain_way(&a.0, &a.1), explain_way(&b.0, &b.1))

@@ -4,8 +4,8 @@ use bincode::serialize;
 use chrono::prelude::*;
 use hash::Hash;
 use plan::{Condition, Payment, Plan};
-use program::Op;
-use program_book::ProgramAction;
+use program::{Op, Value};
+use program_book::{ProgramAction, ProgramId};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use user_coin::{CoinAction, CoinId};
 
@@ -162,10 +162,32 @@ impl Transaction {
 
     /// Publish a program. The signature of this transaction becomes its address.
     pub fn new_program(from_keypair: &KeyPair, code: Vec<Op>, last_id: Hash) -> Self {
+        Self::new_program_action(from_keypair, ProgramAction::Publish { code }, 0, last_id)
+    }
+
+    /// Run a program that is in the ledger, and give it `tokens`. If it fails, they stay
+    /// where they are.
+    pub fn new_program_call(
+        from_keypair: &KeyPair,
+        program: ProgramId,
+        tokens: i64,
+        input: Vec<Value>,
+        last_id: Hash,
+    ) -> Self {
+        let action = ProgramAction::Call { program, input };
+        Self::new_program_action(from_keypair, action, tokens, last_id)
+    }
+
+    fn new_program_action(
+        from_keypair: &KeyPair,
+        action: ProgramAction,
+        tokens: i64,
+        last_id: Hash,
+    ) -> Self {
         let mut tr = Transaction {
             from: from_keypair.pubkey(),
-            plan: Plan::Program(ProgramAction::Publish { code }),
-            tokens: 0,
+            plan: Plan::Program(action),
+            tokens,
             last_id,
             sig: Signature::default(),
         };

@@ -124,7 +124,7 @@ impl Plan {
             // Only buying an offer costs ordinary tokens.
             Plan::Coin(CoinAction::Buy { .. }) => spendable_tokens > 0,
             Plan::Coin(ref action) => spendable_tokens == 0 && action.verify(),
-            Plan::Program(ref action) => spendable_tokens == 0 && action.verify(),
+            Plan::Program(ref action) => action.verify(spendable_tokens),
             // One person signing twice is not two people agreeing.
             Plan::Both {
                 ref signers,

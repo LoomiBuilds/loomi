@@ -4,8 +4,9 @@
 //! a contract has its code and its memory together at one address, and that is closer to this.
 //! The address here is the signature of the transaction that published it, as with a `CoinId`.
 
-use program::{check, Op, Value, MEMORY_SLOTS};
-use signature::Signature;
+use plan::Payment;
+use program::{check, run, Call, Op, ProgramError, Result, Value, MAX_INPUTS, MEMORY_SLOTS};
+use signature::{PublicKey, Signature};
 use std::collections::HashMap;
 
 /// The signature of the transaction that published the program.
@@ -15,13 +16,19 @@ pub type ProgramId = Signature;
 pub enum ProgramAction {
     /// Put a program in the ledger. Nobody can change its steps after that, not even its author.
     Publish { code: Vec<Op> },
+    /// Run a program. The transaction's `tokens` go to it.
+    Call {
+        program: ProgramId,
+        input: Vec<Value>,
+    },
 }
 
 impl ProgramAction {
     /// Check what can be checked without knowing which programs there are.
-    pub fn verify(&self) -> bool {
+    pub fn verify(&self, tokens: i64) -> bool {
         match *self {
-            ProgramAction::Publish { ref code } => check(code),
+            ProgramAction::Publish { ref code } => tokens == 0 && check(code),
+            ProgramAction::Call { ref input, .. } => tokens >= 0 && input.len() <= MAX_INPUTS,
         }
     }
 }
@@ -29,6 +36,8 @@ impl ProgramAction {
 pub struct Program {
     pub code: Vec<Op>,
     pub memory: Vec<Value>,
+    /// The money it was paid and hasn't paid out.
+    pub held: i64,
 }
 
 #[derive(Default)]
@@ -44,6 +53,39 @@ impl ProgramBook {
     /// Add a program with an empty memory. The caller checks that `id` hasn't been used before.
     pub fn publish(&mut self, id: ProgramId, code: Vec<Op>) {
         let memory = vec![Value::Number(0); MEMORY_SLOTS];
-        self.programs.insert(id, Program { code, memory });
+        let program = Program {
+            code,
+            memory,
+            held: 0,
+        };
+        self.programs.insert(id, program);
+    }
+
+    /// Run a program with `paid` added to its money, and return the payments it makes. The
+    /// caller of this function moves the money in and out of people's balances.
+    /// If the program fails, it keeps the memory and the money it had before.
+    pub fn call(
+        &mut self,
+        id: &ProgramId,
+        caller: PublicKey,
+        paid: i64,
+        input: &[Value],
+    ) -> Result<Vec<Payment>> {
+        let program = self.programs.get_mut(id);
+        let program = program.ok_or(ProgramError::NoSuchProgram)?;
+        let held = program.held.checked_add(paid).ok_or(ProgramError::TooBig)?;
+        let call = Call {
+            caller,
+            paid,
+            held,
+            input: input.to_vec(),
+        };
+        let outcome = run(&program.code, &call, &program.memory)?;
+
+        // `run` made sure that the payments don't add up to more than `held`.
+        let paid_out: i64 = outcome.payments.iter().map(|payment| payment.tokens).sum();
+        program.held = held - paid_out;
+        program.memory = outcome.memory;
+        Ok(outcome.payments)
     }
 }

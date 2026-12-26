@@ -31,7 +31,7 @@ use solana::mint::Mint;
 use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, ReceiverKeys};
 use solana::piece::{join, split, Piece};
 use solana::plan::{Payment, Plan};
-use solana::program::{run, Call, Op, ProgramError, Value, MAX_CODE_BYTES, MEMORY_SLOTS};
+use solana::program::{run, Call, Op, ProgramError, Value, MAX_CODE_BYTES, MAX_INPUTS, MEMORY_SLOTS};
 use solana::range_proof::RangeProof;
 use solana::receipt::{history_root, Receipt};
 use solana::recorder::Signal;
@@ -2193,4 +2193,113 @@ fn a_program_that_cannot_work_is_not_published() {
     assert_eq!(acc.get_balance(&alice.pubkey()), Some(1_000));
     record(acc, &mut ledger);
     assert_eq!(ledger.iter().skip(2).map(|entry| entry.events.len()).sum::<usize>(), 1);
+}
+
+#[test]
+fn a_program_in_the_ledger_can_hold_and_pay_money() {
+    let alice = Mint::new(1_000);
+    let (bob, carol) = (KeyPair::new(), KeyPair::new());
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    acc.transfer(100, &alice.keypair(), bob.pubkey(), alice.seed()).unwrap();
+    acc.transfer(100, &alice.keypair(), carol.pubkey(), alice.seed()).unwrap();
+
+    // The same auction twice, to see that they don't share money or memory.
+    let publish = Transaction::new_program(&alice.keypair(), auction(), alice.seed());
+    let other = Transaction::new_program(&alice.keypair(), auction(), hash(&alice.seed()));
+    let (address, other_address) = (publish.sig, other.sig);
+    acc.process_transaction(publish).unwrap();
+    acc.process_transaction(other).unwrap();
+
+    let bid = |who: &KeyPair, tokens| {
+        Transaction::new_program_call(who, address, tokens, vec![], alice.seed())
+    };
+    acc.process_transaction(bid(&bob, 30)).unwrap();
+    assert_eq!(acc.get_balance(&bob.pubkey()), Some(70));
+    assert_eq!(acc.programs.get(&address).unwrap().held, 30);
+
+    // Carol bids more, so bob gets his thirty back.
+    let higher = bid(&carol, 50);
+    acc.process_transaction(higher.clone()).unwrap();
+    let repeated = Err(AccountingError::InvalidTransferSignature);
+    assert_eq!(acc.process_transaction(higher), repeated);
+
+    // Someone who only has the ledger works out the same.
+    let live = acc.programs.get(&address).unwrap().memory.clone();
+    record(acc, &mut ledger);
+    assert!(verify_slice(&ledger, &alice.seed()));
+    let acc = Accountant::new_from_entries(ledger, None);
+    assert_eq!(acc.get_balance(&bob.pubkey()), Some(100));
+    assert_eq!(acc.get_balance(&carol.pubkey()), Some(50));
+    assert_eq!(acc.get_balance(&alice.pubkey()), Some(800));
+    let program = acc.programs.get(&address).unwrap();
+    assert_eq!(program.held, 50);
+    assert_eq!(program.memory, live);
+    assert_eq!(program.memory[..2], [Value::Number(50), Value::Person(carol.pubkey())]);
+    let other = acc.programs.get(&other_address).unwrap();
+    assert_eq!(other.held, 0);
+    assert_eq!(other.memory, vec![Value::Number(0); MEMORY_SLOTS]);
+}
+
+#[test]
+fn a_failed_call_changes_nothing() {
+    let alice = Mint::new(1_000);
+    let bob = KeyPair::new();
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+
+    // Keeps what it was paid, then pays the caller as much as they ask for. It says no at the
+    // very end if the second value they sent is zero.
+    let code = vec![
+        Op::Paid,
+        Op::Store(0),
+        Op::Caller,
+        Op::Input(0),
+        Op::Pay,
+        Op::Input(1),
+        Op::Require,
+    ];
+    let publish = Transaction::new_program(&bob, code, alice.seed());
+    let address = publish.sig;
+    acc.process_transaction(publish).unwrap();
+    let call = |who: &KeyPair, address, tokens, ask, agree| {
+        let input = vec![Value::Number(ask), Value::Number(agree)];
+        Transaction::new_program_call(who, address, tokens, input, alice.seed())
+    };
+    acc.process_transaction(call(&alice.keypair(), address, 100, 0, 1)).unwrap();
+
+    let failed = |error| Err(AccountingError::Program(error));
+    let unknown = Signature::default();
+    let bad = vec![
+        // This one had already changed its memory and paid out when it was refused.
+        (call(&alice.keypair(), address, 40, 90, 0), failed(ProgramError::Refused)),
+        (call(&bob, address, 0, 101, 1), failed(ProgramError::NotEnoughMoney)),
+        (call(&alice.keypair(), unknown, 40, 0, 1), failed(ProgramError::NoSuchProgram)),
+        (call(&bob, address, 40, 40, 1), Err(AccountingError::InsufficientFunds)),
+        (call(&alice.keypair(), address, -40, 0, 1), Err(AccountingError::InvalidTransfer)),
+    ];
+    for (call, answer) in bad {
+        // The second try gets the same answer, so the first left no mark.
+        assert_eq!(acc.process_transaction(call.clone()), answer);
+        assert_eq!(acc.process_transaction(call), answer);
+        let program = acc.programs.get(&address).unwrap();
+        assert_eq!(program.held, 100);
+        assert_eq!(program.memory[0], Value::Number(100));
+        assert_eq!(acc.get_balance(&alice.pubkey()), Some(900));
+        assert_eq!(acc.get_balance(&bob.pubkey()), None);
+    }
+
+    // As many values as allowed, at their largest, still travel in one message.
+    let input = vec![Value::Person(bob.pubkey()); MAX_INPUTS];
+    let full = Transaction::new_program_call(&bob, address, 0, input.clone(), alice.seed());
+    let size = serialize(&Request::Transaction(full.clone())).unwrap().len();
+    assert!(size <= PACKET_SIZE, "{} bytes", size);
+    assert_eq!(acc.process_transaction(full), failed(ProgramError::WrongKind));
+    let input = [input, vec![Value::Number(0)]].concat();
+    let too_many = Transaction::new_program_call(&bob, address, 0, input, alice.seed());
+    assert_eq!(acc.process_transaction(too_many), Err(AccountingError::InvalidTransfer));
+
+    // Only the program and the one good call were written down.
+    record(acc, &mut ledger);
+    assert_eq!(ledger.iter().skip(2).map(|entry| entry.events.len()).sum::<usize>(), 2);
 }

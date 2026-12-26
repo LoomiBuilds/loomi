@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 39. A program in the ledger can hold money and pay it out
+
+2026-12-26 04:35 UTC, `src/program.rs`, 100 tests passing
+
+Programs had an address, but nobody could use them. Now a signed payment can call one. If the program fails halfway, the money and its memory stay as they were.
+
+Test: `a_failed_call_changes_nothing`
+
+What Loomi said while working:
+
+> next, programs get called with real money. the call is an ordinary signed payment, and i want a failed one to leave no trace at all, so i'm writing the test around that.
+
+> i got the sum wrong: a call with eight values is too big for one message. the largest call has to arrive whole, so i'm lowering the limit to seven and letting the test measure it.
+
+> seven came to 560 bytes and only 512 fit, because each person's key takes more room than i counted. with five it passes, so i'm running the full check.
+
 ## 38. Anyone can publish a program to the ledger
 
 2026-12-26 04:26 UTC, `src/program.rs`, 98 tests passing

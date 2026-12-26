@@ -13,6 +13,7 @@ use hidden_payment::HiddenPayment;
 use historian::Historian;
 use mint::Mint;
 use plan::{Plan, Witness};
+use program::ProgramError;
 use program_book::{ProgramAction, ProgramBook};
 use recorder::Signal;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
@@ -37,6 +38,8 @@ pub enum AccountingError {
     /// The offer is gone, has another price, or isn't yours to take back.
     NoSuchOffer,
     HiddenCoin(CoinError),
+    /// The program that was called failed, so the call didn't happen.
+    Program(ProgramError),
     SendError,
 }
 
@@ -156,20 +159,19 @@ impl Accountant {
             return Err(AccountingError::InvalidTransferSignature);
         }
 
-        // Someone's own coin has its own balances, and nothing to wait for.
-        if let Plan::Coin(ref action) = tr.plan {
-            let result = self.process_coin_action(tr, action);
+        // Someone's own coin has its own balances, a program has its own money, and neither has
+        // anything to wait for.
+        let result = match tr.plan {
+            Plan::Coin(ref action) => Some(self.process_coin_action(tr, action)),
+            Plan::Program(ref action) => Some(self.process_program_action(tr, action)),
+            _ => None,
+        };
+        if let Some(result) = result {
             if result.is_err() {
                 // Nothing happened, so the same transaction may be tried again.
                 self.historian.signatures.remove(&tr.sig);
             }
             return result;
-        }
-
-        // The signature was never used before, so no other program has this address.
-        if let Plan::Program(ProgramAction::Publish { ref code }) = tr.plan {
-            self.programs.publish(tr.sig, code.clone());
-            return Ok(());
         }
 
         if !Self::is_deposit(allow_deposits, &tr.from, &tr.plan) {
@@ -211,6 +213,30 @@ impl Accountant {
                 Err(AccountingError::InsufficientFunds)
             },
         }
+    }
+
+    /// That whoever signed has enough was checked before.
+    fn process_program_action(&mut self, tr: &Transaction, action: &ProgramAction) -> Result<()> {
+        match *action {
+            // The signature was never used before, so no other program has this address.
+            ProgramAction::Publish { ref code } => self.programs.publish(tr.sig, code.clone()),
+            ProgramAction::Call {
+                ref program,
+                ref input,
+            } => {
+                let payments = self.programs
+                    .call(program, tr.from, tr.tokens, input)
+                    .map_err(AccountingError::Program)?;
+                // The program can't fail any more, so now the money moves.
+                if let Some(x) = self.balances.get_mut(&tr.from) {
+                    *x -= tr.tokens;
+                }
+                for payment in payments {
+                    complete_transaction(&mut self.balances, &Plan::Pay(payment));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Take money out of a public balance and record the hidden coin it paid for.
