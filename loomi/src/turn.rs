@@ -68,7 +68,34 @@ impl Turn {
     /// the entries in many ways. The label keeps this from being read as another signature.
     fn get_sign_data(&self) -> Vec<u8> {
         let entries = hash(&serialize(&self.entries).unwrap());
-        serialize(&("loomi turn", self.number, &self.after, &entries)).unwrap()
+        sign_data(self.number, &self.after, &entries)
+    }
+
+    /// Cut the turn into pieces. More than half of them can get lost. `leader` has to be the
+    /// one who signed the turn. None if the turn is too big to cut.
+    pub fn cut(&self, leader: &KeyPair) -> Option<Vec<TurnPiece>> {
+        let needed = serialize(&self.entries).unwrap().len() / PIECE_BYTES + 1;
+        let needed = needed.min(127) as u8;
+        let pieces = split(&self.entries, needed, needed + 2, leader)?;
+        let label = |piece| TurnPiece {
+            number: self.number,
+            after: self.after,
+            sig: self.sig,
+            piece,
+        };
+        Some(pieces.into_iter().map(label).collect())
+    }
+
+    /// Put a turn back together. None if there aren't enough pieces of it yet.
+    pub fn rebuild(pieces: &[TurnPiece], leader: &PublicKey) -> Option<Self> {
+        let first = pieces.first()?;
+        let parts: Vec<Piece> = pieces.iter().map(|piece| piece.piece.clone()).collect();
+        Some(Turn {
+            number: first.number,
+            after: first.after,
+            entries: join(&parts, leader)?,
+            sig: first.sig,
+        })
     }
 
     fn is_signed_by(&self, leader: &PublicKey) -> bool {
