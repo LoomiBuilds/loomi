@@ -103,6 +103,29 @@ impl Turn {
     }
 }
 
+fn sign_data(number: u64, after: &Hash, entries: &Hash) -> Vec<u8> {
+    serialize(&("loomi turn", number, after, entries)).unwrap()
+}
+
+/// A piece of a turn, with enough beside it to know where it goes.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct TurnPiece {
+    pub number: u64,
+    pub after: Hash,
+    /// The signature of the whole turn.
+    pub sig: Signature,
+    pub piece: Piece,
+}
+
+impl TurnPiece {
+    /// What a turn signature covers is the hash of its entries, and every piece has that too.
+    /// So one piece is enough to see that the leader made a turn with this number.
+    pub fn verify(&self, leader: &PublicKey) -> bool {
+        let signed = sign_data(self.number, &self.after, &self.piece.batch);
+        self.sig.verify(leader, &signed) && self.piece.verify(leader)
+    }
+}
+
 /// What all machines have to agree on before they start.
 pub struct TurnRules {
     pub schedule: LeaderSchedule,
