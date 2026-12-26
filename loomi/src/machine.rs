@@ -289,6 +289,55 @@ impl Machine {
         })
     }
 
+    /// From now on, write down every vote and every turn in this file before anyone hears of it.
+    /// If there is something in it already, keep to that. So a machine that stopped can start
+    /// again with the same key. It needs nothing else, because it can ask the others for the
+    /// ledger. This is for a machine that hasn't said anything yet.
+    pub fn keep_promises(&mut self, path: &Path) -> io::Result<()> {
+        let wrong = |problem| Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
+        let me = self.keypair.pubkey();
+        if self.last_written.is_some() || self.newest_votes.contains_key(&me) {
+            return wrong("this machine has made promises already");
+        }
+        let file = PromiseFile::new(path);
+        match file.read()? {
+            Some(old) => {
+                if old.owner != me || !old.tower.is_like(&self.tower) {
+                    return wrong("these promises are from another machine or for another ledger");
+                }
+                self.tower = old.tower;
+                self.last_written = old.last_written;
+                // It may have stopped before anyone got this one.
+                old.last_vote.into_iter().for_each(|vote| self.count_vote(vote));
+            }
+            // See now whether it can be written, and not only when it's time to vote.
+            None => file.write(&self.promised())?,
+        }
+        self.promises = Some(file);
+        Ok(())
+    }
+
+    fn promised(&self) -> Promises {
+        let me = self.keypair.pubkey();
+        Promises {
+            owner: me,
+            tower: self.tower.clone(),
+            last_vote: self.newest_votes.get(&me).cloned(),
+            last_written: self.last_written,
+        }
+    }
+
+    /// False if this couldn't be written down. Then it must not be said either.
+    fn promise(&self, promises: &Promises) -> bool {
+        match self.promises.as_ref().map(|file| file.write(promises)) {
+            Some(Err(err)) => {
+                warn!("could not write down a promise, so it isn't made: {}", err);
+                false
+            }
+            _ => true,
+        }
+    }
+
     /// From now on, do things the way they were done before I made them faster, to see what the
     /// difference is. It comes to the same answers, so machines of both kinds can work together.
     ///
