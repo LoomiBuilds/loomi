@@ -6570,3 +6570,78 @@ fn a_payment_is_found_in_a_long_line_at_once() {
     assert_eq!((line.len(), line.first()), (list.len(), list.first()));
     assert!(quick * 5 < slow, "{:?} and {:?}", slow, quick);
 }
+
+#[test]
+fn more_payments_fit_into_one_turn() {
+    let mint = Mint::new(1_000_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let bob = KeyPair::new().pubkey();
+
+    // One of everything that is written differently, and payments that only look ordinary.
+    let ordinary = Transaction::new(&bank, bob, 7, seed);
+    let mut two_amounts = ordinary.clone();
+    two_amounts.tokens = 8;
+    let noon = Utc.ymd(2018, 3, 28).and_hms(12, 0, 0);
+    let (old, new) = (Coin::new(5), Coin::new(5));
+    let mut events = vec![
+        Event::Transaction(ordinary.clone()),
+        Event::Transaction(Transaction::new(&bank, bob, 9, hash(b"another entry"))),
+        Event::Transaction(two_amounts),
+        Event::Transaction(Transaction::new(&bank, bob, i64::min_value(), seed)),
+        Event::Transaction(Transaction::new_on_date(&bank, bob, noon, 3, seed)),
+        Event::Transaction(Transaction::new_coin(&bank, 100, seed)),
+        Event::new_timestamp(&bank, noon),
+        Event::new_hidden_payment(&[old], &[new], seed).unwrap(),
+    ];
+    // More different recent entries than the list has room for.
+    for n in 0..300u64 {
+        let mut payment = ordinary.clone();
+        payment.last_id = hash(&serialize(&n).unwrap());
+        events.push(Event::Transaction(payment));
+    }
+    let empty = serialize(&Packed::default()).unwrap().len();
+    let mut packed = Packed::default();
+    let bytes: usize = events.iter().map(|event| packed.push(event)).sum();
+    assert_eq!(serialize(&packed).unwrap().len(), empty + bytes);
+    assert!(packed.unpack().unwrap() == events);
+
+    let entry = create_entry(&seed, 5, events);
+    let entries = vec![next_tick(&seed, 3), entry.clone()];
+    assert!(unpack(&pack(&entries)).unwrap() == entries);
+    assert_eq!(pack(&entries).len(), 8 + entries.iter().map(packed::size).sum::<usize>());
+
+    // A list that is too short, or bytes that end early, are refused without a crash.
+    let one = create_entry(&seed, 5, vec![Event::Transaction(ordinary.clone())]);
+    let mut data = pack(&[one.clone()]);
+    assert!(unpack(&data[..data.len() - 1]).is_none());
+    let id = data.len() - 65;
+    data[id] = 1;
+    assert!(unpack(&data).is_none());
+
+    // The writer has more waiting than fits. Everything that others get from it is the same.
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let mut writer = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let mut reader = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
+    let pay = |tokens| Event::Transaction(Transaction::new(&bank, bob, tokens, seed));
+    let messages = writer.submit_all((1..601).map(pay).collect());
+    let (count, groups) = (messages.len(), Message::pack(messages));
+    println!("{} payments travel in {} packets", count, groups.len());
+    for message in groups.into_iter().chain(writer.take_turn(0)) {
+        let bytes = serialize(&message).unwrap();
+        reader.receive(deserialize(&bytes).unwrap(), 0);
+    }
+    assert!(reader.history() == writer.history());
+    let turn = &reader.history()[2];
+    let plain = serialize(turn).unwrap().len() / turn.events.len();
+    let short = packed::size(turn) / turn.events.len();
+    println!("a turn has {} payments, with {} bytes each instead of {}",
+             turn.events.len(), short, plain);
+    // In 56 kilobytes there was room for 265 of these.
+    assert!(turn.events.len() > 390);
+
+    // Someone who reads it page by page gets all of it, in one packet.
+    let page = Message::Page(reader.page(None).unwrap());
+    let bytes = serialize(&page).unwrap();
+    assert!(bytes.len() <= 65_507);
+    assert_eq!(deserialize::<Message>(&bytes).unwrap(), page);
+}
