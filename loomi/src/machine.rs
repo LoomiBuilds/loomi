@@ -289,6 +289,7 @@ impl Machine {
             checked: Checked::default(),
             signatures: Signatures::default(),
             pieces: HashMap::new(),
+            heard: 0,
             finished: HashSet::new(),
             kept: HashMap::new(),
             asks: 0,
