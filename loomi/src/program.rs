@@ -139,6 +139,8 @@ pub enum ProgramError {
     TooMuchToRemember,
     /// It doesn't hold that much of the coin.
     NotEnoughCoins,
+    /// More programs would have to run than one transaction may start.
+    TooManyCalls,
 }
 
 pub type Result<T> = result::Result<T, ProgramError>;
