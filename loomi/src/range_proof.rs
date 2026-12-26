@@ -77,10 +77,10 @@ fn bases() -> &'static Bases {
             };
             (0..BITS).map(base).collect()
         };
-        Bases {
-            left: make(b"loomi range proof left base"),
-            right: make(b"loomi range proof right base"),
-        }
+        let left: Vec<_> = make(b"loomi range proof left base");
+        let right: Vec<_> = make(b"loomi range proof right base");
+        let table = VartimeRistrettoPrecomputation::new(left.iter().chain(&right));
+        Bases { left, right, table }
     })
 }
 
