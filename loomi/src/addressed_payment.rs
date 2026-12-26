@@ -116,6 +116,16 @@ impl AddressedPayment {
         serialize(&("loomi spend", &self.payment, &self.notes, message)).unwrap()
     }
 
+    /// Did the owner of the old coin at this place sign, and leave its mark?
+    pub(crate) fn is_signed_by(&self, i: usize, owner: &OneTimeAddress, sign_data: &[u8]) -> bool {
+        match (&self.signatures[i], &self.images[i]) {
+            (&Some(ref sig), &Some(ref image)) => {
+                owner.verify(sign_data, sig) && image.verify(&[*owner], sign_data)
+            }
+            _ => false,
+        }
+    }
+
     /// Return the message that the balance proof has to be made for. None unless there is
     /// one note for each output and one place for a signature for each input.
     pub(crate) fn proof_message(&self, message: &[u8]) -> Option<Vec<u8>> {
