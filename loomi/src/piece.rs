@@ -47,6 +47,11 @@ impl Piece {
         hash(&data)
     }
 
+    /// Stands for everything that was cut together with this one.
+    pub(crate) fn root(&self) -> Hash {
+        top(self.leaf(), &self.path)
+    }
+
     /// Sign this one alone, as a tree with nothing else in it.
     pub fn sign(&mut self, leader: &KeyPair) {
         self.path = vec![];
