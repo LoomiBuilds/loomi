@@ -543,10 +543,17 @@ impl Machine {
     /// Read the votes that go with the ledger in `path`, and go to the history that they are for.
     /// Returns the last turn that is settled.
     fn read_settled(&mut self, path: &Path) -> io::Result<Option<u64>> {
-        let name = self.ledger_name();
-        // These go the same way as votes that come in, so whoever changed the file gains nothing.
         let settled = SettledFile::new(path);
-        if let Some(old) = settled.read(&name)? {
+        let old = settled.read(&self.ledger_name())?;
+        self.follow_settled(old);
+        self.settled = Some(settled);
+        // A turn's own vote has a slot that is one higher.
+        Ok(self.certain.as_ref().map(|vote| vote.slot - 1))
+    }
+
+    /// These go the same way as votes that come in, so whoever changed the file gains nothing.
+    fn follow_settled(&mut self, old: Option<Settled>) {
+        if let Some(old) = old {
             old.caught.into_iter().for_each(|stories| self.catch(stories));
             old.deciding.into_iter().for_each(|vote| self.count_vote(vote));
             old.proving.into_iter().for_each(|pledge| self.add_pledge(pledge));
