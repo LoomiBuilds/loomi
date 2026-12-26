@@ -671,7 +671,7 @@ impl Machine {
             } else {
                 packed.push(event)
             };
-            if bytes > MAX_TURN_BYTES && !chosen.is_empty() {
+            if bytes + size > MAX_TURN_BYTES && !chosen.is_empty() {
                 break;
             }
             let event = self.waiting.pop().expect("somebody is first in line");
