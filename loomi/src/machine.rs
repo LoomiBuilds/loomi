@@ -987,6 +987,7 @@ impl Machine {
         left.retain(|event| self.waiting.contains(event));
         let mut messages: Vec<Message> = left.into_iter().map(Message::Event).collect();
         messages.extend(self.vote());
+        messages.extend(self.make_pledge());
         messages
     }
 
