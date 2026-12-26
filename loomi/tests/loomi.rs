@@ -7723,6 +7723,49 @@ fn a_machine_that_stops_halfway_keeps_its_promises() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn a_payment_that_came_before_its_money_is_not_forgotten() {
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let (carol, erin) = (KeyPair::new(), KeyPair::new());
+    let (dave, frank) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
+    let pay = |from: &KeyPair, to, tokens| {
+        Event::Transaction(Transaction::new(from, to, tokens, seed))
+    };
+    let key = Mint::new(10);
+    let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
+    let mut machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 20).unwrap();
+
+    // Carol hands in a payment, but the money for it is still on its way.
+    let early = pay(&carol, dave, 5);
+    assert!(machine.submit(early.clone()).is_some());
+    machine.take_turn(0);
+    assert_eq!(machine.balance(&dave), 0);
+    // Another machine passes one on in the same way. That one looks after it, so this one doesn't.
+    machine.receive(Message::Event(pay(&erin, frank, 5)), 1);
+    machine.take_turn(1);
+
+    machine.submit(pay(&mint.keypair(), carol.pubkey(), 50)).unwrap();
+    machine.submit(pay(&mint.keypair(), erin.pubkey(), 50)).unwrap();
+    for now in 2..5 {
+        machine.take_turn(now);
+    }
+    assert_eq!(machine.balance(&dave), 5, "the payment was forgotten");
+    assert_eq!(machine.balance(&carol.pubkey()), 45, "it was paid more than once");
+    assert_eq!(machine.balance(&frank), 0);
+
+    // It doesn't wait forever. Nobody wants to find out years later that it still went through.
+    let gina = KeyPair::new();
+    machine.submit(pay(&gina, dave, 7)).unwrap();
+    machine.take_turn(5);
+    machine.take_turn(300);
+    machine.submit(pay(&mint.keypair(), gina.pubkey(), 50)).unwrap();
+    machine.take_turn(301);
+    machine.take_turn(302);
+    assert_eq!((machine.balance(&dave), machine.balance(&gina.pubkey())), (5, 50));
+    assert!(machine.tally().is_right(1_000));
+}
+
 /// How many steps there are in one turn of a `Storm`.
 const STEPS: u64 = 8;
 
