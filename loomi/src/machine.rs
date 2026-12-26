@@ -268,11 +268,13 @@ impl Machine {
         let before = self.meter.switch(Some(Work::Checking));
         let answers = self.checked.verify_all(&events.iter().collect::<Vec<_>>());
         self.meter.switch(before);
+        let good = events.into_iter().zip(answers).filter(|(_, is_good)| *is_good);
+        let events: Vec<Event> = good.map(|(event, _)| event).collect();
+        // Whoever signed for coins that aren't here can't be checked yet. That is no reason to
+        // refuse a payment, because they may be on their way.
+        self.check_rings(&events.iter().collect::<Vec<_>>());
         let mut messages = vec![];
-        for (event, is_good) in events.into_iter().zip(answers) {
-            if !is_good {
-                continue;
-            }
+        for event in events {
             if !self.waiting.contains(&event) {
                 self.waiting.push(event.clone());
             }
