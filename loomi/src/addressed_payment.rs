@@ -89,6 +89,13 @@ impl AddressedPayment {
             .iter()
             .map(|coin| coin.key.as_ref().map(|key| key.sign(&sign_data)))
             .collect();
+        addressed.images = spent
+            .iter()
+            .map(|coin| {
+                let key = coin.key.as_ref()?;
+                RingSignature::new(key, &[key.address()], &sign_data)
+            })
+            .collect();
         Some(addressed)
     }
 
