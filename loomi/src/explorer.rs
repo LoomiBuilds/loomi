@@ -238,7 +238,7 @@ fn explain_program(
                     return (vec![line], vec![]);
                 }
             };
-            let mut lines: Vec<_> = payments
+            let mut lines: Vec<_> = outcome.payments
                 .iter()
                 .map(|payment| format!("it pays {} {}", short(&payment.to), payment.tokens))
                 .collect();
