@@ -710,7 +710,9 @@ impl Machine {
             return None;
         }
         let mut tower = self.tower.clone();
-        let vote = SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, roots);
+        let root = self.root.root();
+        let vote =
+            SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, root, roots);
         let vote = vote.ok()?;
         if !self.others_agree(&tower) {
             return None;
