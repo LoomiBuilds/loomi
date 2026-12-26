@@ -721,7 +721,7 @@ impl Machine {
         Some(Statement {
             account,
             path,
-            votes: self.deciding_votes.clone(),
+            votes: self.proving.clone(),
         })
     }
 
