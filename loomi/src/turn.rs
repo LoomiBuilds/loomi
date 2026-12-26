@@ -150,6 +150,9 @@ impl SignedTurn {
 pub struct TurnPiece {
     pub number: u64,
     pub after: Hash,
+    /// The id of the turn's last entry. So a machine can tell what the others voted for before
+    /// it has all of it. `TurnRules::check` finds out if this is a lie.
+    pub id: Hash,
     /// The signature of the whole turn.
     pub sig: Signature,
     pub piece: Piece,
