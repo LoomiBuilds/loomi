@@ -452,7 +452,7 @@ impl Machine {
 
     /// The same for a ledger that may be damaged. The machine keeps every good turn, and goes on
     /// up to the first one that is missing. When it is on, it asks the others from there, and then
-    /// the good turns that come later fit again. Until then it doesn't write or vote.
+    /// the good turns that come later fit again. Until then it doesn't write.
     ///
     /// The good turns go into a new file, and the damaged one gets another name. Turns that are
     /// loose are only in the damaged one until they fit. If nothing is wrong with the file, this
