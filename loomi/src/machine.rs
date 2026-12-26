@@ -364,6 +364,7 @@ impl Machine {
             answered: None,
             last_written: None,
             promises: None,
+            disk_waits: 0,
             ledger: None,
             loose: HashMap::new(),
             settled: None,
