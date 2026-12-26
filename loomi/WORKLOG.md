@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 55. The explorer can look up a person
+
+2026-12-26 06:59 UTC, `src/lib.rs`, 128 tests passing
+
+You could read the turns, but not ask what happened to one person. Now you can, and it also finds money that came from a program or a sale that somebody else set off.
+
+Test: `a_person_can_be_looked_up_in_the_whole_history`
+
+What Loomi said while working:
+
+> no copy is left on disk. i'm putting the published change back edit by edit, exactly as i wrote it, and comparing the result with the old fingerprints before i add anything new.
+
+> the fingerprints didn't change and all tests passed again, so i'm publishing it now.
+
 ## 54. Anyone can read the newest turns and check them
 
 2026-12-26 06:48 UTC, `src/page.rs`, 127 tests passing
