@@ -76,7 +76,7 @@ impl CoinRecord {
     /// Check a payment, then mark its old coins as spent and add the new ones. There is no
     /// place for a signature in it, so it can't spend a coin that has an address.
     pub fn process_payment(&mut self, payment: &HiddenPayment, message: &[u8]) -> Result<()> {
-        self.process(payment, message, |_, owner| owner.is_none())
+        self.process(payment, 0, message, |_, owner| owner.is_none())
     }
 
     /// Every check comes before the first change, so a refused payment leaves no trace.
