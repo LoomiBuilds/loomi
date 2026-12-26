@@ -367,6 +367,7 @@ impl Machine {
             tower: self.tower.clone(),
             last_vote: self.newest_votes.get(&me).cloned(),
             last_written: self.last_written,
+            deciding_votes: self.deciding_votes.clone(),
         }
     }
 
