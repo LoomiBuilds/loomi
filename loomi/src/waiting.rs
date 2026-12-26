@@ -121,11 +121,36 @@ impl Waiting {
     /// Take out whatever has this seal, because it was written down.
     pub fn remove(&mut self, seal: &[u8]) {
         for place in self.places.remove(seal).unwrap_or_default() {
-            self.events.remove(&place);
+            if let Some(event) = self.events.remove(&place) {
+                self.count(&event, place, false);
+            }
+        }
+    }
+
+    /// Keep track of who has what, when this comes in or goes out.
+    fn count(&mut self, event: &Event, place: i64, comes_in: bool) {
+        let signer = event.signer();
+        let places = self.owners.entry(signer).or_default();
+        let before = places.len();
+        if comes_in {
+            places.insert(place);
+        } else {
+            places.remove(&place);
+        }
+        let after = places.len();
+        if after == 0 {
+            self.owners.remove(&signer);
+        }
+        if let Some(signer) = signer {
+            self.counts.remove(&(before, signer));
+            if after > 0 {
+                self.counts.insert((after, signer));
+            }
         }
     }
 
     fn insert(&mut self, place: i64, event: Event) {
+        self.count(&event, place, true);
         self.places.entry(event.seal()).or_insert_with(Vec::new).push(place);
         self.events.insert(place, event);
     }
