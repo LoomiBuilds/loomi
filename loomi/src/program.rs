@@ -257,6 +257,24 @@ pub fn run_with_coins(
                 held -= tokens;
                 payments.push(Payment { tokens, to });
             }
+            Op::Coin => {
+                let (coin, _) = came.ok_or(ProgramError::NothingThere)?;
+                stack.push(Value::Coin(coin));
+            }
+            Op::Amount => stack.push(amount(came.map_or(0, |(_, amount)| amount))?),
+            Op::Stock => {
+                let coin = pop_coin(&mut stack)?;
+                stack.push(amount(left(&coins, &coin))?);
+            }
+            Op::Send => {
+                let number = pop_number(&mut stack)?;
+                let coin = pop_coin(&mut stack)?;
+                let to = pop_person(&mut stack)?;
+                let amount = u64::try_from(number).map_err(|_| ProgramError::NotEnoughCoins)?;
+                let rest = left(&coins, &coin).checked_sub(amount);
+                coins.insert(coin, rest.ok_or(ProgramError::NotEnoughCoins)?);
+                sent.push(CoinPayment { coin, amount, to });
+            }
         }
     }
     Err(ProgramError::TooManySteps)
