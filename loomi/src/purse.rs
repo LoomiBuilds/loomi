@@ -41,7 +41,16 @@ impl Purse {
         };
         for event in history.iter().flat_map(|entry| &entry.events) {
             match *event {
-                Event::HiddenDeposit(ref deposit) if deposit.from == *owner => {
+                Event::HiddenDeposit(ref deposit) => {
+                    if let Some(ref note) = deposit.note {
+                        purse.crowd.add(&note.to, &deposit.coin);
+                        let opened = note.open(keys, &deposit.coin);
+                        opened.into_iter().for_each(|(coin, _)| purse.add(coin));
+                        continue;
+                    }
+                    if deposit.from != *owner {
+                        continue;
+                    }
                     let coin = keys.deposit_coin(deposit.tokens, &deposit.last_id);
                     // Someone who made the coin in another way knows about it themselves.
                     if coin.commitment() == deposit.coin {
@@ -67,15 +76,21 @@ impl Purse {
         self.coins.iter().map(|(_, coin)| coin.tokens).sum()
     }
 
-    /// Take the oldest coins until there is enough. None if there isn't.
-    pub(crate) fn pick(&self, tokens: u64) -> Option<Vec<Coin>> {
+    /// How many coins there are to hide among, with your own. It takes `RING_SIZE` to pay.
+    pub fn crowd(&self) -> usize {
+        self.crowd.len()
+    }
+
+    /// Take the oldest coins until there is enough, each with a ring around it. None if there
+    /// isn't enough, or if there are too few coins to hide among.
+    pub(crate) fn pick(&self, tokens: u64) -> Option<Vec<(Coin, Vec<Member>)>> {
         let (mut picked, mut sum) = (vec![], 0);
-        for (_, coin) in &self.coins {
+        for (_, coin) in self.coins.iter().filter(|(image, _)| image.is_some()) {
             if sum >= tokens {
                 break;
             }
             sum += coin.tokens;
-            picked.push(coin.clone());
+            picked.push((coin.clone(), self.crowd.around(&coin.commitment())?));
         }
         Some(picked).filter(|_| sum >= tokens)
     }
