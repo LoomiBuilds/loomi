@@ -654,7 +654,7 @@ fn main() {
     }
     let good = proofs.iter().filter(|(_, proof)| proof.as_ref().map_or(false, |p| p.verify()));
     let good: Vec<usize> = good.map(|(i, _)| *i).collect();
-    println!("  only one of them can be true. machines {} have proof like this, and anyone can \
+    println!("  only one of them can be true. {} have proof like this, and anyone can \
         check it with machine 7's public key.", list(&good));
     assert_eq!(good.len(), THIEF, "somebody never heard who lied");
     let blamed = day.look(|m| m.caught().iter().filter(|stories| stories.liar() != liar).count());
