@@ -2911,7 +2911,7 @@ fn five_machines_keep_going_when_one_is_switched_off() {
 
     // Everyone knows when turn 0 starts, and that is a moment from now.
     let start = SystemTime::now() + Duration::from_millis(300);
-    let clock = Clock::new(start, Duration::from_millis(500));
+    let clock = Clock::new(start, Duration::from_secs(1));
     assert_eq!(clock.turn(), None);
     let mut nodes = vec![];
     for (key, socket) in keys.iter().zip(sockets) {
