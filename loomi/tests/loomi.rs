@@ -6347,3 +6347,39 @@ fn who_signed_a_private_payment_is_checked_once() {
     // The reader had never seen this one.
     assert_eq!(reader.ring_checks(), 4);
 }
+
+#[test]
+fn a_long_ledger_does_not_slow_a_machine_down() {
+    let mint = Mint::new(1_000_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let mut writer = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let mut reader = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
+    let bob = KeyPair::new().pubkey();
+
+    // Forty turns with a hundred payments in each. Only the parts that grow with the ledger are
+    // timed here, so not the signatures.
+    let mut times = vec![];
+    for now in 0..40 {
+        let pay = |n: i64| {
+            Event::Transaction(Transaction::new(&bank, bob, now as i64 * 100 + n, seed))
+        };
+        let payments: Vec<Event> = (1..101).map(pay).collect();
+        assert_eq!(writer.submit_all(payments.clone()).len(), 100);
+        reader.submit_all(payments);
+        let busy = |machine: &Machine| {
+            ALL_WORK.iter().map(|work| (*work, machine.meter().time(*work))).collect::<Vec<_>>()
+        };
+        let before = busy(&reader);
+        let start = Instant::now();
+        for message in writer.take_turn(now) {
+            reader.receive(message, now);
+        }
+        if now == 0 || now == 39 {
+            println!("{:?}", busy(&reader).iter().zip(&before).map(|(a, b)| (a.0, a.1 - b.1)).collect::<Vec<_>>());
+        }
+        times.push(start.elapsed());
+    }
+    println!("{:?}", times);
+    panic!();
+}
