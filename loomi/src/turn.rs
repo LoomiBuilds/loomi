@@ -8,7 +8,8 @@
 //! Solana's leaders send their entries out bit by bit during their turn. Here a turn is
 //! sent whole, when it is done.
 //!
-//! A leader can still sign two different turns with the same number. Nothing here notices that.
+//! A leader can still sign two different turns with the same number. Each looks fine alone, so
+//! it takes someone who has seen both to notice. See `two_stories`.
 
 use bincode::serialize;
 use checked::Signatures;
