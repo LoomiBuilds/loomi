@@ -118,7 +118,7 @@ fn retell_to_members(program: &Program, told: &Told, rules: &members::Rules) -> 
         members::PROPOSE => format!(
             "{} makes proposal {}: the shop should pay {} {}",
             who,
-            number(program.memory.get(0))? + 1,
+            number(program.memory.get(0))?.checked_add(1)?,
             name(told.input.get(1))?,
             number(told.input.get(2))?
         ),
