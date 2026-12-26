@@ -59,6 +59,8 @@ impl Recorder {
         Ok(())
     }
 
+    /// Record what comes in. With `ms_per_tick` this returns when nothing is left, so that the
+    /// caller can hash. Without it, this waits for more until the sender or receiver is gone.
     pub fn process_events(
         &mut self,
         epoch: Instant,
