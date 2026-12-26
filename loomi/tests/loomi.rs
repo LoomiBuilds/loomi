@@ -7976,7 +7976,7 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
         if machine.history() != machines[0].history() {
             problems.push(format!("machine {} has another history", i));
         }
-        let slot = machine.decided().map_or(0, |vote| vote.slot);
+        let slot = machine.certain().map_or(0, |vote| vote.slot);
         if slot + 5 < END {
             problems.push(format!("machine {} decided nothing after {}", i, slot));
         }
