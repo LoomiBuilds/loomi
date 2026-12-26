@@ -18,6 +18,7 @@
 use addressed_payment::AddressedPayment;
 use commitment::Commitment;
 use hidden_payment::{all_different, HiddenPayment};
+use hidden_withdrawal::HiddenWithdrawal;
 use one_time_address::OneTimeAddress;
 use std::collections::HashMap;
 use std::result;
