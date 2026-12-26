@@ -32,6 +32,11 @@ pub enum Value {
     Person(PublicKey),
 }
 
+/// What a program remembers besides its slots. Each note is filed under two values, such as a
+/// number that says what it is about and the person it is about. Contracts on Ethereum keep
+/// their balances like this, in what Solidity calls a mapping.
+pub type Notebook = HashMap<(Value, Value), Value>;
+
 /// One step. Steps take their values from the top of the stack and put the result back there.
 /// Where two are taken, the one that was put down first is on the left.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
