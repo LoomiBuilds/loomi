@@ -2071,7 +2071,7 @@ fn a_program_that_never_ends_is_stopped() {
     ];
     let empty = vec![Value::Number(0); MEMORY_SLOTS];
     let caller = KeyPair::new().pubkey();
-    let from = |n| Call { caller, paid: 0, held: 0, input: vec![Value::Number(n)] };
+    let from = |n| Call { caller, paid: 0, held: 0, time: 0, input: vec![Value::Number(n)] };
 
     assert_eq!(run(&sum, &from(10), &empty).unwrap().memory[1], Value::Number(55));
     // Counting down from minus one never reaches zero.
