@@ -52,6 +52,52 @@ impl Waiting {
         }
     }
 
+    /// Do the same if the line is shorter than `limit`, or if somebody has to make room. True
+    /// if the event is in line now. Only for events that were checked, or anyone could take room
+    /// in somebody else's name.
+    pub fn push_within(&mut self, event: Event, limit: usize) -> bool {
+        if self.contains(&event) {
+            return true;
+        }
+        while self.len() >= limit {
+            match self.who_makes_room(&event.signer(), limit) {
+                Some(place) => self.take(place),
+                None => return false,
+            };
+        }
+        self.push(event);
+        true
+    }
+
+    /// Which event has to go if `newcomer` wants to get into a full line? None if it is the
+    /// newcomer who has to stay out.
+    fn who_makes_room(&self, newcomer: &Option<PublicKey>, limit: usize) -> Option<i64> {
+        let count = |owner| self.owners.get(owner).map_or(0, |places| places.len());
+        let hidden = count(&None);
+        let half = limit / 2;
+        let loser = match *newcomer {
+            None if hidden >= half => return None,
+            Some(_) if hidden > half => None,
+            _ => {
+                let &(most, biggest) = self.counts.iter().next_back()?;
+                if newcomer.is_some() && most <= count(newcomer) + 1 {
+                    return None;
+                }
+                Some(biggest)
+            }
+        };
+        self.owners.get(&loser)?.iter().next_back().cloned()
+    }
+
+    /// Take out everything that `is_hopeless`.
+    pub fn drop_hopeless<F: Fn(&Event) -> bool>(&mut self, is_hopeless: F) {
+        let hopeless = self.events.iter().filter(|(_, event)| is_hopeless(event));
+        let places: Vec<i64> = hopeless.map(|(place, _)| *place).collect();
+        for place in places {
+            self.take(place);
+        }
+    }
+
     /// Put these ahead of everyone else, in this order. One that was in line already moves up.
     pub fn push_front(&mut self, events: &[Event]) {
         for event in events.iter().rev() {
