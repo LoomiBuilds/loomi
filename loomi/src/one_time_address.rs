@@ -159,6 +159,14 @@ impl OneTimeKey {
         public(&self.0) == to.key
     }
 
+    /// The address without its hint, which is only there for the receiver to find it.
+    pub(crate) fn address(&self) -> OneTimeAddress {
+        OneTimeAddress {
+            key: public(&self.0),
+            hint: [0; 32],
+        }
+    }
+
     pub fn sign(&self, message: &[u8]) -> OneTimeSignature {
         // A nonce used twice would give the key away, so always draw a new one.
         let nonce = Blinding::random().0;
