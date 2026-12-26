@@ -68,7 +68,14 @@ pub struct Program {
     pub memory: Vec<Value>,
     /// The money it was paid and hasn't paid out.
     pub held: i64,
-    notebook: Notebook,
+    belongings: Belongings,
+}
+
+/// Everything that a call pays out.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Payout {
+    pub payments: Vec<Payment>,
+    pub coin_payments: Vec<CoinPayment>,
 }
 
 impl Program {
