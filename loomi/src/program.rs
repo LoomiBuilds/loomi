@@ -3,6 +3,7 @@
 //! do. It can remember a few values between calls and pay out the money it holds.
 //! Nothing here touches the ledger: `run` only says what should happen.
 
+use bincode::serialize;
 use plan::Payment;
 use signature::PublicKey;
 use std::result;
