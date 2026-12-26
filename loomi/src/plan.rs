@@ -49,6 +49,8 @@ pub enum Plan {
         payment: Payment,
         otherwise: (Condition, Payment),
     },
+    /// Do something with a program that lives in the ledger.
+    Program(ProgramAction),
 }
 
 impl Plan {
