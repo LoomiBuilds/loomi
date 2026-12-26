@@ -655,6 +655,12 @@ impl Machine {
                 // Its vote may have been what kept this machine on another side.
                 self.follow()
             }
+            Message::Pledge(pledge) => {
+                if pledge.is_pledge() {
+                    self.add_pledge(pledge);
+                }
+                vec![]
+            }
             Message::Ask(known) => self.answer(&known),
             Message::Answered(last) => {
                 self.answered = Some(last);
