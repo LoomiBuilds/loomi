@@ -20,7 +20,8 @@
 use bincode::serialize;
 use coin_note::CoinNote;
 use hidden_payment::{Coin, HiddenPayment};
-use one_time_address::{Address, OneTimeKey, OneTimeSignature, ReceiverKeys};
+use one_time_address::{Address, OneTimeAddress, OneTimeKey, OneTimeSignature, ReceiverKeys};
+use ring_signature::RingSignature;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct AddressedPayment {
