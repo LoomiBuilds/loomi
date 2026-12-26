@@ -34,6 +34,15 @@ impl fmt::Display for Mistake {
 
 /// Read a program. What comes back always passes `program::check`, so it can be published.
 pub fn parse(text: &str) -> Result<Vec<Op>, Mistake> {
+    parse_up_to(text, MAX_CODE_BYTES)
+}
+
+/// The same for a program that may be published in parts. See `Transaction::new_long_program`.
+pub fn parse_long(text: &str) -> Result<Vec<Op>, Mistake> {
+    parse_up_to(text, MAX_LONG_CODE_BYTES)
+}
+
+fn parse_up_to(text: &str, max_bytes: usize) -> Result<Vec<Op>, Mistake> {
     let mut words = text.lines().enumerate().flat_map(|(i, line)| {
         let line = line.split('#').next().unwrap_or("");
         line.split_whitespace().map(move |word| (i + 1, word))
