@@ -33,7 +33,7 @@ impl Account {
     pub fn balance_of(&self, owner: &PublicKey) -> Option<i64> {
         match self.value_of(owner)? {
             Value::Number(tokens) => Some(tokens),
-            Value::Person(_) => None,
+            _ => None,
         }
     }
 
