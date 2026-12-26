@@ -7,7 +7,10 @@
 
 use event::Event;
 use hash::Hash;
+use holding::Holding;
 use machine::Message;
+use program::{Op, Value};
+use program_book::ProgramId;
 use proof::Proof;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::HashMap;
