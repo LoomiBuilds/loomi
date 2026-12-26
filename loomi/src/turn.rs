@@ -70,7 +70,7 @@ impl Turn {
     /// The last hash alone isn't enough to sign, because the same hashes can be divided over
     /// the entries in many ways. The label keeps this from being read as another signature.
     fn get_sign_data(&self) -> Vec<u8> {
-        let entries = hash(&serialize(&self.entries).unwrap());
+        let entries = hash(&pack(&self.entries));
         sign_data(self.number, &self.after, &entries)
     }
 
