@@ -81,7 +81,13 @@ impl CoinRecord {
 
     /// Every check comes before the first change, so a refused payment leaves no trace.
     /// `may_spend` is asked about each input, by its position and the address it belongs to.
-    fn process<F>(&mut self, payment: &HiddenPayment, message: &[u8], may_spend: F) -> Result<()>
+    fn process<F>(
+        &mut self,
+        payment: &HiddenPayment,
+        public: u64,
+        message: &[u8],
+        may_spend: F,
+    ) -> Result<()>
     where
         F: Fn(usize, &Option<OneTimeAddress>) -> bool,
     {
