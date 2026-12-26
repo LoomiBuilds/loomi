@@ -7677,7 +7677,7 @@ fn garbage_with_a_good_signature_changes_nothing() {
     // The same turn, but with garbage in the pieces that come first. Nothing takes their place.
     let real = write(vec![pay(5)]);
     let pieces = real.cut(&liar).unwrap();
-    let garbage = pieces.iter().map(|piece| {
+    let garbage: Vec<TurnPiece> = pieces.iter().map(|piece| {
         let mut piece = piece.clone();
         piece.piece.bytes.iter_mut().for_each(|byte| *byte ^= 1);
         piece.piece.sign(&liar);
