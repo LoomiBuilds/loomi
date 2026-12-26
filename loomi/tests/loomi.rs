@@ -7958,7 +7958,7 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
         if ![(900, 0, 0), (0, 900, 0), (0, 0, 900)].contains(&paid) {
             problems.push(format!("machine {} says that bob, carol and mallory have {:?}", i, paid));
         }
-        let amounts: Vec<i64> = people.iter().map(|person| of(&person.pubkey())).collect();
+        let amounts: Vec<i64> = people.iter().map(|person| of(person.pubkey())).collect();
         if amounts != expected {
             problems.push(format!("machine {} has {:?} and not {:?}", i, amounts, expected));
         }
