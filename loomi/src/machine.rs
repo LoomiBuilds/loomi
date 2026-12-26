@@ -661,7 +661,8 @@ impl Machine {
     }
 
     /// Carry out the waiting events, first come first served, until the turn is full. The ones
-    /// that aren't possible are dropped, but the next leader may still have them.
+    /// that aren't possible are dropped, but the next leader may still have them. They don't take
+    /// any room in the turn, or someone without money could keep it empty.
     fn choose_events(&mut self) -> Vec<Event> {
         let (mut chosen, mut packed, mut bytes) = (vec![], Packed::default(), 0);
         while let Some(event) = self.waiting.first() {
