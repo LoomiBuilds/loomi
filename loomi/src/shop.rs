@@ -14,7 +14,7 @@ use program_book::ProgramId;
 use signature::PublicKey;
 
 /// What the first input says to do.
-const STOCK: i64 = 1;
+pub(crate) const STOCK: i64 = 1;
 const ORDER: i64 = 2;
 const ARRIVED: i64 = 3;
 const MONEY_BACK: i64 = 4;
