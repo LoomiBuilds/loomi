@@ -5740,10 +5740,13 @@ fn the_explorer_tells_orders_and_votes_in_plain_words() {
     }
     // Nobody would write this down, but someone could still hand it to an explorer.
     let last = ledger.last().unwrap().id;
-    let huge = shop::stock(BREAD, 1, i64::max_value());
     let keeper = all.shop.keeper.keypair();
-    let call = Transaction::new_program_call(&keeper, all.shop.shop, 0, huge, id);
-    ledger.push(create_entry(&last, 0, vec![Event::Transaction(call)]));
+    let calls = [i64::max_value(), 1].iter().map(|more| {
+        let input = shop::stock(BREAD, 1, *more);
+        let call = Transaction::new_program_call(&keeper, all.shop.shop, 0, input, id);
+        Event::Transaction(call)
+    });
+    ledger.push(create_entry(&last, 0, calls.collect()));
     assert!(explain(&ledger, &seed).join("\n").contains("(the program refuses this: TooBig)"));
 
     // The fake one gets no kind words. It is only shown as it is.
