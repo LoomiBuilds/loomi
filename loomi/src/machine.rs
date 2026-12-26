@@ -17,6 +17,9 @@
 //! this repair. The way to describe what you know, a few turns that lie further and further
 //! back, is how Bitcoin's block locator does it.
 //!
+//! A leader can also tell half of the machines one turn and the rest another. So each machine
+//! passes on one piece of every new turn it hears of, and then somebody sees both.
+//!
 //! A thief can tell each machine a different vote, and so keep each on another side. So whoever
 //! has the turn passes on the newest votes it heard, and two that can't both be true are proof,
 //! see `two_stories`. From then on nobody asks the thief which history to follow. Ethereum leaves
@@ -275,7 +278,9 @@ pub struct Machine {
     trees: Vec<Trees>,
     /// The first version of each turn that it saw.
     first_versions: HashMap<u64, SignedTurn>,
-    /// Who told two stories, the proof, and how often this machine has passed that on.
+    /// One piece of each new turn that somebody else wrote, to pass on.
+    heard: Vec<TurnPiece>,
+    /// Who told two stories, the proof, and how many turns this machine has known it.
     caught: HashMap<PublicKey, (TwoStories, usize)>,
     /// Where its time goes. Nothing it does depends on this.
     meter: Meter,
@@ -330,6 +335,7 @@ impl Machine {
             proving: vec![],
             trees: vec![],
             first_versions: HashMap::new(),
+            heard: vec![],
             caught: HashMap::new(),
             meter: Meter::default(),
             old_way: false,
@@ -472,13 +478,17 @@ impl Machine {
         }
     }
 
-    /// Pass on what was caught. A message can get lost, so do it a few times.
+    /// Pass on what was caught. A message can get lost, so do it a few times. Somebody may be off
+    /// all that time, so do it again later, and each time wait twice as long.
     fn tell_on(&mut self) -> Vec<Message> {
-        let news = self.caught.values_mut().filter(|(_, told)| *told < MAX_REPEATS);
-        news.map(|(stories, told)| {
-            *told += 1;
-            Message::Caught(stories.clone())
-        }).collect()
+        let mut messages = vec![];
+        for (stories, turns) in self.caught.values_mut() {
+            if *turns < MAX_REPEATS || turns.is_power_of_two() {
+                messages.push(Message::Caught(stories.clone()));
+            }
+            *turns += 1;
+        }
+        messages
     }
 
     /// What the others voted for last, as far as this machine heard, and what decided and proved
@@ -589,6 +599,7 @@ impl Machine {
         let mut messages = self.add_turns(now);
         messages.extend(self.say_again(now));
         messages.extend(self.tell_on());
+        messages.extend(self.heard.drain(..).map(Message::Piece));
         let me = self.keypair.pubkey();
         // If it had nothing new to vote for, its last vote may be one that got lost.
         if let Some(vote) = self.newest_votes.get(&me).filter(|vote| vote.slot < now) {
@@ -797,6 +808,9 @@ impl Machine {
         let known: HashSet<&Hash> = known.iter().collect();
         let path = self.branches.path(&self.last_id()).expect("its own history is known");
         let shared = path.iter().rposition(|(id, _)| known.contains(id));
+        // Whoever asks was away, and may not have been there when somebody was caught.
+        let caught = self.caught.values();
+        let caught: Vec<_> = caught.map(|(stories, _)| Message::Caught(stories.clone())).collect();
         let mut messages = vec![];
         let mut last = None;
         for (id, _) in &path[shared.map_or(0, |index| index + 1)..] {
@@ -806,6 +820,7 @@ impl Machine {
             messages.extend(self.kept[id].iter().cloned().map(Message::Piece));
             last = Some(*id);
         }
+        messages.extend(caught);
         messages.extend(last.map(Message::Answered));
         messages
     }
@@ -878,6 +893,15 @@ impl Machine {
             return false;
         }
         let signed = piece.signed();
+        // Pass one piece on, or two machines that heard different stories may never find out. An old
+        // turn comes from someone who has it already. Solana's machines pass on all pieces, so
+        // that the leader doesn't have to reach everyone, and this helps a little with that too.
+        let me = self.keypair.pubkey();
+        let has_others = self.stakes.keys().any(|other| *other != me && *other != leader);
+        let is_new = !self.first_versions.contains_key(&signed.number);
+        if is_new && leader != me && has_others && signed.number + RECENT_TURNS >= now {
+            self.heard.push(piece.clone());
+        }
         let first = self.first_versions.entry(signed.number).or_insert_with(|| signed.clone());
         if !self.caught.contains_key(&leader) {
             if let Some(stories) = TwoStories::from_turns(leader, first, &signed) {

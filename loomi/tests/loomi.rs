@@ -7249,6 +7249,84 @@ fn a_machine_that_tells_two_stories_is_caught() {
     assert!(told > 0 && told < 10, "it was told {} times", told);
 }
 
+#[test]
+fn machines_compare_what_a_leader_told_them() {
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut machines: Vec<Machine> = keys[..3].iter()
+        .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
+        .collect();
+    let thief = keys[3].keypair();
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let turn = (0..).find(|turn| rules.schedule.leader(*turn) == thief.pubkey()).unwrap();
+
+    // Each of the first two hears one story, and the third one hears nothing. Nobody votes for
+    // what they heard, as if those votes were lost, so nobody misses anything and asks for it.
+    for machine in &mut machines[..2] {
+        let payment = Transaction::new(&mint.keypair(), KeyPair::new().pubkey(), 900, seed);
+        let turn = rules.write(&opening, &thief, turn, vec![Event::Transaction(payment)]).unwrap();
+        for piece in turn.cut(&thief).unwrap() {
+            machine.receive(Message::Piece(piece), turn.number);
+        }
+        assert!(machine.caught().is_empty());
+    }
+    let mut passed_on = |machine: &mut Machine, now| -> Vec<Message> {
+        let said = machine.take_turn(now).into_iter();
+        said.filter(|message| match *message {
+            Message::Piece(ref piece) => piece.number == turn,
+            _ => false,
+        }).collect()
+    };
+    let said: Vec<Message> = (0..2).flat_map(|i| passed_on(&mut machines[i], turn + 1)).collect();
+    assert_eq!(said.len(), 2, "one piece from each is enough");
+    for machine in &mut machines {
+        said.iter().for_each(|piece| drop(machine.receive(piece.clone(), turn + 1)));
+        assert_eq!(machine.caught().len(), 1, "it never compared the two stories");
+        assert_eq!(machine.caught()[0].liar(), thief.pubkey());
+    }
+    // Once is enough, or the same pieces would go around forever.
+    (0..2).for_each(|i| assert!(passed_on(&mut machines[i], turn + 2).is_empty()));
+}
+
+#[test]
+fn a_machine_that_was_away_hears_who_lied() {
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut machines: Vec<Machine> = keys[..2].iter()
+        .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
+        .collect();
+    let mut late = machines.pop().unwrap();
+    let thief = keys[2].keypair();
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let turn = (0..).find(|turn| rules.schedule.leader(*turn) == thief.pubkey()).unwrap();
+    for to in (0..2).map(|_| KeyPair::new().pubkey()) {
+        let payment = Transaction::new(&mint.keypair(), to, 900, seed);
+        let turn = rules.write(&opening, &thief, turn, vec![Event::Transaction(payment)]).unwrap();
+        for piece in turn.cut(&thief).unwrap() {
+            machines[0].receive(Message::Piece(piece), turn.number);
+        }
+    }
+    // It tells everyone a few times, and then less and less often. The other one is off for long.
+    let is_told = |message: &Message| matches!(message, Message::Caught(_));
+    let mut told = vec![];
+    for now in 0..70 {
+        if machines[0].take_turn(turn + 1 + now).iter().any(&is_told) {
+            told.push(now);
+        }
+    }
+    assert_eq!(told, vec![0, 1, 2, 3, 4, 8, 16, 32, 64]);
+
+    // Then it comes back and asks what it missed.
+    let answers = machines[0].receive(Message::Ask(vec![]), turn + 71);
+    answers.into_iter().for_each(|answer| drop(late.receive(answer, turn + 71)));
+    assert_eq!(late.caught().len(), 1, "it was never told who lied");
+    assert_eq!(late.caught()[0].liar(), thief.pubkey());
+}
+
 /// Put pieces that don't belong together under one signature, as only the leader could.
 fn sign_together(pieces: &mut [TurnPiece; 3], leader: &KeyPair) {
     let leaves: Vec<Hash> = pieces.iter().map(|piece| {
@@ -7612,7 +7690,11 @@ fn a_machine_that_stops_halfway_keeps_its_promises() {
         stopped.submit(pay(bob, 5)).unwrap();
         let mut said = stopped.take_turn(own);
         assert!(said.iter().any(|message| matches!(message, Message::Vote(_))));
-        said.retain(&is_piece);
+        // It may also pass on a piece of somebody else's turn. This is about its own.
+        said.retain(|message| match *message {
+            Message::Piece(ref piece) => piece.number == own,
+            _ => false,
+        });
         assert!(!said.is_empty());
         deliver(&mut machines, said[1..2].to_vec(), own);
         drop(stopped);
@@ -8116,6 +8198,50 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
     }
     println!("day {}: {} of 100 lost, {} slow, {} decisions", day, post.lost, post.slow, decisions.len());
     if problems.is_empty() { Ok(()) } else { Err(format!("day {}: {}", day, problems.join("; "))) }
+}
+
+#[test]
+fn seven_machines_survive_a_very_bad_day() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_bad-day-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+
+    // What comes first in the bad part is different every time. The rest has this order.
+    let mut rest = &text[..];
+    for line in &[
+        "seven machines start",
+        "now it gets bad",
+        "the day is over",
+        "messages between the machines got lost",
+        "pieces of junk",
+        "have proof of every one",
+        "this is the proof against machine 7",
+        "machines 1, 2, 3, 4, 5 and 6 have proof like this",
+        "nobody has anything against machine 5",
+        "are the same on all 6 machines",
+        "there were 10000 at the start, and there are 10000 now. 0 payments from the strangers",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
+    for line in &["it writes that turn twice", "machine 5 stops while", "and is up to date"] {
+        assert_eq!(text.matches(line).count(), 1, "{:?} in\n{}", line, text);
+    }
+    // Machine 5 may hear of the thief once more after it forgot everything.
+    let caught = text.matches("has proof that machine 7 lied").count();
+    assert!(caught == 6 || caught == 7, "{}", text);
+
+    // Exactly one of the two gets the money, and all machines say the same about everyone.
+    assert_eq!(text.matches("has proof of the 900, and hands over the bike").count(), 1, "{}", text);
+    assert_eq!(text.matches("still has no proof of the 900").count(), 1, "{}", text);
+    let says = text.lines().filter(|line| line.starts_with("  machine "));
+    let says: Vec<&str> = says.filter_map(|line| line.split(": ").nth(1)).collect();
+    assert_eq!(says.len(), 6, "{}", text);
+    assert!(says.iter().all(|line| *line == says[0]), "{}", text);
+    let sold = ["bob 900, carol 0, mallory 0, the bank 7100", "bob 0, carol 900, mallory 0, the bank 7100"];
+    assert!(sold.iter().any(|end| says[0].ends_with(end)), "{}", text);
 }
 
 #[test]
