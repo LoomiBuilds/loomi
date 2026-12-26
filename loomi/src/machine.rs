@@ -163,6 +163,8 @@ pub struct Machine {
     waiting: Vec<Event>,
     /// The events it has checked, so that it doesn't do that every time they come by.
     checked: Checked,
+    /// The signatures on pieces that it has checked. All pieces of a turn have the same two.
+    signatures: Signatures,
     pieces: HashMap<TurnKey, Vec<TurnPiece>>,
     /// The turns that were put together and checked, good or bad.
     finished: HashSet<TurnKey>,
