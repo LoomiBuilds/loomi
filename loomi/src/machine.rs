@@ -514,13 +514,13 @@ impl Machine {
     fn check_turn(&mut self, history: &[Entry], turn: &Turn, now: u64) -> bool {
         let before = self.meter.switch(Some(Work::Hashing));
         let (checked, meter) = (&mut self.checked, &mut self.meter);
-        let is_good = |event: &Event| {
+        let are_good = |events: &[&Event]| {
             let before = meter.switch(Some(Work::Checking));
-            let is_good = checked.verify(event);
+            let answers = checked.verify_all(events);
             meter.switch(before);
-            is_good
+            answers.iter().all(|is_good| *is_good)
         };
-        let result = self.rules.check_with(history, turn, now, is_good);
+        let result = self.rules.check_with(history, turn, now, are_good);
         self.meter.switch(before);
         result.is_ok()
     }
