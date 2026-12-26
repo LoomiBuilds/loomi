@@ -310,10 +310,11 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             let id = short(&tr.sig);
             return format!("{} publishes a program with {} steps, {}", from, code.len(), id);
         }
-        Plan::Program(ProgramAction::Call {
-            ref program,
-            ref input,
-        }) => {
+        Plan::Program(ref action) => {
+            let (program, brought, input) = action.as_call().expect("the rest are calls");
+            let brought = brought.map_or(String::new(), |(coin, amount)| {
+                format!(" and {} of the coin {}", amount, short(&coin))
+            });
             let said: Vec<_> = input.iter().map(explain_value).collect();
             let said = if said.is_empty() {
                 String::new()
