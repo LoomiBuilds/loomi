@@ -57,10 +57,12 @@ impl AccountantStub {
 
     /// Send many payments over a connection that may lose some. After each window of them, ask
     /// which were accepted and send the others again. A repeat is harmless, because the
-    /// accountant takes each signature only once. Returns the signatures it gave up on.
+    /// accountant takes each signature only once. Returns the signatures it gave up on. After a
+    /// long silence those may still go through, if the server was only slow.
     ///
     /// Stopping to hear back before sending more is the sliding window idea from TCP, in its
-    /// simplest form.
+    /// simplest form. Waiting longer after each silence is from TCP too. A busy server only
+    /// gets further behind if everything is sent again before it could answer.
     pub fn transfer_all(&self, trs: &[Transaction]) -> io::Result<Vec<Signature>> {
         let timeout = self.socket.read_timeout()?;
         self.socket.set_read_timeout(Some(Duration::from_millis(ANSWER_TIMEOUT_MS)))?;
