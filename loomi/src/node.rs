@@ -89,7 +89,8 @@ impl Node {
             addr,
             link,
             machine,
-            thread: spawn(move || run(own_machine, &own_link, clock)),
+            visitors,
+            thread: spawn(move || run(own_machine, &own_visitors, &own_link, clock)),
         })
     }
 
