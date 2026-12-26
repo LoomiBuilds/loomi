@@ -225,7 +225,7 @@ impl Visitor {
         let start = Instant::now();
         while let Some((message, _)) = self.receive(start) {
             if let Message::Page(page) = message {
-                if page.leads_to(end, hashes_per_turn) {
+                if self.is_sound(&page, end, hashes_per_turn) {
                     return Some(page);
                 }
             }
