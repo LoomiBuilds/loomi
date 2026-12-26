@@ -125,14 +125,16 @@ pub struct Checked(Memory);
 impl Checked {
     /// The same answer as `Event::verify`, but quick if it was good before.
     pub fn verify(&mut self, event: &Event) -> bool {
-        self.verify_all(&[event])[0]
+        self.0.check(id(event), || event.verify())
     }
 
-    /// The same answers as `verify` gives one by one, but on all processor cores at once. The
-    /// hash covers all of the event. Its seal wouldn't do, since that can be just a signature.
+    /// The same answers as `verify` gives one by one, but on all processor cores at once, and
+    /// with one sum for the range proofs of several hidden payments.
     pub fn verify_all(&mut self, events: &[&Event]) -> Vec<bool> {
-        let id = |event: &&Event| hash(&serialize(*event).unwrap());
-        self.0.check_all(events, id, |event| event.verify())
+        self.0.check_all(events, |event| id(event), |events| {
+            let events: Vec<&Event> = events.iter().map(|event| **event).collect();
+            are_good(&events)
+        })
     }
 
     /// How many events had to be checked in full.
