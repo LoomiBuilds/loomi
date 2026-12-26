@@ -150,7 +150,7 @@ impl Transaction {
         let mut tr = Transaction {
             from: from_keypair.pubkey(),
             plan: Plan::Coin(action),
-            tokens: 0,
+            tokens,
             last_id,
             sig: Signature::default(),
         };
