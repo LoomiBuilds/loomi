@@ -10,6 +10,7 @@ use event::Event;
 use hash::Hash;
 use hidden_payment::HiddenPayment;
 use plan::{Condition, Payment, Plan};
+use program_book::ProgramAction;
 use transaction::Transaction;
 use user_coin::CoinAction;
 
