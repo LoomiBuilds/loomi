@@ -23,6 +23,8 @@ pub struct Account {
     pub tokens: i64,
     /// Who is here, if it isn't about an amount. Only what a program remembers can be a person.
     pub person: Option<PublicKey>,
+    /// Which coin is here. That is only for what a program remembers too.
+    pub coin: Option<CoinId>,
     /// The next owner in order. None for the last one.
     pub next: Option<PublicKey>,
 }
