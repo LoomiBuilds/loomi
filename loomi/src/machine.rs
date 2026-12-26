@@ -519,9 +519,9 @@ impl Machine {
     /// Carry out the waiting events, first come first served, until the turn is full. The ones
     /// that aren't possible are dropped, but the next leader may still have them.
     fn choose_events(&mut self) -> Vec<Event> {
-        let (mut chosen, mut bytes) = (vec![], 0);
-        while let Some(size) = self.waiting.first().map(|event| serialized_size(event).unwrap()) {
-            bytes += size as usize;
+        let (mut chosen, mut packed, mut bytes) = (vec![], Packed::default(), 0);
+        while let Some(size) = self.waiting.first().map(|event| packed.push(event)) {
+            bytes += size;
             if bytes > MAX_TURN_BYTES && !chosen.is_empty() {
                 break;
             }
