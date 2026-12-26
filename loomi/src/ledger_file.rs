@@ -253,6 +253,18 @@ fn not_a_ledger() -> Error {
     Error::new(ErrorKind::InvalidInput, problem)
 }
 
+fn read_damaged(bytes: &[u8], name: &Hash) -> Result<(Contents, Vec<Damage>)> {
+    let start = MARK.len() + name.len();
+    if bytes.len() < start || bytes[MARK.len()..start] != name[..] {
+        return Err(not_a_ledger());
+    }
+    let (contents, mut damage) = read_turns(bytes, start);
+    if !bytes.starts_with(MARK) {
+        damage.insert(0, Damage { place: 0, bytes: MARK.len() as u64, good_before: 0 });
+    }
+    Ok((contents, damage))
+}
+
 /// Read all good turns from `start` on, and find out what is between them.
 fn read_turns(bytes: &[u8], start: usize) -> (Contents, Vec<Damage>) {
     let (mut turns, mut damage, mut unfinished) = (vec![], vec![], 0);
