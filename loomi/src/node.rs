@@ -241,14 +241,6 @@ fn run(
         // Handle one message, or none, and then look at the clock again.
         if let Some((message, from)) = inbox.take(PAUSE) {
             let is_private = is_private(&message);
-            let is_for_anyone = match message {
-                Message::Find(_) | Message::Balance(_) => true,
-                Message::Holding(_) | Message::Read(_) => true,
-                _ => false,
-            };
-            if is_private && !is_for_anyone && !link.others.contains(&from) {
-                continue;
-            }
             let now = clock.turn().unwrap_or(0);
             let messages = machine.lock().unwrap().receive(message, now);
             if is_private {
