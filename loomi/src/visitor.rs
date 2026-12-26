@@ -158,7 +158,7 @@ impl Visitor {
                 Message::Page(ref page) if page.votes.is_empty() => Answer::Other,
                 Message::Page(page) => {
                     match agreed(&page.votes, &self.stakes).map(|vote| (vote.slot, vote.id)) {
-                        Some((slot, end)) if page.leads_to(&end, hashes_per_turn) => {
+                        Some((slot, end)) if self.is_sound(&page, &end, hashes_per_turn) => {
                             Answer::Good(slot, (slot, page))
                         }
                         _ => Answer::Lie,
