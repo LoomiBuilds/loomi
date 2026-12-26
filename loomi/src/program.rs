@@ -66,6 +66,14 @@ pub enum Op {
     /// has to see the same time, so it can't be the time on their own machine. Solana gives
     /// its programs a clock for the same reason.
     Now,
+    /// Which coin came with this call. There is nothing to put down if none did.
+    Coin,
+    /// How much of it came, or zero.
+    Amount,
+    /// Take a coin, and put down how much of it the program holds.
+    Stock,
+    /// Take a person, a coin and an amount, and send it to them.
+    Send,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
