@@ -96,7 +96,7 @@ pub enum Message {
     /// that were decided. This is for anyone too.
     Read(Option<Hash>),
     Page(Page),
-    /// How much is there of this? Anyone may ask, and a `Statement` comes back.
+    /// What is known about this? Anyone may ask, and a `Statement` comes back.
     Holding(Holding),
 }
 
