@@ -75,11 +75,149 @@ impl Account {
     }
 }
 
-/// All accounts at one point in the history.
-pub struct BalanceTree {
-    accounts: Vec<Account>,
-    root: Hash,
+/// One account, or a fork with something on both sides. It never changes once it is there.
+enum Node {
+    Leaf(Account, OnceLock<Hash>),
+    Fork {
+        /// The keys below this are the same up to this bit, and here they aren't.
+        bit: usize,
+        /// The lowest key below this.
+        first: PublicKey,
+        sides: [Arc<Node>; 2],
+        hash: OnceLock<Hash>,
+    },
 }
+
+/// The first bit in which two keys differ. None if they are the same.
+fn first_difference(one: &PublicKey, other: &PublicKey) -> Option<usize> {
+    let byte = one.iter().zip(other).position(|(a, b)| a != b)?;
+    Some(byte * 8 + (one[byte] ^ other[byte]).leading_zeros() as usize)
+}
+
+/// The side of a fork that a key is on.
+fn side(key: &PublicKey, bit: usize) -> usize {
+    (key[bit / 8] >> (7 - bit % 8) & 1) as usize
+}
+
+impl Node {
+    fn leaf(account: Account) -> Arc<Node> {
+        Arc::new(Node::Leaf(account, OnceLock::new()))
+    }
+
+    fn fork(bit: usize, sides: [Arc<Node>; 2]) -> Arc<Node> {
+        let (first, hash) = (*sides[0].first(), OnceLock::new());
+        Arc::new(Node::Fork { bit, first, sides, hash })
+    }
+
+    /// For accounts in the order of their keys. There has to be at least one.
+    fn build(accounts: &[Account]) -> Arc<Node> {
+        let (first, last) = (&accounts[0], &accounts[accounts.len() - 1]);
+        match first_difference(&first.owner, &last.owner) {
+            None => Node::leaf(first.clone()),
+            Some(bit) => {
+                let lefts = accounts.iter().take_while(|account| side(&account.owner, bit) == 0);
+                let (left, right) = accounts.split_at(lefts.count());
+                Node::fork(bit, [Node::build(left), Node::build(right)])
+            }
+        }
+    }
+
+    fn first(&self) -> &PublicKey {
+        match *self {
+            Node::Leaf(ref account, _) => &account.owner,
+            Node::Fork { ref first, .. } => first,
+        }
+    }
+
+    fn last(&self) -> &Account {
+        match *self {
+            Node::Leaf(ref account, _) => account,
+            Node::Fork { ref sides, .. } => sides[1].last(),
+        }
+    }
+
+    /// Worked out when somebody asks for it, and only once. So many accounts can change before
+    /// anything above them is hashed.
+    fn hash(&self) -> Hash {
+        match *self {
+            Node::Leaf(ref account, ref hash) => *hash.get_or_init(|| account.leaf()),
+            Node::Fork { ref sides, ref hash, .. } => {
+                *hash.get_or_init(|| pair(&sides[0].hash(), &sides[1].hash()))
+            }
+        }
+    }
+
+    /// The last account that comes before `key`, or that has this key itself if `or_at` is true.
+    fn before(&self, key: &PublicKey, or_at: bool) -> Option<&Account> {
+        match *self {
+            Node::Leaf(ref account, _) => {
+                let is_before = account.owner.as_slice() < key.as_slice();
+                Some(account).filter(|_| is_before || (or_at && account.owner == *key))
+            }
+            Node::Fork { bit, ref first, ref sides, .. } => match first_difference(first, key) {
+                // The key is on one side of everything in here.
+                Some(other) if other < bit => Some(self.last()).filter(|_| side(key, other) == 1),
+                _ if side(key, bit) == 0 => sides[0].before(key, or_at),
+                _ => sides[1].before(key, or_at).or_else(|| Some(sides[0].last())),
+            },
+        }
+    }
+
+    /// The same tree with this account in it, in the place of any other with that key.
+    fn with(self: &Arc<Self>, account: Account) -> Arc<Node> {
+        let key = account.owner;
+        let difference = first_difference(self.first(), &key);
+        match (&**self, difference) {
+            (Node::Fork { bit, sides, .. }, other) if other.map_or(true, |other| other >= *bit) => {
+                let mut sides = sides.clone();
+                let side = side(&key, *bit);
+                sides[side] = sides[side].with(account);
+                Node::fork(*bit, sides)
+            }
+            (_, None) => Node::leaf(account),
+            (_, Some(bit)) => {
+                let new = Node::leaf(account);
+                let sides = if side(&key, bit) == 0 {
+                    [new, self.clone()]
+                } else {
+                    [self.clone(), new]
+                };
+                Node::fork(bit, sides)
+            }
+        }
+    }
+
+    /// The same tree without this key, which has to be in it. None if nothing is left.
+    fn without(&self, key: &PublicKey) -> Option<Arc<Node>> {
+        match *self {
+            Node::Leaf(..) => None,
+            Node::Fork { bit, ref sides, .. } => {
+                let mut sides = sides.clone();
+                let side = side(key, bit);
+                match sides[side].without(key) {
+                    Some(rest) => {
+                        sides[side] = rest;
+                        Some(Node::fork(bit, sides))
+                    }
+                    None => Some(sides[1 - side].clone()),
+                }
+            }
+        }
+    }
+}
+
+fn account(owner: PublicKey, value: Value, next: Option<PublicKey>) -> Account {
+    let (tokens, person, coin) = match value {
+        Value::Number(tokens) => (tokens, None, None),
+        Value::Person(person) => (0, Some(person), None),
+        Value::Coin(coin) => (0, None, Some(coin)),
+    };
+    Account { owner, tokens, person, coin, next }
+}
+
+/// All accounts at one point in the history. A copy stays as it is when this one changes.
+#[derive(Clone)]
+pub struct BalanceTree(Arc<Node>);
 
 impl BalanceTree {
     pub fn new(balances: &HashMap<PublicKey, i64>) -> Self {
@@ -98,35 +236,49 @@ impl BalanceTree {
             owners.insert(0, (lowest, Value::Number(0)));
         }
         let nexts = owners.iter().skip(1).map(|next| Some(next.0)).chain(Some(None));
-        let accounts: Vec<Account> = owners
-            .iter()
-            .zip(nexts)
-            .map(|(&(owner, value), next)| {
-                let (tokens, person, coin) = match value {
-                    Value::Number(tokens) => (tokens, None, None),
-                    Value::Person(person) => (0, Some(person), None),
-                    Value::Coin(coin) => (0, None, Some(coin)),
-                };
-                Account { owner, tokens, person, coin, next }
-            })
-            .collect();
-        let leaves = accounts.iter().map(Account::leaf).collect();
-        let (root, _) = climb(leaves, 0).expect("there is always one account");
-        BalanceTree { accounts, root }
+        let accounts = owners.iter().zip(nexts).map(|(&(owner, value), next)| {
+            account(owner, value, next)
+        });
+        BalanceTree(Node::build(&accounts.collect::<Vec<_>>()))
+    }
+
+    /// Change what one account has. This leads to the same tree as making a new one with the
+    /// new value in it.
+    pub fn set(&mut self, owner: PublicKey, value: Value) {
+        let old = self.at_or_before(&owner).clone();
+        let is_here = old.owner == owner;
+        if value != Value::Number(0) || owner == PublicKey::default() {
+            self.0 = self.0.with(account(owner, value, old.next));
+            if !is_here {
+                self.0 = self.0.with(Account { next: Some(owner), ..old });
+            }
+        } else if is_here {
+            // Nobody may name an account that is gone.
+            let before = self.0.before(&owner, false).expect("the lowest key stays").clone();
+            let rest = self.0.without(&owner).expect("the lowest key stays");
+            self.0 = rest.with(Account { next: old.next, ..before });
+        }
+    }
+
+    fn at_or_before(&self, owner: &PublicKey) -> &Account {
+        self.0.before(owner, true).expect("nobody comes before the lowest key")
     }
 
     pub fn root(&self) -> Hash {
-        self.root
+        self.0.hash()
     }
 
     /// The account that shows what someone has, and the way from there to the root.
     pub fn prove(&self, owner: &PublicKey) -> (Account, Vec<Step>) {
-        let index = self.accounts
-            .iter()
-            .rposition(|account| account.owner.as_slice() <= owner.as_slice())
-            .expect("nobody comes before the lowest key");
-        let leaves = self.accounts.iter().map(Account::leaf).collect();
-        let (_, path) = climb(leaves, index).expect("there is always one account");
-        (self.accounts[index].clone(), path)
+        let account = self.at_or_before(owner);
+        let (mut node, mut path) = (&self.0, vec![]);
+        while let Node::Fork { bit, ref sides, .. } = **node {
+            let side = side(&account.owner, bit);
+            let other = sides[1 - side].hash();
+            path.push(if side == 0 { Step::Right(other) } else { Step::Left(other) });
+            node = &sides[side];
+        }
+        path.reverse();
+        (account.clone(), path)
     }
 }
