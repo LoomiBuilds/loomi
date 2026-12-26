@@ -217,7 +217,7 @@ fn run(
                 last_turn = turn;
                 let messages = machine.lock().unwrap().take_turn(now);
                 let (questions, rest): (Vec<_>, Vec<_>) =
-                    messages.into_iter().partition(|message| is_private(message));
+                    messages.into_iter().partition(Message::is_private);
                 link.send(rest);
                 // One answer is enough, so ask someone else each turn.
                 if !link.others.is_empty() {
