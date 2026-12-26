@@ -33,7 +33,7 @@ use meter::{Meter, Work};
 use packed::{self, Packed};
 use page::Page;
 use proof::{Proof, Statement};
-use receipt::{Receipt, RunningRoot};
+use receipt::{history_root, Receipt, RunningRoot};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem;
