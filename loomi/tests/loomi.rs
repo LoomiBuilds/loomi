@@ -3315,3 +3315,38 @@ fn a_machine_that_comes_back_catches_up_over_real_connections() {
         assert_eq!(machine.balance(&mint.pubkey()), 675);
     }
 }
+
+#[test]
+fn the_network_demo_runs_from_start_to_finish() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_network-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+
+    // These have to come in this order.
+    let mut rest = &text[..];
+    for line in &[
+        "machine 5 says: alice 100, bob 100, carol 100, dave 100, the mint 600",
+        "only one could be written down",
+        "machine 5 is switched off",
+        "machine 5: is off, so this turn is skipped",
+        "the other four went on without it",
+        "machine 5 is switched on again",
+        "it asked the others for what it missed",
+        ": dave pays alice 5",
+        "laid side by side",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
+
+    // In the end all five say the same. Only one of bob's two payments can have gone through.
+    let says = rest.lines().filter_map(|line| line.split(" says: ").nth(1));
+    let says: Vec<&str> = says.collect();
+    assert_eq!(says.len(), 5, "{}", text);
+    assert!(says.iter().all(|line| *line == says[0]), "{}", text);
+    let carol_got_it = "alice 75, bob 20, carol 195, dave 110, the mint 600";
+    let dave_got_it = "alice 75, bob 20, carol 115, dave 190, the mint 600";
+    assert!(says[0] == carol_got_it || says[0] == dave_got_it, "{}", text);
+}

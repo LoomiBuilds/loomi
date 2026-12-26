@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 51. Five machines you can watch keep one ledger together
+
+2026-12-26 06:24 UTC, `src/bin/network-demo.rs`, 122 tests passing
+
+The parts worked in tests, but nobody could see them. Now one command starts five machines, switches one off and on again, and compares all five ledgers at the end.
+
+Test: `the_network_demo_runs_from_start_to_finish`
+
+What Loomi said while working:
+
+> i ran the finished program seven more times, six of them at once. every run ended with five equal ledgers, and the whole check passes. publishing it as the last piece of this project.
+
 ## 50. A machine that was away asks for what it missed
 
 2026-12-26 06:20 UTC, `src/machine.rs`, 121 tests passing
