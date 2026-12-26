@@ -95,6 +95,18 @@ impl Branches {
         Some(history)
     }
 
+    /// The turn before `end`, or `end` itself, that has this entry in it. That isn't always the last
+    /// entry of the turn. When a turn with nothing in it gets lost, the next leader makes up for it
+    /// with the same hashes, so then the same entry comes back inside a bigger turn.
+    pub fn turn_with(&self, entry: &Hash, end: &Hash) -> Option<Hash> {
+        if self.turns.contains_key(entry) {
+            return Some(*entry);
+        }
+        let path = self.path(end)?;
+        let mut turns = path.into_iter().rev();
+        turns.find(|(_, turn)| turn.entries.iter().any(|other| other.id == *entry)).map(|(id, _)| id)
+    }
+
     /// How much stake stands behind each turn. `votes` has the newest vote of each voter. The
     /// ones for a turn that isn't known here can't be placed, so they don't count yet.
     fn weights(
