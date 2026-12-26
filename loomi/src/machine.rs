@@ -964,7 +964,7 @@ impl Machine {
         let mut left = vec![];
         loop {
             let work = self.meter.switch(Some(Work::Voting));
-            // What was decided stays, whatever the votes say after that.
+            // Go on from what was decided. If everyone does, it will soon be certain.
             let decided = self.decided.as_ref().map(|decided| decided.id);
             let start = decided.filter(|id| self.branches.contains(id));
             let start = start.unwrap_or_else(|| self.branches.root());
