@@ -24,6 +24,9 @@ const SIGS_PER_QUESTION: usize = 6;
 /// How often to send a payment before giving up on it.
 const TRIES: usize = 20;
 
+/// How long to wait for an answer before treating it as lost.
+const ANSWER_TIMEOUT_MS: u64 = 300;
+
 pub struct AccountantStub {
     pub addr: String,
     pub socket: UdpSocket,
