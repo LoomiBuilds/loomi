@@ -684,7 +684,7 @@ impl Machine {
     /// the first turn that isn't in the history it follows.
     fn check_turn(&mut self, next: u64, turn: &Turn, now: u64) -> bool {
         let before = self.meter.switch(Some(Work::Hashing));
-        let (checked, meter) = (&mut self.checked, &mut self.meter);
+        let (checked, meter, old_way) = (&mut self.checked, &mut self.meter, self.old_way);
         let are_good = |events: &[&Event]| {
             let before = meter.switch(Some(Work::Checking));
             let answers = checked.verify_all(events);
