@@ -53,6 +53,25 @@ impl Transaction {
         tr
     }
 
+    /// Pay for something that hasn't arrived yet. See `Plan::new_purchase`.
+    pub fn new_purchase(
+        from_keypair: &KeyPair,
+        to: PublicKey,
+        tokens: i64,
+        last_id: Hash,
+    ) -> Self {
+        let from = from_keypair.pubkey();
+        let mut tr = Transaction {
+            from,
+            plan: Plan::new_purchase(from, tokens, to),
+            tokens,
+            last_id,
+            sig: Signature::default(),
+        };
+        tr.sign(from_keypair);
+        tr
+    }
+
     fn get_sign_data(&self) -> Vec<u8> {
         serialize(&(&self.from, &self.plan, &self.tokens, &self.last_id)).unwrap()
     }
