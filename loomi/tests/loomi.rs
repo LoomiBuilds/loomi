@@ -17,6 +17,7 @@ use solana::addressed_payment::AddressedPayment;
 use solana::agreement::{agreed, SignedVote};
 use solana::auction;
 use solana::balance_proof::BalanceProof;
+use solana::branches::Branches;
 use solana::coin_note::CoinNote;
 use solana::coin_record::{CoinError, CoinRecord};
 use solana::commitment::{Blinding, Commitment};
