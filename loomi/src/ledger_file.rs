@@ -75,6 +75,24 @@ pub struct Contents {
     pub unfinished: u64,
 }
 
+/// A place in the file where something is wrong.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Damage {
+    /// Where it starts, and how many bytes can't be read from there. If there are none, the file
+    /// looks fine there, but at least one turn is missing.
+    pub place: u64,
+    pub bytes: u64,
+    /// How many good turns there are in front of it.
+    pub good_before: usize,
+}
+
+/// What can still be read of a damaged file. Nobody else can open it while this is around.
+pub(crate) struct Salvage {
+    pub contents: Contents,
+    pub damage: Vec<Damage>,
+    _file: File,
+}
+
 pub struct LedgerFile {
     file: File,
     /// Where the next turn goes.
