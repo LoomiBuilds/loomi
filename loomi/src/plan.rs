@@ -134,6 +134,12 @@ impl Plan {
     /// Apply a witness to the spending plan to see if the plan can be reduced.
     /// If so, modify the plan in-place.
     pub fn apply_witness(&mut self, witness: &Witness) {
+        // The first of two signatures leaves a race between the other one and the way back.
+        if let Some(plan) = self.after_first_signature(witness) {
+            *self = plan;
+            return;
+        }
+
         let new_payment = match *self {
             Plan::After(ref cond, ref payment) if cond.is_satisfied(witness) => Some(payment),
             Plan::Race((ref cond, ref payment), _) if cond.is_satisfied(witness) => Some(payment),
