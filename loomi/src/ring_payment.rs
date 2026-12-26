@@ -52,8 +52,20 @@ impl RingPayment {
         to: &[(Address, u64)],
         message: &[u8],
     ) -> Option<Self> {
+        Self::with_payout(spent, to, None, message)
+    }
+
+    /// The same, but also pay somebody in public.
+    pub fn with_payout(
+        spent: &[(Coin, Vec<Member>)],
+        to: &[(Address, u64)],
+        payout: Option<Payout>,
+        message: &[u8],
+    ) -> Option<Self> {
         let stand_ins: Vec<Coin> = spent.iter().map(|(coin, _)| Coin::new(coin.tokens)).collect();
-        let hidden = AddressedPayment::new(&stand_ins, to, &hidden_message(message))?;
+        let public = payout.as_ref().map_or(0, |payout| payout.tokens);
+        let hidden_message = hidden_message(&payout, message);
+        let hidden = AddressedPayment::new_with_public(&stand_ins, to, public, &hidden_message)?;
         // Sorted, so that the place in the ring doesn't tell which one was put in first.
         let mut members: Vec<Vec<Member>> = spent.iter().map(|(_, ring)| ring.clone()).collect();
         members.iter_mut().for_each(|ring| ring.sort_by_key(|member| (member.1).0));
