@@ -300,7 +300,7 @@ impl Accountant {
             }
         }
         let time = self.last_time.timestamp();
-        let payout = self.programs
+        let done = self.programs
             .call_with(program, tr.from, tr.tokens, brought, time, input)
             .map_err(AccountingError::Program)?;
         // The program can't fail any more, so now the money and the coins move.
