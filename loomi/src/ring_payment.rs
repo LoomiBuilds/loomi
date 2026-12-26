@@ -74,6 +74,7 @@ impl RingPayment {
             hidden,
             rings: members.iter().map(|ring| ring.iter().map(|m| m.1).collect()).collect(),
             proofs: vec![],
+            payout,
         };
         let sign_data = payment.get_sign_data(message);
         payment.proofs = spent.iter()
