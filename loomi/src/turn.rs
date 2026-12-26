@@ -77,9 +77,9 @@ impl Turn {
     /// Cut the turn into pieces. More than half of them can get lost. `leader` has to be the
     /// one who signed the turn. None if the turn is too big to cut.
     pub fn cut(&self, leader: &KeyPair) -> Option<Vec<TurnPiece>> {
-        let needed = serialize(&self.entries).unwrap().len() / PIECE_BYTES + 1;
-        let needed = needed.min(127) as u8;
-        let pieces = split(&self.entries, needed, needed + 2, leader)?;
+        let data = pack(&self.entries);
+        let needed = (data.len() / PIECE_BYTES + 1).min(127) as u8;
+        let pieces = split_bytes(data, needed, needed + 2, leader)?;
         let label = |piece| TurnPiece {
             number: self.number,
             after: self.after,
