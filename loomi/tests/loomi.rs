@@ -14,6 +14,7 @@ use solana::accountant::{Accountant, AccountingError};
 use solana::accountant_skel::{AccountantSkel, Request, Response};
 use solana::accountant_stub::AccountantStub;
 use solana::addressed_payment::AddressedPayment;
+use solana::agreement::{agreed, SignedVote};
 use solana::balance_proof::BalanceProof;
 use solana::coin_note::CoinNote;
 use solana::coin_record::{CoinError, CoinRecord};
