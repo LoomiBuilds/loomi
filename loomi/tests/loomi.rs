@@ -6807,7 +6807,11 @@ fn a_flood_of_junk_does_not_stop_anyone_else() {
     let (friend, stranger, wallet, socket) = (bind(), bind(), bind(), bind());
     let addrs = vec![friend.local_addr().unwrap(), socket.local_addr().unwrap()];
     let mut machine = Machine::new(own, &opening, &seed, &stakes, 50).unwrap();
-    let mut turns = (0..).filter(|turn| *turn % 2 == 0).collect::<std::iter::Take<_>>();
+    // It has written one turn, and with the other one's vote for that, people can ask about it.
+    let first = (0..).find(|turn| machine.leader(*turn) != voter.pubkey()).unwrap();
+    machine.take_turn(first);
+    let vote = SignedVote::new(&mut Tower::new(seed, 50), &voter, machine.history()).unwrap();
+    assert_eq!(machine.statement(&mint.pubkey()), None);
     let node = Node::start(machine, socket, &addrs, clock).unwrap();
     let send = |from: &UdpSocket, bytes: &[u8]| {
         from.send_to(bytes, addrs[1]).unwrap();
