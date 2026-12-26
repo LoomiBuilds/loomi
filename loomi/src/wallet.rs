@@ -149,7 +149,8 @@ impl Wallet {
     }
 
     /// Take money out of hiding and give it to `to`, which may be yourself. Everyone sees who gets
-    /// it and how much, but not what is left. None if there isn't enough in `purse`.
+    /// it and how much, but not from whom or what is left. None for the same reasons as in
+    /// `pay_hidden`, or if `tokens` is zero.
     pub fn unhide(&self, purse: &Purse, to: PublicKey, tokens: u64) -> Option<Event> {
         let spent = purse.pick(tokens)?;
         let (change, id) = (self.hidden_address(), self.new_id());
