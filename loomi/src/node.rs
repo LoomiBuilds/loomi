@@ -193,7 +193,8 @@ fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
         if let Ok((len, from)) = link.socket.recv_from(&mut buffer) {
             // Anyone can send anything here. What doesn't make sense is skipped.
             if let Ok(message) = deserialize(&buffer[..len]) {
-                if !inbox.add(message, from, len) {
+                let is_welcome = is_for_anyone(&message) || link.others.contains(&from);
+                if is_welcome && !inbox.add(message, from, len) {
                     debug!("no room for a message from {}", from);
                 }
             }
