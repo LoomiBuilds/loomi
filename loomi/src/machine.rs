@@ -625,6 +625,7 @@ impl Machine {
         };
         if is_leader && !self.caught.contains_key(&liar) && stories.verify() {
             self.caught.insert(liar, (stories, 0));
+            self.save_settled();
         }
     }
 
