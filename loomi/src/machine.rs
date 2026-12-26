@@ -37,7 +37,8 @@ use receipt::{history_root, Receipt, RunningRoot};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem;
-use turn::{Turn, TurnPiece, TurnRules};
+use turn::{SignedTurn, Turn, TurnPiece, TurnRules};
+use two_stories::TwoStories;
 use vote_tower::Tower;
 use waiting::Waiting;
 
@@ -118,6 +119,8 @@ pub enum Message {
     /// Several things that somebody wants written down. Being in one group means nothing: each
     /// is accepted or refused by itself.
     Events(#[serde(with = "packed::events")] Vec<Event>),
+    /// Proof that some machine told two stories. Whoever sees it first tells everyone.
+    Caught(TwoStories),
 }
 
 impl Message {
@@ -217,6 +220,10 @@ pub struct Machine {
     /// One for each history it had. The oldest is the one that was decided, if this machine had
     /// exactly that.
     trees: Vec<Trees>,
+    /// The first version of each turn that it saw.
+    first_versions: HashMap<u64, SignedTurn>,
+    /// Who told two stories, the proof, and how often this machine has passed that on.
+    caught: HashMap<PublicKey, (TwoStories, usize)>,
     /// Where its time goes. Nothing it does depends on this.
     meter: Meter,
     /// See `work_the_old_way`.
@@ -262,6 +269,8 @@ impl Machine {
             decided: None,
             deciding_votes: vec![],
             trees: vec![],
+            first_versions: HashMap::new(),
+            caught: HashMap::new(),
             meter: Meter::default(),
             old_way: false,
         })
@@ -323,6 +332,33 @@ impl Machine {
     /// machine has heard.
     pub fn decided(&self) -> Option<&SignedVote> {
         self.decided.as_ref()
+    }
+
+    /// Proof against each machine that told two stories, as far as this one knows.
+    pub fn caught(&self) -> Vec<&TwoStories> {
+        self.caught.values().map(|(stories, _)| stories).collect()
+    }
+
+    /// Remember who told two stories. It has to be proven, and about a machine that counts here.
+    /// One proof for each is enough.
+    fn catch(&mut self, stories: TwoStories) {
+        let liar = stories.liar();
+        let is_leader = match stories {
+            TwoStories::Turns { ref turns, .. } => self.leader(turns[0].number) == liar,
+            TwoStories::Votes(_) => self.stakes.get(&liar).map_or(false, |stake| *stake > 0),
+        };
+        if is_leader && !self.caught.contains_key(&liar) && stories.verify() {
+            self.caught.insert(liar, (stories, 0));
+        }
+    }
+
+    /// Pass on what was caught. A message can get lost, so do it a few times.
+    fn tell_on(&mut self) -> Vec<Message> {
+        let news = self.caught.values_mut().filter(|(_, told)| *told < MAX_REPEATS);
+        news.map(|(stories, told)| {
+            *told += 1;
+            Message::Caught(stories.clone())
+        }).collect()
     }
 
     /// Hand in a payment or anything else to be written down. The others need it too, since
@@ -401,6 +437,7 @@ impl Machine {
         // Something may have come in before its time, by this machine's clock.
         let mut messages = self.add_turns(now);
         messages.extend(self.say_again(now));
+        messages.extend(self.tell_on());
         let me = self.keypair.pubkey();
         // If it had nothing new to vote for, its last vote may be one that got lost.
         if let Some(vote) = self.newest_votes.get(&me).filter(|vote| vote.slot < now) {
@@ -454,6 +491,10 @@ impl Machine {
                 } else {
                     vec![]
                 }
+            }
+            Message::Caught(stories) => {
+                self.catch(stories);
+                vec![]
             }
             Message::Ask(known) => self.answer(&known),
             Message::Answered(last) => {
@@ -644,6 +685,13 @@ impl Machine {
         }
         if !piece.verify_with(&leader, &mut self.signatures) {
             return false;
+        }
+        let signed = piece.signed();
+        let first = self.first_versions.entry(signed.number).or_insert_with(|| signed.clone());
+        if !self.caught.contains_key(&leader) {
+            if let Some(stories) = TwoStories::from_turns(leader, first, &signed) {
+                self.catch(stories);
+            }
         }
         if !self.pieces.contains_key(&key) {
             let others = self.pieces.keys().chain(&self.finished);
@@ -878,6 +926,13 @@ impl Machine {
     }
 
     fn add_vote(&mut self, vote: SignedVote) {
+        let known = self.votes.iter().chain(&self.deciding_votes).chain(self.newest_votes.values());
+        let same = known.filter(|other| other.voter == vote.voter && other.slot == vote.slot);
+        let same = same.filter(|other| !self.caught.contains_key(&other.voter));
+        let stories = same.filter_map(|other| TwoStories::from_votes(other, &vote)).next();
+        if let Some(stories) = stories {
+            self.catch(stories);
+        }
         let is_old = self.decided.as_ref().map_or(false, |decided| vote.slot <= decided.slot);
         let has_stake = self.stakes.get(&vote.voter).map_or(false, |stake| *stake > 0);
         // A tower only votes for something later than before, so the highest slot is the newest.

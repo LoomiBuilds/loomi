@@ -57,6 +57,7 @@ pub mod stranger;
 pub mod streamer;
 pub mod transaction;
 pub mod turn;
+pub mod two_stories;
 pub mod two_views;
 pub mod user_coin;
 pub mod visitor;

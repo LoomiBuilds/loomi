@@ -8,7 +8,8 @@
 //! Solana's leaders send their entries out bit by bit during their turn. Here a turn is
 //! sent whole, when it is done.
 //!
-//! A leader can still sign two different turns with the same number. Nothing here notices that.
+//! A leader can still sign two different turns with the same number. Each looks fine alone, so
+//! it takes someone who has seen both to notice. See `two_stories`.
 
 use bincode::serialize;
 use checked::Signatures;
@@ -110,6 +111,22 @@ fn sign_data(number: u64, after: &Hash, entries: &Hash) -> Vec<u8> {
     serialize(&("loomi turn", number, after, entries)).unwrap()
 }
 
+/// What a leader puts its name under: this number, after this entry, with a hash of what is in it.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct SignedTurn {
+    pub number: u64,
+    pub after: Hash,
+    pub batch: Hash,
+    pub sig: Signature,
+}
+
+impl SignedTurn {
+    pub fn verify_with(&self, leader: &PublicKey, signatures: &mut Signatures) -> bool {
+        let signed = sign_data(self.number, &self.after, &self.batch);
+        signatures.verify(leader, &signed, &self.sig)
+    }
+}
+
 /// A piece of a turn, with enough beside it to know where it goes.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct TurnPiece {
@@ -130,8 +147,17 @@ impl TurnPiece {
     /// The same, for someone who may have seen other pieces of this turn. All of them share both
     /// signatures, so for the rest it only takes some hashing.
     pub fn verify_with(&self, leader: &PublicKey, signatures: &mut Signatures) -> bool {
-        let signed = sign_data(self.number, &self.after, &self.piece.batch);
-        signatures.verify(leader, &signed, &self.sig) && self.piece.verify_with(leader, signatures)
+        self.signed().verify_with(leader, signatures) && self.piece.verify_with(leader, signatures)
+    }
+
+    /// The part that the leader signed for the turn as a whole.
+    pub fn signed(&self) -> SignedTurn {
+        SignedTurn {
+            number: self.number,
+            after: self.after,
+            batch: self.piece.batch,
+            sig: self.sig,
+        }
     }
 }
 

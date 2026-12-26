@@ -64,7 +64,8 @@ use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
 use solana::stranger::Stranger;
 use solana::streamer::{self, PACKET_SIZE};
 use solana::transaction::Transaction;
-use solana::turn::{Turn, TurnError, TurnPiece, TurnRules};
+use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
+use solana::two_stories::TwoStories;
 use solana::two_views::{explain_to_owner, explain_to_stranger};
 use solana::user_coin::CoinAction;
 use solana::visitor::Visitor;
@@ -7017,6 +7018,100 @@ fn many_hidden_amounts_are_checked_in_one_sum() {
     let answers = Checked::default().verify_all(&events.iter().collect::<Vec<_>>());
     assert_eq!(answers, vec![true, true, false, true, true]);
     assert_eq!(events.iter().map(|event| event.verify()).collect::<Vec<_>>(), answers);
+}
+
+#[test]
+fn a_machine_that_tells_two_stories_is_caught() {
+    let (bob, carol) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
+
+    // The fifth machine is the thief. It writes its first turn twice, with the same money going
+    // to Bob in one and to Carol in the other.
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let thief = keys[4].keypair();
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let turn = (0..).find(|turn| rules.schedule.leader(*turn) == thief.pubkey()).unwrap();
+    let version = |to| {
+        let payment = Transaction::new(&mint.keypair(), to, 900, seed);
+        rules.write(&opening, &thief, turn, vec![Event::Transaction(payment)]).unwrap()
+    };
+    let pieces = |turn: &Turn| turn.cut(&thief).unwrap();
+    let (one, other) = (pieces(&version(bob)), pieces(&version(carol)));
+
+    // Two of the machines only hear the first story, and the other two only the second one.
+    let mut machines: Vec<Machine> = keys[..4].iter()
+        .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
+        .collect();
+    let wrap = |pieces: &[TurnPiece]| pieces.iter().cloned().map(Message::Piece).collect();
+    deliver(&mut machines[..2], wrap(&one), turn);
+    deliver(&mut machines[2..], wrap(&other), turn);
+    assert!(machines[0].history() != machines[2].history());
+    assert!(machines.iter().all(|machine| machine.caught().is_empty()));
+
+    // They talk to each other, and then all of them know who it was, and have proof. The money
+    // was only spent once, and it's the same story for everyone.
+    for now in turn + 1..turn + 12 {
+        play(&mut machines, now);
+    }
+    let history = machines[0].history();
+    for machine in &machines {
+        assert!(machine.history() == history);
+        let caught = machine.caught();
+        assert_eq!(caught.len(), 1);
+        assert_eq!(caught[0].liar(), thief.pubkey());
+        assert!(caught[0].verify());
+        let paid = (machine.balance(&bob), machine.balance(&carol));
+        assert!(paid == (900, 0) || paid == (0, 900), "{:?}", paid);
+        assert_eq!(paid, (machines[0].balance(&bob), machines[0].balance(&carol)));
+    }
+
+    // Nobody can be blamed for what they didn't do. The same story twice is no lie, two turns
+    // with other numbers aren't either, and it has to be signed by the one it is about.
+    let (a, b) = (one[0].signed(), other[0].signed());
+    let honest = keys[0].pubkey();
+    let stories = |a: &SignedTurn, b: &SignedTurn| {
+        TwoStories::Turns { leader: thief.pubkey(), turns: [a.clone(), b.clone()] }
+    };
+    assert!(stories(&a, &b).verify());
+    assert!(!stories(&a, &a).verify());
+    assert!(!stories(&a, &one[1].signed()).verify());
+    let next = Turn::new(&thief, turn + 1, opening[1].id, version(carol).entries);
+    assert!(!stories(&a, &pieces(&next)[0].signed()).verify());
+    let mut changed = b.clone();
+    changed.batch = seed;
+    assert!(!stories(&a, &changed).verify());
+    let framed = TwoStories::Turns { leader: honest, turns: [a.clone(), b.clone()] };
+    assert!(!framed.verify());
+    let mut fresh = Machine::new(keys[1].keypair(), &opening, &seed, &stakes, 50).unwrap();
+    for lie in vec![framed, stories(&a, &a)] {
+        fresh.receive(Message::Caught(lie), turn);
+        assert!(fresh.caught().is_empty());
+    }
+
+    // It works for votes too. This one says at the same moment that each version is the real one.
+    let vote = |version: &Turn| {
+        let history: Vec<Entry> = opening.iter().chain(&version.entries).cloned().collect();
+        SignedVote::new(&mut Tower::new(seed, 50), &thief, &history).unwrap()
+    };
+    let votes = [vote(&version(bob)), vote(&version(carol))];
+    fresh.receive(Message::Vote(votes[0].clone()), turn);
+    fresh.receive(Message::Vote(votes[0].clone()), turn);
+    assert!(fresh.caught().is_empty());
+    fresh.receive(Message::Vote(votes[1].clone()), turn);
+    assert_eq!(fresh.caught(), vec![&TwoStories::Votes(votes.clone())]);
+    let mut forged = votes[1].clone();
+    forged.voter = honest;
+    assert!(TwoStories::from_votes(&votes[0], &forged).is_none());
+
+    // It goes on to say so, but not forever.
+    let mut told = 0;
+    for now in 0..20 {
+        let said = fresh.take_turn(now);
+        told += said.iter().filter(|message| matches!(message, Message::Caught(_))).count();
+    }
+    assert!(told > 0 && told < 10, "it was told {} times", told);
 }
 
 #[test]
