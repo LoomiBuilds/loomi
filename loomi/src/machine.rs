@@ -297,6 +297,34 @@ impl Machine {
         })
     }
 
+    /// Some turns of the history that was decided, up to the entry `end`, or up to the newest
+    /// one. None if that isn't here, or if there are no turns before it.
+    pub fn page(&self, end: Option<Hash>) -> Option<Page> {
+        let decided = self.decided.as_ref()?;
+        let newest = self.history.iter().rposition(|entry| entry.id == decided.id)?;
+        let end = match end {
+            Some(id) => self.history[..newest + 1].iter().rposition(|entry| entry.id == id)?,
+            None => newest,
+        };
+        let opening = self.branches.opening().len();
+        let (mut start, mut bytes) = (end + 1, 0);
+        while start > opening {
+            bytes += serialize(&self.history[start - 1]).unwrap().len();
+            if bytes > MAX_PAGE_BYTES && start <= end {
+                break;
+            }
+            start -= 1;
+        }
+        if start > end {
+            return None;
+        }
+        Some(Page {
+            after: self.history[start - 1].id,
+            entries: self.history[start..end + 1].to_vec(),
+            votes: if end == newest { self.deciding_votes.clone() } else { vec![] },
+        })
+    }
+
     /// The votes for turns that are over, but that never came in here.
     fn missed_votes(&self, now: u64) -> impl Iterator<Item = &SignedVote> {
         // A vote's slot is one more than the number of the turn it is for.
