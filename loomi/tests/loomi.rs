@@ -2103,3 +2103,94 @@ fn a_broken_program_fails_without_a_crash() {
     fails(vec![number(i64::max_value()), number(1), Op::Add], ProgramError::TooBig);
     fails(vec![number(i64::min_value()), number(1), Op::Subtract], ProgramError::TooBig);
 }
+
+#[test]
+fn anyone_can_publish_a_program_to_the_ledger() {
+    let alice = Mint::new(1_000);
+    let bob = KeyPair::new();
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+
+    // Bob has no money. He publishes the same auction twice, and each gets its own address.
+    let publish = Transaction::new_program(&bob, auction(), alice.seed());
+    let other = Transaction::new_program(&bob, auction(), hash(&alice.seed()));
+    let (address, other_address) = (publish.sig, other.sig);
+    assert!(address != other_address);
+    assert!(acc.programs.get(&address).is_none());
+    acc.process_transaction(publish.clone()).unwrap();
+    acc.process_transaction(other).unwrap();
+    let repeated = Err(AccountingError::InvalidTransferSignature);
+    assert_eq!(acc.process_transaction(publish), repeated);
+
+    // The longest program allowed still travels in one message. One more step is too long.
+    let mut longest = vec![Op::Add];
+    while serialize(&longest).unwrap().len() < MAX_CODE_BYTES {
+        longest.push(Op::Add);
+    }
+    let long = Transaction::new_program(&bob, longest.clone(), alice.seed());
+    let data = serialize(&Request::Transaction(long.clone())).unwrap();
+    assert!(data.len() <= PACKET_SIZE, "{} bytes", data.len());
+    match deserialize(&data).unwrap() {
+        Request::Transaction(long) => acc.process_transaction(long).unwrap(),
+        _ => panic!("not a transaction"),
+    }
+    longest.push(Op::Add);
+    let too_long = Transaction::new_program(&bob, longest, alice.seed());
+    assert_eq!(acc.process_transaction(too_long), Err(AccountingError::InvalidTransfer));
+
+    // Someone who only has the ledger finds the same programs, with nothing in their memory.
+    record(acc, &mut ledger);
+    assert!(verify_slice(&ledger, &alice.seed()));
+    let acc = Accountant::new_from_entries(ledger, None);
+    for address in &[address, other_address] {
+        let program = acc.programs.get(address).unwrap();
+        assert_eq!(program.code, auction());
+        assert_eq!(program.memory, vec![Value::Number(0); MEMORY_SLOTS]);
+    }
+    assert_eq!(acc.programs.get(&long.sig).unwrap().code.len(), 83);
+    assert_eq!(acc.get_balance(&alice.pubkey()), Some(1_000));
+}
+
+#[test]
+fn a_program_that_cannot_work_is_not_published() {
+    let alice = Mint::new(1_000);
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    let invalid = Err(AccountingError::InvalidTransfer);
+
+    // Nothing at all, steps that go nowhere, and memory that isn't there. The mistake is found
+    // even in a step that would never be reached.
+    let past_the_end = MEMORY_SLOTS as u8;
+    let broken = vec![
+        vec![],
+        vec![Op::Jump(2)],
+        vec![Op::Paid, Op::JumpIf(3)],
+        vec![Op::Load(past_the_end)],
+        vec![Op::Paid, Op::Store(past_the_end)],
+        vec![Op::Jump(2), Op::Load(255)],
+    ];
+    for code in broken {
+        let publish = Transaction::new_program(&alice.keypair(), code, alice.seed());
+        let address = publish.sig;
+        assert_eq!(acc.process_transaction(publish), invalid);
+        assert!(acc.programs.get(&address).is_none());
+    }
+
+    // Money sent along would be lost, and nobody can swap the steps after they are signed.
+    let mut attached = Transaction::new_program(&alice.keypair(), auction(), alice.seed());
+    attached.tokens = 50;
+    attached.sign(&alice.keypair());
+    assert_eq!(acc.process_transaction(attached), invalid);
+    let mut swapped = Transaction::new_program(&alice.keypair(), auction(), alice.seed());
+    swapped.plan = Transaction::new_program(&alice.keypair(), vec![Op::Paid], alice.seed()).plan;
+    assert_eq!(acc.process_transaction(swapped), invalid);
+
+    // Jumping to just past the last step is how a program ends early, so that is fine.
+    let ends = vec![Op::Jump(2), Op::Load(past_the_end - 1)];
+    let ends = Transaction::new_program(&alice.keypair(), ends, alice.seed());
+    acc.process_transaction(ends).unwrap();
+
+    assert_eq!(acc.get_balance(&alice.pubkey()), Some(1_000));
+    record(acc, &mut ledger);
+    assert_eq!(ledger.iter().skip(2).map(|entry| entry.events.len()).sum::<usize>(), 1);
+}
