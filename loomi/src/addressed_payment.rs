@@ -30,6 +30,9 @@ pub struct AddressedPayment {
     pub notes: Vec<CoinNote>,
     /// One for each input, in the same order. None for a coin that has no address.
     pub signatures: Vec<Option<OneTimeSignature>>,
+    /// The mark that a coin with an address leaves when it is spent, proven with a ring of one.
+    /// Without this, the same coin could be spent again in a `RingPayment`.
+    pub images: Vec<Option<RingSignature>>,
 }
 
 impl AddressedPayment {
