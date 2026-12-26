@@ -7558,7 +7558,7 @@ fn live_through_a_bad_day(day: u64) {
         .chain(vec![bank.pubkey()]).collect();
 
     // A third of the messages get lost, and many come twice or late.
-    let mut road = RoughRoad::new(day, 33, 20, 25);
+    let mut road = RoughRoad::new(day, 25 + day % 5 * 8, 20, 25);
     // What is on its way: when it arrives, a number so that no two are the same, from, and to.
     let mut on_the_way: BTreeMap<(u64, u64), (usize, usize, Vec<u8>)> = BTreeMap::new();
     let (mut count, mut lost, mut paid) = (0, 0, 0);
