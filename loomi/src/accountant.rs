@@ -13,6 +13,7 @@ use hidden_payment::HiddenPayment;
 use historian::Historian;
 use mint::Mint;
 use plan::{Plan, Witness};
+use program::ProgramError;
 use program_book::{ProgramAction, ProgramBook};
 use recorder::Signal;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
