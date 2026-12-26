@@ -5341,7 +5341,7 @@ const HONEY: i64 = 2;
 
 impl TestShop {
     fn open(people: &[&KeyPair]) -> Self {
-        let (mint, keeper) = (Mint::new(1_000), KeyPair::new());
+        let (mint, keeper) = (Mint::new(1_000), Mint::new(0));
         let mut acc = Accountant::new(&mint, None);
         let code = program_text::parse_long(&shop::text(&keeper.pubkey(), 60)).unwrap();
         assert_eq!(program_text::parse_long(&program_text::write(&code)).unwrap(), code);
