@@ -1,5 +1,6 @@
-//! The `holding` crate puts people's own coins, and the money in programs, under one hash. Votes
-//! cover it next to the plain balances, so a wallet can check these amounts in the same way.
+//! The `holding` crate puts people's own coins, the money in programs, and what those programs
+//! remember, under one hash. Votes cover it next to the plain balances, so a wallet can check
+//! all of this in the same way.
 //!
 //! Each amount gets a key of its own, which is a hash of what it is about. Then the same
 //! `BalanceTree` works for it. Solana finds the account for somebody's tokens in a similar way,
