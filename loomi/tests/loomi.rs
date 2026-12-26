@@ -6275,3 +6275,75 @@ fn payments_travel_in_groups() {
     }
     assert_eq!((reader.balance(&bob), reader.checks()), (30 * 61, 5 + 56));
 }
+
+#[test]
+fn who_signed_a_private_payment_is_checked_once() {
+    let mint = Mint::new(1_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let mut writer = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let mut reader = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
+
+    // Eight people get a hidden coin each.
+    let owners: Vec<_> = (0..RING_SIZE).map(|_| ReceiverKeys::new()).collect();
+    let (mut coins, mut ring) = (vec![], vec![]);
+    for (i, keys) in owners.iter().enumerate() {
+        let (coin, note) = CoinNote::new(&keys.address(), 30).unwrap();
+        let deposit = HiddenDeposit::with_note(&bank, &coin, Some(note), hash(&[i as u8]));
+        ring.push((note.to, deposit.coin));
+        coins.push(note.open(keys, &deposit.coin).unwrap().0);
+        writer.submit(Event::HiddenDeposit(deposit)).unwrap();
+    }
+    let turn = |writer: &mut Machine, reader: &mut Machine, now| {
+        for message in writer.take_turn(now) {
+            reader.receive(message, now);
+        }
+        assert!(writer.history() == reader.history());
+    };
+    turn(&mut writer, &mut reader, 0);
+
+    // Three of them pay. Both machines look at the signatures as soon as they get a payment.
+    let pay = |coin: &Coin| {
+        let to = [(owners[0].address(), 20), (owners[1].address(), 10)];
+        RingPayment::new(&[(coin.clone(), ring.clone())], &to, &seed).unwrap()
+    };
+    let event = |payment: &RingPayment| {
+        Event::RingPayment { payment: payment.clone(), last_id: seed }
+    };
+    let payments: Vec<RingPayment> = coins[..4].iter().map(pay).collect();
+    let events: Vec<Event> = payments[..3].iter().map(event).collect();
+    for machine in vec![&mut writer, &mut reader] {
+        assert_eq!(machine.submit_all(events.clone()).len(), 3);
+        assert_eq!(machine.ring_checks(), 3);
+    }
+    // They don't have to do it again when the coins move.
+    let before = reader.meter().time(Work::Moving);
+    turn(&mut writer, &mut reader, 1);
+    println!("three private payments moved in {:?}", reader.meter().time(Work::Moving) - before);
+    let written = |machine: &Machine| machine.history().last().unwrap().events.len();
+    assert_eq!((written(&reader), writer.ring_checks(), reader.ring_checks()), (3, 3, 3));
+
+    // Nor when the balances are worked out again, because a turn had a payment in it that
+    // nobody could make. The leader is the one who lies here.
+    let (poor, bob) = (KeyPair::new(), KeyPair::new().pubkey());
+    let lie = Event::Transaction(Transaction::new(&poor, bob, 5, seed));
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let lie = rules.write(reader.history(), &bank, 2, vec![lie]).unwrap();
+    for piece in lie.cut(&bank).unwrap() {
+        reader.receive(Message::Piece(piece), 2);
+    }
+    assert_eq!((reader.history().len(), reader.ring_checks()), (4, 3));
+
+    // Someone puts the signature of one payment under another. The rest of it is fine, so only
+    // this check can see it, and knowing the real one doesn't help.
+    writer.submit(event(&payments[3])).unwrap();
+    let mut forged = payments[3].clone();
+    forged.proofs = payments[2].proofs.clone();
+    forged.proofs[0].image = payments[3].proofs[0].image;
+    writer.submit(event(&forged)).unwrap();
+    assert_eq!(writer.ring_checks(), 5);
+    turn(&mut writer, &mut reader, 3);
+    assert!(writer.history().last().unwrap().events == vec![event(&payments[3])]);
+    // The reader had never seen this one.
+    assert_eq!(reader.ring_checks(), 4);
+}
