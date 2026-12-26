@@ -26,6 +26,8 @@ pub enum AccountingError {
     InsufficientFunds,
     InvalidTransfer,
     InvalidTransferSignature,
+    /// No payment is waiting for a signature from this person.
+    NothingToSign,
     HiddenCoin(CoinError),
     SendError,
 }
