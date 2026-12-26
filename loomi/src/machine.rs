@@ -26,6 +26,7 @@ use branches::Branches;
 use entry::Entry;
 use event::Event;
 use hash::Hash;
+use holding::{self, Holding};
 use leader_schedule::LeaderSchedule;
 use page::Page;
 use proof::{Proof, Statement};
