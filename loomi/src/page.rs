@@ -1,0 +1,43 @@
+//! The `page` crate hands out the history a few turns at a time, to someone who has no copy.
+//!
+//! A vote names the last entry of a history, and each entry can only be made from the one
+//! before it. So whoever knows how a history ends can redo the hashes of a page and see that it
+//! leads there. The page then says where the one before it has to end, and so on, back to the
+//! first turn. Bitcoin's block headers can be followed back in the same way.
+
+use agreement::SignedVote;
+use entry::Entry;
+use hash::Hash;
+use ledger::verify_slice;
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Page {
+    /// The entry that comes before these.
+    pub after: Hash,
+    /// One for each turn.
+    pub entries: Vec<Entry>,
+    /// What decided on the last entry. Empty if somebody asked for an earlier page.
+    pub votes: Vec<SignedVote>,
+}
+
+impl Page {
+    /// Is this exactly what comes before `end`, up to and including it?
+    ///
+    /// The same hashes can be divided over more entries or fewer, and then the turns would get
+    /// the wrong numbers. So each entry has to be as long as a turn is.
+    pub fn leads_to(&self, end: &Hash, hashes_per_turn: u64) -> bool {
+        self.entries.last().map(|entry| entry.id) == Some(*end)
+            && self.entries.iter().all(|entry| entry.num_hashes == hashes_per_turn)
+            && verify_slice(&self.entries, &self.after)
+    }
+}
+
+/// Turns that follow each other, put together from pages that were checked.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Chapter {
+    /// The number of the first turn in here.
+    pub first: u64,
+    /// The entry that comes before it.
+    pub after: Hash,
+    pub entries: Vec<Entry>,
+}
