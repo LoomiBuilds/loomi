@@ -181,8 +181,8 @@ impl TurnRules {
         self.check_with(history, turn, latest, |events| events.iter().all(|event| event.verify()))
     }
 
-    /// The same, for someone who may have checked some of the events before. `is_good` has to
-    /// say what `Event::verify` would.
+    /// The same, for someone who may have checked some of the events before, or can check many at
+    /// once. `are_good` has to say whether `Event::verify` would be true for all of them.
     pub fn check_with<F>(
         &self,
         history: &[Entry],
