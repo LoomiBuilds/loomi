@@ -547,8 +547,7 @@ impl Machine {
         // That is about turns from before, and says nothing about what gets lost now.
         self.had_room = None;
         // A turn's own vote has a slot that is one higher.
-        let settled = self.certain.as_ref().map(|vote| vote.slot - 1);
-        Ok(Reopened { turns, unfinished: contents.unfinished, settled })
+        Ok(self.certain.as_ref().map(|vote| vote.slot - 1))
     }
 
     /// Is there anything from this machine in the ledger or in the votes that it kept?
