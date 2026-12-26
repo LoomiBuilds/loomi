@@ -495,6 +495,7 @@ impl Machine {
                 for event in self.keep_good(events) {
                     self.wait(event);
                 }
+                self.make_room();
                 vec![]
             }
             Message::Vote(vote) => {
