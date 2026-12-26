@@ -689,10 +689,11 @@ impl Machine {
         })
     }
 
-    /// The votes for turns that are over, but that never came in here.
+    /// The votes for turns that are over, but that never came in here. A liar can vote for turns
+    /// that never were, so those votes are no reason to look for anything.
     fn missed_votes(&self, now: u64) -> impl Iterator<Item = &SignedVote> {
         // A vote's slot is one more than the number of the turn it is for.
-        let votes = self.newest_votes.values().filter(move |vote| vote.slot <= now);
+        let votes = self.honest_votes().filter(move |vote| vote.slot <= now);
         votes.filter(move |vote| !self.branches.contains(&vote.id))
     }
 
