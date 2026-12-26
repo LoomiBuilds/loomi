@@ -7761,7 +7761,7 @@ impl Post {
     fn send(&mut self, from: usize, to: usize, message: &Message) {
         let (mut copies, mut slowest) = (1, 1);
         if self.is_stormy {
-            let is_cut_off = self.sides[from] != self.sides[to];
+            let is_cut_off = self.sides[from] + self.sides[to] == 1;
             copies = if is_cut_off || self.dice.roll(100) < self.lost { 0 } else { 1 };
             copies += copies * (self.dice.roll(10) == 0) as u64;
             slowest = if self.dice.roll(100) < self.slow { 4 * TICKS } else { 3 };
