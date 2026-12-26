@@ -637,8 +637,11 @@ impl Machine {
     }
 
     /// False if this couldn't be written down. Then it must not be said either.
-    fn promise(&self, promises: &Promises) -> bool {
-        match self.promises.as_ref().map(|file| file.write(promises)) {
+    fn promise(&mut self, promises: &Promises) -> bool {
+        let before = self.meter.switch(Some(Work::Saving));
+        let result = self.promises.as_ref().map(|file| file.write(promises));
+        self.meter.switch(before);
+        match result {
             Some(Err(err)) => {
                 warn!("could not write down a promise, so it isn't made: {}", err);
                 false
