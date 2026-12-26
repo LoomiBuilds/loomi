@@ -12,6 +12,7 @@
 
 use bincode::serialize;
 use hash::{hash, Hash};
+use program::Value;
 use receipt::{climb, top, Step};
 use signature::PublicKey;
 use std::collections::HashMap;
@@ -20,6 +21,8 @@ use std::collections::HashMap;
 pub struct Account {
     pub owner: PublicKey,
     pub tokens: i64,
+    /// Who is here, if it isn't about an amount. Only what a program remembers can be a person.
+    pub person: Option<PublicKey>,
     /// The next owner in order. None for the last one.
     pub next: Option<PublicKey>,
 }
@@ -28,12 +31,20 @@ impl Account {
     /// What this says about someone: the balance if it is theirs, and nothing at all if they
     /// would be between this one and the next. None if it doesn't say anything about them.
     pub fn balance_of(&self, owner: &PublicKey) -> Option<i64> {
+        match self.value_of(owner)? {
+            Value::Number(tokens) => Some(tokens),
+            Value::Person(_) => None,
+        }
+    }
+
+    /// The same for something that can also be a person.
+    pub fn value_of(&self, owner: &PublicKey) -> Option<Value> {
         if self.owner == *owner {
-            return Some(self.tokens);
+            return Some(self.person.map_or(Value::Number(self.tokens), Value::Person));
         }
         let is_before = self.next.map_or(true, |next| owner.as_slice() < next.as_slice());
         if self.owner.as_slice() < owner.as_slice() && is_before {
-            Some(0)
+            Some(Value::Number(0))
         } else {
             None
         }
@@ -60,24 +71,31 @@ pub struct BalanceTree {
 
 impl BalanceTree {
     pub fn new(balances: &HashMap<PublicKey, i64>) -> Self {
+        Self::with_values(balances.iter().map(|(owner, tokens)| (*owner, Value::Number(*tokens))))
+    }
+
+    /// The same for values that can also be people. No key may come twice.
+    pub fn with_values<I: Iterator<Item = (PublicKey, Value)>>(values: I) -> Self {
         // An account with nothing in it is left out, so it doesn't matter if it ever existed.
-        let mut owners: Vec<(PublicKey, i64)> = balances
-            .iter()
-            .filter(|&(_, tokens)| *tokens != 0)
-            .map(|(owner, tokens)| (*owner, *tokens))
-            .collect();
+        let mut owners: Vec<_> = values.filter(|&(_, value)| value != Value::Number(0)).collect();
         owners.sort_by(|a, b| a.0.as_slice().cmp(b.0.as_slice()));
 
         // The gap before the first account needs one in front of it, with the lowest key.
         let lowest = PublicKey::default();
         if owners.first().map(|first| first.0) != Some(lowest) {
-            owners.insert(0, (lowest, 0));
+            owners.insert(0, (lowest, Value::Number(0)));
         }
         let nexts = owners.iter().skip(1).map(|next| Some(next.0)).chain(Some(None));
         let accounts: Vec<Account> = owners
             .iter()
             .zip(nexts)
-            .map(|(&(owner, tokens), next)| Account { owner, tokens, next })
+            .map(|(&(owner, value), next)| {
+                let (tokens, person) = match value {
+                    Value::Number(tokens) => (tokens, None),
+                    Value::Person(person) => (0, Some(person)),
+                };
+                Account { owner, tokens, person, next }
+            })
             .collect();
         let leaves = accounts.iter().map(Account::leaf).collect();
         let (root, _) = climb(leaves, 0).expect("there is always one account");

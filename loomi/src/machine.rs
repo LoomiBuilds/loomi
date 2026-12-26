@@ -96,7 +96,7 @@ pub enum Message {
     /// that were decided. This is for anyone too.
     Read(Option<Hash>),
     Page(Page),
-    /// How much is there of this? Anyone may ask, and a `Statement` comes back.
+    /// What is known about this? Anyone may ask, and a `Statement` comes back.
     Holding(Holding),
 }
 
@@ -313,7 +313,7 @@ impl Machine {
         self.prove_in(&self.decided_trees()?.balances, owner)
     }
 
-    /// The same for someone's own coins, or for the money in a program.
+    /// The same for someone's own coins, for the money in a program, or for what it remembers.
     pub fn holding(&self, holding: &Holding) -> Option<Statement> {
         self.prove_in(&self.decided_trees()?.holdings, &holding.key())
     }

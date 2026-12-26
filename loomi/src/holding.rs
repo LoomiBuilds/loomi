@@ -1,5 +1,6 @@
-//! The `holding` crate puts people's own coins, and the money in programs, under one hash. Votes
-//! cover it next to the plain balances, so a wallet can check these amounts in the same way.
+//! The `holding` crate puts people's own coins, the money in programs, and what those programs
+//! remember, under one hash. Votes cover it next to the plain balances, so a wallet can check
+//! all of this in the same way.
 //!
 //! Each amount gets a key of its own, which is a hash of what it is about. Then the same
 //! `BalanceTree` works for it. Solana finds the account for somebody's tokens in a similar way,
@@ -8,23 +9,32 @@
 //! These keys look like people's keys, and anyone can send plain money to one. So this is a
 //! separate tree, and that money ends up in the other one.
 //!
-//! Two things are not in here: coins that are set aside in an offer, and what a program
-//! remembers. For those you still have to read the history.
+//! Coins that are set aside in an offer are not in here. For those you still have to read the
+//! history. The whole tree is made again for every turn, so many notes make every turn slower.
 
 use balance_tree::BalanceTree;
 use bincode::serialize;
 use hash::{hash, Hash};
+use program::Value;
 use program_book::{ProgramBook, ProgramId};
 use signature::PublicKey;
 use user_coin::{CoinBook, CoinId};
 
-/// Something that a wallet can ask the amount of.
+/// Something that a wallet can ask about.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum Holding {
     /// How much somebody has of a coin that people made.
     Coin { coin: CoinId, owner: PublicKey },
     /// How much money a program holds.
     Program(ProgramId),
+    /// What a program keeps in one of its memory slots.
+    Slot { program: ProgramId, slot: u8 },
+    /// The note that a program filed under these two values.
+    Note {
+        program: ProgramId,
+        first: Value,
+        second: Value,
+    },
 }
 
 impl Holding {
@@ -39,7 +49,19 @@ pub fn tree(coins: &CoinBook, programs: &ProgramBook) -> BalanceTree {
     // `Statement::verify_holding` turns them back.
     let coins = coins
         .iter()
-        .map(|(coin, owner, amount)| (Holding::Coin { coin, owner }.key(), amount as i64));
-    let programs = programs.iter().map(|(id, held)| (Holding::Program(id).key(), held));
-    BalanceTree::new(&coins.chain(programs).collect())
+        .map(|(coin, owner, amount)| {
+            (Holding::Coin { coin, owner }.key(), Value::Number(amount as i64))
+        });
+    let programs = programs.iter().flat_map(|(id, program)| {
+        let program_id = *id;
+        let held = (Holding::Program(program_id).key(), Value::Number(program.held));
+        let slots = (0..).zip(&program.memory).map(move |(slot, value)| {
+            (Holding::Slot { program: program_id, slot }.key(), *value)
+        });
+        let notes = program.notebook().iter().map(move |(&(first, second), value)| {
+            (Holding::Note { program: program_id, first, second }.key(), *value)
+        });
+        Some(held).into_iter().chain(slots).chain(notes)
+    });
+    BalanceTree::with_values(coins.chain(programs))
 }

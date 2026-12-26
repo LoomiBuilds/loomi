@@ -48,6 +48,11 @@ impl Program {
         self.notebook.get(&(first, second)).cloned().unwrap_or(Value::Number(0))
     }
 
+    /// All of its notes, and the two values that each one is filed under.
+    pub fn notebook(&self) -> &Notebook {
+        &self.notebook
+    }
+
     /// How many notes it has.
     pub fn notes(&self) -> usize {
         self.notebook.len()
@@ -64,9 +69,9 @@ impl ProgramBook {
         self.programs.get(id)
     }
 
-    /// Every program, and the money it holds.
-    pub fn iter<'a>(&'a self) -> impl Iterator<Item = (ProgramId, i64)> + 'a {
-        self.programs.iter().map(|(id, program)| (*id, program.held))
+    /// Every program and its address.
+    pub fn iter<'a>(&'a self) -> impl Iterator<Item = (&'a ProgramId, &'a Program)> + 'a {
+        self.programs.iter()
     }
 
     /// Add a program with an empty memory. The caller checks that `id` hasn't been used before.

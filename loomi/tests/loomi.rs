@@ -5035,6 +5035,78 @@ fn a_program_can_remember_something_about_everyone() {
 }
 
 #[test]
+fn a_wallet_can_read_what_a_program_remembers() {
+    let mint = Mint::new(1_000);
+    let (seed, bob, carol) = (mint.seed(), KeyPair::new(), KeyPair::new());
+    let (b, c) = (Value::Person(bob.pubkey()), Value::Person(carol.pubkey()));
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let sockets: Vec<UdpSocket> =
+        (0..4).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let clock = Clock::new(SystemTime::now(), Duration::from_secs(1));
+    let mut nodes = vec![];
+    for (key, socket) in keys.iter().zip(sockets) {
+        let opening = mint.create_entries();
+        let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+        nodes.push(Node::start(machine, socket, &addrs, clock).unwrap());
+    }
+    let open = |key| Wallet::new(key, seed, stakes.clone(), &addrs).unwrap();
+    let (bobs, carols) = (open(bob), open(carol));
+    let patience = Duration::from_secs(60);
+
+    // A list of seats. Whoever comes first has the seat.
+    let text = "
+        0  input 0  recall  0  equal  require
+        0  input 0  caller  remember            # who has this seat
+        1  caller  input 0  remember            # and where this person sits
+        load 0  1  subtract  store 0            # seats left, starting from zero
+        caller  store 1                         # who came last
+    ";
+    let publish = bobs.publish(program_text::parse(text).unwrap());
+    let seats = publish.get_signature().unwrap();
+    assert!(bobs.prove(&publish, patience).is_some());
+    let (seat, place) = (|n| (Value::Number(0), Value::Number(n)), |who| (Value::Number(1), who));
+    let taken = bobs.call(seats, 0, vec![Value::Number(7)]);
+    assert!(bobs.prove(&taken, patience).is_some());
+    let too_late = carols.call(seats, 0, vec![Value::Number(7)]);
+    let other = carols.call(seats, 0, vec![Value::Number(8)]);
+    assert!(carols.prove(&other, patience).is_some());
+    assert_eq!(carols.prove(&too_late, Duration::from_secs(2)), None);
+
+    // Neither of them has a copy of the ledger, and both can look up a person or a number.
+    assert_eq!(carols.recall(&seats, seat(7), patience), Some(b));
+    assert_eq!(carols.recall(&seats, seat(8), patience), Some(c));
+    assert_eq!(carols.recall(&seats, place(c), patience), Some(Value::Number(8)));
+    // That a seat is free can be proven too.
+    assert_eq!(bobs.recall(&seats, seat(9), patience), Some(Value::Number(0)));
+    assert_eq!(carols.read_slot(&seats, 0, patience), Some(Value::Number(-2)));
+    assert_eq!(carols.read_slot(&seats, 1, patience), Some(c));
+
+    // A machine can't put somebody else in the seat, or say that it holds a number.
+    let (first, second) = seat(7);
+    let note = Holding::Note { program: seats, first, second };
+    wait_for(&nodes, "every machine knows who has the seat", |machine| {
+        machine.holding(&note).map_or(false, |real| real.verify_value(&note, &stakes).is_some())
+    });
+    let real = nodes[0].look(|machine| machine.holding(&note)).unwrap();
+    assert_eq!(real.verify_value(&note, &stakes).unwrap().0, b);
+    assert!(real.verify_holding(&note, &stakes).is_none(), "a person isn't an amount");
+    let mut changed = real.clone();
+    changed.account.person = Some(carols.pubkey());
+    assert!(changed.verify_value(&note, &stakes).is_none());
+    changed.account.person = None;
+    assert!(changed.verify_value(&note, &stakes).is_none());
+    let (first, second) = seat(8);
+    let another = Holding::Note { program: seats, first, second };
+    assert!(real.verify_value(&another, &stakes).map_or(true, |(value, _)| value != b));
+
+    for node in nodes {
+        node.stop();
+    }
+}
+
+#[test]
 fn a_refused_call_leaves_nothing_to_remember() {
     let (id, caller) = (Signature::default(), KeyPair::new().pubkey());
     let mut book = ProgramBook::default();

@@ -12,7 +12,8 @@ use hash::Hash;
 use holding::Holding;
 use machine::Message;
 use page::{Chapter, Page};
-use proof::Proof;
+use program::Value;
+use proof::{Proof, Statement};
 use signature::PublicKey;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -129,10 +130,29 @@ impl Visitor {
     /// How much of a coin does somebody have, or how much money does a program hold? None if
     /// nobody could prove anything in time.
     pub fn amount_of(&self, holding: &Holding, patience: Duration) -> Option<u64> {
+        self.ask_about(holding, patience, |statement| {
+            let (amount, vote) = statement.verify_holding(holding, &self.stakes)?;
+            Some((vote.slot, amount))
+        })
+    }
+
+    /// What does a program remember here? This works for amounts too. Nothing reads as zero.
+    pub fn value_of(&self, holding: &Holding, patience: Duration) -> Option<Value> {
+        self.ask_about(holding, patience, |statement| {
+            let (value, vote) = statement.verify_value(holding, &self.stakes)?;
+            Some((vote.slot, value))
+        })
+    }
+
+    /// Ask everyone about a holding. `read` checks the answer, and says how old it is.
+    fn ask_about<T, F>(&self, holding: &Holding, patience: Duration, read: F) -> Option<T>
+    where
+        F: Fn(&Statement) -> Option<(u64, T)>,
+    {
         let question = Message::Holding(holding.clone());
         self.ask_everyone(&question, patience, |message| match message {
-            Message::Statement(statement) => match statement.verify_holding(holding, &self.stakes) {
-                Some((amount, vote)) => Answer::Good(vote.slot, amount),
+            Message::Statement(statement) => match read(&statement) {
+                Some((slot, answer)) => Answer::Good(slot, answer),
                 None if statement.is_sound(&self.stakes) => Answer::Other,
                 None => Answer::Lie,
             },

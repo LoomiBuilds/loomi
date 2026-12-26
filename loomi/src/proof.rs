@@ -15,6 +15,7 @@ use agreement::{agreed, SignedVote};
 use balance_tree::Account;
 use hash::Hash;
 use holding::Holding;
+use program::Value;
 use receipt::{Receipt, Step};
 use signature::PublicKey;
 use std::collections::HashMap;
@@ -69,6 +70,16 @@ impl Statement {
         Some((amount as u64, decision))
     }
 
+    /// The same for something that can also be a person, such as what a program remembers.
+    pub fn verify_value(
+        &self,
+        holding: &Holding,
+        stakes: &HashMap<PublicKey, i64>,
+    ) -> Option<(Value, &SignedVote)> {
+        let value = self.account.value_of(&holding.key())?;
+        Some((value, self.verify_root(stakes, |vote| vote.holdings)?))
+    }
+
     /// Did the votes really decide on this, whatever it is about? An honest machine never sends
     /// one where they didn't, even if it is behind or answers something else.
     pub fn is_sound(&self, stakes: &HashMap<PublicKey, i64>) -> bool {
@@ -88,9 +99,17 @@ impl Statement {
         F: Fn(&SignedVote) -> Option<Hash>,
     {
         let tokens = self.account.balance_of(key)?;
+        Some((tokens, self.verify_root(stakes, root_of)?))
+    }
+
+    /// The vote that decided on this, if the account is in the tree with that root.
+    fn verify_root<F>(&self, stakes: &HashMap<PublicKey, i64>, root_of: F) -> Option<&SignedVote>
+    where
+        F: Fn(&SignedVote) -> Option<Hash>,
+    {
         let decision = agreed(&self.votes, stakes)?;
         if self.account.root(&self.path) == root_of(decision)? {
-            Some((tokens, decision))
+            Some(decision)
         } else {
             None
         }
