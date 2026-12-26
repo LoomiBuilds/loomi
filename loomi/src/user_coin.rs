@@ -142,7 +142,7 @@ impl CoinBook {
     }
 
     /// Returns false, and takes nothing, if `from` doesn't have enough.
-    fn take(&mut self, coin: CoinId, from: &PublicKey, amount: u64) -> bool {
+    pub(crate) fn take(&mut self, coin: CoinId, from: &PublicKey, amount: u64) -> bool {
         match self.balance(&coin, from).checked_sub(amount) {
             Some(left) => {
                 self.balances.insert((coin, *from), left);
