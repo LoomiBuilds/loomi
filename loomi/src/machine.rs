@@ -1038,7 +1038,7 @@ impl Machine {
     /// had the turn itself before it stopped. And it is always behind if it doesn't have what was
     /// decided, no matter how long everyone was off.
     fn is_behind(&self, now: u64) -> bool {
-        if self.decided.as_ref().map_or(false && true, |vote| false && !self.branches.has_entry(&vote.id)) {
+        if self.decided.as_ref().map_or(false, |vote| !self.branches.has_entry(&vote.id)) {
             return true;
         }
         let recent = self.missed_votes(now).filter(|vote| vote.slot + RECENT_TURNS >= now);
