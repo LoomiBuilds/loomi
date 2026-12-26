@@ -137,8 +137,9 @@ impl AccountantStub {
                 Err(err) => return Err(err),
             };
             // An answer names its signatures, so a late one from before does no harm.
-            if let Ok(Response::Accepted { sigs }) = deserialize(&buf[..size]) {
+            if let Ok(Response::Accepted { sigs, missing: not_there }) = deserialize(&buf[..size]) {
                 accepted.extend(sigs);
+                missing.extend(not_there);
                 unanswered -= 1;
             }
         }
