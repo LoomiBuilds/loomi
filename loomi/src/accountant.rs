@@ -288,8 +288,8 @@ impl Accountant {
                 let seller = seller.ok_or(AccountingError::NoSuchOffer)?;
                 // The buyer has the coins now, so the money has to move too. That the buyer
                 // has enough was checked before.
-                *self.balances.entry(tr.from).or_insert(0) -= tr.tokens;
-                *self.balances.entry(seller).or_insert(0) += tr.tokens;
+                self.balances.take(tr.from, tr.tokens);
+                self.balances.give(seller, tr.tokens);
                 Ok(())
             }
             CoinAction::Withdraw { ref offer } => self.coins
