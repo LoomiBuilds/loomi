@@ -14,7 +14,7 @@
 //! signature that made it.
 
 use program::{check, Op, Value, MEMORY_SLOTS};
-use signature::PublicKey;
+use signature::{PublicKey, Signature};
 use std::collections::HashMap;
 use std::fmt;
 
