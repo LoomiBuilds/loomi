@@ -10,7 +10,11 @@
 //! They do need to know the stakes, from a source they trust.
 //!
 //! An agreement isn't the end of it. A voter may still switch once the wait in its tower is
-//! over, and nobody is punished here for voting for two histories.
+//! over, and nobody is punished here for voting for two histories. With one liar among seven,
+//! and six out of ten messages lost, I have seen two machines decide on different things, in
+//! about one try out of twenty-five. With two out of ten lost I haven't seen it in hundreds of
+//! tries, but nothing rules it out. What is missing is a second round, where voters say that they
+//! saw the agreement and won't leave it. PBFT and Tendermint work like that, as far as I know.
 
 use accountant::Accountant;
 use balance_tree::BalanceTree;
@@ -80,13 +84,8 @@ impl SignedVote {
             holdings: roots.map(|roots| roots.1),
             sig: Signature::default(),
         };
-        signed.sign_again(keypair);
+        signed.sig = Signature::clone_from_slice(keypair.sign(&signed.get_sign_data()).as_ref());
         signed
-    }
-
-    /// Sign what is in it now, whether it is true or not. An honest voter has no use for this.
-    pub(crate) fn sign_again(&mut self, keypair: &KeyPair) {
-        self.sig = Signature::clone_from_slice(keypair.sign(&self.get_sign_data()).as_ref());
     }
 
     /// The label keeps this signature from being read as one for something else.
