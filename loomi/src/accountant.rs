@@ -21,7 +21,6 @@ use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::hash_map::Entry::Occupied;
 use std::collections::{HashMap, HashSet};
 use std::result;
-use std::sync::mpsc::SendError;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinBook};
 
