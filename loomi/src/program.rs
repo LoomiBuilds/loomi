@@ -200,7 +200,12 @@ pub fn run_with_coins(
 
     for _ in 0..MAX_STEPS {
         if next == code.len() {
-            return Ok(Outcome { memory, payments });
+            return Ok(Outcome {
+                memory,
+                payments,
+                sent,
+                coins,
+            });
         }
         let op = *code.get(next).ok_or(ProgramError::NothingThere)?;
         next += 1;
