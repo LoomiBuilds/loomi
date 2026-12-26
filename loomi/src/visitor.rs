@@ -44,6 +44,9 @@ pub struct Visitor {
     newest: Cell<u64>,
     /// How often each machine sent something that was made up.
     lies: RefCell<HashMap<SocketAddr, usize>>,
+    /// The events it has checked. Every machine shows the same ones, and the proofs of a hidden
+    /// payment take long.
+    checked: RefCell<Checked>,
 }
 
 impl Visitor {
