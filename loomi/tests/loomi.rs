@@ -28,6 +28,7 @@ use solana::explorer::{explain, explain_person, explain_turns};
 use solana::hash::{hash, Hash};
 use solana::hidden_deposit::HiddenDeposit;
 use solana::hidden_payment::{Coin, HiddenOutput, HiddenPayment};
+use solana::holding::{self, Holding};
 use solana::leader_schedule::LeaderSchedule;
 use solana::ledger::{next_ticks, verify_slice};
 use solana::machine::{Machine, Message};
