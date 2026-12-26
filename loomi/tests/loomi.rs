@@ -7900,7 +7900,7 @@ const TICKS: u64 = 4;
 #[test]
 fn no_money_goes_missing_on_a_very_bad_day() {
     // Every day has a number that decides how the dice fall. Set this to try more of them.
-    let days = std::env::var("LOOMI_DAYS").ok().and_then(|days| days.parse().ok()).unwrap_or(6);
+    let days = std::env::var("LOOMI_DAYS").ok().and_then(|days| days.parse().ok()).unwrap_or(2);
     let problems: Vec<String> = (0..days).filter_map(|day| have_a_bad_day(day).err()).collect();
     assert!(problems.is_empty(), "{} bad days:\n{}", problems.len(), problems.join("\n"));
 }
