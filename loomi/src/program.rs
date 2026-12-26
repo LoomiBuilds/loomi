@@ -20,6 +20,9 @@ pub const MAX_STEPS: usize = 1_000;
 /// How long a program may be. The transaction that publishes it has to fit in one packet.
 pub const MAX_CODE_BYTES: usize = 340;
 
+/// How long it may be if it is published in parts.
+pub const MAX_LONG_CODE_BYTES: usize = 2_000;
+
 /// How many values a caller can send along. They have to fit in a packet too.
 pub const MAX_INPUTS: usize = 5;
 
