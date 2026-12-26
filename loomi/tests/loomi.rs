@@ -8392,10 +8392,14 @@ fn a_ledger_is_still_there_when_everyone_was_switched_off() {
 
 #[test]
 fn an_empty_turn_that_got_lost_does_not_silence_its_writer() {
-    let mint = Mint::new(1_000);
-    let (seed, opening) = (mint.seed(), mint.create_entries());
     let keys: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
     let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    // The first two turns have to belong to different machines.
+    let mint = (0..).map(|_| Mint::new(1_000)).find(|mint| {
+        let schedule = LeaderSchedule::new(&stakes, mint.seed()).unwrap();
+        schedule.leader(0) != schedule.leader(1)
+    }).unwrap();
+    let (seed, opening) = (mint.seed(), mint.create_entries());
     let mut machines: Vec<Machine> = keys.iter()
         .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
         .collect();
