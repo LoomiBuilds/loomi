@@ -955,6 +955,14 @@ impl Machine {
         if !self.others_agree(&tower) {
             return None;
         }
+        let promises = Promises {
+            tower: tower.clone(),
+            last_vote: Some(vote.clone()),
+            ..self.promised()
+        };
+        if !self.promise(&promises) {
+            return None;
+        }
         self.tower = tower;
         self.count_vote(vote.clone());
         Some(Message::Vote(vote))
