@@ -6819,7 +6819,6 @@ fn a_flood_of_junk_does_not_stop_anyone_else() {
 
     // The stranger sends more of both than there is room for, and everyone else comes after that.
     // The machine can't do anything while someone looks at it, so none of the junk is gone yet.
-    let vote = SignedVote::new(&mut Tower::new(seed, 50), &voter, &opening).unwrap();
     node.look(|_| {
         for bytes in &junk {
             for _ in 0..(MAX_PILE_BYTES / bytes.len() + 20) {
