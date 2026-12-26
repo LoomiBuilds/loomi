@@ -7848,9 +7848,14 @@ impl Storm {
     }
 
     /// Whenever it can, the thief pays two shops with the same money, and shows each half of the
-    /// machines another one. In every turn it also tells each half that it is on their side.
+    /// machines another one. And whenever the halves differ, it tells both that it is on their side.
     fn lie(&mut self, now: u64, step: u64) {
         let (key, nobody) = (self.thief.keypair(), self.machines.len());
+        let end = |machine: &Machine| machine.history().last().unwrap().id;
+        let is_theft = self.rules.schedule.leader(now) == key.pubkey();
+        if !is_theft && end(&self.machines[0]) == end(&self.machines[3]) {
+            return;
+        }
         for half in 0..2 {
             let mut history = self.machines[half * 3].history().to_vec();
             let mut lies = vec![];
