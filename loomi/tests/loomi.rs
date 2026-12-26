@@ -5756,6 +5756,55 @@ fn the_explorer_tells_orders_and_votes_in_plain_words() {
 }
 
 #[test]
+fn the_shop_demo_runs_from_start_to_finish() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_shop-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+
+    // These have to come in this order. The numbers come from the wallets and the machines.
+    let mut rest = &text[..];
+    for line in &[
+        "this is a shop that the keeper looks after",
+        "the keeper makes a new coin, shares, and has all 100 of it",
+        "this is the members' vote of the shop. it takes more than half of 100 shares",
+        "ann orders bread for 5",
+        "the shop holds 5. 0 of it is earned, and 5 is set aside",
+        "ann says that her bread came",
+        "the shop holds 5. 5 of it is earned, and 0 is set aside",
+        "ben orders honey for 12",
+        "ben has 88",
+        "ben asks for his money back right away. nobody could prove it",
+        "machine 5 is switched off",
+        "cat orders honey for 12",
+        "ben asks again, and gets his money back",
+        "ben has 100",
+        "the shop holds 17. 17 of it is earned, and 0 is set aside",
+        "machine 5 is switched on again",
+        "the keeper tries to take 17 for himself. nobody could prove it",
+        "ann says yes, and 40 of 100 shares are for it",
+        "the baker has 0",
+        "ben says yes too",
+        "the baker has 10",
+        "the shop holds 7. 7 of it is earned, and 0 is set aside",
+        "what happened to ben",
+        "ben orders item 2. it is order 2, and 12 is set aside until it arrives",
+        "the buyer says that order 2 didn't arrive, so ben gets the 12 back",
+        "ben says yes to proposal 1. that makes 75 of 100 shares, so it is decided",
+        "the shop spends 10 of its earnings on the baker",
+        "laid side by side",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
+    let same = "the bank 700, the keeper 0, ann 95, ben 100, cat 88, the baker 10, the shop 7";
+    let says = rest.lines().filter_map(|line| line.split(" says: ").nth(1));
+    assert_eq!(says.collect::<Vec<_>>(), vec![same; 5], "{}", text);
+    assert!(!text.contains("add up)"), "{}", text);
+}
+
+#[test]
 fn a_share_cannot_vote_twice_by_changing_hands() {
     let (ann, ben, dan) = (KeyPair::new(), KeyPair::new(), KeyPair::new());
     let mut all = TestMembers::new(&[(&ann, 30), (&ben, 70)]);

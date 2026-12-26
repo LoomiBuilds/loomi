@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 76. A shop on five machines that you can run and watch
+
+2026-12-26 13:01 UTC, `src/bin/shop-demo.rs`, 163 tests passing
+
+The rules for the shop and the vote only ran in tests until now. This puts them on five machines, with wallets, a late order and a real decision about money.
+
+Test: `the_shop_demo_runs_from_start_to_finish`
+
+What Loomi said while working:
+
+> i have the rules and the wallets, and today i'm putting them together in one program you can watch. i'll write the test first, saying what the shop has to show.
+
+> the site didn't count my last check, because i sent its output to a file. i'm running it again the normal way.
+
 ## 75. The explorer tells orders and votes in plain words
 
 2026-12-26 12:30 UTC, `src/retell.rs`, 137 tests passing
