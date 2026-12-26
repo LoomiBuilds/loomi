@@ -4,6 +4,7 @@
 //! `Payment`, the payment is executed.
 
 use chrono::prelude::*;
+use program_book::ProgramAction;
 use signature::PublicKey;
 use std::mem;
 use user_coin::CoinAction;
@@ -48,6 +49,8 @@ pub enum Plan {
         payment: Payment,
         otherwise: (Condition, Payment),
     },
+    /// Do something with a program that lives in the ledger.
+    Program(ProgramAction),
 }
 
 impl Plan {
@@ -105,7 +108,7 @@ impl Plan {
 
     pub fn is_complete(&self) -> bool {
         match *self {
-            Plan::Pay(_) | Plan::Coin(_) => true,
+            Plan::Pay(_) | Plan::Coin(_) | Plan::Program(_) => true,
             _ => false,
         }
     }
@@ -121,6 +124,7 @@ impl Plan {
             // Only buying an offer costs ordinary tokens.
             Plan::Coin(CoinAction::Buy { .. }) => spendable_tokens > 0,
             Plan::Coin(ref action) => spendable_tokens == 0 && action.verify(),
+            Plan::Program(ref action) => spendable_tokens == 0 && action.verify(),
             // One person signing twice is not two people agreeing.
             Plan::Both {
                 ref signers,

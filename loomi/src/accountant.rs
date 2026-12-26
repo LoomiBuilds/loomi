@@ -13,6 +13,7 @@ use hidden_payment::HiddenPayment;
 use historian::Historian;
 use mint::Mint;
 use plan::{Plan, Witness};
+use program_book::{ProgramAction, ProgramBook};
 use recorder::Signal;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::hash_map::Entry::Occupied;
@@ -55,6 +56,8 @@ pub struct Accountant {
     pub hidden_coins: CoinRecord,
     /// The coins that people made themselves.
     pub coins: CoinBook,
+    /// The programs that people published.
+    pub programs: ProgramBook,
     pending: HashMap<Signature, Plan>,
     time_sources: HashSet<PublicKey>,
     last_time: DateTime<Utc>,
@@ -81,6 +84,7 @@ impl Accountant {
             first_id: start_hash,
             hidden_coins: CoinRecord::new(&[]),
             coins: CoinBook::default(),
+            programs: ProgramBook::default(),
             pending: HashMap::new(),
             time_sources: HashSet::new(),
             last_time: Utc.timestamp(0, 0),
@@ -160,6 +164,12 @@ impl Accountant {
                 self.historian.signatures.remove(&tr.sig);
             }
             return result;
+        }
+
+        // The signature was never used before, so no other program has this address.
+        if let Plan::Program(ProgramAction::Publish { ref code }) = tr.plan {
+            self.programs.publish(tr.sig, code.clone());
+            return Ok(());
         }
 
         if !Self::is_deposit(allow_deposits, &tr.from, &tr.plan) {

@@ -3,6 +3,7 @@
 //! do. It can remember a few values between calls and pay out the money it holds.
 //! Nothing here touches the ledger: `run` only says what should happen.
 
+use bincode::serialize;
 use plan::Payment;
 use signature::PublicKey;
 use std::result;
@@ -13,6 +14,9 @@ pub const MEMORY_SLOTS: usize = 8;
 /// How many steps one call may take. There is no way to tell beforehand whether a program ends,
 /// so stop it when it has had its share. Solana caps each transaction's work in a similar way.
 pub const MAX_STEPS: usize = 1_000;
+
+/// How long a program may be. The transaction that publishes it has to fit in one packet.
+pub const MAX_CODE_BYTES: usize = 340;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Value {
@@ -103,6 +107,19 @@ fn pop_person(stack: &mut Vec<Value>) -> Result<PublicKey> {
 fn read(values: &[Value], index: u8) -> Result<Value> {
     let value = values.get(index as usize).cloned();
     value.ok_or(ProgramError::NothingThere)
+}
+
+/// Look for mistakes that show without running anything: jumps to nowhere and memory that isn't
+/// there. Solana also checks a program before it can be used, and looks at far more.
+/// Passing this doesn't mean the program works. `run` still checks every step.
+pub fn check(code: &[Op]) -> bool {
+    let steps_exist = code.iter().all(|op| match *op {
+        Op::Load(slot) | Op::Store(slot) => (slot as usize) < MEMORY_SLOTS,
+        Op::Jump(step) | Op::JumpIf(step) => step as usize <= code.len(),
+        _ => true,
+    });
+    let bytes = serialize(code).unwrap().len();
+    !code.is_empty() && bytes <= MAX_CODE_BYTES && steps_exist
 }
 
 /// Run a program from its first step. The same call on the same memory always ends the same way,

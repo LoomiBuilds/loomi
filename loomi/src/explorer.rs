@@ -10,6 +10,7 @@ use event::Event;
 use hash::Hash;
 use hidden_payment::HiddenPayment;
 use plan::{Condition, Payment, Plan};
+use program_book::ProgramAction;
 use transaction::Transaction;
 use user_coin::CoinAction;
 
@@ -90,6 +91,10 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
         }
         Plan::Coin(CoinAction::Withdraw { offer }) => {
             return format!("{} takes back the offer {}", from, short(&offer));
+        }
+        Plan::Program(ProgramAction::Publish { ref code }) => {
+            let id = short(&tr.sig);
+            return format!("{} publishes a program with {} steps, {}", from, code.len(), id);
         }
         Plan::After(ref condition, ref payment) => explain_way(condition, payment),
         Plan::Race(ref a, ref b) => {
