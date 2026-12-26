@@ -8391,6 +8391,35 @@ fn a_ledger_is_still_there_when_everyone_was_switched_off() {
 }
 
 #[test]
+fn an_empty_turn_that_got_lost_does_not_silence_its_writer() {
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut machines: Vec<Machine> = keys.iter()
+        .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
+        .collect();
+
+    // One machine writes a turn with nothing in it, and votes for it. The others never hear of
+    // it, and whoever writes next makes up for it, with the same hashes.
+    let leader = machines[0].leader(0);
+    let writer = keys.iter().position(|key| key.pubkey() == leader).unwrap();
+    machines[writer].take_turn(0);
+    let lost = machines[writer].history().last().unwrap().id;
+
+    // It takes all three votes to decide something, so this shows if one of them stops voting.
+    for now in 1..30 {
+        play(&mut machines, now);
+        for machine in &machines {
+            assert!(machine.history().iter().any(|entry| entry.id == lost));
+            let end = machine.history().last().unwrap().id;
+            let decided = machine.decided().map(|vote| vote.id);
+            assert_eq!(decided, Some(end), "nothing was decided in turn {}", now);
+        }
+    }
+}
+
+#[test]
 fn what_was_settled_stays_settled_after_a_restart() {
     let folder = std::env::temp_dir().join(format!("loomi-settled-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
