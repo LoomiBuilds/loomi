@@ -172,7 +172,7 @@ fn is_for_anyone(message: &Message) -> bool {
     match *message {
         Message::Find(_) | Message::Balance(_) => true,
         Message::Holding(_) | Message::Read(_) => true,
-        _ => !is_private(message),
+        _ => !message.is_private(),
     }
 }
 
