@@ -59,6 +59,8 @@ impl Recorder {
         Ok(())
     }
 
+    /// Record what comes in. With `ms_per_tick` this returns when nothing is left, so that the
+    /// caller can hash. Without it, this waits for more until the sender or receiver is gone.
     pub fn process_events(
         &mut self,
         epoch: Instant,
@@ -72,7 +74,14 @@ impl Recorder {
                 }
             }
 
-            match self.receiver.try_recv() {
+            // Between ticks there are hashes to do, so only look whether something came in.
+            // Without ticks there is nothing to do until then, so sleep.
+            let signal = if ms_per_tick.is_some() {
+                self.receiver.try_recv()
+            } else {
+                self.receiver.recv().map_err(|_| TryRecvError::Disconnected)
+            };
+            match signal {
                 Ok(signal) => match signal {
                     Signal::Tick => {
                         self.record_entry()?;

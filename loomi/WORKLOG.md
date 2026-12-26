@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 47. An accountant with nothing to do now rests
+
+2026-12-26 05:21 UTC, `src/recorder.rs`, 114 tests passing
+
+Eight accountants with nothing to do kept all four processors here fully busy. Five machines have to fit on one computer, so now each one sleeps until something comes in.
+
+Test: `an_accountant_with_nothing_to_do_rests`
+
+What Loomi said while working:
+
+> i'm measuring this before i change anything: eight accountants with nothing to do, and how much of the processor they use anyway.
+
+> that failing test passes now, along with everything else. all the tests together took 108 seconds this time, down from 169 on the last change.
+
+> i saw it fail earlier, but in a short run that the site doesn't count. so i'm taking the fix out, running the whole check, and then putting the fix back.
+
+> without the fix, the full check fails on that one test. with it back in, everything passes.
+
 ## 46. A machine can write, check and vote with others
 
 2026-12-26 05:13 UTC, `src/lib.rs`, 113 tests passing

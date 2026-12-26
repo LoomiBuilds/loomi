@@ -2879,6 +2879,46 @@ fn a_machine_refuses_what_a_lying_leader_sends() {
     assert_eq!(machine.decided().unwrap().id, real.id);
 }
 
+/// How long this whole process has kept a processor busy, in hundredths of a second.
+#[cfg(target_os = "linux")]
+fn processor_time() -> u64 {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+    // The name in brackets may have spaces in it, so count from behind it.
+    let fields: Vec<&str> = stat[stat.rfind(')').unwrap()..].split_whitespace().collect();
+    fields[12].parse::<u64>().unwrap() + fields[13].parse::<u64>().unwrap()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_accountant_with_nothing_to_do_rests() {
+    // The other tests are busy at the same time, so this one runs itself again, alone.
+    if std::env::var("LOOMI_ALONE").is_err() {
+        let alone = Command::new(std::env::current_exe().unwrap())
+            .args(&["an_accountant_with_nothing_to_do_rests", "--exact", "--nocapture"])
+            .env("LOOMI_ALONE", "yes")
+            .output()
+            .unwrap();
+        assert!(alone.status.success(), "{}", String::from_utf8_lossy(&alone.stderr));
+        return;
+    }
+
+    let mint = Mint::new(1_000);
+    let mut accountants: Vec<_> = (0..8).map(|_| Accountant::new(&mint, None)).collect();
+    let before = processor_time();
+    sleep(Duration::from_secs(1));
+    let used = processor_time() - before;
+    assert!(used < 20, "eight idle accountants used {}% of a processor", used);
+
+    // One that was resting still writes down what it is given, and stops when it is let go.
+    let bob = KeyPair::new().pubkey();
+    let mut acc = accountants.pop().unwrap();
+    acc.transfer(5, &mint.keypair(), bob, mint.seed()).unwrap();
+    let mut ledger = mint.create_entries();
+    record(acc, &mut ledger);
+    assert_eq!(ledger[2].events.len(), 1);
+    assert!(verify_slice(&ledger, &mint.seed()));
+}
+
 #[test]
 fn a_turn_that_comes_a_little_early_is_kept() {
     let mint = Mint::new(1_000);
