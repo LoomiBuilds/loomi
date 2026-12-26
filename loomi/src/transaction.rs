@@ -160,6 +160,19 @@ impl Transaction {
         tr
     }
 
+    /// Publish a program. The signature of this transaction becomes its address.
+    pub fn new_program(from_keypair: &KeyPair, code: Vec<Op>, last_id: Hash) -> Self {
+        let mut tr = Transaction {
+            from: from_keypair.pubkey(),
+            plan: Plan::Program(ProgramAction::Publish { code }),
+            tokens: 0,
+            last_id,
+            sig: Signature::default(),
+        };
+        tr.sign(from_keypair);
+        tr
+    }
+
     fn get_sign_data(&self) -> Vec<u8> {
         serialize(&(&self.from, &self.plan, &self.tokens, &self.last_id)).unwrap()
     }
