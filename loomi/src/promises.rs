@@ -76,6 +76,20 @@ impl PromiseFile {
     }
 }
 
+/// Put a hash in front, so that damage shows.
+pub(crate) fn seal(bytes: Vec<u8>) -> Vec<u8> {
+    // A `Hash` would come with a length in front that nobody looks at. Here every byte counts.
+    let mut seal = [0; 32];
+    seal.copy_from_slice(&hash(&bytes));
+    serialize(&(seal, bytes)).unwrap()
+}
+
+/// What was sealed. None if it changed since then.
+pub(crate) fn unseal(bytes: &[u8]) -> Option<Vec<u8>> {
+    let (seal, bytes): ([u8; 32], Vec<u8>) = deserialize(bytes).ok()?;
+    Some(bytes).filter(|bytes| hash(bytes)[..] == seal)
+}
+
 /// The name of a new file is written in its folder, and that has to be on the disk too.
 #[cfg(unix)]
 pub(crate) fn sync_folder(path: &Path) -> Result<()> {
