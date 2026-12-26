@@ -34,11 +34,8 @@ impl Purse {
                         purse.add(coin);
                     }
                 }
-                Event::AddressedPayment { ref payment, .. } => {
-                    purse.remove(&payment.payment.inputs);
-                    let received = payment.coins_for(keys).into_iter();
-                    received.for_each(|(coin, _)| purse.add(coin));
-                }
+                Event::AddressedPayment { ref payment, .. } => purse.follow(payment, keys),
+                Event::HiddenWithdrawal(ref taken) => purse.follow(&taken.payment, keys),
                 Event::HiddenPayment { ref payment, .. } => purse.remove(&payment.inputs),
                 _ => {}
             }
