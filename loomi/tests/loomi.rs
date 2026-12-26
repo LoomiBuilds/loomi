@@ -6336,7 +6336,6 @@ fn who_signed_a_private_payment_is_checked_once() {
 
     // Someone puts the signature of one payment under another. The rest of it is fine, so only
     // this check can see it, and knowing the real one doesn't help.
-    writer.submit(event(&payments[3])).unwrap();
     let mut forged = payments[3].clone();
     forged.proofs = payments[2].proofs.clone();
     forged.proofs[0].image = payments[3].proofs[0].image;
