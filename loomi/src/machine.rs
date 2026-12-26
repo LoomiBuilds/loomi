@@ -479,7 +479,8 @@ impl Machine {
         let votes = votes.filter(|vote| vote.voter != me && vote.slot + RECENT_TURNS >= now);
         let mut votes: Vec<SignedVote> = votes.cloned().collect();
         for vote in &self.deciding_votes {
-            if !votes.contains(vote) {
+            // The ones from the turn just before may still be on their way.
+            if vote.slot < now && !votes.contains(vote) {
                 votes.push(vote.clone());
             }
         }
