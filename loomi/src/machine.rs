@@ -463,7 +463,9 @@ impl Machine {
         while let Some((key, history, turn)) = self.complete_turn(now) {
             let pieces = self.pieces.remove(&key).expect("it was made from these");
             self.finished.insert(key);
-            if self.rules.check(&history, &turn, now).is_ok() {
+            let checked = &mut self.checked;
+            let is_good = |event: &Event| checked.verify(event);
+            if self.rules.check_with(&history, &turn, now, is_good).is_ok() {
                 self.keep_turn(turn, pieces);
                 messages.extend(self.follow());
             }
