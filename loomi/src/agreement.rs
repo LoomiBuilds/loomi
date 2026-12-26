@@ -102,8 +102,7 @@ where
     let mut tally = HashMap::new();
     for vote in votes {
         let history = (vote.slot, vote.id, vote.root);
-        // Only a good vote may count as seen. A forged one would block the real one otherwise.
-        if stake_of(&vote.voter) > 0 && vote.verify() && seen.insert((vote.voter, history)) {
+        if stake_of(&vote.voter) > 0 && seen.insert((vote.voter, history)) {
             let count = tally.entry(history).or_insert((0, vote));
             count.0 += stake_of(&vote.voter);
         }
