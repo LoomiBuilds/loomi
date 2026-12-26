@@ -8669,6 +8669,7 @@ fn a_damaged_ledger_is_made_whole_again() {
     helper.keep_promises(&promises(1)).unwrap();
     for (i, (what, bytes, (from, to), before, after)) in cases.into_iter().enumerate() {
         fs::write(file(0), &bytes).unwrap();
+        others.iter().for_each(|(bytes, path)| fs::write(path, bytes).unwrap());
         // An unfinished copy from the last try is in the way.
         fs::write(folder.join("ledger-0.mending"), &good[..90]).unwrap();
         assert!(new_machine(0).keep_ledger(&file(0)).is_err(), "{}: nobody noticed", what);
