@@ -74,6 +74,10 @@ pub enum Message {
     Ask(Vec<Hash>),
     /// The end of an answer, with the last turn that was in it. There may be more to ask for.
     Answered(Hash),
+    /// Was the event with this `Event::seal` written down? Anyone may ask. No answer means that
+    /// it isn't in what was decided, as far as this machine knows.
+    Find(Vec<u8>),
+    Found(Proof),
 }
 
 /// Pieces that share all of these belong to the same turn: its number, the entry it comes
