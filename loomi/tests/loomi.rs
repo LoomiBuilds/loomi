@@ -1338,7 +1338,15 @@ fn a_coin_cannot_be_made_up_or_overspent() {
     assert_eq!(acc.coins.balance(&coin, &thief.pubkey()), 10);
     assert_eq!(acc.get_balance(&alice.pubkey()), Some(1_000));
 
-    // Only the two good ones were written down.
+    // A payment that was refused for lack of coins can be tried again once they are there.
+    let early = Transaction::new_coin_payment(&thief, coin, bob.pubkey(), 15, alice.seed());
+    let refused = acc.process_transaction(early.clone());
+    assert_eq!(refused, Err(AccountingError::InsufficientFunds));
+    let more = Transaction::new_coin_payment(&bob, coin, thief.pubkey(), 5, alice.seed());
+    acc.process_transaction(more).unwrap();
+    assert_eq!(acc.process_transaction(early), Ok(()));
+
+    // Only the four good ones were written down.
     record(acc, &mut ledger);
-    assert_eq!(ledger.iter().skip(2).map(|entry| entry.events.len()).sum::<usize>(), 2);
+    assert_eq!(ledger.iter().skip(2).map(|entry| entry.events.len()).sum::<usize>(), 4);
 }
