@@ -62,7 +62,7 @@ impl SignedVote {
         roots: (Hash, Hash),
     ) -> Result<Self, VoteError> {
         let vote = tower.vote_for_checked(history)?;
-        Ok(Self::sign(vote, keypair, history, Some(roots)))
+        Ok(Self::sign(vote, keypair, root, Some(roots)))
     }
 
     fn sign(vote: Vote, keypair: &KeyPair, history: &[Entry], roots: Option<(Hash, Hash)>) -> Self {
