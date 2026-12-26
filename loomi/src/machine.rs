@@ -26,6 +26,8 @@ use entry::Entry;
 use event::Event;
 use hash::Hash;
 use leader_schedule::LeaderSchedule;
+use proof::Proof;
+use receipt::Receipt;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::{HashMap, HashSet};
 use std::mem;
@@ -60,7 +62,7 @@ const MAX_ASKS: usize = 16;
 /// A vote from this many turns ago no longer keeps a machine from writing.
 const RECENT_TURNS: u64 = 8;
 
-/// What machines send each other.
+/// What machines send each other, and what a wallet asks them.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum Message {
     /// Something that somebody wants written down.
@@ -72,6 +74,10 @@ pub enum Message {
     Ask(Vec<Hash>),
     /// The end of an answer, with the last turn that was in it. There may be more to ask for.
     Answered(Hash),
+    /// Was the event with this `Event::seal` written down? Anyone may ask. No answer means that
+    /// it isn't in what was decided, as far as this machine knows.
+    Find(Vec<u8>),
+    Found(Proof),
 }
 
 /// Pieces that share all of these belong to the same turn: its number, the entry it comes
@@ -107,6 +113,8 @@ pub struct Machine {
     /// Votes for something later than what was decided.
     votes: Vec<SignedVote>,
     decided: Option<SignedVote>,
+    /// The votes that `decided` comes from, to show to someone who has no copy of the ledger.
+    deciding_votes: Vec<SignedVote>,
 }
 
 impl Machine {
@@ -140,6 +148,7 @@ impl Machine {
             newest_votes: HashMap::new(),
             votes: vec![],
             decided: None,
+            deciding_votes: vec![],
         })
     }
 
@@ -230,7 +239,24 @@ impl Machine {
                     vec![]
                 }
             }
+            Message::Find(seal) => self.find(&seal).map(Message::Found).into_iter().collect(),
+            // This is for wallets. A machine has its own copy of the ledger.
+            Message::Found(_) => vec![],
         }
+    }
+
+    /// Proof that this event is in the history that was decided. None if it isn't there.
+    pub fn find(&self, seal: &[u8]) -> Option<Proof> {
+        let decided = self.decided.as_ref()?;
+        // The votes may be for a turn that hasn't come in here yet.
+        let end = self.history.iter().rposition(|entry| entry.id == decided.id)?;
+        let entries = &self.history[..end + 1];
+        let mut events = entries.iter().flat_map(|entry| &entry.events);
+        let event = events.find(|event| event.seal() == seal)?;
+        Some(Proof {
+            receipt: Receipt::new(entries, event)?,
+            votes: self.deciding_votes.clone(),
+        })
     }
 
     /// The votes for turns that are over, but that never came in here.
@@ -500,7 +526,13 @@ impl Machine {
         self.votes.push(vote);
 
         if let Some(decision) = agreed_by_checked(&self.votes, &self.stakes).cloned() {
-            self.votes.retain(|vote| vote.slot > decision.slot);
+            let what = |vote: &SignedVote| (vote.slot, vote.id, vote.root);
+            let (old, votes) = mem::replace(&mut self.votes, vec![])
+                .into_iter()
+                .partition(|vote| vote.slot <= decision.slot);
+            self.votes = votes;
+            self.deciding_votes = old;
+            self.deciding_votes.retain(|vote| what(vote) == what(&decision));
             self.decided = Some(decision);
         }
     }

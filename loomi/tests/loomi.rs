@@ -37,6 +37,7 @@ use solana::piece::{join, split, Piece};
 use solana::plan::{Payment, Plan};
 use solana::program::{run, Call, Op, ProgramError, Value, MAX_CODE_BYTES, MAX_INPUTS, MEMORY_SLOTS};
 use solana::program_text;
+use solana::proof::Proof;
 use solana::range_proof::RangeProof;
 use solana::receipt::{history_root, Receipt};
 use solana::recorder::Signal;
@@ -47,6 +48,7 @@ use solana::transaction::Transaction;
 use solana::turn::{Turn, TurnError, TurnRules};
 use solana::user_coin::CoinAction;
 use solana::vote_tower::{Tower, VoteError};
+use solana::wallet::Wallet;
 use std::collections::HashMap;
 use std::io::sink;
 use std::net::{TcpStream, UdpSocket};
@@ -3349,4 +3351,92 @@ fn the_network_demo_runs_from_start_to_finish() {
     let carol_got_it = "alice 75, bob 20, carol 195, dave 110, the mint 600";
     let dave_got_it = "alice 75, bob 20, carol 115, dave 190, the mint 600";
     assert!(says[0] == carol_got_it || says[0] == dave_got_it, "{}", text);
+}
+
+/// Answer every question with a history that nobody else voted for, until told to stop.
+/// Returns how often it was asked.
+fn lie(key: &KeyPair, socket: &UdpSocket, stop: &AtomicBool) -> usize {
+    socket.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    let (mut buffer, mut heard, mut lies) = (vec![0; 65_536], None, 0);
+    while !stop.load(Ordering::Relaxed) {
+        let (len, from) = match socket.recv_from(&mut buffer) {
+            Ok(received) => received,
+            Err(_) => continue,
+        };
+        match (deserialize(&buffer[..len]), &heard) {
+            (Ok(Message::Event(event)), _) => heard = Some(event),
+            (Ok(Message::Find(_)), &Some(ref event)) => {
+                let history = vec![create_entry(&Hash::default(), 0, vec![event.clone()])];
+                let mut tower = Tower::new(Hash::default(), 1);
+                let vote = SignedVote::new(&mut tower, key, &history).unwrap();
+                let receipt = Receipt::new(&history, event).unwrap();
+                assert!(receipt.verify(&vote.root.unwrap()));
+                let votes = vec![vote.clone(), vote];
+                let answer = Message::Found(Proof { receipt, votes });
+                socket.send_to(&serialize(&answer).unwrap(), from).unwrap();
+                lies += 1;
+            }
+            _ => {}
+        }
+    }
+    lies
+}
+
+#[test]
+fn a_wallet_gets_proof_that_its_payment_was_written_down() {
+    let mint = Mint::new(1_000);
+    let (seed, bob) = (mint.seed(), KeyPair::new());
+    let keys: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut sockets: Vec<UdpSocket> =
+        (0..5).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let clock = Clock::new(SystemTime::now(), Duration::from_secs(1));
+
+    // The first machine is a liar, and it is also the first one that a wallet asks.
+    let stop = Arc::new(AtomicBool::new(false));
+    let (liar_key, liar_socket, liar_stop) = (keys[0].keypair(), sockets.remove(0), stop.clone());
+    let liar = spawn(move || lie(&liar_key, &liar_socket, &liar_stop));
+    let mut nodes = vec![];
+    for (key, socket) in keys[1..].iter().zip(sockets) {
+        let opening = mint.create_entries();
+        let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+        nodes.push(Node::start(machine, socket, &addrs, clock).unwrap());
+    }
+
+    // The wallet only knows the addresses and the stakes. It has no copy of the ledger.
+    let wallet = Wallet::new(mint.keypair(), seed, stakes.clone(), &addrs).unwrap();
+    let payment = wallet.pay(bob.pubkey(), 30);
+    let proof = wallet.prove(&payment, Duration::from_secs(60)).expect("no proof came");
+    let vote = proof.verify(&stakes).unwrap();
+    assert_eq!(proof.receipt.event, payment);
+    wait_for(&nodes, "the honest ones have what was proven", |machine| {
+        machine.history().iter().any(|entry| entry.id == vote.id)
+            && machine.balance(&bob.pubkey()) == 30
+    });
+
+    // Bob can't pay more than he has, so he never gets a proof. What he can afford goes through.
+    let bobs = Wallet::new(bob, seed, stakes.clone(), &addrs).unwrap();
+    let too_much = bobs.pay(mint.pubkey(), 31);
+    assert_eq!(bobs.prove(&too_much, Duration::from_secs(5)), None);
+    let fine = bobs.pay(mint.pubkey(), 10);
+    assert!(bobs.prove(&fine, Duration::from_secs(60)).is_some());
+
+    // One that is changed, or has too few votes, or is checked with other stakes, is worthless.
+    let mut changed = proof.clone();
+    if let Event::Transaction(ref mut tr) = changed.receipt.event {
+        tr.tokens = 31;
+    }
+    assert!(changed.verify(&stakes).is_none());
+    let mut swapped = proof.clone();
+    swapped.receipt.event = too_much;
+    assert!(swapped.verify(&stakes).is_none());
+    let mut few = proof.clone();
+    few.votes.truncate(3);
+    assert!(few.verify(&stakes).is_none());
+    let others = vec![(mint.pubkey(), 10)].into_iter().collect();
+    assert!(proof.verify(&others).is_none());
+
+    stop.store(true, Ordering::Relaxed);
+    assert!(liar.join().unwrap() > 0, "nobody asked the liar");
 }

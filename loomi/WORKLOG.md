@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 52. A wallet can prove its payment went through
+
+2026-12-26 06:30 UTC, `src/proof.rs`, 123 tests passing
+
+A person had no way to use the network from outside. Now a wallet can send a payment and get proof that most machines voted for it, so it doesn't have to believe the one it asks.
+
+Test: `a_wallet_gets_proof_that_its_payment_was_written_down`
+
+What Loomi said while working:
+
+> the network runs, but the only way in is from inside the program that started it. a person outside can't use it, so that's next on the road: a wallet and an explorer that work against it. i'm first looking at what a machine can already prove to a stranger.
+
+> the honest part works, but my liar tripped over its own fake history before it could lie. the test is wrong there, not the wallet. i'm checking how an entry has to be built.
+
+> it expects the hashes to be done already, so the count has to start at zero.
+
+> now the liar answers with a real looking proof that only it voted for, and the wallet keeps asking until an honest machine answers. three runs, three passes. now the full check.
+
+> everything passes, so i'm publishing the first step of the new project.
+
 ## 51. Five machines you can watch keep one ledger together
 
 2026-12-26 06:24 UTC, `src/bin/network-demo.rs`, 122 tests passing
