@@ -180,6 +180,29 @@ impl Accountant {
         Ok(())
     }
 
+    fn process_coin_action(&mut self, tr: &Transaction, action: &CoinAction) -> Result<()> {
+        match *action {
+            CoinAction::Buy { ref offer } => {
+                let seller = self.coins.close_offer(offer, &tr.from, Some(tr.tokens));
+                let seller = seller.ok_or(AccountingError::NoSuchOffer)?;
+                // The buyer has the coins now, so the money has to move too. That the buyer
+                // has enough was checked before.
+                *self.balances.entry(tr.from).or_insert(0) -= tr.tokens;
+                *self.balances.entry(seller).or_insert(0) += tr.tokens;
+                Ok(())
+            }
+            CoinAction::Withdraw { ref offer } => self.coins
+                .close_offer(offer, &tr.from, None)
+                .map(|_| ())
+                .ok_or(AccountingError::NoSuchOffer),
+            _ => if self.coins.apply(&tr.from, &tr.sig, action) {
+                Ok(())
+            } else {
+                Err(AccountingError::InsufficientFunds)
+            },
+        }
+    }
+
     /// Take money out of a public balance and record the hidden coin it paid for.
     pub fn process_hidden_deposit(&mut self, deposit: HiddenDeposit) -> Result<()> {
         if !deposit.verify() {
