@@ -5345,7 +5345,7 @@ impl TestShop {
         let mut acc = Accountant::new(&mint, None);
         let code = program_text::parse_long(&shop::text(&keeper.pubkey(), 60)).unwrap();
         assert_eq!(program_text::parse_long(&program_text::write(&code)).unwrap(), code);
-        let parts = Transaction::new_long_program(&keeper, &code, mint.seed());
+        let parts = Transaction::new_long_program(&keeper.keypair(), &code, mint.seed());
         let shop = parts.last().unwrap().sig;
         for tr in parts {
             acc.process_transaction(tr).unwrap();
