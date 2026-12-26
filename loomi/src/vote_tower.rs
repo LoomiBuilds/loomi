@@ -46,7 +46,7 @@ pub enum VoteError {
 }
 
 /// One voter's votes that still hold, oldest first.
-#[derive(Debug, PartialEq, Eq, Clone)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Tower {
     start_hash: Hash,
     hashes_per_slot: u64,
