@@ -6781,6 +6781,32 @@ fn a_busy_machine_does_not_lose_its_mail() {
 }
 
 #[test]
+fn payments_without_money_do_not_hold_up_the_rest() {
+    let mint = Mint::new(1_000_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let (poor, bob) = (KeyPair::new(), KeyPair::new().pubkey());
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let mut machine = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let pay = |from: &KeyPair, tokens| {
+        Event::Transaction(Transaction::new(from, bob, tokens, seed))
+    };
+
+    // Somebody who has nothing signs more payments than fit into two turns. One of them is for
+    // another ledger, and that makes it longer. Then a person who has money makes one payment.
+    let mut junk: Vec<Event> = (1..901).map(|tokens| pay(&poor, tokens)).collect();
+    junk.push(Event::Transaction(Transaction::new(&poor, bob, 1, hash(b"another ledger"))));
+    machine.receive(Message::Events(junk), 0);
+    machine.receive(Message::Event(pay(&bank, 5)), 0);
+
+    // It is in the very next turn, and the junk is gone.
+    machine.take_turn(0);
+    assert_eq!(machine.balance(&bob), 5);
+    let written: Vec<Event> =
+        machine.history()[2..].iter().flat_map(|entry| entry.events.clone()).collect();
+    assert_eq!(written, vec![pay(&bank, 5)]);
+}
+
+#[test]
 fn a_flood_of_junk_does_not_stop_anyone_else() {
     let mint = Mint::new(1_000_000);
     let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
