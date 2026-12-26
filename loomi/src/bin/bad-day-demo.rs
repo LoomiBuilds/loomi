@@ -1,8 +1,8 @@
 //! Seven machines have a terrible day. One of them belongs to Mallory, who spends the same money
 //! twice. Between the machines, three in ten messages get lost. One machine stops while it is
 //! telling the others about its turn, and strangers flood all of them with junk. Meanwhile people
-//! go on paying each other. Run it with `cargo run --bin bad-day-demo`. It takes about a minute or
-//! two, and makes new keys every time, so no two days are the same.
+//! go on paying each other. Run it with `cargo run --bin bad-day-demo`. It usually takes less
+//! than a minute, and makes new keys every time, so no two days are the same.
 //!
 //! Every machine has its own threads, socket and copy of the ledger. They run on one computer and
 //! talk over its own local connection, which hardly ever loses anything. So there is a `Post`
