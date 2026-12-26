@@ -2836,13 +2836,8 @@ fn a_machine_refuses_what_a_lying_leader_sends() {
         Event::Transaction(Transaction::new(from, to.pubkey(), tokens, seed))
     };
     let good = pay(&mint.keypair(), &bob, 5);
-    fn send(machine: &mut Machine, turn: &Turn, now: u64) -> Vec<Message> {
-        let pieces = turn.cut(&KeyPair::new()).unwrap();
-        assert!(pieces.into_iter().all(|p| machine.receive(Message::Piece(p), now).is_empty()));
-        vec![]
-    }
-    let send_signed = |machine: &mut Machine, turn: &Turn, now| -> Vec<Message> {
-        let pieces = turn.cut(&liar).unwrap().into_iter();
+    let send = |machine: &mut Machine, turn: &Turn, cutter: &KeyPair, now| -> Vec<Message> {
+        let pieces = turn.cut(cutter).unwrap().into_iter();
         pieces.flat_map(|piece| machine.receive(Message::Piece(piece), now)).collect()
     };
 
