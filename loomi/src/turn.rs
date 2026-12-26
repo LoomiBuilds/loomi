@@ -99,14 +99,21 @@ impl Turn {
         Some(pieces.into_iter().map(label).collect())
     }
 
-    /// Put a turn back together. None if there aren't enough pieces of it yet.
+    /// Put a turn back together. None if there aren't enough pieces of it yet, or if it wasn't
+    /// cut the way `cut` does it.
     pub fn rebuild(pieces: &[TurnPiece], leader: &PublicKey) -> Option<Self> {
         let first = pieces.first()?;
         let parts: Vec<Piece> = pieces.iter().map(|piece| piece.piece.clone()).collect();
+        let data = join_bytes(&parts, leader)?;
+        let entries = unpack(&data)?;
+        let needed = first.piece.needed;
+        if root_of(data, needed, needed.checked_add(SPARE_PIECES)?)? != first.piece.root() {
+            return None;
+        }
         Some(Turn {
             number: first.number,
             after: first.after,
-            entries: unpack(&join_bytes(&parts, leader)?)?,
+            entries,
             sig: first.sig,
         })
     }
