@@ -1404,6 +1404,93 @@ fn every_payment_can_have_a_receipt() {
     assert!(history_root(&next_ticks(&Hash::default(), 1, 3)).is_none());
 }
 
+#[test]
+fn a_coin_can_be_traded_without_trusting_anyone() {
+    let mint = Mint::new(1_000);
+    let (alice, bob, carol) = (mint.keypair(), KeyPair::new(), KeyPair::new());
+    let (a, b, c) = (alice.pubkey(), bob.pubkey(), carol.pubkey());
+    let seed = mint.seed();
+    let mut ledger = mint.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    acc.transfer(100, &alice, c, seed).unwrap();
+
+    // Bob makes 50 of a coin and offers 20 of them for 300. They are set aside.
+    let coin = Transaction::new_coin(&bob, 50, seed);
+    let id = coin.sig;
+    acc.process_transaction(coin).unwrap();
+    let offer = Transaction::new_offer(&bob, id, 20, 300, seed);
+    let offer_id = offer.sig;
+    acc.process_transaction(offer).unwrap();
+    assert_eq!(acc.coins.balance(&id, &b), 30);
+    let too_many = Transaction::new_offer(&bob, id, 31, 1, seed);
+    assert_eq!(acc.process_transaction(too_many), Err(AccountingError::InsufficientFunds));
+
+    // The offer is still open after a restart.
+    record(acc, &mut ledger);
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+
+    // Carol doesn't have 300, and offering less doesn't work. Neither does taking it back
+    // when it isn't hers. Nothing moves.
+    let poor = Transaction::new_offer_payment(&carol, offer_id, 300, seed);
+    assert_eq!(acc.process_transaction(poor), Err(AccountingError::InsufficientFunds));
+    for price in vec![100, 1] {
+        let low = Transaction::new_offer_payment(&carol, offer_id, price, seed);
+        assert_eq!(acc.process_transaction(low), Err(AccountingError::NoSuchOffer));
+    }
+    let free = Transaction::new_offer_payment(&carol, offer_id, 0, seed);
+    assert_eq!(acc.process_transaction(free), Err(AccountingError::InvalidTransfer));
+    let steal = Transaction::new_offer_withdrawal(&carol, offer_id, seed);
+    assert_eq!(acc.process_transaction(steal), Err(AccountingError::NoSuchOffer));
+    assert_eq!(acc.get_balance(&c), Some(100));
+    assert_eq!(acc.coins.balance(&id, &c), 0);
+
+    // Alice pays the price. Both sides move at once, and only once.
+    let buy = Transaction::new_offer_payment(&alice, offer_id, 300, seed);
+    acc.process_transaction(buy).unwrap();
+    let check = |acc: &Accountant| {
+        assert_eq!(acc.get_balance(&a), Some(600));
+        assert_eq!(acc.get_balance(&b), Some(300));
+        assert_eq!(acc.coins.balance(&id, &a), 20);
+        assert_eq!(acc.coins.balance(&id, &b), 30);
+    };
+    check(&acc);
+    let again = Transaction::new_offer_payment(&alice, offer_id, 300, ledger[0].id);
+    assert_eq!(acc.process_transaction(again), Err(AccountingError::InvalidTransferSignature));
+    let again = Transaction::new_offer_payment(&alice, offer_id, 300, hash(&seed));
+    assert_eq!(acc.process_transaction(again), Err(AccountingError::NoSuchOffer));
+    check(&acc);
+
+    // Bob changes his mind about a second offer, and gets those coins back.
+    let second = Transaction::new_offer(&bob, id, 5, 10, seed);
+    let second_id = second.sig;
+    acc.process_transaction(second).unwrap();
+    assert_eq!(acc.coins.balance(&id, &b), 25);
+    acc.process_transaction(Transaction::new_offer_withdrawal(&bob, second_id, seed)).unwrap();
+    let late = Transaction::new_offer_payment(&alice, second_id, 10, seed);
+    assert_eq!(acc.process_transaction(late), Err(AccountingError::NoSuchOffer));
+    check(&acc);
+
+    // An offer has to be for something, and ask for something.
+    for (amount, price) in vec![(0, 10), (5, 0), (5, -10)] {
+        let empty = Transaction::new_offer(&bob, id, amount, price, seed);
+        assert_eq!(acc.process_transaction(empty), Err(AccountingError::InvalidTransfer));
+    }
+
+    // It is all in the ledger, and it can be read there.
+    record(acc, &mut ledger);
+    assert!(verify_slice(&ledger, &seed));
+    let story = explain(&ledger, &seed).join("\n");
+    let offer_name = short(&offer_id);
+    for line in vec![
+        format!("{} offers 20 of the coin {} for 300, as {}", short(&b), short(&id), offer_name),
+        format!("{} pays 300 for the offer {}", short(&a), offer_name),
+        format!("{} takes back the offer {}", short(&b), short(&second_id)),
+    ] {
+        assert!(story.contains(&line), "{} is missing from:\n{}", line, story);
+    }
+    check(&Accountant::new_from_entries(ledger, None));
+}
+
 /// Work out whose turn it is from nothing but a copy of the history.
 fn schedule_from(ledger: &[Entry]) -> LeaderSchedule {
     let acc = Accountant::new_from_entries(ledger.to_vec(), None);

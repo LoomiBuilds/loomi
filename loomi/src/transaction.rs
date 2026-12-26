@@ -96,7 +96,7 @@ impl Transaction {
 
     /// Make a coin of your own. The signature of this transaction becomes its name.
     pub fn new_coin(from_keypair: &KeyPair, supply: u64, last_id: Hash) -> Self {
-        Self::new_coin_action(from_keypair, CoinAction::Create { supply }, last_id)
+        Self::new_coin_action(from_keypair, CoinAction::Create { supply }, 0, last_id)
     }
 
     /// Send some of a coin that somebody made.
@@ -107,14 +107,50 @@ impl Transaction {
         amount: u64,
         last_id: Hash,
     ) -> Self {
-        Self::new_coin_action(from_keypair, CoinAction::Send { coin, amount, to }, last_id)
+        Self::new_coin_action(from_keypair, CoinAction::Send { coin, amount, to }, 0, last_id)
     }
 
-    fn new_coin_action(from_keypair: &KeyPair, action: CoinAction, last_id: Hash) -> Self {
+    /// Offer some of a coin for `price`. The signature of this transaction names the offer.
+    pub fn new_offer(
+        from_keypair: &KeyPair,
+        coin: CoinId,
+        amount: u64,
+        price: i64,
+        last_id: Hash,
+    ) -> Self {
+        let action = CoinAction::Offer {
+            coin,
+            amount,
+            price,
+        };
+        Self::new_coin_action(from_keypair, action, 0, last_id)
+    }
+
+    /// Pay the price of an offer and get its coins, both or neither.
+    pub fn new_offer_payment(
+        from_keypair: &KeyPair,
+        offer: Signature,
+        price: i64,
+        last_id: Hash,
+    ) -> Self {
+        Self::new_coin_action(from_keypair, CoinAction::Buy { offer }, price, last_id)
+    }
+
+    /// Take back an offer of your own.
+    pub fn new_offer_withdrawal(from_keypair: &KeyPair, offer: Signature, last_id: Hash) -> Self {
+        Self::new_coin_action(from_keypair, CoinAction::Withdraw { offer }, 0, last_id)
+    }
+
+    fn new_coin_action(
+        from_keypair: &KeyPair,
+        action: CoinAction,
+        tokens: i64,
+        last_id: Hash,
+    ) -> Self {
         let mut tr = Transaction {
             from: from_keypair.pubkey(),
             plan: Plan::Coin(action),
-            tokens: 0,
+            tokens,
             last_id,
             sig: Signature::default(),
         };

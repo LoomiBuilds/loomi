@@ -40,7 +40,7 @@ pub enum Plan {
     Pay(Payment),
     After(Condition, Payment),
     Race((Condition, Payment), (Condition, Payment)),
-    /// Make or send a coin of someone's own. No ordinary tokens move.
+    /// Make, send or trade a coin of someone's own. Ordinary tokens only move in a trade.
     Coin(CoinAction),
     /// Pay once both people have signed. If `otherwise` happens first, do that instead.
     Both {
@@ -118,6 +118,8 @@ impl Plan {
             Plan::Race(ref a, ref b) => {
                 a.1.tokens == spendable_tokens && b.1.tokens == spendable_tokens
             }
+            // Only buying an offer costs ordinary tokens.
+            Plan::Coin(CoinAction::Buy { .. }) => spendable_tokens > 0,
             Plan::Coin(ref action) => spendable_tokens == 0 && action.verify(),
             // One person signing twice is not two people agreeing.
             Plan::Both {

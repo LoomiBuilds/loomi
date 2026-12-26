@@ -20,7 +20,7 @@ use std::collections::{HashMap, HashSet};
 use std::result;
 use std::sync::mpsc::SendError;
 use transaction::Transaction;
-use user_coin::CoinBook;
+use user_coin::{CoinAction, CoinBook};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AccountingError {
@@ -33,6 +33,8 @@ pub enum AccountingError {
     UntrustedClock,
     /// The clock already shows this time or a later one.
     OldTime,
+    /// The offer is gone, has another price, or isn't yours to take back.
+    NoSuchOffer,
     HiddenCoin(CoinError),
     SendError,
 }
@@ -152,12 +154,12 @@ impl Accountant {
 
         // Someone's own coin has its own balances, and nothing to wait for.
         if let Plan::Coin(ref action) = tr.plan {
-            if !self.coins.apply(&tr.from, &tr.sig, action) {
+            let result = self.process_coin_action(tr, action);
+            if result.is_err() {
                 // Nothing happened, so the same transaction may be tried again.
                 self.historian.signatures.remove(&tr.sig);
-                return Err(AccountingError::InsufficientFunds);
             }
-            return Ok(());
+            return result;
         }
 
         if !Self::is_deposit(allow_deposits, &tr.from, &tr.plan) {
@@ -176,6 +178,29 @@ impl Accountant {
         }
 
         Ok(())
+    }
+
+    fn process_coin_action(&mut self, tr: &Transaction, action: &CoinAction) -> Result<()> {
+        match *action {
+            CoinAction::Buy { ref offer } => {
+                let seller = self.coins.close_offer(offer, &tr.from, Some(tr.tokens));
+                let seller = seller.ok_or(AccountingError::NoSuchOffer)?;
+                // The buyer has the coins now, so the money has to move too. That the buyer
+                // has enough was checked before.
+                *self.balances.entry(tr.from).or_insert(0) -= tr.tokens;
+                *self.balances.entry(seller).or_insert(0) += tr.tokens;
+                Ok(())
+            }
+            CoinAction::Withdraw { ref offer } => self.coins
+                .close_offer(offer, &tr.from, None)
+                .map(|_| ())
+                .ok_or(AccountingError::NoSuchOffer),
+            _ => if self.coins.apply(&tr.from, &tr.sig, action) {
+                Ok(())
+            } else {
+                Err(AccountingError::InsufficientFunds)
+            },
+        }
     }
 
     /// Take money out of a public balance and record the hidden coin it paid for.
