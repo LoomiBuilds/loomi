@@ -356,9 +356,13 @@ impl Accountant {
         self.hidden_coins
             .process_withdrawal(withdrawal)
             .map_err(AccountingError::HiddenCoin)?;
-        self.hidden_total -= withdrawal.tokens;
-        *self.balances.entry(withdrawal.to).or_insert(0) += withdrawal.tokens as i64;
+        self.pay_out(&withdrawal.to, withdrawal.tokens);
         Ok(())
+    }
+
+    fn pay_out(&mut self, to: &PublicKey, tokens: u64) {
+        self.hidden_total -= tokens;
+        *self.balances.entry(*to).or_insert(0) += tokens as i64;
     }
 
     /// Move hidden coins that have no address. Nobody signs this: knowing the secrets of the
