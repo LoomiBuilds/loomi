@@ -6806,7 +6806,8 @@ fn a_flood_of_junk_does_not_stop_anyone_else() {
     let bind = || UdpSocket::bind("127.0.0.1:0").unwrap();
     let (friend, stranger, wallet, socket) = (bind(), bind(), bind(), bind());
     let addrs = vec![friend.local_addr().unwrap(), socket.local_addr().unwrap()];
-    let machine = Machine::new(own, &opening, &seed, &stakes, 50).unwrap();
+    let mut machine = Machine::new(own, &opening, &seed, &stakes, 50).unwrap();
+    let mut turns = (0..).filter(|turn| *turn % 2 == 0).collect::<std::iter::Take<_>>();
     let node = Node::start(machine, socket, &addrs, clock).unwrap();
     let send = |from: &UdpSocket, bytes: &[u8]| {
         from.send_to(bytes, addrs[1]).unwrap();
