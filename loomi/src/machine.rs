@@ -1075,9 +1075,13 @@ impl Machine {
         self.stakes.values().map(|stake| (*stake).max(0) as u128).sum()
     }
 
-    /// What each voter voted for last.
+    /// What each voter voted for last. One that told two stories has no say in this any more. Its
+    /// votes still count for `agreed`, where all have to come to the same answer, also those who
+    /// haven't heard of it. That takes more than two thirds, which a few liars can't spoil.
     fn vote_ids(&self) -> HashMap<PublicKey, Hash> {
-        self.newest_votes.iter().map(|(voter, vote)| (*voter, vote.id)).collect()
+        let votes = self.newest_votes.iter();
+        let votes = votes.filter(|(voter, _)| !self.caught.contains_key(*voter));
+        votes.map(|(voter, vote)| (*voter, vote.id)).collect()
     }
 
     fn count_vote(&mut self, vote: SignedVote) {
