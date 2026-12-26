@@ -814,11 +814,34 @@ impl Machine {
             if self.accountant.accept_event(&event).is_ok() {
                 bytes += size;
                 chosen.push(event);
-            } else if !self.old_way {
-                packed.undo();
+            } else {
+                early.push(event);
+                if !self.old_way {
+                    packed.undo();
+                }
             }
         }
+        self.keep_early(early);
         chosen
+    }
+
+    /// Some of these may only have come too soon. The money for a payment can be in a turn that
+    /// isn't here yet, or in one that got lost. If everyone dropped it, it would be gone for good,
+    /// though somebody was told that it was accepted. So whoever looks after it tries again.
+    fn keep_early(&mut self, events: Vec<Event>) {
+        if events.is_empty() {
+            return;
+        }
+        let now = self.now;
+        let own = self.handed.iter().filter(|handed| handed.since + TURNS_TO_TRY >= now);
+        let own: HashSet<Vec<u8>> = own.map(|handed| handed.event.seal()).collect();
+        let accountant = &self.accountant;
+        let early = events.into_iter().filter(|event| {
+            own.contains(&event.seal()) && accountant.backing(event).is_some()
+        });
+        for event in early.take(MAX_UNSURE) {
+            self.waiting.push(event);
+        }
     }
 
     /// Keep a piece if it is of use. Clocks differ a little, so it may be one turn early.
