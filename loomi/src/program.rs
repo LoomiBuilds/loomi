@@ -22,7 +22,11 @@ pub const MAX_CODE_BYTES: usize = 340;
 /// How many values a caller can send along. They have to fit in a packet too.
 pub const MAX_INPUTS: usize = 5;
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
+/// How many notes one call may write. Every machine has to keep them. Nothing limits how many a
+/// program collects over time, and nobody pays for them. On Solana, storage costs a deposit.
+pub const MAX_NOTES: usize = 16;
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Hash, Clone, Copy)]
 pub enum Value {
     Number(i64),
     Person(PublicKey),
