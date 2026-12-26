@@ -658,9 +658,7 @@ impl Machine {
                 self.follow()
             }
             Message::Pledge(pledge) => {
-                if pledge.is_pledge() {
-                    self.add_pledge(pledge);
-                }
+                self.add_pledge(pledge);
                 vec![]
             }
             Message::Ask(known) => self.answer(&known),
