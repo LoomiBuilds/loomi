@@ -116,11 +116,12 @@ impl Visitor {
     pub fn amount_of(&self, holding: &Holding, patience: Duration) -> Option<u64> {
         let question = Message::Holding(holding.clone());
         self.ask_everyone(&question, patience, |message| match message {
-            Message::Statement(statement) => {
-                let (amount, vote) = statement.verify_holding(holding, &self.stakes)?;
-                Some((vote.slot, amount))
-            }
-            _ => None,
+            Message::Statement(statement) => match statement.verify_holding(holding, &self.stakes) {
+                Some((amount, vote)) => Answer::Good(vote.slot, amount),
+                None if statement.is_sound(&self.stakes) => Answer::Other,
+                None => Answer::Lie,
+            },
+            _ => Answer::Other,
         })
     }
 
