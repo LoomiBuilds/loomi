@@ -44,7 +44,7 @@ impl Account {
         }
         let is_before = self.next.map_or(true, |next| owner.as_slice() < next.as_slice());
         if self.owner.as_slice() < owner.as_slice() && is_before {
-            Some(0)
+            Some(Value::Number(0))
         } else {
             None
         }
