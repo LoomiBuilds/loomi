@@ -102,12 +102,23 @@ impl HiddenPayment {
 
     /// Check a payment from `new_with_public`.
     pub(crate) fn verify_with_public(&self, public: u64, message: &[u8]) -> bool {
-        let amounts: Vec<_> = self.outputs.iter().map(|output| output.amount).collect();
-        all_different(&self.inputs)
-            && self.balance.verify(&self.inputs, &and_public(&amounts, public), message)
+        self.verify_rest(public, message)
             && self.outputs
                 .par_iter()
                 .all(|output| output.range.verify(&output.amount))
+    }
+
+    /// Check everything but the range proofs. `RangeProof::verify_all` can do those for many
+    /// payments at once.
+    pub(crate) fn verify_rest(&self, public: u64, message: &[u8]) -> bool {
+        let amounts: Vec<_> = self.outputs.iter().map(|output| output.amount).collect();
+        all_different(&self.inputs)
+            && self.balance.verify(&self.inputs, &and_public(&amounts, public), message)
+    }
+
+    /// Each range proof, and the hidden amount it is about.
+    pub(crate) fn ranges<'a>(&'a self) -> impl Iterator<Item = (&'a RangeProof, &'a Commitment)> {
+        self.outputs.iter().map(|output| (&output.range, &output.amount))
     }
 }
 

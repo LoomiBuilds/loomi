@@ -15,6 +15,12 @@
 //!
 //! The challenges are hashes of everything before them (Fiat and Shamir, 1986), starting with
 //! the hidden amount itself. Leaving something out of such a hash has broken real systems.
+//!
+//! Checking a proof means adding up points until nothing is left. Most of those are the same 128
+//! for every proof, so many proofs can be checked in one sum. The paper has this too. Each proof
+//! counts a different number of times in there, and those numbers depend on all the proofs, so
+//! nobody can make two bad ones that cancel out, except by luck that never comes. The answer is
+//! only about all of them together. If it is no, each has to be checked alone to find the bad one.
 
 use commitment::{blinding_base, Blinding, Commitment};
 use curve25519_dalek::constants::RISTRETTO_BASEPOINT_POINT;
@@ -82,6 +88,56 @@ fn bases() -> &'static Bases {
         let table = VartimeRistrettoPrecomputation::new(left.iter().chain(&right));
         Bases { left, right, table }
     })
+}
+
+/// What has to add up to nothing if a proof is right: a number for each point.
+struct Sum {
+    /// First the left bases, then the right ones.
+    for_bases: Vec<Scalar>,
+    /// For the two points that amounts are hidden with.
+    for_both: [Scalar; 2],
+    numbers: Vec<Scalar>,
+    points: Vec<RistrettoPoint>,
+    /// Depends on everything in the proof.
+    seed: [u8; 64],
+}
+
+impl Sum {
+    /// Is it nothing? The numbers aren't secret, and how long this takes depends on them.
+    fn is_zero(&self) -> bool {
+        let numbers = self.for_both.iter().chain(&self.numbers);
+        let both = [RISTRETTO_BASEPOINT_POINT, blinding_base()];
+        let points = both.iter().chain(&self.points);
+        let table = &bases().table;
+        let total = table.vartime_mixed_multiscalar_mul(&self.for_bases, numbers, points);
+        total == RistrettoPoint::identity()
+    }
+
+    /// Add up some of these, each multiplied with a number that depends on all of them.
+    fn combine(sums: Vec<Sum>) -> Sum {
+        let mut transcript = Transcript([0; 64]);
+        transcript.add(b"loomi many bulletproofs");
+        sums.iter().for_each(|sum| transcript.add(&sum.seed));
+        let mut all = Sum {
+            for_bases: vec![Scalar::ZERO; 2 * BITS],
+            for_both: [Scalar::ZERO; 2],
+            numbers: vec![],
+            points: vec![],
+            seed: transcript.0,
+        };
+        for sum in sums {
+            let weight = transcript.challenge(&[]);
+            for (total, number) in all.for_bases.iter_mut().zip(&sum.for_bases) {
+                *total += weight * number;
+            }
+            for (total, number) in all.for_both.iter_mut().zip(&sum.for_both) {
+                *total += weight * number;
+            }
+            all.numbers.extend(sum.numbers.iter().map(|number| weight * number));
+            all.points.extend(sum.points);
+        }
+        all
+    }
 }
 
 /// Everything that was said so far, in one hash. Both sides build it, and get the same numbers.
@@ -166,13 +222,20 @@ impl RangeProof {
 
     /// Check that the amount hidden in `commitment` is in range.
     pub fn verify(&self, commitment: &Commitment) -> bool {
-        self.check(commitment).unwrap_or(false)
+        self.sum(commitment).map_or(false, |sum| sum.is_zero())
     }
 
-    /// None if some part isn't a valid point or number.
-    fn check(&self, whole: &Commitment) -> Option<bool> {
+    /// Would `verify` be true for every one of these? This is much quicker than asking each.
+    pub fn verify_all(proofs: &[(&RangeProof, &Commitment)]) -> bool {
+        let sums: Option<Vec<Sum>> =
+            proofs.iter().map(|(proof, commitment)| proof.sum(commitment)).collect();
+        sums.map_or(false, |sums| Sum::combine(sums).is_zero())
+    }
+
+    /// None if some part is missing, or isn't a valid point or number.
+    fn sum(&self, whole: &Commitment) -> Option<Sum> {
         if self.folds.len() != FOLDS {
-            return Some(false);
+            return None;
         }
         let mut transcript = Transcript::new(whole);
         let y = transcript.challenge(&[&self.bits, &self.blinds]);
@@ -205,9 +268,11 @@ impl RangeProof {
             .collect();
 
         // Everything goes on one side, and then it has to add up to nothing.
-        let mut numbers = vec![
+        let for_both = [
             w * (product - a * b) + c * (product - known),
             c * product_blinding - scalar(self.lists_blinding)?,
+        ];
+        let mut numbers = vec![
             Scalar::ONE,
             x,
             -c * z * z,
@@ -215,8 +280,6 @@ impl RangeProof {
             -c * x * x,
         ];
         let mut points = vec![
-            RISTRETTO_BASEPOINT_POINT,
-            blinding_base(),
             point(&self.bits)?,
             point(&self.blinds)?,
             point(&whole.0)?,
@@ -230,9 +293,8 @@ impl RangeProof {
         let for_left = (0..BITS).map(|i| -z - a * shares[i]);
         let for_right = (0..BITS)
             .map(|i| z + inverse_powers[i] * (z * z * twos[i] - b * shares[BITS - 1 - i]));
-        let for_bases: Vec<Scalar> = for_left.chain(for_right).collect();
-        let total = bases().table.vartime_mixed_multiscalar_mul(&for_bases, &numbers, &points);
-        Some(total == RistrettoPoint::identity())
+        let for_bases = for_left.chain(for_right).collect();
+        Some(Sum { for_bases, for_both, numbers, points, seed: transcript.0 })
     }
 }
 

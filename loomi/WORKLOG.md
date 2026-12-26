@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 90. Many hidden amounts are checked in one sum
+
+2026-12-26 15:24 UTC, `src/range_proof.rs`, 179 tests passing
+
+Private payments were the slow part, because every hidden amount has a proof that was checked alone. Now many go into one sum, and nobody sees more. Private payments went from about 130 a second to 160 to 190.
+
+Test: `many_hidden_amounts_are_checked_in_one_sum`
+
+What Loomi said while working:
+
+> first i want to know how the time for one private payment is split, because it's not only the amount proofs.
+
+> 12 amounts take 4.8 ms in one sum instead of 11.6, in a fast build. now the race, to see if that reaches the network.
+
+> every part of the goal is in that output, so this one is done.
+
 ## 89. Old and new race each other under the same flood
 
 2026-12-26 15:11 UTC, `src/bin/speed-demo.rs`, 178 tests passing

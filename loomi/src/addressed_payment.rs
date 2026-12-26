@@ -111,6 +111,14 @@ impl AddressedPayment {
         }
     }
 
+    /// See `HiddenPayment::verify_rest`.
+    pub(crate) fn verify_rest(&self, public: u64, message: &[u8]) -> bool {
+        match self.proof_message(message) {
+            Some(proof_message) => self.payment.verify_rest(public, &proof_message),
+            None => false,
+        }
+    }
+
     /// Return what the owners of the old coins sign: everything but the signatures.
     pub(crate) fn get_sign_data(&self, message: &[u8]) -> Vec<u8> {
         serialize(&("loomi spend", &self.payment, &self.notes, message)).unwrap()

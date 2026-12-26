@@ -57,6 +57,11 @@ impl HiddenWithdrawal {
         self.tokens > 0 && self.payment.verify_with_public(self.tokens, &self.message())
     }
 
+    /// See `HiddenPayment::verify_rest`.
+    pub(crate) fn verify_rest(&self) -> bool {
+        self.tokens > 0 && self.payment.verify_rest(self.tokens, &self.message())
+    }
+
     /// What the proof and the signatures are made for. Nobody can send the money to someone
     /// else, or use a part of this as an ordinary hidden payment.
     pub(crate) fn message(&self) -> Vec<u8> {
