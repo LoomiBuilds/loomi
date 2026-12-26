@@ -88,6 +88,7 @@ impl Event {
                 ref last_id,
             } => payment.verify(last_id),
             Event::HiddenDeposit(ref deposit) => deposit.verify(),
+            Event::HiddenWithdrawal(ref withdrawal) => withdrawal.verify(),
             Event::AddressedPayment {
                 ref payment,
                 ref last_id,
