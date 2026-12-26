@@ -7900,7 +7900,7 @@ fn no_money_goes_missing_when_everything_goes_wrong() {
     // Try ledgers until there is one where the thief gets a good chance to steal.
     let mut storm = (0..).map(|_| Storm::new(trouble)).find(|storm| {
         let is_theft = |turn: &u64| storm.rules.schedule.leader(*turn) == storm.thief.pubkey();
-        (6..STORM - 6).filter(is_theft).count() >= 2
+        (5..STORM - 4).filter(is_theft).count() >= 2
     }).unwrap();
     let (seed, bank) = (storm.mint.seed(), storm.mint.keypair());
     let people: Vec<KeyPair> = (0..6).map(|_| KeyPair::new()).collect();
