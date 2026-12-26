@@ -95,7 +95,7 @@ impl Thief {
         let me = self.keypair.pubkey();
         for event in &mut events {
             let theft = match *event {
-                Event::Transaction(ref tr) if tr.from == me => tr.data.tokens,
+                Event::Transaction(ref tr) if tr.from == me => tr.tokens,
                 _ => continue,
             };
             let last_id = history[0].id;
