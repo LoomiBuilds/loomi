@@ -8482,6 +8482,7 @@ fn what_was_settled_stays_settled_after_a_restart() {
     let (mut machine, reopened) = start(0);
     let settled = before[0].0.as_ref().unwrap().slot - 1;
     assert_eq!((reopened.unfinished, reopened.settled), (0, Some(settled)));
+    println!("DBG theft {} end {} settled {} whole {} now {} shared {}", theft, end, settled, history.len(), machine.history().len(), machine.history().iter().zip(&history).filter(|(a, b)| a == b).count());
     // One turn can also make up for some that nobody took, so this may be more than two entries.
     assert!(machine.history().len() < history.len() && history.starts_with(machine.history()));
     assert!(machine.find(&paid.seal()).is_none(), "it showed a proof for a history that it doesn't have");
