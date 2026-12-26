@@ -344,12 +344,30 @@ impl Machine {
         // Whoever signed for coins that aren't here can't be checked yet. That is no reason to
         // refuse a payment, because they may be on their way.
         self.check_rings(&events.iter().collect::<Vec<_>>());
-        let mut messages = vec![];
-        for event in events {
-            self.waiting.push(event.clone());
-            messages.push(Message::Event(event));
-        }
-        messages
+        events
+    }
+
+    /// Say it again if an event got lost on its way to the others. A machine can tell: somebody
+    /// else had room to spare in a turn, and still left it out. Without this, it waits until this
+    /// machine has a turn. Solana hands payments to whoever leads next for the same reason, and
+    /// also tries again, as far as I know.
+    fn say_again(&mut self, now: u64) -> Vec<Message> {
+        let had_room = match self.had_room.take() {
+            Some(turn) => turn,
+            None => return vec![],
+        };
+        let waiting = &self.waiting;
+        self.handed.retain(|handed| {
+            handed.repeats < MAX_REPEATS && waiting.contains(&handed.event)
+        });
+        // Something said in the turn just before may still have been on its way.
+        let lost = self.handed.iter_mut().filter(|handed| handed.said + 1 < had_room);
+        let lost = lost.take(MAX_SAID_AGAIN).map(|handed| {
+            handed.said = now;
+            handed.repeats += 1;
+            Message::Event(handed.event.clone())
+        });
+        lost.collect()
     }
 
     /// Call this once in every turn. If it is this machine's own, it writes it.
