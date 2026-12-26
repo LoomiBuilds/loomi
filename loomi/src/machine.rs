@@ -98,6 +98,7 @@ impl Machine {
             keypair,
             rules: TurnRules::new(schedule, hashes_per_turn),
             stakes: stakes.clone(),
+            branches: Branches::new(opening.to_vec()),
             history: opening.to_vec(),
             accountant,
             tower: Tower::new(*seed, hashes_per_turn),
