@@ -1,8 +1,8 @@
 //! The `balance_tree` crate puts all balances under one hash, so that a vote can cover them.
 //! Then one machine can show what somebody has, and nobody has to believe it.
 //!
-//! It is the same kind of tree as in `receipt`, over the accounts in the order of their keys.
-//! Each account also names the next one. So the one before a gap shows that there is nobody in
+//! The path from an account to the root is checked in the same way as in `receipt`. Each account
+//! also names the next one. So the one before a gap shows that there is nobody in
 //! the gap, and "this person has nothing" can be proven too. The names for that are a sorted
 //! or indexed Merkle tree. DNSSEC shows in the same way that a name doesn't exist.
 //!
