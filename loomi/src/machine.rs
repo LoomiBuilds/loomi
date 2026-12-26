@@ -32,7 +32,7 @@ use leader_schedule::LeaderSchedule;
 use meter::{Meter, Work};
 use page::Page;
 use proof::{Proof, Statement};
-use receipt::Receipt;
+use receipt::{Receipt, RunningRoot};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::{HashMap, HashSet};
 use std::mem;
