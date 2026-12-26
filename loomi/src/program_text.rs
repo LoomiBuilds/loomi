@@ -10,10 +10,10 @@
 //! done:
 //! ```
 //!
-//! A person is written as the 64 hex digits of their public key, and a coin as the 128 hex digits
-//! of the signature that made it.
+//! A person is written as the 64 hex digits of their public key, and a coin or a program
+//! as the 128 hex digits of the signature that made it.
 
-use program::{check, Op, Value, MEMORY_SLOTS};
+use program::{check, Op, Value, MAX_INPUTS, MEMORY_SLOTS};
 use signature::PublicKey;
 use std::collections::HashMap;
 use std::fmt;
@@ -75,6 +75,13 @@ pub fn parse(text: &str) -> Result<Vec<Op>, Mistake> {
             }
             "load" => Op::Load(slot(after()?)?),
             "store" => Op::Store(slot(after()?)?),
+            "call" => {
+                let count = after()?;
+                match count.parse::<u8>() {
+                    Ok(count) if (count as usize) <= MAX_INPUTS => Op::Call(count),
+                    _ => return Err(mistake(format!("a call can't say {} things", count))),
+                }
+            }
             "add" => Op::Add,
             "subtract" => Op::Subtract,
             "less" => Op::Less,
@@ -185,6 +192,7 @@ fn write_op(op: &Op) -> String {
         Op::Push(Value::Person(ref person)) => return write_hex(person),
         Op::Push(Value::Coin(ref coin)) => return write_hex(coin),
         Op::Input(index) => return format!("input {}", index),
+        Op::Call(count) => return format!("call {}", count),
         Op::Load(slot) => return format!("load {}", slot),
         Op::Store(slot) => return format!("store {}", slot),
         Op::Jump(step) => return format!("jump step-{}", step),

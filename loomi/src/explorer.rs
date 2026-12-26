@@ -15,8 +15,8 @@ use hidden_payment::HiddenPayment;
 use page::Chapter;
 use person::Follower;
 use plan::{Condition, Payment, Plan};
-use program::{Op, Value};
-use program_book::{ProgramAction, ProgramBook};
+use program::{Op, ProgramError, Value};
+use program_book::{Program, ProgramAction, ProgramBook, Work};
 use program_text;
 use signature::PublicKey;
 use transaction::Transaction;
@@ -216,7 +216,15 @@ fn explain_program(
         }
         Plan::Program(ref action) => {
             let (program, brought, input) = action.as_call().expect("the rest are calls");
-            let needs_clock = programs.get(program).map(|program| program.code.contains(&Op::Now));
+            let has_clock = |program: &Program| program.code.contains(&Op::Now);
+            // It may call another one that needs the clock. Which one can depend on the call.
+            let needs_clock = programs.get(program).map(|program| {
+                let calls = program.code.iter().any(|op| match *op {
+                    Op::Call(_) => true,
+                    _ => false,
+                });
+                has_clock(program) || (calls && programs.iter().any(|(_, other)| has_clock(other)))
+            });
             let missing = match needs_clock {
                 None => Some("the program isn't in these entries, so its work isn't shown"),
                 Some(true) if clock.source.is_none() => {
@@ -229,37 +237,72 @@ fn explain_program(
             }
             let time = clock.time;
             let result = programs.call_with(program, tr.from, tr.tokens, brought, time, input);
-            let payout = match result {
-                Ok(payout) => payout,
+            let done = match result {
+                Ok(done) => done,
+                Err(ProgramError::NoSuchProgram) => {
+                    let line = "it calls a program that isn't in these entries, so its work isn't shown";
+                    return (vec![line.to_string()], vec![]);
+                }
                 Err(error) => {
                     let line = format!("(the program refuses this: {:?})", error);
                     return (vec![line], vec![]);
                 }
             };
-            let mut lines = vec![];
-            for payment in &payout.payments {
-                lines.push(format!("it pays {} {}", short(&payment.to), payment.tokens));
+            // Coins only come with the first call.
+            let brought = brought.iter().map(|coins| coins.0).collect();
+            let mut lines = explain_work(&done[0], "it", brought, programs);
+            for work in &done[1..] {
+                let name = format!("the program {}", short(&work.program));
+                lines.extend(explain_work(work, &name, vec![], programs));
             }
-            // The coins that came or went, each once.
-            let mut moved: Vec<CoinId> = brought.iter().map(|coins| coins.0).collect();
-            for payment in &payout.coin_payments {
-                let (to, coin) = (short(&payment.to), short(&payment.coin));
-                lines.push(format!("it pays {} {} of the coin {}", to, payment.amount, coin));
-                if !moved.contains(&payment.coin) {
-                    moved.push(payment.coin);
-                }
-            }
-            let program = programs.get(program).expect("it was just called");
-            lines.push(format!("it holds {} now", program.held));
-            for coin in &moved {
-                let held = program.coins(coin);
-                lines.push(format!("it holds {} of the coin {} now", held, short(coin)));
-            }
-            let receivers = payout.payments.iter().map(|payment| payment.to);
-            let receivers = receivers.chain(payout.coin_payments.iter().map(|payment| payment.to));
+            let receivers = done.iter().flat_map(|work| {
+                let payments = work.payments.iter().map(|payment| payment.to);
+                payments.chain(work.coin_payments.iter().map(|payment| payment.to))
+            });
             (lines, receivers.collect())
         }
         _ => (vec![], vec![]),
+    }
+}
+
+/// What one program did. `moved` are the coins that came with the call.
+fn explain_work(
+    work: &Work,
+    name: &str,
+    mut moved: Vec<CoinId>,
+    programs: &ProgramBook,
+) -> Vec<String> {
+    let mut lines = vec![];
+    for payment in &work.payments {
+        lines.push(format!("{} pays {} {}", name, short(&payment.to), payment.tokens));
+    }
+    for payment in &work.coin_payments {
+        let (to, coin) = (short(&payment.to), short(&payment.coin));
+        lines.push(format!("{} pays {} {} of the coin {}", name, to, payment.amount, coin));
+        // Name each coin that came or went only once at the end.
+        if !moved.contains(&payment.coin) {
+            moved.push(payment.coin);
+        }
+    }
+    for call in &work.calls {
+        let (program, said) = (short(&call.program), explain_input(&call.input));
+        lines.push(format!("{} calls the program {} with {}{}", name, program, call.tokens, said));
+    }
+    lines.push(format!("{} holds {} now", name, work.held));
+    let program = programs.get(&work.program).expect("it was just called");
+    for coin in &moved {
+        let (held, coin) = (program.coins(coin), short(coin));
+        lines.push(format!("{} holds {} of the coin {} now", name, held, coin));
+    }
+    lines
+}
+
+fn explain_input(input: &[Value]) -> String {
+    let said: Vec<_> = input.iter().map(explain_value).collect();
+    if said.is_empty() {
+        String::new()
+    } else {
+        format!(" and says {}", said.join(", "))
     }
 }
 
@@ -267,7 +310,8 @@ fn explain_value(value: &Value) -> String {
     match *value {
         Value::Number(n) => n.to_string(),
         Value::Person(ref person) => short(person),
-        Value::Coin(ref coin) => format!("the coin {}", short(coin)),
+        // This can be a coin or a program, and only the program it is said to knows which.
+        Value::Coin(ref coin) => short(coin),
     }
 }
 
@@ -315,12 +359,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             let brought = brought.map_or(String::new(), |(coin, amount)| {
                 format!(" and {} of the coin {}", amount, short(&coin))
             });
-            let said: Vec<_> = input.iter().map(explain_value).collect();
-            let said = if said.is_empty() {
-                String::new()
-            } else {
-                format!(" and says {}", said.join(", "))
-            };
+            let said = explain_input(input);
             let program = short(program);
             return format!(
                 "{} calls the program {} with {}{}{}",

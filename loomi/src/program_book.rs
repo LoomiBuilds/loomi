@@ -6,10 +6,11 @@
 
 use plan::Payment;
 use bincode::serialize;
-use program::{check, run_with, Belongings, Call, CoinPayment, Notebook, Op, ProgramError, Result,
-              SomeCoins, Value, MAX_INPUTS, MEMORY_SLOTS};
+use program::{check, run_with, Belongings, Call, CoinPayment, NextCall, Notebook, Op, Outcome,
+              ProgramError, Result, SomeCoins, Value, MAX_CALLS, MAX_INPUTS, MEMORY_SLOTS};
 use signature::{PublicKey, Signature};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::mem;
 use user_coin::CoinId;
 
 /// How long a call may be. The transaction around it has to fit in one packet.
@@ -71,11 +72,25 @@ pub struct Program {
     belongings: Belongings,
 }
 
-/// Everything that a call pays out.
+/// What one program did.
 #[derive(Debug, PartialEq, Eq, Clone)]
-pub struct Payout {
+pub struct Work {
+    pub program: ProgramId,
     pub payments: Vec<Payment>,
     pub coin_payments: Vec<CoinPayment>,
+    /// What it asked other programs to do. That comes later in the same list.
+    pub calls: Vec<NextCall>,
+    /// How much money it held afterwards.
+    pub held: i64,
+}
+
+/// How a program was before a call, as far as the call changed it.
+struct Before {
+    id: ProgramId,
+    memory: Vec<Value>,
+    held: i64,
+    coins: HashMap<CoinId, u64>,
+    notes: Notebook,
 }
 
 impl Program {
@@ -87,6 +102,48 @@ impl Program {
     /// All of its notes, and the two values that each one is filed under.
     pub fn notebook(&self) -> &Notebook {
         &self.belongings.notebook
+    }
+
+    /// Change what the outcome of a call changes. Returns what was there before.
+    fn update(&mut self, id: ProgramId, held: i64, outcome: Outcome) -> Before {
+        let coins = outcome.coins.keys().map(|coin| (*coin, self.coins(coin))).collect();
+        let places = outcome.written.keys();
+        let notes = places.map(|&(first, second)| {
+            ((first, second), self.recall(first, second))
+        }).collect();
+        let before = Before {
+            id,
+            memory: mem::replace(&mut self.memory, outcome.memory),
+            held: mem::replace(&mut self.held, held),
+            coins,
+            notes,
+        };
+        self.set(outcome.coins, outcome.written);
+        before
+    }
+
+    fn undo(&mut self, before: Before) {
+        self.memory = before.memory;
+        self.held = before.held;
+        self.set(before.coins, before.notes);
+    }
+
+    fn set(&mut self, coins: HashMap<CoinId, u64>, notes: Notebook) {
+        for (coin, amount) in coins {
+            if amount == 0 {
+                self.belongings.coins.remove(&coin);
+            } else {
+                self.belongings.coins.insert(coin, amount);
+            }
+        }
+        for (place, value) in notes {
+            // No note reads as zero too, so a zero doesn't have to be kept.
+            if value == Value::Number(0) {
+                self.belongings.notebook.remove(&place);
+            } else {
+                self.belongings.notebook.insert(place, value);
+            }
+        }
     }
 
     /// How much of this coin it holds.
@@ -143,11 +200,15 @@ impl ProgramBook {
         time: i64,
         input: &[Value],
     ) -> Result<Vec<Payment>> {
-        self.call_with(id, caller, paid, None, time, input).map(|payout| payout.payments)
+        let work = self.call_with(id, caller, paid, None, time, input)?;
+        Ok(work.into_iter().flat_map(|work| work.payments).collect())
     }
 
     /// The same for a call that may bring coins that people made. Those are the caller's to move
-    /// too, in and out.
+    /// too, in and out. Returns what each program did, starting with this one.
+    ///
+    /// The calls that a program makes come after it, in the order that it made them. If one of
+    /// them fails, everything is put back as it was.
     pub fn call_with(
         &mut self,
         id: &ProgramId,
@@ -156,43 +217,72 @@ impl ProgramBook {
         brought: Option<SomeCoins>,
         time: i64,
         input: &[Value],
-    ) -> Result<Payout> {
-        let program = self.programs.get_mut(id);
-        let program = program.ok_or(ProgramError::NoSuchProgram)?;
-        let held = program.held.checked_add(paid).ok_or(ProgramError::TooBig)?;
-        let call = Call {
-            caller,
-            paid,
-            held,
-            time,
+    ) -> Result<Vec<Work>> {
+        let (mut done, mut changed) = (vec![], vec![]);
+        let result = self.call_all(id, caller, paid, brought, time, input, &mut done, &mut changed);
+        if result.is_err() {
+            for before in changed.into_iter().rev() {
+                let program = self.programs.get_mut(&before.id).expect("it was just called");
+                program.undo(before);
+            }
+        }
+        result.map(|_| done)
+    }
+
+    fn call_all(
+        &mut self,
+        id: &ProgramId,
+        caller: PublicKey,
+        paid: i64,
+        mut brought: Option<SomeCoins>,
+        time: i64,
+        input: &[Value],
+        done: &mut Vec<Work>,
+        changed: &mut Vec<Before>,
+    ) -> Result<()> {
+        let first = NextCall {
+            program: *id,
+            tokens: paid,
             input: input.to_vec(),
         };
-        let outcome =
-            run_with(&program.code, &call, &program.memory, &program.belongings, brought)?;
+        let mut waiting = VecDeque::new();
+        waiting.push_back((first, None));
+        while let Some((next, by)) = waiting.pop_front() {
+            if done.len() >= MAX_CALLS {
+                return Err(ProgramError::TooManyCalls);
+            }
+            let program = self.programs.get_mut(&next.program);
+            let program = program.ok_or(ProgramError::NoSuchProgram)?;
+            let held = program.held.checked_add(next.tokens).ok_or(ProgramError::TooBig)?;
+            let call = Call {
+                caller,
+                paid: next.tokens,
+                held,
+                time,
+                input: next.input,
+            };
+            // Only the first one gets the coins. A program can't pass any on yet.
+            let coins = brought.take();
+            let mut outcome =
+                run_with(&program.code, &call, &program.memory, &program.belongings, coins, by)?;
 
-        // `run` made sure that the payments don't add up to more than `held`.
-        let paid_out: i64 = outcome.payments.iter().map(|payment| payment.tokens).sum();
-        program.held = held - paid_out;
-        program.memory = outcome.memory;
-        for (coin, amount) in outcome.coins {
-            if amount == 0 {
-                program.belongings.coins.remove(&coin);
-            } else {
-                program.belongings.coins.insert(coin, amount);
-            }
+            // `run_with` made sure that all of this doesn't add up to more than `held`.
+            let payments = mem::replace(&mut outcome.payments, vec![]);
+            let calls = mem::replace(&mut outcome.calls, vec![]);
+            let paid_out: i64 = payments.iter().map(|payment| payment.tokens).sum();
+            let handed_on: i64 = calls.iter().map(|call| call.tokens).sum();
+            let held = held - paid_out - handed_on;
+            let by = Some(next.program);
+            waiting.extend(calls.iter().cloned().map(|call| (call, by)));
+            done.push(Work {
+                program: next.program,
+                payments,
+                coin_payments: mem::replace(&mut outcome.coin_payments, vec![]),
+                calls,
+                held,
+            });
+            changed.push(program.update(next.program, held, outcome));
         }
-        let notebook = &mut program.belongings.notebook;
-        for (place, value) in outcome.written {
-            // No note reads as zero too, so a zero doesn't have to be kept.
-            if value == Value::Number(0) {
-                notebook.remove(&place);
-            } else {
-                notebook.insert(place, value);
-            }
-        }
-        Ok(Payout {
-            payments: outcome.payments,
-            coin_payments: outcome.coin_payments,
-        })
+        Ok(())
     }
 }

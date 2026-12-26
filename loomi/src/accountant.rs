@@ -300,7 +300,7 @@ impl Accountant {
             }
         }
         let time = self.last_time.timestamp();
-        let payout = self.programs
+        let done = self.programs
             .call_with(program, tr.from, tr.tokens, brought, time, input)
             .map_err(AccountingError::Program)?;
         // The program can't fail any more, so now the money and the coins move.
@@ -310,11 +310,13 @@ impl Accountant {
         if let Some((coin, amount)) = brought {
             self.coins.take(coin, &tr.from, amount as u64);
         }
-        for payment in payout.payments {
-            complete_transaction(&mut self.balances, &Plan::Pay(payment));
-        }
-        for payment in payout.coin_payments {
-            self.coins.give(payment.coin, payment.to, payment.amount as u64);
+        for work in done {
+            for payment in work.payments {
+                complete_transaction(&mut self.balances, &Plan::Pay(payment));
+            }
+            for payment in work.coin_payments {
+                self.coins.give(payment.coin, payment.to, payment.amount as u64);
+            }
         }
         Ok(())
     }

@@ -5,7 +5,7 @@
 
 use bincode::serialize;
 use plan::Payment;
-use signature::PublicKey;
+use signature::{PublicKey, Signature};
 use std::collections::HashMap;
 use std::result;
 use user_coin::CoinId;
@@ -31,7 +31,8 @@ pub const MAX_NOTES: usize = 16;
 pub enum Value {
     Number(i64),
     Person(PublicKey),
-    /// A coin that somebody made. This is which one, not how much of it.
+    /// A coin that somebody made, or a program. Both are named by the signature of the
+    /// transaction that made them. For a coin this is which one, not how much of it.
     Coin(CoinId),
 }
 
@@ -39,6 +40,9 @@ pub enum Value {
 /// number that says what it is about and the person it is about. Contracts on Ethereum keep
 /// their balances like this, in what Solidity calls a mapping.
 pub type Notebook = HashMap<(Value, Value), Value>;
+
+/// How many programs can run because of one transaction.
+pub const MAX_CALLS: usize = 4;
 
 /// Some of a coin that people made. A call can bring this along.
 pub type SomeCoins = (CoinId, i64);
@@ -49,6 +53,14 @@ pub struct CoinPayment {
     pub coin: CoinId,
     pub amount: i64,
     pub to: PublicKey,
+}
+
+/// A program calling another one.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct NextCall {
+    pub program: Signature,
+    pub tokens: i64,
+    pub input: Vec<Value>,
 }
 
 /// What a program has besides its slots and its money.
@@ -63,7 +75,7 @@ pub struct Belongings {
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Op {
     Push(Value),
-    /// Who is calling the program.
+    /// Who is calling the program. This can also be another program.
     Caller,
     /// How much money came with this call.
     Paid,
@@ -102,6 +114,11 @@ pub enum Op {
     /// Take a person, a coin and an amount, and pay them that. On Solana too, a program can hold
     /// tokens that anybody made, through an account that only it can sign for.
     PayCoins,
+    /// Take a program, an amount of money, and then this many values to say to it. The call is
+    /// made when this program is done, so it can't get anything back. On Ethereum and Solana the
+    /// call happens right away. There, whoever is called may call back into a program that is
+    /// only half done, and it takes extra rules or extra care to make that safe.
+    Call(u8),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -122,6 +139,8 @@ pub enum ProgramError {
     TooMuchToRemember,
     /// It doesn't hold that much of the coin.
     NotEnoughCoins,
+    /// More programs would have to run than one transaction may start.
+    TooManyCalls,
 }
 
 pub type Result<T> = result::Result<T, ProgramError>;
@@ -143,6 +162,8 @@ pub struct Outcome {
     pub payments: Vec<Payment>,
     /// What it pays out in coins that people made.
     pub coin_payments: Vec<CoinPayment>,
+    /// What it wants other programs to do next.
+    pub calls: Vec<NextCall>,
     /// How much it holds now of every coin that came or went.
     pub coins: HashMap<CoinId, u64>,
     /// The notes that it wrote. The others stay as they are.
@@ -186,6 +207,7 @@ pub fn check(code: &[Op]) -> bool {
     let steps_exist = code.iter().all(|op| match *op {
         Op::Load(slot) | Op::Store(slot) => (slot as usize) < MEMORY_SLOTS,
         Op::Jump(step) | Op::JumpIf(step) => step as usize <= code.len(),
+        Op::Call(count) => (count as usize) <= MAX_INPUTS,
         _ => true,
     });
     let bytes = serialize(code).unwrap().len();
@@ -195,20 +217,23 @@ pub fn check(code: &[Op]) -> bool {
 /// Run a program from its first step. The same call on the same memory always ends the same way,
 /// so everyone who replays the ledger gets the same answer.
 pub fn run(code: &[Op], call: &Call, memory: &[Value]) -> Result<Outcome> {
-    run_with(code, call, memory, &Belongings::default(), None)
+    run_with(code, call, memory, &Belongings::default(), None, None)
 }
 
 /// The same for a program that has `belongings`, and a call that may bring coins. The outcome
-/// only names what changed, so a big notebook doesn't have to be copied for every call.
+/// only names what changed, so a big notebook doesn't have to be copied for every call. `by` is
+/// the program that makes this call. If there is one, it is who the caller seems to be, because
+/// a person who called that one didn't agree to anything here.
 pub fn run_with(
     code: &[Op],
     call: &Call,
     memory: &[Value],
     belongings: &Belongings,
     brought: Option<SomeCoins>,
+    by: Option<Signature>,
 ) -> Result<Outcome> {
     let mut written = Notebook::new();
-    let (mut coins, mut coin_payments) = (HashMap::new(), vec![]);
+    let (mut coins, mut coin_payments, mut calls) = (HashMap::new(), vec![], vec![]);
     let held_before = |coin: &CoinId| belongings.coins.get(coin).cloned().unwrap_or(0);
     if let Some((coin, amount)) = brought {
         let held = held_before(&coin).checked_add(amount.max(0) as u64);
@@ -222,14 +247,14 @@ pub fn run_with(
 
     for _ in 0..MAX_STEPS {
         if next == code.len() {
-            return Ok(Outcome { memory, payments, coin_payments, coins, written });
+            return Ok(Outcome { memory, payments, coin_payments, calls, coins, written });
         }
         let op = *code.get(next).ok_or(ProgramError::NothingThere)?;
         next += 1;
 
         match op {
             Op::Push(value) => stack.push(value),
-            Op::Caller => stack.push(Value::Person(call.caller)),
+            Op::Caller => stack.push(by.map_or(Value::Person(call.caller), Value::Coin)),
             Op::Paid => stack.push(Value::Number(call.paid)),
             Op::Now => stack.push(Value::Number(call.time)),
             Op::Input(index) => stack.push(read(&call.input, index)?),
@@ -300,6 +325,20 @@ pub fn run_with(
                 }
                 *held -= amount as u64;
                 coin_payments.push(CoinPayment { coin, amount, to });
+            }
+            Op::Call(count) => {
+                let start = stack.len().checked_sub(count as usize);
+                let input = stack.split_off(start.ok_or(ProgramError::NothingThere)?);
+                let tokens = pop_number(&mut stack)?;
+                let program = pop_coin(&mut stack)?;
+                if tokens < 0 || tokens > held {
+                    return Err(ProgramError::NotEnoughMoney);
+                }
+                if calls.len() >= MAX_CALLS {
+                    return Err(ProgramError::TooManyCalls);
+                }
+                held -= tokens;
+                calls.push(NextCall { program, tokens, input });
             }
         }
     }

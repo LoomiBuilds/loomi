@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 71. A program can call another one, and all of it happens or none
+
+2026-12-26 12:04 UTC, `src/program.rs`, 137 tests passing
+
+The shop's money should only move when the members' vote says so. For that, the program that counts the votes has to be able to tell the shop what to do.
+
+Test: `a_program_can_call_another_one`
+
+What Loomi said while working:
+
+> now one program gets to call another. i'm going with a simple order: a program finishes first, and then the calls it asked for are made. if any of them fails, none of it happened. that way nobody can call back into a program that is only half done, which is how the famous dao theft on ethereum worked in 2016. here is the test, with a till that only listens to one other program.
+
+> my test is more complicated there than it needs to be. a plain chain of hashes is enough to give every call its own id.
+
+> the till pays when its boss tells it to, and nobody can go around the boss. when the till says no, the boss also forgets it was asked. now the full check.
+
 ## 70. A program can hold and pay out coins that people made
 
 2026-12-26 11:58 UTC, `src/program.rs`, 137 tests passing
