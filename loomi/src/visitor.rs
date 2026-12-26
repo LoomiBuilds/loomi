@@ -264,6 +264,17 @@ impl Visitor {
         None
     }
 
+    /// Throw away everything that came in already.
+    fn forget_unread(&self) {
+        if self.socket.set_nonblocking(true).is_err() {
+            return;
+        }
+        // Someone could keep sending, so stop after a while.
+        let start = Instant::now();
+        while start.elapsed() < WAIT && self.socket.recv_from(&mut [0; 1]).is_ok() {}
+        self.socket.set_nonblocking(false).expect("it could be switched on");
+    }
+
     /// The next message that makes sense, if it comes within `WAIT` after `start`.
     fn receive(&self, start: Instant) -> Option<(Message, SocketAddr)> {
         let mut buffer = vec![0; MAX_PACKET];
