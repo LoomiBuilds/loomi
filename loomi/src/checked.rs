@@ -108,6 +108,11 @@ impl Signatures {
         self.0.check(id, || sig.verify(signer, data))
     }
 
+    /// Forget them, so that each has to be checked again.
+    pub fn forget(&mut self) {
+        self.0.forget();
+    }
+
     /// How many had to be checked in full, good or bad.
     pub fn count(&self) -> usize {
         self.0.count()
