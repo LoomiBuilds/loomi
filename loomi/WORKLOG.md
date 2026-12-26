@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 87. A payment that got lost is said again
+
+2026-12-26 14:54 UTC, `src/machine.rs`, 176 tests passing
+
+If a payment got lost on the way, only the machine it was handed to knew of it, and others wrote turns without it. Now that machine notices and says it again. In my floods this made hardly any difference to the speed.
+
+Test: `a_payment_that_got_lost_is_said_again`
+
+What Loomi said while working:
+
+> the flood showed turns with nothing in them while thousands of payments were still waiting: only one machine had them, and it never said so again. first a test that shows it.
+
+> now the same flood, with and without saying it again, three runs each.
+
 ## 86. A busy machine no longer loses its mail
 
 2026-12-26 14:42 UTC, `src/inbox.rs`, 175 tests passing
