@@ -154,7 +154,7 @@ impl CoinRecord {
             .proof_message(message)
             .ok_or(CoinError::InvalidPayment)?;
         let sign_data = addressed.get_sign_data(message);
-        self.process(&addressed.payment, &proof_message, |i, owner| {
+        self.process(&addressed.payment, public, &proof_message, |i, owner| {
             match (owner, &addressed.signatures[i]) {
                 (&Some(ref owner), &Some(ref sig)) => owner.verify(&sign_data, sig),
                 (&None, &None) => true,
