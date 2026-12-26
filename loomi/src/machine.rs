@@ -36,8 +36,12 @@ use std::mem;
 use turn::{Turn, TurnPiece, TurnRules};
 use vote_tower::Tower;
 
-/// How many bytes of events go into one turn. The rest wait for the next one.
-const MAX_TURN_BYTES: usize = 64 * 1024;
+/// How many bytes of events go into one turn. The rest wait for the next one. A `Page` has to
+/// fit into one packet of 65,507 bytes, so this leaves room for about thirty votes.
+const MAX_TURN_BYTES: usize = 56 * 1024;
+
+/// No more turns go on a page after this many bytes. One turn alone may be bigger.
+const MAX_PAGE_BYTES: usize = 16 * 1024;
 
 /// How many events may wait to be written.
 const MAX_WAITING: usize = 10_000;
