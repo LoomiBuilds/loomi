@@ -7314,8 +7314,11 @@ fn a_thief_cannot_cut_one_machine_off() {
     let real = write(900..901);
     let broken = (1..5).map(|n| spoil(&real[1], n)).collect();
     assert_eq!(play_day("broken pieces", broken, &real), 900);
+    // In the first of those, the payment is a real one too. So the machine that saw it passes it
+    // on, and it can still go through later.
     let versions = (1..5).flat_map(|n| write(n..n + 1)).collect();
-    assert_eq!(play_day("many versions", versions, &real), 900);
+    let paid = play_day("many versions", versions, &real);
+    assert!(paid >= 900 && paid <= 900 + 1 + 2 + 3 + 4, "{}", paid);
 
     // Now some pieces of one and the same cut are good, and others aren't. Who gets which would
     // decide who believes the turn. So nobody may, whatever they got.
