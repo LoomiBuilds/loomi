@@ -295,6 +295,7 @@ impl Machine {
         let start = self.branches.opening().len();
         let here = self.last_id();
         let mut ahead = &path[..];
+        let mut left = vec![];
         if let Some(index) = path.iter().position(|&(id, _)| id == here) {
             ahead = &path[index + 1..];
         } else if self.history.len() > start {
