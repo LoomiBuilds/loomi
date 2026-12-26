@@ -11,16 +11,17 @@
 //! used in is over. Otherwise the same shares could vote again for their next owner. Many votes
 //! on Ethereum lock tokens for this reason, and others count what everyone had at one moment.
 
-use program::Value;
+use program::{Op, Value};
 use program_book::ProgramId;
+use program_text::{parse_long, read_form};
 use shop::SPEND;
-use signature::PublicKey;
+use signature::{PublicKey, Signature};
 use user_coin::CoinId;
 
 /// What the first input says to do.
-const PROPOSE: i64 = 1;
-const YES: i64 = 2;
-const LEAVE: i64 = 3;
+pub(crate) const PROPOSE: i64 = 1;
+pub(crate) const YES: i64 = 2;
+pub(crate) const LEAVE: i64 = 3;
 
 /// The vote on the earnings of `shop`. There have to be exactly `supply` of the coin `share`,
 /// and nothing here can check that, so whoever joins should. A vote is over after `period`
@@ -94,6 +95,33 @@ pub fn text(shop: &ProgramId, share: &CoinId, supply: i64, period: i64) -> Strin
     )
 }
 
+/// What is different from one vote to the next.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Rules {
+    pub shop: ProgramId,
+    pub share: CoinId,
+    pub supply: i64,
+    pub period: i64,
+}
+
+/// The rules of a vote. None if any step is not the way `text` has it.
+pub fn rules_of(code: &[Op]) -> Option<Rules> {
+    // These four are nowhere else in the text.
+    let shop = Signature::clone_from_slice(&[1; 64]);
+    let share = Signature::clone_from_slice(&[2; 64]);
+    let (supply, period) = (i64::min_value(), i64::max_value());
+    let form = parse_long(&text(&shop, &share, supply, period)).expect("the text is a program");
+    let blanks =
+        [Value::Coin(shop), Value::Coin(share), Value::Number(supply), Value::Number(period)];
+    let found = read_form(code, &form, &blanks)?;
+    match (found[0], found[1], found[2], found[3]) {
+        (Value::Coin(shop), Value::Coin(share), Value::Number(supply), Value::Number(period)) => {
+            Some(Rules { shop, share, supply, period })
+        }
+        _ => None,
+    }
+}
+
 /// What a member says to propose that the shop pays somebody.
 pub fn propose(to: PublicKey, tokens: i64) -> Vec<Value> {
     vec![Value::Number(PROPOSE), Value::Person(to), Value::Number(tokens)]
@@ -118,6 +146,11 @@ pub fn yes_for(proposal: i64) -> (Value, Value) {
 /// Where it keeps how many shares somebody has in it.
 pub fn shares_of(member: PublicKey) -> (Value, Value) {
     (Value::Number(20), Value::Person(member))
+}
+
+/// Where it keeps how many of somebody's shares were already counted for a proposal.
+pub fn counted_for(proposal: i64, member: PublicKey) -> (Value, Value) {
+    (Value::Number(1000_i64.wrapping_add(proposal)), Value::Person(member))
 }
 
 /// Where it keeps the number of the last thing that somebody proposed.

@@ -18,6 +18,7 @@ use plan::{Condition, Payment, Plan};
 use program::{Op, ProgramError, Value};
 use program_book::{Program, ProgramAction, ProgramBook, ProgramId, Work};
 use program_text;
+use retell::{introduce, retell, retell_spending, Told};
 use signature::PublicKey;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinId};
@@ -234,6 +235,10 @@ fn explain_program(
             if let Some(line) = missing {
                 return (vec![line.to_string()], vec![]);
             }
+            // Afterwards an order may be closed, so work out what this means before.
+            let meaning = programs.get(program).and_then(|program| {
+                retell(program, &Told { caller: &tr.from, tokens: tr.tokens, brought, input })
+            });
             let time = clock.time;
             let result = programs.call_with(program, tr.from, tr.tokens, brought, time, input);
             let done = match result {
@@ -249,9 +254,14 @@ fn explain_program(
             };
             // Coins only come with the first call.
             let brought = brought.iter().map(|coins| coins.0).collect();
-            let mut lines = explain_work(&done[0], "it", brought, programs);
-            for work in &done[1..] {
+            let mut lines: Vec<String> = meaning.into_iter().collect();
+            lines.extend(explain_work(&done[0], "it", brought, programs));
+            // The programs did their work in the order in which they were called.
+            let calls = done.iter().flat_map(|work| &work.calls);
+            for (work, call) in done[1..].iter().zip(calls) {
                 let name = format!("the program {}", short(&work.program));
+                let called = programs.get(&work.program);
+                lines.extend(called.and_then(|program| retell_spending(program, &call.input)));
                 lines.extend(explain_work(work, &name, vec![], programs));
             }
             let receivers = done.iter().flat_map(|work| {
@@ -269,7 +279,8 @@ fn explain_program(
 fn explain_steps(id: &ProgramId, action: &ProgramAction, programs: &mut ProgramBook) -> Vec<String> {
     match programs.write_down(*id, action) {
         Ok(()) => programs.get(id).map_or(vec![], |program| {
-            program_text::write(&program.code).lines().map(String::from).collect()
+            let steps = program_text::write(&program.code);
+            introduce(program).into_iter().chain(steps.lines().map(String::from)).collect()
         }),
         Err(ProgramError::NoSuchProgram) => {
             vec!["the parts before it aren't in these entries".to_string()]

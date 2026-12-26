@@ -9,16 +9,17 @@
 //!
 //! What a buyer has to know: money that nobody asks for goes to the shop in the end.
 
-use program::Value;
+use program::{Op, Value};
 use program_book::ProgramId;
+use program_text::{parse_long, read_form};
 use signature::PublicKey;
 
 /// What the first input says to do.
-const STOCK: i64 = 1;
-const ORDER: i64 = 2;
-const ARRIVED: i64 = 3;
-const MONEY_BACK: i64 = 4;
-const BELONG: i64 = 5;
+pub(crate) const STOCK: i64 = 1;
+pub(crate) const ORDER: i64 = 2;
+pub(crate) const ARRIVED: i64 = 3;
+pub(crate) const MONEY_BACK: i64 = 4;
+pub(crate) const BELONG: i64 = 5;
 pub(crate) const SPEND: i64 = 6;
 
 /// The slot with the number of the last order.
@@ -124,6 +125,25 @@ pub fn text(keeper: &PublicKey, wait: i64) -> String {
     )
 }
 
+/// What is different from one shop to the next.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Rules {
+    pub keeper: PublicKey,
+    pub wait: i64,
+}
+
+/// The rules of a shop. None if any step is not the way `text` has it.
+pub fn rules_of(code: &[Op]) -> Option<Rules> {
+    // These two are nowhere else in the text.
+    let (keeper, wait) = (PublicKey::clone_from_slice(&[1; 32]), i64::min_value());
+    let form = parse_long(&text(&keeper, wait)).expect("the text is a program");
+    let found = read_form(code, &form, &[Value::Person(keeper), Value::Number(wait)])?;
+    match (found[0], found[1]) {
+        (Value::Person(keeper), Value::Number(wait)) => Some(Rules { keeper, wait }),
+        _ => None,
+    }
+}
+
 /// What the keeper says to sell `more` of an item at this price. For something that got lost on
 /// the way the keeper has to do this too, since the shop can't know if it came back.
 pub fn stock(item: i64, price: i64, more: i64) -> Vec<Value> {
@@ -168,6 +188,11 @@ pub fn left_of(item: i64) -> (Value, Value) {
 /// Where it keeps who made an order. It is zero once the order is closed.
 pub fn buyer_of(order: i64) -> (Value, Value) {
     (Value::Number(20), Value::Number(order))
+}
+
+/// Where it keeps the money that is set aside for an order.
+pub fn paid_for(order: i64) -> (Value, Value) {
+    (Value::Number(22), Value::Number(order))
 }
 
 /// Where it keeps the number of somebody's newest order, open or closed.

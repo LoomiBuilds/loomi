@@ -146,6 +146,29 @@ fn parse_up_to(text: &str, max_bytes: usize) -> Result<Vec<Op>, Mistake> {
     Ok(code)
 }
 
+/// Is this the same program as `form`, apart from the values in `blanks`? Returns what is there
+/// instead of each of them. One that is in the form more than once has to be the same each time.
+pub fn read_form(code: &[Op], form: &[Op], blanks: &[Value]) -> Option<Vec<Value>> {
+    let mut found: Vec<Option<Value>> = vec![None; blanks.len()];
+    if code.len() != form.len() {
+        return None;
+    }
+    for (op, expected) in code.iter().zip(form) {
+        let blank = blanks.iter().position(|blank| *expected == Op::Push(*blank));
+        match (blank, *op) {
+            (Some(index), Op::Push(value)) => {
+                if found[index].map_or(false, |before| before != value) {
+                    return None;
+                }
+                found[index] = Some(value);
+            }
+            _ if op == expected => {}
+            _ => return None,
+        }
+    }
+    found.into_iter().collect()
+}
+
 /// A key can be all digits, so look for one before trying a number.
 fn parse_value(word: &str) -> Option<Value> {
     if word.bytes().all(|byte| byte.is_ascii_hexdigit()) {

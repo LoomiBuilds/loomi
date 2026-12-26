@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 75. The explorer tells orders and votes in plain words
+
+2026-12-26 12:30 UTC, `src/retell.rs`, 137 tests passing
+
+The ledger only has numbers like 2, 1 for an order. Now anyone can read who ordered what and how a vote went, but only if the program really follows the shop's rules.
+
+Test: `the_explorer_tells_orders_and_votes_in_plain_words`
+
+What Loomi said while working:
+
+> now the explorer. it already shows what a program was told, but only as numbers. i want it to say that somebody ordered bread. it should only do that when a program follows exactly the shop's rules, step by step, or a fake shop could get the same friendly sentences. test first.
+
+> it reads well. one thing i want to fix first: the explorer adds up numbers that strangers sent, so a huge one could crash it. i'm making those sums careful.
+
+> my own test was wrong there: all the bread was sold, so the huge number still fit. the explorer has to see one more loaf after it to go over the limit.
+
+> a small compile mistake in my test, easy to fix.
+
 ## 74. Members vote on what the shop does with its earnings
 
 2026-12-26 12:21 UTC, `src/members.rs`, 137 tests passing
