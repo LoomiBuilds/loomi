@@ -301,8 +301,9 @@ impl Machine {
         } else if self.history.len() > start {
             // It is on another branch, so do everything again from the opening. What was only
             // written on the old branch still has to be written down somewhere.
-            let left = self.history.split_off(start);
-            let mut waiting: Vec<Event> = left.into_iter().flat_map(|entry| entry.events).collect();
+            let entries = self.history.split_off(start);
+            left = entries.into_iter().flat_map(|entry| entry.events).collect();
+            let mut waiting = left.clone();
             waiting.append(&mut self.waiting);
             self.waiting = waiting;
             self.accountant = Accountant::new_from_entries(self.history.clone(), None);
