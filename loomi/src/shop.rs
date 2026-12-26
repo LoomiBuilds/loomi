@@ -9,8 +9,9 @@
 //!
 //! What a buyer has to know: money that nobody asks for goes to the shop in the end.
 
-use program::Value;
+use program::{Op, Value};
 use program_book::ProgramId;
+use program_text::{parse_long, read_form};
 use signature::PublicKey;
 
 /// What the first input says to do.
