@@ -198,7 +198,7 @@ impl TurnPiece {
 /// What all machines have to agree on before they start.
 pub struct TurnRules {
     pub schedule: LeaderSchedule,
-    hashes_per_turn: u64,
+    pub(crate) hashes_per_turn: u64,
 }
 
 impl TurnRules {
