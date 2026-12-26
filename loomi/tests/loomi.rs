@@ -2889,16 +2889,24 @@ fn a_leader_who_writes_two_turns_does_not_split_the_network() {
     let mint = Mint::new(1_000);
     let (seed, opening) = (mint.seed(), mint.create_entries());
     let (bob, carol) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
-    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
-    let stakes = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+
+    // The fourth one is the cheat. It signs two different turns with the same number. Try keys
+    // until the first machine has no turn for a while after that, so it can't write down itself
+    // what only it was told.
+    let (keys, stakes, turn) = loop {
+        let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+        let stakes = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+        let schedule = LeaderSchedule::new(&stakes, seed).unwrap();
+        let turn = (0..).find(|turn| schedule.leader(*turn) == keys[3].pubkey()).unwrap();
+        if (turn..turn + 12).all(|turn| schedule.leader(turn) != keys[0].pubkey()) {
+            break (keys, stakes, turn);
+        }
+    };
     let mut machines: Vec<Machine> = keys[..3].iter()
         .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
         .collect();
-
-    // The fourth one is the cheat. It signs two different turns with the same number.
     let cheat = keys[3].keypair();
     let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
-    let turn = (0..).find(|turn| rules.schedule.leader(*turn) == cheat.pubkey()).unwrap();
     let versions = vec![bob, carol].into_iter().map(|to| {
         let payment = Event::Transaction(Transaction::new(&mint.keypair(), to, 5, seed));
         let turn = rules.write(&opening, &cheat, turn, vec![payment]).unwrap();
