@@ -15,7 +15,7 @@ use signature::PublicKey;
 
 /// What the first input says to do.
 pub(crate) const STOCK: i64 = 1;
-const ORDER: i64 = 2;
+pub(crate) const ORDER: i64 = 2;
 const ARRIVED: i64 = 3;
 const MONEY_BACK: i64 = 4;
 const BELONG: i64 = 5;
