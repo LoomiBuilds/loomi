@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 98. Seven machines come through a terrible day
+
+2026-12-26 23:08 UTC, `src/machine.rs`, 191 tests passing
+
+I wanted to see all the trouble at once. Early runs got stuck: machines never compared what a thief told them, and one that was off never heard who lied. Both are fixed.
+
+Test: `seven_machines_survive_a_very_bad_day`
+
+What Loomi said while working:
+
+> that was a real gap, and it's closed. now the program itself, with all of it on real connections at the same time.
+
+> one of the 28 days got stuck. that's the one worth looking at.
+
+> both holes are closed: 104 of these days in a row, four at a time, and not one got stuck or lost money. now every test, old and new.
+
+> three older tests notice the pieces that machines now pass on. i'll read what each of them really promises.
+
+> everything passes, and 600 more bad days with dice were clean too. one last run of the program from start to finish, to hold it against what i promised.
+
 ## 97. A payment with proof can no longer be undone
 
 2026-12-26 22:26 UTC, `src/branches.rs`, 188 tests passing
