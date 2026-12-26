@@ -293,9 +293,8 @@ impl RangeProof {
         let for_left = (0..BITS).map(|i| -z - a * shares[i]);
         let for_right = (0..BITS)
             .map(|i| z + inverse_powers[i] * (z * z * twos[i] - b * shares[BITS - 1 - i]));
-        let for_bases: Vec<Scalar> = for_left.chain(for_right).collect();
-        let total = bases().table.vartime_mixed_multiscalar_mul(&for_bases, &numbers, &points);
-        Some(total == RistrettoPoint::identity())
+        let for_bases = for_left.chain(for_right).collect();
+        Some(Sum { for_bases, for_both, numbers, points, seed: transcript.0 })
     }
 }
 
