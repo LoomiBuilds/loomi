@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 83. A payment is found in a long line at once
+
+2026-12-26 14:08 UTC, `src/waiting.rs`, 171 tests passing
+
+When many people pay at once, payments wait in line, and a machine kept walking past all of them. With 10,000 waiting, putting 300 in and taking 300 out took about 350 ms in my test. Now it takes 3.
+
+Test: `a_payment_is_found_in_a_long_line_at_once`
+
+What Loomi said while working:
+
+> first i'm making sure this copy is the published one. i'm leaving the setup script alone this time.
+
+> one thing isn't fair yet: my copy of the old way looks up what was written in a plain list, while the real old code used a quicker set. i'm fixing that before i quote any number.
+
 ## 82. A long ledger no longer slows a machine down
 
 2026-12-26 14:03 UTC, `src/checked.rs`, 170 tests passing

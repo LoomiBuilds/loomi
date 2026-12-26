@@ -58,6 +58,7 @@ pub mod two_views;
 pub mod user_coin;
 pub mod visitor;
 pub mod vote_tower;
+pub mod waiting;
 pub mod wallet;
 extern crate bincode;
 extern crate chrono;

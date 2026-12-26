@@ -38,6 +38,7 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 use turn::{Turn, TurnPiece, TurnRules};
 use vote_tower::Tower;
+use waiting::Waiting;
 
 /// How many bytes of events go into one turn. The rest wait for the next one. A `Page` has to
 /// fit into one packet of 65,507 bytes, so this leaves room for about thirty votes.
@@ -162,7 +163,7 @@ pub struct Machine {
     /// The balances at the end of `history`.
     accountant: Accountant,
     tower: Tower,
-    waiting: Vec<Event>,
+    waiting: Waiting,
     /// The events it has checked, so that it doesn't do that every time they come by.
     checked: Checked,
     /// The signatures on pieces that it has checked. All pieces of a turn have the same two.
@@ -215,7 +216,7 @@ impl Machine {
             root: RunningRoot::new(opening),
             accountant,
             tower: Tower::new(*seed, hashes_per_turn),
-            waiting: vec![],
+            waiting: Waiting::default(),
             checked: Checked::default(),
             signatures: Signatures::default(),
             pieces: HashMap::new(),
@@ -291,9 +292,7 @@ impl Machine {
         self.check_rings(&events.iter().collect::<Vec<_>>());
         let mut messages = vec![];
         for event in events {
-            if !self.waiting.contains(&event) {
-                self.waiting.push(event.clone());
-            }
+            self.waiting.push(event.clone());
             messages.push(Message::Event(event));
         }
         messages
@@ -517,11 +516,13 @@ impl Machine {
     /// that aren't possible are dropped, but the next leader may still have them.
     fn choose_events(&mut self) -> Vec<Event> {
         let (mut chosen, mut bytes) = (vec![], 0);
-        for event in mem::replace(&mut self.waiting, vec![]) {
-            bytes += serialize(&event).unwrap().len();
+        while let Some(size) = self.waiting.first().map(|event| serialized_size(event).unwrap()) {
+            bytes += size as usize;
             if bytes > MAX_TURN_BYTES && !chosen.is_empty() {
-                self.waiting.push(event);
-            } else if self.accountant.accept_event(&event).is_ok() {
+                break;
+            }
+            let event = self.waiting.pop().expect("somebody is first in line");
+            if self.accountant.accept_event(&event).is_ok() {
                 chosen.push(event);
             }
         }
@@ -650,9 +651,7 @@ impl Machine {
             // written on the old branch still has to be written down somewhere.
             let entries = self.history.split_off(start);
             left = entries.into_iter().flat_map(|entry| entry.events).collect();
-            let mut waiting = left.clone();
-            waiting.append(&mut self.waiting);
-            self.waiting = waiting;
+            self.waiting.push_front(&left);
             self.root = RunningRoot::new(&self.history);
             self.accountant.start_again(&self.history);
         }
@@ -687,9 +686,9 @@ impl Machine {
 
     /// Put a turn at the end of the history, after its events were carried out.
     fn append(&mut self, turn: Turn) {
-        let events = turn.entries.iter().flat_map(|entry| &entry.events);
-        let written: HashSet<Vec<u8>> = events.map(|event| event.seal()).collect();
-        self.waiting.retain(|event| !written.contains(&event.seal()));
+        for event in turn.entries.iter().flat_map(|entry| &entry.events) {
+            self.waiting.remove(&event.seal());
+        }
         self.root.add(&turn.entries);
         self.history.extend(turn.entries);
     }
