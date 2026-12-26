@@ -6802,8 +6802,8 @@ fn a_flood_of_junk_does_not_stop_anyone_else() {
         (Message::Find(vec![7; 60_000]), MAX_PILE_BYTES / 60_000 + 20),
         (Message::Find(vec![7; 1_000]), 80),
         (Message::Find(vec![]), 120),
+        (Message::Events(unpaid.clone()), MAX_PILE_BYTES / 25_000),
         (Message::Event(unpaid[0].clone()), 200),
-        (Message::Events(unpaid), MAX_PILE_BYTES / 25_000),
     ];
 
     let clock = Clock::new(SystemTime::now() + Duration::from_secs(3_600), Duration::from_secs(1));
