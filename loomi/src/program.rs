@@ -207,6 +207,7 @@ pub fn check(code: &[Op]) -> bool {
     let steps_exist = code.iter().all(|op| match *op {
         Op::Load(slot) | Op::Store(slot) => (slot as usize) < MEMORY_SLOTS,
         Op::Jump(step) | Op::JumpIf(step) => step as usize <= code.len(),
+        Op::Call(count) => (count as usize) <= MAX_INPUTS,
         _ => true,
     });
     let bytes = serialize(code).unwrap().len();
