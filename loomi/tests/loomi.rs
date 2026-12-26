@@ -4125,6 +4125,146 @@ fn the_same_payment_can_be_made_twice() {
 }
 
 #[test]
+fn nobody_can_tell_which_coin_was_spent() {
+    let mint = Mint::new(1_000);
+    let (bank, seed) = (mint.keypair(), mint.seed());
+    let owners: Vec<_> = (0..RING_SIZE).map(|_| ReceiverKeys::new()).collect();
+    let (alice, bob, stranger) = (&owners[3], &owners[5], KeyPair::new().pubkey());
+    let mut ledger = mint.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+
+    // Everybody gets a coin of 30. One more coin has no address yet.
+    let (whole, plain) = (Coin::new(30 * RING_SIZE as u64), Coin::new(50));
+    for coin in &[&whole, &plain] {
+        acc.process_hidden_deposit(HiddenDeposit::new(&bank, coin, seed)).unwrap();
+    }
+    let to: Vec<_> = owners.iter().map(|keys| (keys.address(), 30)).collect();
+    let gifts = AddressedPayment::new(&[whole], &to, &seed).unwrap();
+    acc.process_addressed_payment(gifts.clone(), seed).unwrap();
+    let coins: Vec<_> = gifts.payment.outputs.iter().map(|output| output.amount).collect();
+    let ring = acc.hidden_coins.members(&coins).unwrap();
+    let coin_of = |keys: &ReceiverKeys| gifts.coins_for(keys).remove(0).0;
+
+    // Alice pays Bob 20 with her coin, and Bob pays her 20 with his. All that anyone can see is
+    // that both times it was one of the same eight.
+    let pay = |from: &ReceiverKeys, to: &ReceiverKeys| {
+        let to = [(to.address(), 20), (from.address(), 10)];
+        RingPayment::new(&[(coin_of(from), ring.clone())], &to, &seed)
+    };
+    let (hers, his) = (pay(alice, bob).unwrap(), pay(bob, alice).unwrap());
+    assert!(hers.verify(&seed));
+    assert!(!hers.verify(b"another ledger"));
+    assert_eq!(hers.rings, his.rings);
+    assert_eq!(serialize(&hers).unwrap().len(), serialize(&his).unwrap().len());
+    let written = serialize(&hers).unwrap();
+    for coin in &coins {
+        let coin = serialize(coin).unwrap();
+        assert!(written.windows(32).any(|bytes| bytes == &coin[..]));
+    }
+
+    // Changing anything on the way ruins it.
+    let unknown = CoinError::UnknownCoin;
+    let mut bad = vec![];
+    let mut other_amounts = hers.clone();
+    other_amounts.hidden = his.hidden.clone();
+    bad.push((other_amounts, CoinError::NotSignedByOwner));
+    let mut other_mark = hers.clone();
+    other_mark.proofs[0].image = his.proofs[0].image;
+    bad.push((other_mark, CoinError::NotSignedByOwner));
+    let mut other_ring = hers.clone();
+    other_ring.rings[0].swap(0, 1);
+    bad.push((other_ring, CoinError::NotSignedByOwner));
+    let mut made_up = hers.clone();
+    made_up.rings[0][0] = Coin::new(30).commitment();
+    bad.push((made_up, unknown));
+    let mut no_address = hers.clone();
+    no_address.rings[0][0] = plain.commitment();
+    bad.push((no_address, CoinError::UnknownCoin));
+    let mut small = hers.clone();
+    small.rings[0].pop();
+    bad.push((small, CoinError::InvalidPayment));
+    let mut same = hers.clone();
+    same.rings[0][0] = same.rings[0][1];
+    bad.push((same, CoinError::InvalidPayment));
+    let mut unproven = hers.clone();
+    unproven.proofs.clear();
+    bad.push((unproven, CoinError::InvalidPayment));
+    let mut open_too = hers.clone();
+    open_too.hidden.images = AddressedPayment::new(&[coin_of(alice)], &[(bob.address(), 30)], &seed)
+        .unwrap()
+        .images;
+    bad.push((open_too, CoinError::InvalidPayment));
+    for (payment, error) in bad {
+        let refused = acc.process_ring_payment(payment, seed);
+        assert_eq!(refused, Err(AccountingError::HiddenCoin(error)));
+    }
+
+    // A ring of coins that aren't yours, or an amount that isn't in your coin, gets nowhere.
+    let sent = Coin::new(30);
+    assert!(RingPayment::new(&[(sent, ring.clone())], &[(bob.address(), 30)], &seed).is_none());
+    let (more, right) = (Coin::new(31), Coin::new(30));
+    assert!(CoinRing::new(&coin_of(alice), &ring, &more, b"x").is_none());
+    let proof = CoinRing::new(&coin_of(alice), &ring, &right, b"x").unwrap();
+    assert!(proof.verify(&ring, &right.commitment(), b"x"));
+    assert!(!proof.verify(&ring, &more.commitment(), b"x"));
+    assert!(!proof.verify(&ring, &right.commitment(), b"y"));
+
+    // Alice's payment works once. A new one with the same coin doesn't, in a ring or openly.
+    assert_eq!(acc.process_ring_payment(hers.clone(), seed), Ok(()));
+    let spent = Err(AccountingError::HiddenCoin(CoinError::AlreadySpent));
+    assert_eq!(acc.process_ring_payment(hers.clone(), seed), spent);
+    assert_eq!(acc.process_ring_payment(pay(alice, bob).unwrap(), seed), spent);
+    let open = |keys: &ReceiverKeys| {
+        AddressedPayment::new(&[coin_of(keys)], &[(alice.address(), 30)], &seed).unwrap()
+    };
+    assert_eq!(acc.process_addressed_payment(open(alice), seed), spent);
+
+    // The other way around, somebody who spends openly has to leave the mark too.
+    let mut unmarked = open(bob);
+    unmarked.images = vec![None];
+    let not_signed = Err(AccountingError::HiddenCoin(CoinError::NotSignedByOwner));
+    assert_eq!(acc.process_addressed_payment(unmarked, seed), not_signed);
+    assert_eq!(acc.process_addressed_payment(open(bob), seed), Ok(()));
+    assert_eq!(acc.process_ring_payment(his, seed), spent);
+    record(acc, &mut ledger);
+
+    // From the ledger alone, everyone finds what they have, and the marks are still known.
+    let ledger: Vec<Entry> = deserialize(&serialize(&ledger).unwrap()).unwrap();
+    let mut acc = Accountant::replay(&ledger, &seed, None).unwrap();
+    assert_eq!(acc.process_ring_payment(hers, seed), spent);
+    let total = |keys| Purse::new(&ledger, &stranger, keys).total();
+    assert_eq!((total(alice), total(bob), total(&owners[0])), (40, 20, 30));
+    let lines = explain(&ledger, &seed);
+    let line = lines.iter().find(|line| line.contains("one of the hidden coins")).unwrap();
+    let name = |coin: &Commitment| short(&serialize(coin).unwrap());
+    assert!(coins.iter().all(|coin| line.contains(&name(coin))), "{}", line);
+}
+
+#[test]
+fn two_coins_at_the_same_address_count_once() {
+    let (bank, bob) = (ReceiverKeys::new(), ReceiverKeys::new());
+    let (mint, coin) = (Mint::new(10), Coin::new(9));
+    let mut ledger = mint.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    let seed = mint.seed();
+    acc.process_hidden_deposit(HiddenDeposit::new(&mint.keypair(), &coin, seed)).unwrap();
+
+    // Both coins open for Bob, but they have the same key. So he could only ever spend one.
+    let (first, note) = CoinNote::new(&bob.address(), 1).unwrap();
+    let mut second = first.clone();
+    second.tokens = 8;
+    let mut bytes = serialize(&note).unwrap();
+    bytes[64] ^= 1 ^ 8;
+    let notes = vec![note, deserialize(&bytes).unwrap()];
+    let trick = AddressedPayment::with_notes(&[coin], &[first, second], notes, &seed).unwrap();
+    assert_eq!(trick.coins_for(&bob).len(), 2);
+    acc.process_addressed_payment(trick, seed).unwrap();
+    record(acc, &mut ledger);
+    assert_eq!(Purse::new(&ledger, &mint.pubkey(), &bob).total(), 1);
+    assert_eq!(Purse::new(&ledger, &mint.pubkey(), &bank).total(), 0);
+}
+
+#[test]
 fn hidden_money_can_become_public_again() {
     let mint = Mint::new(1_000);
     let (bank, seed, bob) = (mint.keypair(), mint.seed(), KeyPair::new().pubkey());
