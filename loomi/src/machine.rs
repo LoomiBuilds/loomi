@@ -240,6 +240,11 @@ impl Machine {
         self.checked.count()
     }
 
+    /// How many times it looked at who signed a private payment.
+    pub fn ring_checks(&self) -> usize {
+        self.accountant.hidden_coins.ring_checks()
+    }
+
     /// How long it was busy with each kind of work since it was made.
     pub fn meter(&self) -> &Meter {
         &self.meter
