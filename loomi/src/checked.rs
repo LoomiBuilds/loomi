@@ -16,6 +16,9 @@
 use bincode::serialize;
 use event::Event;
 use hash::{hash, Hash};
+use hidden_payment::HiddenPayment;
+use range_proof::RangeProof;
+use rayon;
 use rayon::prelude::*;
 use signature::{PublicKey, Signature, SignatureUtil};
 use std::collections::{HashSet, VecDeque};
