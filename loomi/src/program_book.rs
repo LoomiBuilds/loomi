@@ -53,6 +53,39 @@ impl ProgramBook {
     /// Add a program with an empty memory. The caller checks that `id` hasn't been used before.
     pub fn publish(&mut self, id: ProgramId, code: Vec<Op>) {
         let memory = vec![Value::Number(0); MEMORY_SLOTS];
-        self.programs.insert(id, Program { code, memory });
+        let program = Program {
+            code,
+            memory,
+            held: 0,
+        };
+        self.programs.insert(id, program);
+    }
+
+    /// Run a program with `paid` added to its money, and return the payments it makes. The
+    /// caller of this function moves the money in and out of people's balances.
+    /// If the program fails, it keeps the memory and the money it had before.
+    pub fn call(
+        &mut self,
+        id: &ProgramId,
+        caller: PublicKey,
+        paid: i64,
+        input: &[Value],
+    ) -> Result<Vec<Payment>> {
+        let program = self.programs.get_mut(id);
+        let program = program.ok_or(ProgramError::NoSuchProgram)?;
+        let held = program.held.checked_add(paid).ok_or(ProgramError::TooBig)?;
+        let call = Call {
+            caller,
+            paid,
+            held,
+            input: input.to_vec(),
+        };
+        let outcome = run(&program.code, &call, &program.memory)?;
+
+        // `run` made sure that the payments don't add up to more than `held`.
+        let paid_out: i64 = outcome.payments.iter().map(|payment| payment.tokens).sum();
+        program.held = held - paid_out;
+        program.memory = outcome.memory;
+        Ok(outcome.payments)
     }
 }
