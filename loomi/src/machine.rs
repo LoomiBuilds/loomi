@@ -261,6 +261,8 @@ pub struct Machine {
     last_written: Option<u64>,
     /// Where it writes down its votes and turns before it sends them, if anywhere.
     promises: Option<PromiseFile>,
+    /// Where it writes down the turns that it has checked, if anywhere.
+    ledger: Option<LedgerFile>,
     /// The newest vote of each voter.
     newest_votes: HashMap<PublicKey, SignedVote>,
     /// Votes for something later than what was decided.
