@@ -363,7 +363,16 @@ impl Machine {
     fn count_vote(&mut self, vote: SignedVote) {
         let is_old = self.decided.as_ref().map_or(false, |decided| vote.slot <= decided.slot);
         let has_stake = self.stakes.get(&vote.voter).map_or(false, |stake| *stake > 0);
-        if is_old || !has_stake || self.votes.contains(&vote) || !vote.verify() {
+        // A tower only votes for something later than before, so the highest slot is the newest.
+        let newest = self.newest_votes.get(&vote.voter);
+        let is_newest = newest.map_or(true, |other| vote.slot > other.slot);
+        if (is_old && !is_newest) || !has_stake || self.votes.contains(&vote) || !vote.verify() {
+            return;
+        }
+        if is_newest {
+            self.newest_votes.insert(vote.voter, vote.clone());
+        }
+        if is_old {
             return;
         }
         // One voter can't fill up the memory. Its oldest vote makes room for the new one.
