@@ -82,7 +82,9 @@ impl Node {
         let others = addrs.iter().cloned().filter(|other| *other != addr).collect();
         let link = Link { socket, others };
         let machine = Arc::new(Mutex::new(machine));
+        let visitors = Arc::new(AtomicUsize::new(0));
         let (own_link, own_machine) = (link.try_clone()?, machine.clone());
+        let own_visitors = visitors.clone();
         Ok(Node {
             addr,
             link,
