@@ -686,6 +686,11 @@ impl Machine {
         if !piece.verify_with(&leader, &mut self.signatures) {
             return false;
         }
+        let signed = piece.signed();
+        let first = self.first_versions.entry(signed.number).or_insert_with(|| signed.clone());
+        if let Some(stories) = TwoStories::from_turns(leader, first, &signed) {
+            self.catch(stories);
+        }
         if !self.pieces.contains_key(&key) {
             let others = self.pieces.keys().chain(&self.finished);
             if others.filter(|other| other.0 == key.0).count() >= MAX_VERSIONS {
