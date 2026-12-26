@@ -216,7 +216,7 @@ impl Machine {
             root: RunningRoot::new(opening),
             accountant,
             tower: Tower::new(*seed, hashes_per_turn),
-            waiting: vec![],
+            waiting: Waiting::default(),
             checked: Checked::default(),
             signatures: Signatures::default(),
             pieces: HashMap::new(),
