@@ -38,6 +38,8 @@ pub enum AccountingError {
     /// The offer is gone, has another price, or isn't yours to take back.
     NoSuchOffer,
     HiddenCoin(CoinError),
+    /// The program that was called failed, so the call didn't happen.
+    Program(ProgramError),
     SendError,
 }
 
