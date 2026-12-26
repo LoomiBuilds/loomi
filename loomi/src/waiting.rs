@@ -23,6 +23,11 @@ pub struct Waiting {
     /// Which numbers have this `Event::seal`. That is nearly always one. But a seal can be just a
     /// signature, so two events that differ could share it, and then both are kept.
     places: HashMap<Vec<u8>, Vec<i64>>,
+    /// The places of everyone who signed something. None stands for all who didn't say who
+    /// they are.
+    owners: HashMap<Option<PublicKey>, BTreeSet<i64>>,
+    /// How much each of them has here, the most last. The nameless ones aren't in this.
+    counts: BTreeSet<(usize, PublicKey)>,
 }
 
 impl Waiting {
