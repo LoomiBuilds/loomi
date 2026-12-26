@@ -1073,6 +1073,67 @@ fn a_purchase_waits_until_the_buyer_is_happy() {
     assert_eq!(acc.get_balance(&seller.pubkey()), Some(300));
 }
 
+#[test]
+fn a_payment_can_need_two_people_to_agree() {
+    let alice = Mint::new(1_000);
+    let (payer, shop) = (alice.keypair(), KeyPair::new().pubkey());
+    let (ann, ben) = (KeyPair::new(), KeyPair::new());
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+
+    // Two payments. Ann and Ben decide on both, and have until noon.
+    let noon = Utc.ymd(2018, 3, 28).and_hms(12, 0, 0);
+    let both = (ann.pubkey(), ben.pubkey());
+    let agreed = Transaction::new_joint_payment(&payer, both, shop, 300, noon, alice.seed());
+    let split = Transaction::new_joint_payment(&payer, both, shop, 200, noon, alice.seed());
+    let (agreed_sig, split_sig) = (agreed.sig, split.sig);
+    let size = serialize(&Request::Transaction(agreed.clone())).unwrap().len();
+    assert!(size <= PACKET_SIZE, "{} bytes don't fit in a packet", size);
+    acc.process_transaction(agreed).unwrap();
+    acc.process_transaction(split).unwrap();
+    assert_eq!(acc.get_balance(&payer.pubkey()), Some(500));
+
+    // One of them is not enough, in either order, and neither can sign for the other.
+    acc.sign_pending(&ann, agreed_sig).unwrap();
+    acc.sign_pending(&ben, split_sig).unwrap();
+    assert_eq!(acc.sign_pending(&ann, agreed_sig), Err(AccountingError::NothingToSign));
+    assert_eq!(acc.sign_pending(&payer, agreed_sig), Err(AccountingError::NothingToSign));
+    assert_eq!(acc.get_balance(&shop), None);
+
+    // After a restart the first signature still counts, and the second one is enough.
+    record(acc, &mut ledger);
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    acc.sign_pending(&ben, agreed_sig).unwrap();
+    assert_eq!(acc.get_balance(&shop), Some(300));
+    assert_eq!(acc.sign_pending(&ann, agreed_sig), Err(AccountingError::NothingToSign));
+    record(acc, &mut ledger);
+
+    // At noon the payment they didn't agree on goes back. Ann is too late.
+    let last_id = ledger.last().unwrap().id;
+    ledger.push(create_entry(&last_id, 0, vec![Event::new_timestamp(&payer, noon)]));
+    assert!(verify_slice(&ledger, &alice.seed()));
+    let mut acc = Accountant::new_from_entries(ledger, None);
+    assert_eq!(acc.sign_pending(&ann, split_sig), Err(AccountingError::NothingToSign));
+    assert_eq!(acc.get_balance(&payer.pubkey()), Some(700));
+    assert_eq!(acc.get_balance(&shop), Some(300));
+
+    // One person can't be both of the two.
+    let same = (ann.pubkey(), ann.pubkey());
+    let alone = Transaction::new_joint_payment(&payer, same, shop, 100, noon, alice.seed());
+    assert_eq!(acc.process_transaction(alone), Err(AccountingError::InvalidTransfer));
+
+    // Neither way out can hand over more than was paid in.
+    for (paid, refunded) in vec![(101, 100), (100, 101)] {
+        let mut plan = Plan::new_joint_payment(both, noon, payer.pubkey(), 100, shop);
+        assert!(plan.verify(100));
+        if let Plan::Both { ref mut payment, ref mut otherwise, .. } = plan {
+            payment.tokens = paid;
+            otherwise.1.tokens = refunded;
+        }
+        assert!(!plan.verify(100), "{} in, but {} or {} out", 100, paid, refunded);
+    }
+}
+
 /// A short history with one payment in it.
 fn payment_history(tokens: i64) -> (Mint, Vec<Entry>) {
     let alice = Mint::new(1_000);

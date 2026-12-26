@@ -73,6 +73,27 @@ impl Transaction {
         tr
     }
 
+    /// Pay `to` if both `signers` agree by `dt`. See `Plan::new_joint_payment`.
+    pub fn new_joint_payment(
+        from_keypair: &KeyPair,
+        signers: (PublicKey, PublicKey),
+        to: PublicKey,
+        tokens: i64,
+        dt: DateTime<Utc>,
+        last_id: Hash,
+    ) -> Self {
+        let from = from_keypair.pubkey();
+        let mut tr = Transaction {
+            from,
+            plan: Plan::new_joint_payment(signers, dt, from, tokens, to),
+            tokens,
+            last_id,
+            sig: Signature::default(),
+        };
+        tr.sign(from_keypair);
+        tr
+    }
+
     /// Make a coin of your own. The signature of this transaction becomes its name.
     pub fn new_coin(from_keypair: &KeyPair, supply: u64, last_id: Hash) -> Self {
         Self::new_coin_action(from_keypair, CoinAction::Create { supply }, last_id)

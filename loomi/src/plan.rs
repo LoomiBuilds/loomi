@@ -42,6 +42,12 @@ pub enum Plan {
     Race((Condition, Payment), (Condition, Payment)),
     /// Make or send a coin of someone's own. No ordinary tokens move.
     Coin(CoinAction),
+    /// Pay once both people have signed. If `otherwise` happens first, do that instead.
+    Both {
+        signers: (PublicKey, PublicKey),
+        payment: Payment,
+        otherwise: (Condition, Payment),
+    },
 }
 
 impl Plan {
@@ -79,6 +85,24 @@ impl Plan {
         )
     }
 
+    /// Hold the tokens until both `signers` agree to pay `to`. If they haven't by `dt`, the
+    /// tokens go back to `from`. Needing several signatures is the idea behind multisig
+    /// wallets, and Solana's early payment plans could wait for two conditions as well. The
+    /// way back is there so that one missing person can't lock the tokens up for good.
+    pub fn new_joint_payment(
+        signers: (PublicKey, PublicKey),
+        dt: DateTime<Utc>,
+        from: PublicKey,
+        tokens: i64,
+        to: PublicKey,
+    ) -> Self {
+        Plan::Both {
+            signers,
+            payment: Payment { tokens, to },
+            otherwise: (Condition::Timestamp(dt), Payment { tokens, to: from }),
+        }
+    }
+
     pub fn is_complete(&self) -> bool {
         match *self {
             Plan::Pay(_) | Plan::Coin(_) => true,
@@ -95,22 +119,68 @@ impl Plan {
                 a.1.tokens == spendable_tokens && b.1.tokens == spendable_tokens
             }
             Plan::Coin(ref action) => spendable_tokens == 0 && action.verify(),
+            // One person signing twice is not two people agreeing.
+            Plan::Both {
+                ref signers,
+                ref payment,
+                ref otherwise,
+            } => {
+                signers.0 != signers.1 && payment.tokens == spendable_tokens
+                    && otherwise.1.tokens == spendable_tokens
+            }
         }
     }
 
     /// Apply a witness to the spending plan to see if the plan can be reduced.
     /// If so, modify the plan in-place.
     pub fn apply_witness(&mut self, witness: &Witness) {
+        // The first of two signatures leaves a race between the other one and the way back.
+        if let Some(plan) = self.after_first_signature(witness) {
+            *self = plan;
+            return;
+        }
+
         let new_payment = match *self {
             Plan::After(ref cond, ref payment) if cond.is_satisfied(witness) => Some(payment),
             Plan::Race((ref cond, ref payment), _) if cond.is_satisfied(witness) => Some(payment),
             Plan::Race(_, (ref cond, ref payment)) if cond.is_satisfied(witness) => Some(payment),
+            Plan::Both {
+                otherwise: (ref cond, ref payment),
+                ..
+            } if cond.is_satisfied(witness) =>
+            {
+                Some(payment)
+            }
             _ => None,
         }.cloned();
 
         if let Some(payment) = new_payment {
             mem::replace(self, Plan::Pay(payment));
         }
+    }
+
+    /// What is left of a `Both` once one of the two has signed. None if this isn't that.
+    fn after_first_signature(&self, witness: &Witness) -> Option<Plan> {
+        if let (
+            &Plan::Both {
+                ref signers,
+                ref payment,
+                ref otherwise,
+            },
+            &Witness::Signature(ref from),
+        ) = (self, witness)
+        {
+            let missing = if *from == signers.0 {
+                signers.1
+            } else if *from == signers.1 {
+                signers.0
+            } else {
+                return None;
+            };
+            let agree = (Condition::Signature(missing), payment.clone());
+            return Some(Plan::Race(agree, otherwise.clone()));
+        }
+        None
     }
 }
 
