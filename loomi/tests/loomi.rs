@@ -5666,6 +5666,85 @@ fn the_members_of_a_shop_decide_what_happens_to_the_earnings() {
 }
 
 #[test]
+fn the_explorer_tells_orders_and_votes_in_plain_words() {
+    let (ann, ben, baker) = (KeyPair::new(), KeyPair::new(), KeyPair::new());
+    let mut all = TestMembers::new(&[(&ann, 40), (&ben, 60)]);
+    let share = all.share;
+    // One order arrives, one doesn't, one is given back, and one is forgotten.
+    all.shop.keep(shop::stock(BREAD, 6, 4)).unwrap();
+    for _ in 3..7 {
+        all.shop.call(&ben, 6, shop::order(BREAD)).unwrap();
+    }
+    all.shop.call(&ben, 0, shop::arrived(3)).unwrap();
+    all.shop.keep(shop::money_back(4)).unwrap();
+    all.shop.pass(60);
+    all.shop.call(&ben, 0, shop::money_back(5)).unwrap();
+    all.shop.pass(60);
+    all.shop.keep(shop::arrived(6)).unwrap();
+    all.join(&ann, share, 40).unwrap();
+    all.join(&ben, share, 50).unwrap();
+    all.join(&ben, share, 10).unwrap();
+    all.say(&ann, members::propose(baker.pubkey(), 7)).unwrap();
+    all.say(&ann, members::yes(1)).unwrap();
+    all.say(&ben, members::yes(1)).unwrap();
+    all.shop.pass(60);
+    all.say(&ann, members::leave()).unwrap();
+
+    let mut ledger = all.shop.mint.create_entries();
+    let seed = all.shop.mint.seed();
+    let (shop_id, members_id) = (short(&all.shop.shop), short(&all.members));
+    let (a, b, c) = (short(&ann.pubkey()), short(&ben.pubkey()), short(&baker.pubkey()));
+    let keeper = short(&all.shop.keeper.pubkey());
+    let id = all.shop.id;
+
+    // A shop that looks almost the same, but its keeper can always take what is earned.
+    let text = shop::text(&ann.pubkey(), 60).replace("caller  load 2  equal", "0  0  equal");
+    let fake = program_text::parse_long(&text).unwrap();
+    let parts = Transaction::new_long_program(&ann, &fake, id);
+    let fake_id = parts.last().unwrap().sig;
+    for tr in parts {
+        all.shop.acc.process_transaction(tr).unwrap();
+    }
+    let call = Transaction::new_program_call(&ann, fake_id, 0, shop::stock(BREAD, 1, 9), id);
+    all.shop.acc.process_transaction(call).unwrap();
+    record(all.shop.acc, &mut ledger);
+
+    let told = explain(&ledger, &seed).join("\n");
+    let mut rest = &told[..];
+    for line in &[
+        format!("this is a shop that {} looks after. late orders can be paid back after 60 seconds",
+            keeper),
+        "the shop sells item 1 for 5 now, and has 2 more. that makes 2".to_string(),
+        format!("this is the members' vote of the shop {}. it takes more than half of 100 shares",
+            shop_id),
+        format!("the shop belongs to the program {} now", members_id),
+        format!("{} orders item 1. it is order 1, and 5 is set aside until it arrives", a),
+        "the buyer says that order 1 arrived, so the shop has earned 5".to_string(),
+        "the shop sells item 1 for 6 now, and has 4 more. that makes 4".to_string(),
+        format!("{} orders item 1. it is order 6, and 6 is set aside until it arrives", b),
+        "the buyer says that order 3 arrived, so the shop has earned 6".to_string(),
+        format!("the shop gives {} the 6 for order 4 back", b),
+        format!("the buyer says that order 5 didn't arrive, so {} gets the 6 back", b),
+        "nobody asked for order 6 any more, so the shop has earned 6".to_string(),
+        format!("{} puts in 40 shares, and has 40 in there now", a),
+        format!("{} puts in 10 shares, and has 60 in there now", b),
+        format!("{} makes proposal 1: the shop should pay {} 7", a, c),
+        format!("{} says yes to proposal 1. that makes 40 of 100 shares", a),
+        format!("{} says yes to proposal 1. that makes 100 of 100 shares, so it is decided", b),
+        format!("the shop spends 7 of its earnings on {}", c),
+        format!("{} takes 40 shares out", a),
+    ] {
+        let place = rest.find(&line[..]);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, told));
+        rest = &rest[place + line.len()..];
+    }
+    // The fake one gets no kind words. It is only shown as it is.
+    assert_eq!(told.matches("this is a shop").count(), 1);
+    assert!(rest.contains(&format!("calls the program {} with 0 and says 1, 1, 1, 9", short(&fake_id))));
+    assert!(!rest.contains("the shop sells"), "{}", rest);
+}
+
+#[test]
 fn a_share_cannot_vote_twice_by_changing_hands() {
     let (ann, ben, dan) = (KeyPair::new(), KeyPair::new(), KeyPair::new());
     let mut all = TestMembers::new(&[(&ann, 30), (&ben, 70)]);
