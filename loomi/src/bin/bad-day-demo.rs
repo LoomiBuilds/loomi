@@ -298,8 +298,10 @@ impl Thief {
                     Message::Ask(_) | Message::Answered(_) => true,
                     _ => false,
                 };
+                let asker = [from];
+                let receivers = if is_question { &asker[..] } else { &self.others[..] };
                 for answer in machine.receive(message, now) {
-                    self.tell(&answer, if is_question { std::slice::from_ref(&from) } else { &self.others });
+                    self.tell(&answer, receivers);
                 }
             }
         }
