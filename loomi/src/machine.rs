@@ -215,6 +215,7 @@ impl Machine {
             waiting: vec![],
             checked: Checked::default(),
             signatures: Signatures::default(),
+            signatures: Signatures::default(),
             pieces: HashMap::new(),
             finished: HashSet::new(),
             kept: HashMap::new(),
