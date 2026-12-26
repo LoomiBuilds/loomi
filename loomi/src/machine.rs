@@ -339,7 +339,7 @@ impl Machine {
     fn add_turns(&mut self, now: u64) -> Vec<Message> {
         let mut messages = vec![];
         while let Some((key, history, turn)) = self.complete_turn(now) {
-            self.pieces.remove(&key);
+            let pieces = self.pieces.remove(&key).expect("it was made from these");
             self.finished.insert(key);
             if self.rules.check(&history, &turn, now).is_ok() {
                 self.branches.add(turn);
