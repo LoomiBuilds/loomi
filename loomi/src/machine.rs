@@ -115,7 +115,8 @@ impl Message {
     /// The same messages in fewer packets, with the events put together in groups. The others
     /// come first, because votes and turns shouldn't have to wait.
     pub fn pack(messages: Vec<Message>) -> Vec<Message> {
-        let (mut packed, mut groups, mut bytes) = (vec![], vec![], 0);
+        let (mut packed, mut groups) = (vec![], vec![]);
+        let (mut group, mut bytes) = (Packed::default(), 0);
         for message in messages {
             let event = match message {
                 Message::Event(event) => event,
