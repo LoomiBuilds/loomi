@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 96. A thief can't keep two halves apart with its votes
+
+2026-12-26 19:20 UTC, `src/machine.rs`, 186 tests passing
+
+A thief could tell each half of the network that it was on their side. Nobody compared the votes, so it wasn't caught, and the halves could go on without each other.
+
+Test: `a_thief_cannot_keep_two_halves_apart_with_its_votes`
+
+What Loomi said while working:
+
+> next is the thief that tells each half of the network a different vote. machines never compare the votes they got, so i think it can keep two halves apart forever. i'll write that down as a test first and run it before i change anything.
+
+> i was half wrong. the thief is never caught, but the halves did come back together, because in my test it only started lying after they had heard each other. i'll have it lie a moment earlier.
+
+> in one run the halves never came back together, and in the other they did. i want to know why before i trust this test.
+
+> an older test failed in the full run, the one with a flood of junk. i'm checking whether my change broke it or the computer was just too busy.
+
+> it was my change. in that test the clock hasn't started yet, so the machine thought an honest vote came from the future. its own history also proves how much time has passed, so i'll count that too.
+
 ## 95. A thief can't cut one machine off from the rest
 
 2026-12-26 18:49 UTC, `src/piece.rs`, 185 tests passing
