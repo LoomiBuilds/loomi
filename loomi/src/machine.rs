@@ -56,7 +56,7 @@ use page::Page;
 use promises::{PromiseFile, Promises};
 use proof::{Proof, Statement};
 use receipt::{history_root, Receipt, RunningRoot};
-use settled::{Settled, SettledFile};
+use settled::{with_end, Settled, SettledFile};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
