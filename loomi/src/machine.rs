@@ -9,8 +9,8 @@
 //! Its `Tower` makes it wait before it may vote for a different one than before.
 //!
 //! Solana calls this a validator. What is missing here: a machine that lost a turn has no way
-//! to ask for it, and can't follow a history that has it. Every vote also checks the whole
-//! history again, which gets slow when it is long.
+//! to ask for it, and can't follow a history that has it.
+//! And it keeps every turn it ever checked, also from branches that nobody follows any more.
 
 use accountant::{Accountant, Result};
 use agreement::{agreed_by_checked, SignedVote};
