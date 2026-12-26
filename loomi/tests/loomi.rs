@@ -18,6 +18,7 @@ use solana::agreement::{agreed, SignedVote};
 use solana::auction;
 use solana::balance_proof::BalanceProof;
 use solana::balance_tree::BalanceTree;
+use solana::balances::Balances;
 use solana::branches::Branches;
 use solana::checked::{Checked, Signatures};
 use solana::coin_note::CoinNote;
