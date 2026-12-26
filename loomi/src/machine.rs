@@ -61,7 +61,7 @@ use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::mem;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use turn::{SignedTurn, Turn, TurnPiece, TurnRules};
 use two_stories::TwoStories;
 use vote_tower::Tower;
