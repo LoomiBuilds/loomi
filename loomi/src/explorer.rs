@@ -13,7 +13,7 @@ use event::Event;
 use hash::Hash;
 use hidden_payment::HiddenPayment;
 use plan::{Condition, Payment, Plan};
-use program::Value;
+use program::{Op, Value};
 use program_book::{ProgramAction, ProgramBook};
 use program_text;
 use transaction::Transaction;
