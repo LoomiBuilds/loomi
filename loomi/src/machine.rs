@@ -28,7 +28,6 @@ use event::Event;
 use hash::Hash;
 use leader_schedule::LeaderSchedule;
 use page::Page;
-use page::Page;
 use proof::{Proof, Statement};
 use receipt::Receipt;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
@@ -91,10 +90,6 @@ pub enum Message {
     /// What does this person have? Anyone may ask this too.
     Balance(PublicKey),
     Statement(Statement),
-    /// Which turns come before this entry, and what is in it? None asks for the newest ones
-    /// that were decided. This is for anyone too.
-    Read(Option<Hash>),
-    Page(Page),
     /// Which turns come before this entry, and what is in it? None asks for the newest ones
     /// that were decided. This is for anyone too.
     Read(Option<Hash>),
@@ -299,34 +294,6 @@ impl Machine {
             account,
             path,
             votes: self.deciding_votes.clone(),
-        })
-    }
-
-    /// Some turns of the history that was decided, up to the entry `end`, or up to the newest
-    /// one. None if that isn't here, or if there are no turns before it.
-    pub fn page(&self, end: Option<Hash>) -> Option<Page> {
-        let decided = self.decided.as_ref()?;
-        let newest = self.history.iter().rposition(|entry| entry.id == decided.id)?;
-        let end = match end {
-            Some(id) => self.history[..newest + 1].iter().rposition(|entry| entry.id == id)?,
-            None => newest,
-        };
-        let opening = self.branches.opening().len();
-        let (mut start, mut bytes) = (end + 1, 0);
-        while start > opening {
-            bytes += serialize(&self.history[start - 1]).unwrap().len();
-            if bytes > MAX_PAGE_BYTES && start <= end {
-                break;
-            }
-            start -= 1;
-        }
-        if start > end {
-            return None;
-        }
-        Some(Page {
-            after: self.history[start - 1].id,
-            entries: self.history[start..end + 1].to_vec(),
-            votes: if end == newest { self.deciding_votes.clone() } else { vec![] },
         })
     }
 
