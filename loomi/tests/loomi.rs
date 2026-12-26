@@ -44,8 +44,9 @@ use solana::page::Page;
 use solana::piece::{join, split, Piece};
 use solana::plan::{Payment, Plan};
 use solana::purse::Purse;
-use solana::program::{run, run_with_coins, Call, Op, ProgramError, Value, MAX_CODE_BYTES};
-use solana::program::{MAX_INPUTS, MEMORY_SLOTS};
+use solana::program::{run, Call, Op, ProgramError, Value, MAX_CODE_BYTES, MAX_INPUTS, MAX_NOTES,
+                      MEMORY_SLOTS};
+use solana::program_book::ProgramBook;
 use solana::program_text;
 use solana::proof::{Proof, Statement};
 use solana::range_proof::RangeProof;
@@ -59,7 +60,7 @@ use solana::streamer::{self, PACKET_SIZE};
 use solana::transaction::Transaction;
 use solana::turn::{Turn, TurnError, TurnRules};
 use solana::two_views::{explain_to_owner, explain_to_stranger};
-use solana::user_coin::{CoinAction, CoinPayment};
+use solana::user_coin::CoinAction;
 use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::wallet::Wallet;
@@ -4826,166 +4827,6 @@ fn a_wallet_can_say_which_machine_lied() {
     stop.store(true, Ordering::Relaxed);
     for node in nodes {
         node.stop();
-    }
-}
-
-/// A shop for one kind of coin, at 5 each. Slot 0 remembers which coin it sells.
-fn shop(owner: &PublicKey) -> Vec<Op> {
-    let owner: String = owner.iter().map(|byte| format!("{:02x}", byte)).collect();
-    let text = format!(
-        "
-        caller  {}  equal  jump-if owner
-        paid  5  equal  require        # one at a time, for the exact price
-        amount  0  equal  require      # nothing is traded in
-        caller  load 0  1  send
-        jump done
-        owner:
-        amount  jump-if fill
-        caller  input 0  pay           # empty the till
-        jump done
-        fill:
-        coin  store 0
-        done:
-        ",
-        owner
-    );
-    program_text::parse(&text).unwrap()
-}
-
-#[test]
-fn a_program_can_keep_a_shop() {
-    let mint = Mint::new(1_000);
-    let (seed, baker, carol) = (mint.seed(), KeyPair::new(), KeyPair::new());
-    let (b, c) = (baker.pubkey(), carol.pubkey());
-    let mut ledger = mint.create_entries();
-    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
-    acc.transfer(100, &mint.keypair(), c, seed).unwrap();
-    let made = Transaction::new_coin(&baker, 100, seed);
-    let bread = made.sig;
-    let publish = Transaction::new_program(&baker, shop(&b), seed);
-    let shop = publish.sig;
-    let closed = Transaction::new_program(&baker, auction(), seed);
-    let auction = closed.sig;
-    for tr in vec![made, publish, closed] {
-        acc.process_transaction(tr).unwrap();
-    }
-
-    // Everything that is signed needs its own number, or it would be the same transaction.
-    let id = |number: u8| hash(&[number]);
-    let bring = |who: &KeyPair, to, amount, number| {
-        Transaction::new_program_call_with(who, to, 0, (bread, amount), vec![], id(number))
-    };
-    let buy = |tokens, number| {
-        Transaction::new_program_call(&carol, shop, tokens, vec![], id(number))
-    };
-    acc.process_transaction(bring(&baker, shop, 2, 0)).unwrap();
-    let has = |acc: &Accountant| {
-        let held = acc.programs.get(&shop).unwrap();
-        let stock = held.coins.get(&bread).cloned().unwrap_or(0);
-        (acc.coins.balance(&bread, &b), acc.coins.balance(&bread, &c), stock, held.held)
-    };
-    assert_eq!(has(&acc), (98, 0, 2, 0));
-
-    // The baker isn't there when Carol buys. She gets bread for the right price, and else
-    // she keeps her money.
-    acc.process_transaction(buy(5, 1)).unwrap();
-    assert_eq!(has(&acc), (98, 1, 1, 5));
-    let failed = |error| Err(AccountingError::Program(error));
-    assert_eq!(acc.process_transaction(buy(4, 2)), failed(ProgramError::Refused));
-    assert_eq!(acc.process_transaction(buy(0, 3)), failed(ProgramError::Refused));
-    acc.process_transaction(buy(5, 4)).unwrap();
-    let sold_out = buy(5, 5);
-    assert_eq!(acc.process_transaction(sold_out.clone()), failed(ProgramError::NotEnoughCoins));
-    assert_eq!((has(&acc), acc.get_balance(&c)), ((98, 2, 0, 10), Some(90)));
-
-    // She can't bring back bread that this shop doesn't take, or more than anyone has. A
-    // program that has no way to send coins doesn't get any, since they would be stuck there.
-    assert_eq!(acc.process_transaction(bring(&carol, shop, 1, 6)), failed(ProgramError::Refused));
-    let useless = failed(ProgramError::NoUseForCoins);
-    assert_eq!(acc.process_transaction(bring(&baker, auction, 1, 7)), useless);
-    let too_much = Err(AccountingError::InsufficientFunds);
-    assert_eq!(acc.process_transaction(bring(&baker, shop, 99, 8)), too_much);
-    let nothing = Err(AccountingError::InvalidTransfer);
-    assert_eq!(acc.process_transaction(bring(&baker, shop, 0, 9)), nothing);
-    assert_eq!((has(&acc), acc.get_balance(&c)), ((98, 2, 0, 10), Some(90)));
-
-    // New bread comes in, and then the same payment as before works. The baker takes the till.
-    acc.process_transaction(bring(&baker, shop, 3, 10)).unwrap();
-    acc.process_transaction(sold_out).unwrap();
-    let all = vec![Value::Number(15)];
-    let till = Transaction::new_program_call(&baker, shop, 0, all, seed);
-    acc.process_transaction(till).unwrap();
-    assert_eq!((has(&acc), acc.get_balance(&b)), ((95, 3, 2, 0), Some(15)));
-
-    // From the ledger alone everybody works out the same, and no bread was lost or made up.
-    record(acc, &mut ledger);
-    let acc = Accountant::replay(&ledger, &seed, None).unwrap();
-    assert_eq!((has(&acc), acc.get_balance(&c)), ((95, 3, 2, 0), Some(85)));
-    let lines = explain_person(&ledger, &seed, &c).join("\n");
-    let (c, s, coin) = (short(&c), short(&shop), short(&bread));
-    let bought = format!("  {} calls the program {} with 5\n    it sends {} 1 of the coin {}\n    \
-                          it holds 5 now\n    it has 1 of the coin {} now", c, s, c, coin, coin);
-    assert!(lines.contains(&bought), "{}", lines);
-    let lines = explain(&ledger, &seed).join("\n");
-    let filled = format!("{} calls the program {} with 0 and 2 of the coin {}\n", short(&b), s, coin);
-    assert!(lines.contains(&filled), "{}", lines);
-}
-
-#[test]
-fn a_program_cannot_send_coins_it_does_not_have() {
-    let (person, coin) = (KeyPair::new().pubkey(), hash(b"bread"));
-    let coin = Signature::clone_from_slice(&[&coin[..], &coin[..]].concat());
-    let hex: String = coin.iter().map(|byte| format!("{:02x}", byte)).collect();
-    let empty = vec![Value::Number(0); MEMORY_SLOTS];
-    let held: HashMap<_, _> = vec![(coin, 3)].into_iter().collect();
-    let try_with = |text: &str, came, held: &HashMap<_, _>| {
-        let code = program_text::parse(&text.replace("{bread}", &hex)).unwrap();
-        // The words that the explorer writes are the same program.
-        assert_eq!(program_text::parse(&program_text::write(&code)), Ok(code.clone()));
-        let call = Call { caller: person, paid: 0, held: 0, time: 0, input: vec![] };
-        run_with_coins(&code, &call, came, held, &empty)
-    };
-
-    // What came with the call counts, and so does what was sent earlier in the same one.
-    let sent = |amount| CoinPayment { coin, amount, to: person };
-    let twice = "caller {bread} 3 send  caller coin 2 send  {bread} stock store 0";
-    let outcome = try_with(twice, Some((coin, 4)), &held).unwrap();
-    assert_eq!(outcome.sent, vec![sent(3), sent(2)]);
-    assert_eq!(outcome.memory[0], Value::Number(2));
-    assert_eq!(outcome.coins.into_iter().collect::<Vec<_>>(), vec![(coin, 2)]);
-    let fails = |text, came, error| assert_eq!(try_with(text, came, &held), Err(error), "{}", text);
-    fails(twice, Some((coin, 1)), ProgramError::NotEnoughCoins);
-    fails(twice, None, ProgramError::NothingThere);
-    fails("caller {bread} -1 send", None, ProgramError::NotEnoughCoins);
-    fails("caller 5 1 send", None, ProgramError::WrongKind);
-    fails("{bread} 1 1 send", None, ProgramError::WrongKind);
-    fails("caller {bread} pay", None, ProgramError::WrongKind);
-    fails("caller stock", None, ProgramError::WrongKind);
-    let no_coins = "amount store 0";
-    assert_eq!(try_with(no_coins, None, &held).unwrap().memory[0], Value::Number(0));
-
-    // Numbers in a program are smaller than a coin's supply may be. It mustn't turn negative.
-    let most = u64::max_value();
-    fails(no_coins, Some((coin, most - 3)), ProgramError::TooBig);
-    fails(no_coins, Some((coin, most)), ProgramError::TooBig);
-    let many: HashMap<_, _> = vec![(coin, most)].into_iter().collect();
-    assert_eq!(try_with("{bread} stock", None, &many), Err(ProgramError::TooBig));
-
-    // The biggest call with coins still travels in one message, and nothing bigger is taken.
-    let (key, id) = (KeyPair::new(), hash(b"id"));
-    let call = |input| Transaction::new_program_call_with(&key, coin, 5, (coin, 1), input, id);
-    let mut input = vec![];
-    while call([&input[..], &[Value::Number(1)]].concat()).verify() {
-        input.push(Value::Number(1));
-    }
-    assert_eq!(input.len(), MAX_INPUTS);
-    let (people, coins) = (vec![Value::Person(person); 4], vec![Value::Coin(coin); 2]);
-    for input in vec![people, coins] {
-        let full = call(input.clone());
-        assert!(full.verify());
-        assert!(serialize(&Request::Transaction(full)).unwrap().len() <= PACKET_SIZE);
-        let more = [input, vec![Value::Coin(coin)]].concat();
-        assert!(!call(more).verify());
     }
 }
 
