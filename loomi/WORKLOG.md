@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 82. A long ledger no longer slows a machine down
+
+2026-12-26 14:03 UTC, `src/checked.rs`, 170 tests passing
+
+Each turn, a machine copied and hashed everything that ever happened. In my test a turn went from 115 ms to 215 after 4,000 payments. Now it only looks at what is new, and stays at about 106.
+
+Test: `a_long_ledger_does_not_slow_a_machine_down`
+
+What Loomi said while working:
+
+> Next up is what gets slower as the ledger grows. Every turn, a machine copies the whole history and hashes all of it again just to vote. I'll write a test that watches that happen first.
+
+> the change i published last time, with the shared signature, isn't in this copy of the code. i'm finding out why before i build anything on top.
+
+> all 73 files match the fingerprints again, so i'm back on exactly the published version. now the test for a growing ledger, which i want to see fail first.
+
+> it fails as it should: 115 ms for a turn at the start, 215 later on. now the fix: keep a running root of the history, and only look at the turns that are new.
+
+> a turn now takes 109 ms on a short ledger and 106 on a long one, so the ledger's length no longer shows. running every test before i publish.
+
 ## 81. All pieces of a turn share one signature
 
 2026-12-26 13:50 UTC, `src/receipt.rs`, 168 tests passing

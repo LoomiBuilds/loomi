@@ -32,7 +32,7 @@ use leader_schedule::LeaderSchedule;
 use meter::{Meter, Work};
 use page::Page;
 use proof::{Proof, Statement};
-use receipt::Receipt;
+use receipt::{Receipt, RunningRoot};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::{HashMap, HashSet};
 use std::mem;
@@ -157,6 +157,8 @@ pub struct Machine {
     branches: Branches,
     /// The branch this machine follows.
     history: Vec<Entry>,
+    /// Stands for all events in `history`.
+    root: RunningRoot,
     /// The balances at the end of `history`.
     accountant: Accountant,
     tower: Tower,
@@ -210,6 +212,7 @@ impl Machine {
             stakes: stakes.clone(),
             branches: Branches::new(opening.to_vec()),
             history: opening.to_vec(),
+            root: RunningRoot::new(opening),
             accountant,
             tower: Tower::new(*seed, hashes_per_turn),
             waiting: vec![],
@@ -557,21 +560,22 @@ impl Machine {
             let before = self.meter.switch(Some(Work::Pieces));
             let complete = self.complete_turn(now);
             self.meter.switch(before);
-            let (key, history, turn) = match complete {
+            let (key, next, turn) = match complete {
                 Some(complete) => complete,
                 None => return messages,
             };
             let pieces = self.pieces.remove(&key).expect("it was made from these");
             self.finished.insert(key);
-            if self.check_turn(&history, &turn, now) {
+            if self.check_turn(next, &turn, now) {
                 self.keep_turn(turn, pieces);
                 messages.extend(self.follow());
             }
         }
     }
 
-    /// Everything about a turn that can be checked without knowing who has how much.
-    fn check_turn(&mut self, history: &[Entry], turn: &Turn, now: u64) -> bool {
+    /// Everything about a turn that can be checked without knowing who has how much. `next` is
+    /// the first turn that isn't in the history it follows.
+    fn check_turn(&mut self, next: u64, turn: &Turn, now: u64) -> bool {
         let before = self.meter.switch(Some(Work::Hashing));
         let (checked, meter) = (&mut self.checked, &mut self.meter);
         let are_good = |events: &[&Event]| {
@@ -580,20 +584,20 @@ impl Machine {
             meter.switch(before);
             answers.iter().all(|is_good| *is_good)
         };
-        let result = self.rules.check_with(history, turn, now, are_good);
+        let result = self.rules.check_with(next, &turn.after, turn, now, are_good);
         self.meter.switch(before);
         result.is_ok()
     }
 
-    /// A turn that can be put together, and the history that it follows.
-    fn complete_turn(&self, now: u64) -> Option<(TurnKey, Vec<Entry>, Turn)> {
+    /// A turn that can be put together, and the first one that the history it follows doesn't have.
+    fn complete_turn(&self, now: u64) -> Option<(TurnKey, u64, Turn)> {
         let known = self.pieces.iter().filter(|&(key, pieces)| {
             key.0 <= now && self.branches.contains(&key.1)
                 && pieces.len() >= pieces[0].piece.needed as usize
         });
         let mut turns = known.filter_map(|(key, pieces)| {
             let turn = Turn::rebuild(pieces, &self.leader(key.0))?;
-            Some((*key, self.branches.history(&key.1)?, turn))
+            Some((*key, self.branches.next_turn(&key.1)?, turn))
         });
         turns.next()
     }
@@ -634,14 +638,14 @@ impl Machine {
     /// written on the branch that it left, if it had to leave one.
     fn go_to(&mut self, id: &Hash) -> Vec<Event> {
         let path = self.branches.path(id).expect("only known branches are picked");
-        let path: Vec<(Hash, Turn)> = path.into_iter().map(|(id, turn)| (id, turn.clone())).collect();
         let start = self.branches.opening().len();
         let here = self.last_id();
-        let mut ahead = &path[..];
+        // Only copy the turns that it doesn't have yet.
+        let known = path.iter().rposition(|&(id, _)| id == here);
+        let ahead = &path[known.map_or(0, |index| index + 1)..];
+        let ahead: Vec<(Hash, Turn)> = ahead.iter().map(|&(id, turn)| (id, turn.clone())).collect();
         let mut left = vec![];
-        if let Some(index) = path.iter().position(|&(id, _)| id == here) {
-            ahead = &path[index + 1..];
-        } else if self.history.len() > start {
+        if known.is_none() && self.history.len() > start {
             // It is on another branch, so do everything again from the opening. What was only
             // written on the old branch still has to be written down somewhere.
             let entries = self.history.split_off(start);
@@ -649,14 +653,15 @@ impl Machine {
             let mut waiting = left.clone();
             waiting.append(&mut self.waiting);
             self.waiting = waiting;
+            self.root = RunningRoot::new(&self.history);
             self.accountant.start_again(&self.history);
         }
-        for &(id, ref turn) in ahead {
-            if !self.carry_out(turn) {
+        for (id, turn) in ahead {
+            if !self.carry_out(&turn) {
                 self.branches.remove(&id);
                 break;
             }
-            self.append(turn.clone());
+            self.append(turn);
         }
         left
     }
@@ -685,6 +690,7 @@ impl Machine {
         let events = turn.entries.iter().flat_map(|entry| &entry.events);
         let written: HashSet<Vec<u8>> = events.map(|event| event.seal()).collect();
         self.waiting.retain(|event| !written.contains(&event.seal()));
+        self.root.add(&turn.entries);
         self.history.extend(turn.entries);
     }
 
@@ -698,7 +704,9 @@ impl Machine {
             return None;
         }
         let mut tower = self.tower.clone();
-        let vote = SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, roots);
+        let root = self.root.root();
+        let vote =
+            SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, root, roots);
         let vote = vote.ok()?;
         if !self.others_agree(&tower) {
             return None;

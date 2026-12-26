@@ -186,14 +186,21 @@ impl TurnRules {
     /// sent this, and there are no more hashes in it than the time that went by allows.
     /// Whether everyone had the money they spent is for `Accountant::replay` to say.
     pub fn check(&self, history: &[Entry], turn: &Turn, latest: u64) -> Result<(), TurnError> {
-        self.check_with(history, turn, latest, |events| events.iter().all(|event| event.verify()))
+        let next = Self::next_turn(history).ok_or(TurnError::DoesNotFollow)?;
+        let last = history.last().ok_or(TurnError::DoesNotFollow)?.id;
+        let are_good = |events: &[&Event]| events.iter().all(|event| event.verify());
+        self.check_with(next, &last, turn, latest, are_good)
     }
 
-    /// The same, for someone who may have checked some of the events before, or can check many at
+    /// The same without the history itself. All that matters is its `next_turn` and the id of its
+    /// `last` entry, so this takes as long for a long history as for a short one.
+    ///
+    /// Someone who calls this may have checked some of the events before, or can check many at
     /// once. `are_good` has to say whether `Event::verify` would be true for all of them.
     pub fn check_with<F>(
         &self,
-        history: &[Entry],
+        next: u64,
+        last: &Hash,
         turn: &Turn,
         latest: u64,
         are_good: F,
@@ -201,8 +208,7 @@ impl TurnRules {
     where
         F: FnOnce(&[&Event]) -> bool,
     {
-        let next = Self::next_turn(history).ok_or(TurnError::DoesNotFollow)?;
-        if history.last().map(|entry| entry.id) != Some(turn.after) {
+        if *last != turn.after {
             return Err(TurnError::DoesNotFollow);
         }
         if turn.number < next || turn.number > latest {

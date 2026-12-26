@@ -11,7 +11,7 @@ use hash::Hash;
 use signature::PublicKey;
 use std::cmp::Reverse;
 use std::collections::HashMap;
-use turn::Turn;
+use turn::{Turn, TurnRules};
 
 pub struct Branches {
     opening: Vec<Entry>,
@@ -39,6 +39,15 @@ impl Branches {
 
     pub fn contains(&self, id: &Hash) -> bool {
         *id == self.root() || self.turns.contains_key(id)
+    }
+
+    /// The first turn that could follow the one that ends with `id`. None if it isn't known.
+    pub fn next_turn(&self, id: &Hash) -> Option<u64> {
+        match self.turns.get(id) {
+            Some(turn) => Some(turn.number + 1),
+            None if *id == self.root() => TurnRules::next_turn(&self.opening),
+            None => None,
+        }
     }
 
     /// Add a turn that was checked. What it follows has to be in here already.

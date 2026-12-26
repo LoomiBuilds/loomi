@@ -49,27 +49,33 @@ impl SignedVote {
             let holdings = holding::tree(&acc.coins, &acc.programs);
             (BalanceTree::new(&acc.balances).root(), holdings.root())
         });
-        Ok(Self::sign(vote, keypair, history, roots))
+        Ok(Self::sign(vote, keypair, history_root(history), roots))
     }
 
     /// The same for a history whose `verify_slice` already returned true, and that leads to
-    /// these roots, of the balances and of the holdings.
+    /// these roots: its own `history_root`, and the ones of the balances and the holdings.
     pub(crate) fn new_for_checked(
         tower: &mut Tower,
         keypair: &KeyPair,
         history: &[Entry],
+        root: Option<Hash>,
         roots: (Hash, Hash),
     ) -> Result<Self, VoteError> {
         let vote = tower.vote_for_checked(history)?;
-        Ok(Self::sign(vote, keypair, history, Some(roots)))
+        Ok(Self::sign(vote, keypair, root, Some(roots)))
     }
 
-    fn sign(vote: Vote, keypair: &KeyPair, history: &[Entry], roots: Option<(Hash, Hash)>) -> Self {
+    fn sign(
+        vote: Vote,
+        keypair: &KeyPair,
+        root: Option<Hash>,
+        roots: Option<(Hash, Hash)>,
+    ) -> Self {
         let mut signed = SignedVote {
             voter: keypair.pubkey(),
             slot: vote.slot,
             id: vote.id,
-            root: history_root(history),
+            root,
             balances: roots.map(|roots| roots.0),
             holdings: roots.map(|roots| roots.1),
             sig: Signature::default(),
