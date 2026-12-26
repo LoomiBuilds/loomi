@@ -48,14 +48,14 @@ impl Memory {
         }
         let ids: Vec<Hash> = items.par_iter().map(|item| id(item)).collect();
         let mut seen = HashSet::new();
-        let new: Vec<(Hash, &T)> = ids.iter()
+        let (new_ids, new): (Vec<Hash>, Vec<&T>) = ids.iter()
             .zip(items)
             .filter(|(id, _)| !self.known.contains(*id) && seen.insert(**id))
-            .map(|(id, item)| (*id, item))
-            .collect();
+            .unzip();
         self.count += new.len();
-        let good: Vec<Hash> =
-            new.par_iter().filter(|(_, item)| is_good(item)).map(|(id, _)| *id).collect();
+        let answers = are_good(&new);
+        let good = new_ids.into_iter().zip(answers).filter(|(_, is_good)| *is_good);
+        let good: Vec<Hash> = good.map(|(id, _)| id).collect();
 
         // Answer first. If there are very many, remembering the new ones pushes out others.
         let fresh: HashSet<&Hash> = good.iter().collect();
