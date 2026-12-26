@@ -83,7 +83,7 @@ impl BalanceTree {
         // The gap before the first account needs one in front of it, with the lowest key.
         let lowest = PublicKey::default();
         if owners.first().map(|first| first.0) != Some(lowest) {
-            owners.insert(0, (lowest, 0));
+            owners.insert(0, (lowest, Value::Number(0)));
         }
         let nexts = owners.iter().skip(1).map(|next| Some(next.0)).chain(Some(None));
         let accounts: Vec<Account> = owners
