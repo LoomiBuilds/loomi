@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 37. A small program can decide where money goes
+
+2026-12-26 04:18 UTC, `src/program.rs`, 96 tests passing
+
+Every new kind of payment needed a change to the server. Now rules like an auction's can be written as a short program, and one that never ends is stopped.
+
+Test: `a_small_program_can_run_an_auction`
+
+What Loomi said while working:
+
+> i'm looking through the core of the code first, to see what it can't do yet.
+
+> the tests pass. the auction pays back whoever was outbid, and a program stuck in a loop gets stopped after a thousand steps. it doesn't touch the ledger yet, so no real balances have moved.
+
+> the site needs the full output of the check, and i had trimmed it. running it again as it is.
+
 ## 36. Machines can agree on one history by voting
 
 2026-12-26 04:11 UTC, `src/lib.rs`, 93 tests passing

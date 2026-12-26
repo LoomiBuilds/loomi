@@ -1,0 +1,173 @@
+//! The `program` module runs small programs that people write themselves. A program is a list of
+//! steps that work on a stack of values, the way Bitcoin's Script and Ethereum's virtual machine
+//! do. It can remember a few values between calls and pay out the money it holds.
+//! Nothing here touches the ledger: `run` only says what should happen.
+
+use plan::Payment;
+use signature::PublicKey;
+use std::result;
+
+/// How many values a program can remember.
+pub const MEMORY_SLOTS: usize = 8;
+
+/// How many steps one call may take. There is no way to tell beforehand whether a program ends,
+/// so stop it when it has had its share. Solana caps each transaction's work in a similar way.
+pub const MAX_STEPS: usize = 1_000;
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Value {
+    Number(i64),
+    Person(PublicKey),
+}
+
+/// One step. Steps take their values from the top of the stack and put the result back there.
+/// Where two are taken, the one that was put down first is on the left.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Op {
+    Push(Value),
+    /// Who is calling the program.
+    Caller,
+    /// How much money came with this call.
+    Paid,
+    /// One of the values the caller sent along.
+    Input(u8),
+    /// Read a memory slot.
+    Load(u8),
+    /// Take a value and keep it in a memory slot.
+    Store(u8),
+    Add,
+    Subtract,
+    /// One if the left number is smaller, zero if not.
+    Less,
+    /// One if both values are the same, zero if not.
+    Equal,
+    /// Go on from another step. The number after the last step ends the program.
+    Jump(u16),
+    /// Take a number and jump unless it is zero.
+    JumpIf(u16),
+    /// Take a number and refuse the whole call if it is zero.
+    Require,
+    /// Take a person and an amount, and pay them.
+    Pay,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum ProgramError {
+    /// The program itself said no.
+    Refused,
+    TooManySteps,
+    /// It reached for a value, a slot or a step that doesn't exist.
+    NothingThere,
+    /// It used a person as a number, or a number as a person.
+    WrongKind,
+    /// The result doesn't fit in a number.
+    TooBig,
+    NotEnoughMoney,
+}
+
+pub type Result<T> = result::Result<T, ProgramError>;
+
+pub struct Call {
+    pub caller: PublicKey,
+    pub paid: i64,
+    /// All the money the program holds, with `paid` already in it.
+    pub held: i64,
+    pub input: Vec<Value>,
+}
+
+/// What a call leads to. A call that fails has no outcome, so it can't leave half its work behind.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Outcome {
+    pub memory: Vec<Value>,
+    pub payments: Vec<Payment>,
+}
+
+fn pop(stack: &mut Vec<Value>) -> Result<Value> {
+    stack.pop().ok_or(ProgramError::NothingThere)
+}
+
+fn pop_number(stack: &mut Vec<Value>) -> Result<i64> {
+    match pop(stack)? {
+        Value::Number(n) => Ok(n),
+        Value::Person(_) => Err(ProgramError::WrongKind),
+    }
+}
+
+fn pop_person(stack: &mut Vec<Value>) -> Result<PublicKey> {
+    match pop(stack)? {
+        Value::Person(person) => Ok(person),
+        Value::Number(_) => Err(ProgramError::WrongKind),
+    }
+}
+
+fn read(values: &[Value], index: u8) -> Result<Value> {
+    let value = values.get(index as usize).cloned();
+    value.ok_or(ProgramError::NothingThere)
+}
+
+/// Run a program from its first step. The same call on the same memory always ends the same way,
+/// so everyone who replays the ledger gets the same answer.
+pub fn run(code: &[Op], call: &Call, memory: &[Value]) -> Result<Outcome> {
+    let mut memory = memory.to_vec();
+    let mut payments = vec![];
+    let mut held = call.held;
+    let mut stack = vec![];
+    let mut next = 0;
+
+    for _ in 0..MAX_STEPS {
+        if next == code.len() {
+            return Ok(Outcome { memory, payments });
+        }
+        let op = *code.get(next).ok_or(ProgramError::NothingThere)?;
+        next += 1;
+
+        match op {
+            Op::Push(value) => stack.push(value),
+            Op::Caller => stack.push(Value::Person(call.caller)),
+            Op::Paid => stack.push(Value::Number(call.paid)),
+            Op::Input(index) => stack.push(read(&call.input, index)?),
+            Op::Load(slot) => stack.push(read(&memory, slot)?),
+            Op::Store(slot) => {
+                let value = pop(&mut stack)?;
+                let place = memory.get_mut(slot as usize);
+                *place.ok_or(ProgramError::NothingThere)? = value;
+            }
+            Op::Add | Op::Subtract => {
+                let right = pop_number(&mut stack)?;
+                let left = pop_number(&mut stack)?;
+                let result = if op == Op::Add {
+                    left.checked_add(right)
+                } else {
+                    left.checked_sub(right)
+                };
+                stack.push(Value::Number(result.ok_or(ProgramError::TooBig)?));
+            }
+            Op::Less => {
+                let right = pop_number(&mut stack)?;
+                let left = pop_number(&mut stack)?;
+                stack.push(Value::Number((left < right) as i64));
+            }
+            Op::Equal => {
+                let same = pop(&mut stack)? == pop(&mut stack)?;
+                stack.push(Value::Number(same as i64));
+            }
+            Op::Jump(step) => next = step as usize,
+            Op::JumpIf(step) => if pop_number(&mut stack)? != 0 {
+                next = step as usize;
+            },
+            Op::Require => if pop_number(&mut stack)? == 0 {
+                return Err(ProgramError::Refused);
+            },
+            Op::Pay => {
+                let tokens = pop_number(&mut stack)?;
+                let to = pop_person(&mut stack)?;
+                if tokens < 0 || tokens > held {
+                    return Err(ProgramError::NotEnoughMoney);
+                }
+                held -= tokens;
+                payments.push(Payment { tokens, to });
+            }
+        }
+    }
+    Err(ProgramError::TooManySteps)
+}
