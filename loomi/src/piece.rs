@@ -122,7 +122,7 @@ fn lay_out(mut data: Vec<u8>, needed: u8, extra: u8) -> Option<Vec<Piece>> {
     data.resize(size * needed as usize, 0);
 
     let real: Vec<(u8, &[u8])> = (0..needed).zip(data.chunks(size)).collect();
-    let mut pieces: Vec<Piece> = (0..total)
+    let pieces = (0..total)
         .map(|index| Piece {
             batch,
             len,
