@@ -74,6 +74,23 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             let (to, coin) = (short(&to), short(&coin));
             return format!("{} sends {} {} of the coin {}", from, to, amount, coin);
         }
+        Plan::Coin(CoinAction::Offer {
+            coin,
+            amount,
+            price,
+        }) => {
+            let (coin, offer) = (short(&coin), short(&tr.sig));
+            return format!(
+                "{} offers {} of the coin {} for {}, as {}",
+                from, amount, coin, price, offer
+            );
+        }
+        Plan::Coin(CoinAction::Buy { offer }) => {
+            return format!("{} pays {} for the offer {}", from, tr.tokens, short(&offer));
+        }
+        Plan::Coin(CoinAction::Withdraw { offer }) => {
+            return format!("{} takes back the offer {}", from, short(&offer));
+        }
         Plan::After(ref condition, ref payment) => explain_way(condition, payment),
         Plan::Race(ref a, ref b) => {
             format!("{}, or {}", explain_way(&a.0, &a.1), explain_way(&b.0, &b.1))
