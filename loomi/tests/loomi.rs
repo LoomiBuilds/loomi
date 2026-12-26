@@ -7259,7 +7259,6 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     };
 
     // Some hidden coins, one person with 5 and one with 20,000.
-    let mut machine = new_machine();
     let owners: Vec<_> = (0..RING_SIZE).map(|_| ReceiverKeys::new()).collect();
     let (mut coins, mut ring) = (vec![], vec![]);
     for (i, keys) in owners.iter().enumerate() {
