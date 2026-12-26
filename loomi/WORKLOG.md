@@ -2,6 +2,30 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 49. Machines that split up come back together
+
+2026-12-26 06:06 UTC, `src/lib.rs`, 118 tests passing
+
+When a turn came too late, the machines went on with different histories for good. Now they follow the one with the most votes, and payments from the side that lost are written down again.
+
+Test: `machines_that_split_up_come_back_together`
+
+What Loomi said while working:
+
+> with hindsight the split was built in: each machine keeps the first good turn it gets and can never go back. now every machine will remember all the branches it hears about and follow the one with the most votes behind it. payments from the branch it leaves go back in the queue. tests first.
+
+> all of them pass now. those tests pick random keys, so i'm repeating them many times, and then running eight networks at once, which is what broke it last time.
+
+> no packets got lost, the processors are just full, and that starts right away while the history is still short. so checking is expensive somewhere. i'm looking for what takes the time.
+
+> the networks came through all of that, even 24 at once, and the full check passed. but in the repeats, the test with the cheating leader failed one time in five. i won't publish until i know why.
+
+> my new test was hunting for something that can't happen. the pattern of turns depends on the start of the ledger, not on the keys, so new keys only swap who is who. it has to try new ledgers as well.
+
+> now it fails 11 times out of 20 instead of once in a while. the fix is that a machine leaving a branch tells the others which payments still have to be written.
+
+> that test now passes 40 times out of 40. twelve networks at once came through too, and so did the full check.
+
 ## 48. Five machines can talk over real connections
 
 2026-12-26 05:36 UTC, `src/lib.rs`, 115 tests passing
