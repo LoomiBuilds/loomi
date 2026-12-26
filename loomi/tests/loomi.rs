@@ -57,7 +57,7 @@ use solana::program_text;
 use solana::promises::PromiseFile;
 use solana::proof::{Proof, Statement};
 use solana::range_proof::RangeProof;
-use solana::receipt::{history_root, Receipt};
+use solana::receipt::{history_root, Receipt, Step};
 use solana::recorder::Signal;
 use solana::ring_payment::{Payout, RingPayment, RING_SIZE};
 use solana::ring_signature::RingSignature;
