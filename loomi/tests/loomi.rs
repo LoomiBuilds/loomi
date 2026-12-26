@@ -8484,11 +8484,6 @@ fn a_damaged_ledger_does_not_look_like_a_short_one() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
-/// The entry that the first turn comes after.
-fn seed_end(opening: &[Entry]) -> Hash {
-    opening.last().unwrap().id
-}
-
 #[test]
 fn the_speed_demo_runs_from_start_to_finish() {
     let demo = Command::new(env!("CARGO_BIN_EXE_speed-demo")).output().unwrap();
