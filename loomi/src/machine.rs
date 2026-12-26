@@ -800,13 +800,8 @@ impl Machine {
             if self.accountant.accept_event(&event).is_ok() {
                 bytes += size;
                 chosen.push(event);
-            } else {
-                if !self.old_way {
-                    packed.undo();
-                }
-                if self.accountant.backing(&event).is_some() {
-                    eprintln!("GAVE UP {:?} at {}", &event.seal()[..4], self.now);
-                }
+            } else if !self.old_way {
+                packed.undo();
             }
         }
         chosen
