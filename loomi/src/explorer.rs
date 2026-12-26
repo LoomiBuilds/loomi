@@ -322,7 +322,10 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
                 format!(" and says {}", said.join(", "))
             };
             let program = short(program);
-            return format!("{} calls the program {} with {}{}", from, program, tr.tokens, said);
+            return format!(
+                "{} calls the program {} with {}{}{}",
+                from, program, tr.tokens, brought, said
+            );
         }
         Plan::After(ref condition, ref payment) => explain_way(condition, payment),
         Plan::Race(ref a, ref b) => {
