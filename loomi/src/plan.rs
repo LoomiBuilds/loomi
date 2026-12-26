@@ -40,6 +40,8 @@ pub enum Plan {
     Pay(Payment),
     After(Condition, Payment),
     Race((Condition, Payment), (Condition, Payment)),
+    /// Make or send a coin of someone's own. No ordinary tokens move.
+    Coin(CoinAction),
 }
 
 impl Plan {
