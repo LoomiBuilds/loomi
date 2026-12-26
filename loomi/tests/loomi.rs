@@ -2082,7 +2082,7 @@ fn a_program_that_never_ends_is_stopped() {
 #[test]
 fn a_broken_program_fails_without_a_crash() {
     let person = KeyPair::new().pubkey();
-    let call = Call { caller: person, paid: 10, held: 10, input: vec![] };
+    let call = Call { caller: person, paid: 10, held: 10, time: 0, input: vec![] };
     let empty = vec![Value::Number(0); MEMORY_SLOTS];
     let number = |n| Op::Push(Value::Number(n));
     let fails = |code: Vec<Op>, error| assert_eq!(run(&code, &call, &empty), Err(error));
