@@ -40,14 +40,26 @@ pub enum CoinError {
 pub type Result<T> = result::Result<T, CoinError>;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
-enum State {
+struct State {
     /// The address that has to sign for the coin, if it has one.
-    Unspent(Option<OneTimeAddress>),
-    Spent,
+    owner: Option<OneTimeAddress>,
+    /// True once a payment named it. A coin that was spent in a ring isn't known to be spent.
+    is_spent: bool,
+}
+
+impl State {
+    fn new(owner: Option<OneTimeAddress>) -> Self {
+        State {
+            owner,
+            is_spent: false,
+        }
+    }
 }
 
 pub struct CoinRecord {
     coins: HashMap<[u8; 32], State>,
+    /// The marks of all the coins with an address that were ever spent.
+    images: HashSet<KeyImage>,
 }
 
 impl CoinRecord {
