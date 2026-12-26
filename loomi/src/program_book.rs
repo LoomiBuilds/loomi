@@ -6,8 +6,8 @@
 
 use plan::Payment;
 use bincode::serialize;
-use program::{check, run_with, Belongings, Call, CoinPayment, Notebook, Op, ProgramError, Result,
-              SomeCoins, Value, MAX_INPUTS, MEMORY_SLOTS};
+use program::{check, run_with, Belongings, Call, CoinPayment, NextCall, Notebook, Op, Outcome,
+              ProgramError, Result, SomeCoins, Value, MAX_CALLS, MAX_INPUTS, MEMORY_SLOTS};
 use signature::{PublicKey, Signature};
 use std::collections::HashMap;
 use user_coin::CoinId;
