@@ -686,10 +686,10 @@ impl Machine {
         }
     }
 
-    /// Proof that this event is in the history that was decided. None if it isn't there.
+    /// Proof that this event is in the history that is certain. None if it isn't there.
     pub fn find(&self, seal: &[u8]) -> Option<Proof> {
-        let decided = self.decided.as_ref()?;
-        // The votes may be for a turn that hasn't come in here yet.
+        let certain = self.certain.as_ref()?;
+        // The pledges may be for a turn that hasn't come in here yet.
         let end = self.history.iter().rposition(|entry| entry.id == decided.id)?;
         let entries = &self.history[..end + 1];
         let mut events = entries.iter().flat_map(|entry| &entry.events);
