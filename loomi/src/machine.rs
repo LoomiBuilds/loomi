@@ -614,7 +614,8 @@ impl Machine {
             }
             Message::Caught(stories) => {
                 self.catch(stories);
-                vec![]
+                // Its vote may have been what kept this machine on another side.
+                self.follow()
             }
             Message::Ask(known) => self.answer(&known),
             Message::Answered(last) => {
