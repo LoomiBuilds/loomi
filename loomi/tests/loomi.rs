@@ -4456,7 +4456,7 @@ fn a_stranger_and_an_owner_read_the_same_ledger() {
     assert!(hers[1].starts_with(&format!("  {} hides 30 for you", short(&mint.pubkey()))));
     assert_eq!(hers[3], format!("  you use 30. {} gets 3 of it in public, 12 goes to someone \
                                  in secret, and 15 comes back to you", short(&carol)));
-    let his = "  someone sends you 12 in secret. nobody else can see how much, or that it is you";
+    let his = "  someone sends you 12 in secret. only you and the sender know that";
     assert_eq!(last(read(&nobody, &bob)), his);
     assert_eq!(last(read(&carol, &no_keys)), "  someone gives you 3 in public");
     assert!(read(&nobody, &no_keys).is_empty());
