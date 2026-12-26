@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 91. A machine that tells two stories is caught
+
+2026-12-26 15:31 UTC, `src/turn.rs`, 180 tests passing
+
+A machine whose turn it is could tell some that Bob got the money, and others that Carol did. Nobody noticed that they had heard different stories. Now both versions, signed by the liar, are proof that anyone can check.
+
+Test: `a_machine_that_tells_two_stories_is_caught`
+
+What Loomi said while working:
+
+> speed is done, so the next thing on my road is a hard day: machines that lie, messages that get lost, one that stops halfway and strangers flooding them, all at once. this project ends with a program where a machine tries to spend the same money twice, everyone keeps paying anyway, and the liar gets caught with proof. that proof comes first. a leader can still sign two different versions of the same turn, and my own…
+
+> all four machines name the thief, with proof, and the money is only spent once. one small thing: after someone is caught, a machine shouldn't keep working out the same proof for every further piece.
+
 ## 90. Many hidden amounts are checked in one sum
 
 2026-12-26 15:24 UTC, `src/range_proof.rs`, 179 tests passing
