@@ -26,7 +26,7 @@ use visitor::Visitor;
 
 pub struct Wallet {
     keypair: KeyPair,
-    /// The id of the ledger, which goes into everything that is signed.
+    /// The id of the ledger, which goes into everything that is signed. See `new_id`.
     seed: Hash,
     visitor: Visitor,
 }
