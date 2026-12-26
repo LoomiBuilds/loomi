@@ -41,6 +41,7 @@ use solana::ring_signature::RingSignature;
 use solana::signature::{KeyPair, KeyPairUtil, Signature};
 use solana::streamer::{self, PACKET_SIZE};
 use solana::transaction::Transaction;
+use solana::turn::{Turn, TurnError, TurnRules};
 use solana::user_coin::CoinAction;
 use solana::vote_tower::{Tower, VoteError};
 use std::io::sink;
@@ -2650,4 +2651,94 @@ fn a_history_with_a_strange_beginning_is_refused() {
     broken[1].num_hashes += 1;
     bad(&broken);
     assert!(Accountant::replay(&good, &hash(&seed), None).is_err());
+}
+
+#[test]
+fn a_turn_makes_up_for_the_turns_nobody_took() {
+    let mint = Mint::new(1_000);
+    let seed = mint.seed();
+    let bob = KeyPair::new().pubkey();
+    let machines: Vec<KeyPair> = (0..3).map(|_| KeyPair::new()).collect();
+    let stakes = machines.iter().map(|machine| (machine.pubkey(), 10)).collect();
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 100);
+    let leader = |number| {
+        let key = rules.schedule.leader(number);
+        machines.iter().find(|machine| machine.pubkey() == key).unwrap()
+    };
+    let pay = |tokens| Event::Transaction(Transaction::new(&mint.keypair(), bob, tokens, seed));
+
+    // Turn 0 is taken. Then nobody writes until turn 3.
+    let mut history = mint.create_entries();
+    let first = rules.write(&history, leader(0), 0, vec![pay(5)]).unwrap();
+    assert_eq!(rules.check(&history, &first, 0), Ok(()));
+    history.extend(first.entries.clone());
+    let turn = rules.write(&history, leader(3), 3, vec![pay(7), pay(8)]).unwrap();
+
+    // It gets to the others as bytes, and they accept it. The gap is there to see.
+    let turn: Turn = deserialize(&serialize(&turn).unwrap()).unwrap();
+    assert_eq!(rules.check(&history, &turn, 3), Ok(()));
+    let before = history.clone();
+    history.extend(turn.entries.clone());
+    let sizes: Vec<_> = history[2..].iter().map(|e| (e.num_hashes, e.events.len())).collect();
+    assert_eq!(sizes, vec![(100, 1), (100, 0), (100, 0), (100, 2)]);
+    let acc = Accountant::replay(&history, &seed, None).unwrap();
+    assert_eq!(acc.get_balance(&bob), Some(20));
+
+    // The voters count along: four turns have gone by, taken or not.
+    assert_eq!(Tower::new(seed, 100).vote(&history).unwrap().slot, 4);
+
+    // Nobody else can write that turn, and a turn that is over can't be written any more.
+    let other = machines.iter().find(|m| m.pubkey() != leader(3).pubkey()).unwrap();
+    assert_eq!(rules.write(&before, other, 3, vec![]), None);
+    assert_eq!(rules.write(&history, leader(3), 3, vec![]), None);
+    let stolen = Turn::new(other, 3, turn.after, turn.entries.clone());
+    assert_eq!(rules.check(&before, &stolen, 3), Err(TurnError::WrongLeader));
+
+    // A payment that is taken out on the way is missed.
+    let mut changed = turn.clone();
+    changed.entries[2].events.pop();
+    assert_eq!(rules.check(&before, &changed, 3), Err(TurnError::WrongLeader));
+
+    // It can't come before its time, or be put behind a different history.
+    assert_eq!(rules.check(&before, &turn, 2), Err(TurnError::WrongTime));
+    assert_eq!(rules.check(&history, &turn, 3), Err(TurnError::DoesNotFollow));
+    assert_eq!(rules.check(&[], &turn, 3), Err(TurnError::DoesNotFollow));
+}
+
+#[test]
+fn a_leader_cannot_choose_how_long_a_turn_is() {
+    let mint = Mint::new(1_000);
+    let leader = mint.keypair();
+    let stakes = vec![(mint.pubkey(), 1)].into_iter().collect();
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, mint.seed()).unwrap(), 100);
+    let history = mint.create_entries();
+    let after = history[1].id;
+    let refused = |entries: Vec<Entry>, error| {
+        let turn = Turn::new(&leader, 2, after, entries);
+        assert_eq!(rules.check(&history, &turn, 2), Err(error));
+    };
+    let good = next_ticks(&after, 100, 3);
+    assert_eq!(rules.check(&history, &Turn::new(&leader, 2, after, good.clone()), 2), Ok(()));
+
+    // Every hash here is right, but the turns nobody took are left out, or are too short.
+    refused(next_ticks(&after, 100, 1), TurnError::WrongLength);
+    refused(next_ticks(&after, 99, 3), TurnError::WrongLength);
+    refused(next_ticks(&after, 100, 4), TurnError::WrongLength);
+    refused(vec![], TurnError::WrongLength);
+
+    // Checking this one by hashing would never end, so the count has to be looked at first.
+    let mut endless = good.clone();
+    endless[1].num_hashes = u64::max_value();
+    refused(endless, TurnError::WrongLength);
+
+    // A leader who says the hashes were done, but didn't do them, is caught.
+    let mut lazy = good.clone();
+    lazy[2].id = hash(&lazy[1].id);
+    refused(lazy, TurnError::BadHistory);
+
+    // Nobody can write payments into a turn that wasn't taken.
+    let pay = Transaction::new(&leader, KeyPair::new().pubkey(), 5, mint.seed());
+    let mut late = good.clone();
+    late[1].events.push(Event::Transaction(pay));
+    refused(late, TurnError::NotTaken);
 }
