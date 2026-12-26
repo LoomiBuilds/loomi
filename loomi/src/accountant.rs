@@ -324,9 +324,7 @@ impl Accountant {
             .call_with(program, tr.from, tr.tokens, brought, time, input)
             .map_err(AccountingError::Program)?;
         // The program can't fail any more, so now the money and the coins move.
-        if let Some(x) = self.balances.get_mut(&tr.from) {
-            *x -= tr.tokens;
-        }
+        self.balances.take(tr.from, tr.tokens);
         if let Some((coin, amount)) = brought {
             self.coins.take(coin, &tr.from, amount as u64);
         }
