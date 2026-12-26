@@ -224,6 +224,20 @@ pub fn run_with_notes(
                 held -= tokens;
                 payments.push(Payment { tokens, to });
             }
+            Op::Recall => {
+                let second = pop(&mut stack)?;
+                let place = (pop(&mut stack)?, second);
+                let note = written.get(&place).or_else(|| notebook.get(&place));
+                stack.push(note.cloned().unwrap_or(Value::Number(0)));
+            }
+            Op::Remember => {
+                let value = pop(&mut stack)?;
+                let second = pop(&mut stack)?;
+                written.insert((pop(&mut stack)?, second), value);
+                if written.len() > MAX_NOTES {
+                    return Err(ProgramError::TooMuchToRemember);
+                }
+            }
         }
     }
     Err(ProgramError::TooManySteps)
