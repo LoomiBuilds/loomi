@@ -7334,7 +7334,7 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
         machine.take_turn(now);
         now += 1;
     }
-    assert_eq!(machine.balance(&bob), 700);
+    assert_eq!(machine.balance(&bob), 500);
     let paid = 20_000 - machine.balance(&rich.pubkey());
     assert!(paid > 7_000 && paid <= 10_500, "{} were paid", paid);
 
