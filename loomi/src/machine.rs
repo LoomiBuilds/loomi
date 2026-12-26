@@ -287,6 +287,8 @@ pub struct Machine {
     last_written: Option<u64>,
     /// Where it writes down its votes and turns before it sends them, if anywhere.
     promises: Option<PromiseFile>,
+    /// See `disk_waits`.
+    disk_waits: usize,
     /// Where it writes down the turns that it has checked, if anywhere.
     ledger: Option<LedgerFile>,
     /// Good turns from a damaged ledger, by the entry that they come after, which is missing. The
