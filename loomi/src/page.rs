@@ -10,6 +10,7 @@ use entry::Entry;
 use event::Event;
 use hash::Hash;
 use ledger::verify_hashes;
+use packed;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Page {
