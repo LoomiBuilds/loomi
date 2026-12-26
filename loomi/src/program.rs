@@ -31,7 +31,8 @@ pub const MAX_NOTES: usize = 16;
 pub enum Value {
     Number(i64),
     Person(PublicKey),
-    /// A coin that somebody made. This is which one, not how much of it.
+    /// A coin that somebody made, or a program. Both are named by the signature of the
+    /// transaction that made them. For a coin this is which one, not how much of it.
     Coin(CoinId),
 }
 
