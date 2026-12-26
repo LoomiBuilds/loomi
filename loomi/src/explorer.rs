@@ -186,7 +186,7 @@ fn explain_program(
     match tr.plan {
         Plan::Program(ProgramAction::Publish { ref code }) => {
             programs.publish(tr.sig, code.clone());
-            program_text::write(code).lines().map(String::from).collect()
+            (program_text::write(code).lines().map(String::from).collect(), vec![])
         }
         Plan::Program(ProgramAction::Call {
             ref program,
