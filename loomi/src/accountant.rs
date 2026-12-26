@@ -145,7 +145,7 @@ impl Accountant {
         let hist = Historian::new(&last_id, ms_per_tick);
         let mut acc = Accountant {
             historian: hist,
-            balances: HashMap::new(),
+            balances: Balances::default(),
             first_id: start_hash,
             hidden_coins: CoinRecord::new(&[]),
             hidden_total: 0,
