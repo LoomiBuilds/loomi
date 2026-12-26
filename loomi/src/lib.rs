@@ -57,6 +57,7 @@ pub mod shop;
 pub mod signature;
 pub mod stranger;
 pub mod streamer;
+pub mod thief;
 pub mod transaction;
 pub mod turn;
 pub mod two_stories;
