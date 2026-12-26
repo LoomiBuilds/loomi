@@ -705,6 +705,18 @@ impl Machine {
         self.signatures.count()
     }
 
+    /// How many times it waited until something was really on the disk. How long one takes depends
+    /// on the disk, and can be a hundred times longer on one than on another, so this says more
+    /// than the time does.
+    ///
+    /// It takes five in a turn: one for the turn itself, two for the promise to vote for it, and
+    /// two for the pledge. The vote has to be on the disk before others count it, and the pledge
+    /// comes after their votes, so those can't share. Whoever writes the turn promises that
+    /// together with its vote.
+    pub fn disk_waits(&self) -> usize {
+        self.disk_waits
+    }
+
     /// How long it was busy with each kind of work since it was made.
     pub fn meter(&self) -> &Meter {
         &self.meter
