@@ -239,7 +239,24 @@ impl Machine {
                     vec![]
                 }
             }
+            Message::Find(seal) => self.find(&seal).map(Message::Found).into_iter().collect(),
+            // This is for wallets. A machine has its own copy of the ledger.
+            Message::Found(_) => vec![],
         }
+    }
+
+    /// Proof that this event is in the history that was decided. None if it isn't there.
+    pub fn find(&self, seal: &[u8]) -> Option<Proof> {
+        let decided = self.decided.as_ref()?;
+        // The votes may be for a turn that hasn't come in here yet.
+        let end = self.history.iter().rposition(|entry| entry.id == decided.id)?;
+        let entries = &self.history[..end + 1];
+        let mut events = entries.iter().flat_map(|entry| &entry.events);
+        let event = events.find(|event| event.seal() == seal)?;
+        Some(Proof {
+            receipt: Receipt::new(entries, event)?,
+            votes: self.deciding_votes.clone(),
+        })
     }
 
     /// The votes for turns that are over, but that never came in here.
