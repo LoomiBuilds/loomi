@@ -62,7 +62,18 @@ impl AddressedPayment {
         notes: Vec<CoinNote>,
         message: &[u8],
     ) -> Option<Self> {
-        let payment = HiddenPayment::new(spent, created, &proof_message(&notes, message))?;
+        Self::build(spent, created, notes, 0, message)
+    }
+
+    fn build(
+        spent: &[Coin],
+        created: &[Coin],
+        notes: Vec<CoinNote>,
+        public: u64,
+        message: &[u8],
+    ) -> Option<Self> {
+        let proof_message = proof_message(&notes, message);
+        let payment = HiddenPayment::new_with_public(spent, created, public, &proof_message)?;
         let mut addressed = AddressedPayment {
             payment,
             notes,
