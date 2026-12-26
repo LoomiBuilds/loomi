@@ -242,11 +242,18 @@ fn explain_program(
                 .iter()
                 .map(|payment| format!("it pays {} {}", short(&payment.to), payment.tokens))
                 .collect();
+            lines.extend(outcome.sent.iter().map(|sent| {
+                let (to, coin) = (short(&sent.to), short(&sent.coin));
+                format!("it sends {} {} of the coin {}", to, sent.amount, coin)
+            }));
             let held = programs.get(program).map_or(0, |program| program.held);
             lines.push(format!("it holds {} now", held));
-            (lines, payments)
+            let left = outcome.coins.iter();
+            lines.extend(left.map(|(coin, n)| format!("it has {} of the coin {} now", n, short(coin))));
+            let paid = outcome.payments.iter().map(|payment| payment.to);
+            (lines, paid.chain(outcome.sent.iter().map(|sent| sent.to)).collect())
         }
-        _ => (vec![], vec![]),
+        None => (vec![], vec![]),
     }
 }
 
