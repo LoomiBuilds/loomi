@@ -10,6 +10,7 @@
 use balance_proof::BalanceProof;
 use commitment::{Blinding, Commitment};
 use curve25519_dalek::scalar::Scalar;
+use hidden_deposit::in_public;
 use one_time_address::OneTimeKey;
 use range_proof::RangeProof;
 use std::collections::HashSet;
@@ -59,13 +60,24 @@ impl HiddenPayment {
     /// Use up the coins in `spent` to make the ones in `created`. None if the two sides
     /// don't add up to the same amount, or if a coin is spent twice.
     pub fn new(spent: &[Coin], created: &[Coin], message: &[u8]) -> Option<Self> {
+        Self::new_with_public(spent, created, 0, message)
+    }
+
+    /// The same, but `public` of it comes out as an amount that everyone sees. It isn't written
+    /// down in here, so `message` has to say what it is and who gets it.
+    pub(crate) fn new_with_public(
+        spent: &[Coin],
+        created: &[Coin],
+        public: u64,
+        message: &[u8],
+    ) -> Option<Self> {
         let inputs: Vec<_> = spent.iter().map(Coin::commitment).collect();
-        if total(spent) != total(created) || !all_different(&inputs) {
+        if total(spent) != total(created) + u128::from(public) || !all_different(&inputs) {
             return None;
         }
         let amounts: Vec<_> = created.iter().map(Coin::commitment).collect();
         let secret = blinding_sum(spent).minus(&blinding_sum(created));
-        let balance = BalanceProof::new(&inputs, &amounts, &secret, message);
+        let balance = BalanceProof::new(&inputs, &and_public(&amounts, public), &secret, message);
         let outputs = created
             .iter()
             .zip(amounts)
@@ -84,13 +96,24 @@ impl HiddenPayment {
     /// Check everything that can be checked without the ledger. The range proofs are
     /// the slow part, so they come last.
     pub fn verify(&self, message: &[u8]) -> bool {
+        self.verify_with_public(0, message)
+    }
+
+    /// Check a payment from `new_with_public`.
+    pub(crate) fn verify_with_public(&self, public: u64, message: &[u8]) -> bool {
         let amounts: Vec<_> = self.outputs.iter().map(|output| output.amount).collect();
         all_different(&self.inputs)
-            && self.balance.verify(&self.inputs, &amounts, message)
+            && self.balance.verify(&self.inputs, &and_public(&amounts, public), message)
             && self.outputs
                 .iter()
                 .all(|output| output.range.verify(&output.amount))
     }
+}
+
+/// Everything that comes out: the hidden amounts, and the public one if there is one.
+fn and_public(amounts: &[Commitment], public: u64) -> Vec<Commitment> {
+    let public = if public == 0 { None } else { Some(in_public(public)) };
+    amounts.iter().cloned().chain(public).collect()
 }
 
 /// The same coin listed twice would count double, and the proofs wouldn't notice.

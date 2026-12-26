@@ -18,6 +18,7 @@
 use addressed_payment::AddressedPayment;
 use commitment::Commitment;
 use hidden_payment::{all_different, HiddenPayment};
+use hidden_withdrawal::HiddenWithdrawal;
 use one_time_address::OneTimeAddress;
 use std::collections::HashMap;
 use std::result;
@@ -75,12 +76,18 @@ impl CoinRecord {
     /// Check a payment, then mark its old coins as spent and add the new ones. There is no
     /// place for a signature in it, so it can't spend a coin that has an address.
     pub fn process_payment(&mut self, payment: &HiddenPayment, message: &[u8]) -> Result<()> {
-        self.process(payment, message, |_, owner| owner.is_none())
+        self.process(payment, 0, message, |_, owner| owner.is_none())
     }
 
     /// Every check comes before the first change, so a refused payment leaves no trace.
     /// `may_spend` is asked about each input, by its position and the address it belongs to.
-    fn process<F>(&mut self, payment: &HiddenPayment, message: &[u8], may_spend: F) -> Result<()>
+    fn process<F>(
+        &mut self,
+        payment: &HiddenPayment,
+        public: u64,
+        message: &[u8],
+        may_spend: F,
+    ) -> Result<()>
     where
         F: Fn(usize, &Option<OneTimeAddress>) -> bool,
     {
@@ -104,7 +111,7 @@ impl CoinRecord {
         }
 
         // The proofs are the slow part, so they come after the lookups.
-        if !payment.verify(message) {
+        if !payment.verify_with_public(public, message) {
             return Err(CoinError::InvalidPayment);
         }
 
@@ -125,11 +132,29 @@ impl CoinRecord {
         addressed: &AddressedPayment,
         message: &[u8],
     ) -> Result<()> {
+        self.process_with_public(addressed, 0, message)
+    }
+
+    /// Use up the coins in a withdrawal and add the change. The caller pays out the money.
+    pub fn process_withdrawal(&mut self, withdrawal: &HiddenWithdrawal) -> Result<()> {
+        if withdrawal.tokens == 0 {
+            return Err(CoinError::InvalidPayment);
+        }
+        let message = withdrawal.message();
+        self.process_with_public(&withdrawal.payment, withdrawal.tokens, &message)
+    }
+
+    fn process_with_public(
+        &mut self,
+        addressed: &AddressedPayment,
+        public: u64,
+        message: &[u8],
+    ) -> Result<()> {
         let proof_message = addressed
             .proof_message(message)
             .ok_or(CoinError::InvalidPayment)?;
         let sign_data = addressed.get_sign_data(message);
-        self.process(&addressed.payment, &proof_message, |i, owner| {
+        self.process(&addressed.payment, public, &proof_message, |i, owner| {
             match (owner, &addressed.signatures[i]) {
                 (&Some(ref owner), &Some(ref sig)) => owner.verify(&sign_data, sig),
                 (&None, &None) => true,

@@ -11,6 +11,7 @@ use entry::Entry;
 use event::Event;
 use hash::{extend_and_hash, Hash};
 use hidden_deposit::HiddenDeposit;
+use hidden_withdrawal::HiddenWithdrawal;
 use holding::Holding;
 use key_file;
 use machine::Message;
@@ -141,6 +142,15 @@ impl Wallet {
         let last_id = self.new_id();
         let payment = AddressedPayment::new(&spent, &to, &last_id)?;
         Some(self.submit_event(Event::AddressedPayment { payment, last_id }))
+    }
+
+    /// Take money out of hiding and give it to `to`, which may be yourself. Everyone sees who gets
+    /// it and how much, but not what is left. None if there isn't enough in `purse`.
+    pub fn unhide(&self, purse: &Purse, to: PublicKey, tokens: u64) -> Option<Event> {
+        let spent = purse.pick(tokens)?;
+        let (change, id) = (self.hidden_address(), self.new_id());
+        let withdrawal = HiddenWithdrawal::new(&spent, &change, to, tokens, id)?;
+        Some(self.submit_event(Event::HiddenWithdrawal(withdrawal)))
     }
 
     fn submit(&self, tr: Transaction) -> Event {

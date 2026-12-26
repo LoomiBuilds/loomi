@@ -35,6 +35,16 @@ impl AddressedPayment {
     /// Use up the coins in `spent` to pay each address its amount. Change is an output to
     /// the sender's own address. None if the amounts don't add up or an address isn't valid.
     pub fn new(spent: &[Coin], to: &[(Address, u64)], message: &[u8]) -> Option<Self> {
+        Self::new_with_public(spent, to, 0, message)
+    }
+
+    /// See `HiddenPayment::new_with_public`.
+    pub(crate) fn new_with_public(
+        spent: &[Coin],
+        to: &[(Address, u64)],
+        public: u64,
+        message: &[u8],
+    ) -> Option<Self> {
         let mut created = vec![];
         let mut notes = vec![];
         for &(ref address, tokens) in to {
@@ -42,7 +52,7 @@ impl AddressedPayment {
             created.push(coin);
             notes.push(note);
         }
-        Self::with_notes(spent, &created, notes, message)
+        Self::build(spent, &created, notes, public, message)
     }
 
     /// Use coins and notes that were made earlier. This doesn't check that they belong together.
@@ -52,7 +62,18 @@ impl AddressedPayment {
         notes: Vec<CoinNote>,
         message: &[u8],
     ) -> Option<Self> {
-        let payment = HiddenPayment::new(spent, created, &proof_message(&notes, message))?;
+        Self::build(spent, created, notes, 0, message)
+    }
+
+    fn build(
+        spent: &[Coin],
+        created: &[Coin],
+        notes: Vec<CoinNote>,
+        public: u64,
+        message: &[u8],
+    ) -> Option<Self> {
+        let proof_message = proof_message(&notes, message);
+        let payment = HiddenPayment::new_with_public(spent, created, public, &proof_message)?;
         let mut addressed = AddressedPayment {
             payment,
             notes,
@@ -68,8 +89,12 @@ impl AddressedPayment {
 
     /// Check the payment, and that its notes are the ones the sender wrote.
     pub fn verify(&self, message: &[u8]) -> bool {
+        self.verify_with_public(0, message)
+    }
+
+    pub(crate) fn verify_with_public(&self, public: u64, message: &[u8]) -> bool {
         match self.proof_message(message) {
-            Some(proof_message) => self.payment.verify(&proof_message),
+            Some(proof_message) => self.payment.verify_with_public(public, &proof_message),
             None => false,
         }
     }

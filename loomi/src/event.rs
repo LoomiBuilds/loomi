@@ -6,6 +6,7 @@ use chrono::prelude::*;
 use hash::{hash, Hash};
 use hidden_deposit::HiddenDeposit;
 use hidden_payment::{Coin, HiddenPayment};
+use hidden_withdrawal::HiddenWithdrawal;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use transaction::Transaction;
 
@@ -35,6 +36,8 @@ pub enum Event {
         payment: AddressedPayment,
         last_id: Hash,
     },
+    /// Hidden coins turned back into public money.
+    HiddenWithdrawal(HiddenWithdrawal),
 }
 
 impl Event {
@@ -70,6 +73,7 @@ impl Event {
             Event::Transaction(ref tr) => Some(tr.sig),
             Event::Signature { sig, .. } | Event::Timestamp { sig, .. } => Some(sig),
             Event::HiddenPayment { .. } | Event::AddressedPayment { .. } => None,
+            Event::HiddenWithdrawal(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(deposit.sig),
         }
     }
@@ -84,6 +88,7 @@ impl Event {
                 ref last_id,
             } => payment.verify(last_id),
             Event::HiddenDeposit(ref deposit) => deposit.verify(),
+            Event::HiddenWithdrawal(ref withdrawal) => withdrawal.verify(),
             Event::AddressedPayment {
                 ref payment,
                 ref last_id,

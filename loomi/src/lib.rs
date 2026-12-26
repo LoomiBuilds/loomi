@@ -17,6 +17,7 @@ pub mod explorer;
 pub mod hash;
 pub mod hidden_deposit;
 pub mod hidden_payment;
+pub mod hidden_withdrawal;
 pub mod historian;
 pub mod holding;
 pub mod key_file;

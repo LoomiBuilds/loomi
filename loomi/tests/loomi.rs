@@ -28,6 +28,7 @@ use solana::explorer::{explain, explain_person, explain_turns};
 use solana::hash::{hash, Hash};
 use solana::hidden_deposit::HiddenDeposit;
 use solana::hidden_payment::{Coin, HiddenOutput, HiddenPayment};
+use solana::hidden_withdrawal::HiddenWithdrawal;
 use solana::holding::{self, Holding};
 use solana::key_file;
 use solana::leader_schedule::LeaderSchedule;
@@ -39,6 +40,7 @@ use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, Receiv
 use solana::page::Page;
 use solana::piece::{join, split, Piece};
 use solana::plan::{Payment, Plan};
+use solana::purse::Purse;
 use solana::program::{run, Call, Op, ProgramError, Value, MAX_CODE_BYTES, MAX_INPUTS, MEMORY_SLOTS};
 use solana::program_text;
 use solana::proof::{Proof, Statement};
@@ -4117,6 +4119,112 @@ fn the_same_payment_can_be_made_twice() {
     bank.hand_in(&monday);
     done(&bank.pay(mint.pubkey(), 1));
     assert_eq!(bank.balance_of(&bob, patience), Some(60));
+    node.stop();
+}
+
+#[test]
+fn hidden_money_can_become_public_again() {
+    let mint = Mint::new(1_000);
+    let (bank, seed, bob) = (mint.keypair(), mint.seed(), KeyPair::new().pubkey());
+    let (me, thief) = (ReceiverKeys::from_keypair(&bank), KeyPair::new().pubkey());
+    let mut ledger = mint.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    let coin = me.deposit_coin(100, &seed);
+    acc.process_hidden_deposit(HiddenDeposit::new(&bank, &coin, seed)).unwrap();
+    assert_eq!((acc.get_balance(&mint.pubkey()), acc.hidden_total), (Some(900), 100));
+
+    // More than there is can't even be written down. Nothing at all can't be either.
+    let take = |coins: &[Coin], tokens, id| {
+        HiddenWithdrawal::new(coins, &me.address(), bob, tokens, id)
+    };
+    assert!(take(&[coin.clone()], 101, seed).is_none());
+    assert!(take(&[coin.clone()], 0, seed).is_none());
+
+    // On the way, nobody can change who gets it, how much it is, or what is left.
+    let good = take(&[coin.clone()], 30, seed).unwrap();
+    assert!(good.verify());
+    let mut changed = vec![good.clone(); 5];
+    changed[0].to = thief;
+    changed[1].tokens = 31;
+    changed[2].last_id = hash(&seed);
+    changed[3].payment.payment.outputs.clear();
+    changed[3].payment.notes.clear();
+    changed[4].tokens = 0;
+    let refused = Err(AccountingError::HiddenCoin(CoinError::InvalidPayment));
+    for bad in changed {
+        assert!(!bad.verify());
+        assert_eq!(acc.process_hidden_withdrawal(bad.clone()), refused);
+        assert!(!create_entry(&seed, 0, vec![Event::HiddenWithdrawal(bad)]).verify(&seed));
+    }
+
+    // It isn't an ordinary hidden payment either. In that one, 30 would be missing.
+    assert!(!good.payment.verify(&seed));
+
+    // The good one works once. Bob has the money in public, and the rest is still hidden.
+    assert_eq!(acc.process_hidden_withdrawal(good.clone()), Ok(()));
+    let again = Err(AccountingError::HiddenCoin(CoinError::AlreadySpent));
+    assert_eq!(acc.process_hidden_withdrawal(good.clone()), again);
+    assert_eq!((acc.get_balance(&bob), acc.hidden_total), (Some(30), 70));
+
+    // Say that somebody finds a mistake in the proofs, and makes up a coin. It can't bring
+    // more public money back than was ever hidden.
+    let made_up = Coin::new(500);
+    acc.hidden_coins.add(&made_up.commitment()).unwrap();
+    let too_much = take(&[made_up.clone()], 71, seed).unwrap();
+    assert!(too_much.verify());
+    let limit = Err(AccountingError::MoreThanWasHidden);
+    assert_eq!(acc.process_hidden_withdrawal(too_much), limit);
+    assert!(acc.hidden_coins.is_unspent(&made_up.commitment()));
+    assert_eq!((acc.get_balance(&bob), acc.hidden_total), (Some(30), 70));
+    record(acc, &mut ledger);
+
+    // From the ledger alone the owner finds the change, and can take out the rest of it. That
+    // coin came with a note, so its address has to sign.
+    let mut acc = Accountant::replay(&ledger, &seed, None).unwrap();
+    assert_eq!((acc.get_balance(&bob), acc.hidden_total), (Some(30), 70));
+    assert_eq!(Purse::new(&ledger, &mint.pubkey(), &me).total(), 70);
+    let change = good.payment.coins_for(&me).remove(0).0;
+    let rest = take(&[change], 70, seed).unwrap();
+    let mut unsigned = rest.clone();
+    unsigned.payment.signatures = vec![None];
+    let not_signed = Err(AccountingError::HiddenCoin(CoinError::NotSignedByOwner));
+    assert_eq!(acc.process_hidden_withdrawal(unsigned), not_signed);
+    assert_eq!(acc.process_hidden_withdrawal(rest), Ok(()));
+    assert_eq!((acc.get_balance(&bob), acc.hidden_total), (Some(100), 0));
+    record(acc, &mut ledger);
+    assert_eq!(Purse::new(&ledger, &mint.pubkey(), &me).total(), 0);
+
+    // The explorer shows both to anyone, and to Bob too, but not how much was left.
+    let name = short(&serialize(&coin.commitment()).unwrap());
+    let line = format!("  someone takes 30 out of hidden coins {} for {}, ", name, short(&bob));
+    let lines = explain_person(&ledger, &seed, &bob);
+    assert!(lines[1].starts_with(&line), "{:?}", lines);
+    assert!(lines.iter().all(|line| !line.contains("add up")), "{:?}", lines);
+    assert_eq!(lines.len(), 4);
+}
+
+#[test]
+fn a_wallet_can_take_money_out_of_hiding() {
+    let (mint, key, bob) = (Mint::new(1_000), Mint::new(10), KeyPair::new().pubkey());
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addrs = vec![socket.local_addr().unwrap()];
+    let clock = Clock::new(SystemTime::now(), Duration::from_secs(1));
+    let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let node = Node::start(machine, socket, &addrs, clock).unwrap();
+    let bank = Wallet::new(mint.keypair(), seed, stakes, &addrs).unwrap();
+    let patience = Duration::from_secs(60);
+    let purse = || bank.purse(&opening, 50, patience).expect("no history came");
+
+    assert!(bank.prove(&bank.hide(100), patience).is_some());
+    let full = purse();
+    assert!(bank.unhide(&full, bob, 101).is_none());
+    let taken = bank.unhide(&full, bob, 30).unwrap();
+    assert!(bank.prove(&taken, patience).is_some());
+    assert_eq!(bank.balance_of(&bob, patience), Some(30));
+    assert_eq!(bank.balance_of(&mint.pubkey(), patience), Some(900));
+    assert_eq!(purse().total(), 70);
     node.stop();
 }
 

@@ -10,6 +10,7 @@ use event::Event;
 use hash::Hash;
 use hidden_deposit::HiddenDeposit;
 use hidden_payment::HiddenPayment;
+use hidden_withdrawal::HiddenWithdrawal;
 use historian::Historian;
 use ledger::verify_slice;
 use mint::Mint;
@@ -38,6 +39,8 @@ pub enum AccountingError {
     /// The offer is gone, has another price, or isn't yours to take back.
     NoSuchOffer,
     HiddenCoin(CoinError),
+    /// Hidden coins can't bring back more public money than was turned into them.
+    MoreThanWasHidden,
     /// The program that was called failed, so the call didn't happen.
     Program(ProgramError),
     /// The hashes or signatures of the history are wrong, or it doesn't start the way it should.
@@ -59,6 +62,8 @@ pub struct Accountant {
     pub balances: HashMap<PublicKey, i64>,
     pub first_id: Hash,
     pub hidden_coins: CoinRecord,
+    /// How much public money is in hidden coins now. Everyone can work this out.
+    pub hidden_total: u64,
     /// The coins that people made themselves.
     pub coins: CoinBook,
     /// The programs that people published.
@@ -118,6 +123,7 @@ impl Accountant {
             balances: HashMap::new(),
             first_id: start_hash,
             hidden_coins: CoinRecord::new(&[]),
+            hidden_total: 0,
             coins: CoinBook::default(),
             programs: ProgramBook::default(),
             pending: HashMap::new(),
@@ -203,7 +209,8 @@ impl Accountant {
             // Hidden coins are checked where they are recorded.
             Event::HiddenDeposit(_)
             | Event::HiddenPayment { .. }
-            | Event::AddressedPayment { .. } => {}
+            | Event::AddressedPayment { .. }
+            | Event::HiddenWithdrawal(_) => {}
         }
         self.process_verified_event(event, false)
     }
@@ -324,6 +331,31 @@ impl Accountant {
         if let Some(x) = self.balances.get_mut(&deposit.from) {
             *x -= deposit.tokens as i64;
         }
+        self.hidden_total += deposit.tokens;
+        Ok(())
+    }
+
+    /// Use up hidden coins and add what they pay for to a public balance.
+    pub fn process_hidden_withdrawal(&mut self, withdrawal: HiddenWithdrawal) -> Result<()> {
+        self.record_hidden_withdrawal(&withdrawal)?;
+        self.historian
+            .sender
+            .send(Signal::Event(Event::HiddenWithdrawal(withdrawal)))
+            .map_err(|_| AccountingError::SendError)
+    }
+
+    /// The coin record checks the proofs. If they are ever broken, someone could make up hidden
+    /// money and nobody would see it. So whatever they say, no more comes out than went in.
+    /// Zcash has such a limit too, and calls it a turnstile.
+    fn record_hidden_withdrawal(&mut self, withdrawal: &HiddenWithdrawal) -> Result<()> {
+        if withdrawal.tokens > self.hidden_total {
+            return Err(AccountingError::MoreThanWasHidden);
+        }
+        self.hidden_coins
+            .process_withdrawal(withdrawal)
+            .map_err(AccountingError::HiddenCoin)?;
+        self.hidden_total -= withdrawal.tokens;
+        *self.balances.entry(withdrawal.to).or_insert(0) += withdrawal.tokens as i64;
         Ok(())
     }
 
@@ -449,6 +481,7 @@ impl Accountant {
             Event::Signature { from, tx_sig, .. } => self.process_verified_sig(from, tx_sig),
             Event::Timestamp { from, dt, .. } => self.process_verified_timestamp(from, dt),
             Event::HiddenDeposit(ref deposit) => self.process_verified_hidden_deposit(deposit),
+            Event::HiddenWithdrawal(ref withdrawal) => self.record_hidden_withdrawal(withdrawal),
             Event::HiddenPayment {
                 ref payment,
                 ref last_id,

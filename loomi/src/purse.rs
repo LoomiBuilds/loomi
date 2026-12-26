@@ -4,10 +4,11 @@
 //! Everything is worked out again from the ledger and the keys, so there is nothing to lose
 //! besides the key itself. Monero and Zcash wallets read the ledger in the same way.
 //!
-//! What a stranger still sees: who hid public money and how much of it, which coins each
-//! payment uses up, and how many. The coin that a deposit made can be followed to the first
+//! What a stranger still sees: who hid public money and how much of it, who got public money
+//! back and how much, which coins each payment uses up, and how many. The coin that a deposit made can be followed to the first
 //! payment that uses it. So the amounts are hidden here, and who was paid, but not who paid.
 
+use addressed_payment::AddressedPayment;
 use commitment::{Blinding, Commitment};
 use entry::Entry;
 use event::Event;
@@ -34,11 +35,8 @@ impl Purse {
                         purse.add(coin);
                     }
                 }
-                Event::AddressedPayment { ref payment, .. } => {
-                    purse.remove(&payment.payment.inputs);
-                    let received = payment.coins_for(keys).into_iter();
-                    received.for_each(|(coin, _)| purse.add(coin));
-                }
+                Event::AddressedPayment { ref payment, .. } => purse.follow(payment, keys),
+                Event::HiddenWithdrawal(ref taken) => purse.follow(&taken.payment, keys),
                 Event::HiddenPayment { ref payment, .. } => purse.remove(&payment.inputs),
                 _ => {}
             }
@@ -61,6 +59,12 @@ impl Purse {
             picked.push(coin.clone());
         }
         Some(picked).filter(|_| sum >= tokens)
+    }
+
+    fn follow(&mut self, payment: &AddressedPayment, keys: &ReceiverKeys) {
+        self.remove(&payment.payment.inputs);
+        let received = payment.coins_for(keys).into_iter();
+        received.for_each(|(coin, _)| self.add(coin));
     }
 
     fn add(&mut self, coin: Coin) {

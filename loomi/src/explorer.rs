@@ -166,6 +166,17 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
             deposit.tokens,
             coin_names(&[deposit.coin])
         ),
+        Event::HiddenWithdrawal(ref withdrawal) => {
+            let payment = &withdrawal.payment.payment;
+            let left: Vec<_> = payment.outputs.iter().map(|output| output.amount).collect();
+            format!(
+                "someone takes {} out of hidden coins {} for {}, and what is left in {} is hidden",
+                withdrawal.tokens,
+                coin_names(&payment.inputs),
+                short(&withdrawal.to),
+                coin_names(&left)
+            )
+        }
         Event::HiddenPayment { ref payment, .. } => explain_hidden(payment),
         Event::AddressedPayment { ref payment, .. } => format!(
             "{}, with a note only each receiver can read",
