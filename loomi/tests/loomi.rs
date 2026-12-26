@@ -7833,6 +7833,8 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
 
     // Everything that any honest machine ever called decided.
     let mut decisions: Vec<(usize, u64, SignedVote)> = vec![];
+    // The votes that the thief has already agreed with.
+    let mut copied: HashSet<Vec<u8>> = HashSet::new();
     let stops = STORM.start + 8 + post.dice.roll(8);
     let returns = stops + 3 + post.dice.roll(10);
 
