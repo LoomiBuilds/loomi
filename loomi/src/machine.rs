@@ -194,6 +194,11 @@ impl Machine {
         self.accountant.get_balance(owner).unwrap_or(0)
     }
 
+    /// How many events it had to check in full, good or bad. Seeing one again doesn't count.
+    pub fn checks(&self) -> usize {
+        self.checked.count()
+    }
+
     pub fn leader(&self, turn: u64) -> PublicKey {
         self.rules.schedule.leader(turn)
     }
