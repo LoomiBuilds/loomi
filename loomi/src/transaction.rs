@@ -4,6 +4,8 @@ use bincode::serialize;
 use chrono::prelude::*;
 use hash::Hash;
 use plan::{Condition, Payment, Plan};
+use program::Op;
+use program_book::ProgramAction;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use user_coin::{CoinAction, CoinId};
 
