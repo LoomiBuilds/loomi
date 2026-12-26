@@ -40,6 +40,9 @@ pub struct Promises {
     pub left: u64,
 }
 
+/// How often `PromiseFile::write` waits for the disk: for the file, and for its new name.
+pub(crate) const WAITS: usize = 2;
+
 /// Where the promises of one machine are.
 pub struct PromiseFile {
     path: PathBuf,
