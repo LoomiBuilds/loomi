@@ -22,7 +22,7 @@ use solana::event::Event;
 use solana::hash::{hash, Hash};
 use solana::hidden_deposit::HiddenDeposit;
 use solana::hidden_payment::{Coin, HiddenOutput, HiddenPayment};
-use solana::ledger::verify_slice;
+use solana::ledger::{next_ticks, verify_slice};
 use solana::mint::Mint;
 use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, ReceiverKeys};
 use solana::piece::{join, split, Piece};
