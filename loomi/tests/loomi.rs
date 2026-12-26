@@ -7320,7 +7320,7 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     assert_eq!(packed.unpack().unwrap(), vec![late[0].clone(), elsewhere]);
 
     // A crowd where nobody has anything, and everyone sends a single payment.
-    let crowd: Vec<Event> = (0..10_500).map(|_| pay(&KeyPair::new(), dave, 1)).collect();
+    let crowd = sign_many(|_| pay(&KeyPair::new(), dave, 1));
     flood(&mut machine, &crowd, 2);
     assert!(machine.submit(pay(&bank, bob, 200)).is_some(), "a real payment was turned away");
     machine.take_turn(2);
