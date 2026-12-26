@@ -749,7 +749,7 @@ impl Machine {
         Some(Page {
             after: self.history[start - 1].id,
             entries: self.history[start..end + 1].to_vec(),
-            votes: if end == newest { self.deciding_votes.clone() } else { vec![] },
+            votes: if end == newest { self.proving.clone() } else { vec![] },
         })
     }
 
