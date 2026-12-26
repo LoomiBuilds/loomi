@@ -33,6 +33,8 @@ pub enum AccountingError {
     UntrustedClock,
     /// The clock already shows this time or a later one.
     OldTime,
+    /// The offer is gone, has another price, or isn't yours to take back.
+    NoSuchOffer,
     HiddenCoin(CoinError),
     SendError,
 }
