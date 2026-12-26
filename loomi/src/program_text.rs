@@ -10,7 +10,8 @@
 //! done:
 //! ```
 //!
-//! A person is written as the 64 hex digits of their public key.
+//! A person is written as the 64 hex digits of their public key, and a coin as the 128 of the
+//! signature that made it.
 
 use program::{check, Op, Value, MEMORY_SLOTS};
 use signature::PublicKey;
