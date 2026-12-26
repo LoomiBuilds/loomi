@@ -122,24 +122,59 @@ impl LedgerFile {
             bytes = header.clone();
         }
 
-        let (mut turns, mut end) = (vec![], header.len());
-        while let Some(len) = whole_record(&bytes[end..]).map_err(|_| damaged(end, turns.len()))? {
-            let record = &bytes[end + LENGTH_BYTES..end + len];
-            let (seal, body) = record.split_at(SEAL_BYTES);
-            let turn = SavedTurn::from_bytes(body).filter(|_| hash(body)[..] == *seal);
-            let turn = turn.ok_or_else(|| damaged(end, turns.len()))?;
-            turns.push((end as u64, turn));
-            end += len;
+        let (contents, damage) = read_turns(&bytes, header.len());
+        if let Some(damage) = damage.first() {
+            let problem = format!(
+                "the ledger is damaged at byte {}, after {} good turns",
+                damage.place, damage.good_before
+            );
+            return Err(Error::new(ErrorKind::InvalidData, problem));
         }
-        let unfinished = (bytes.len() - end) as u64;
-        if unfinished > 0 {
-            file.set_len(end as u64)?;
+        let end = bytes.len() as u64 - contents.unfinished;
+        if contents.unfinished > 0 {
+            file.set_len(end)?;
             file.sync_all()?;
         }
-        let end = end as u64;
         file.seek(SeekFrom::Start(end))?;
         let ledger = LedgerFile { file, end, is_ahead: false, is_broken: false };
-        Ok((ledger, Contents { turns, unfinished }))
+        Ok((ledger, contents))
+    }
+
+    /// Read every good turn, also behind places that are damaged. This changes nothing. Damage in
+    /// the name of the ledger can't be told from the name of another one, so that is an error.
+    pub(crate) fn salvage(path: &Path, name: &Hash) -> Result<Salvage> {
+        let (file, bytes) = read_locked(path)?;
+        let start = MARK.len() + name.len();
+        if bytes.len() < start || bytes[MARK.len()..start] != name[..] {
+            return Err(not_a_ledger());
+        }
+        let (contents, mut damage) = read_turns(&bytes, start);
+        if !bytes.starts_with(MARK) {
+            damage.insert(0, Damage { place: 0, bytes: MARK.len() as u64, good_before: 0 });
+        }
+        Ok(Salvage { contents, damage, _file: file })
+    }
+
+    /// Let this file, which is at `here`, take the place of the one at `path`. The old one stays,
+    /// and this returns where. If the machine stops halfway, there is a whole file at `path` all
+    /// the same, either the old one or this.
+    pub(crate) fn replace(&mut self, here: &Path, path: &Path) -> Result<PathBuf> {
+        self.sync()?;
+        let mut aside = with_end(path, ".damaged");
+        let mut count = 1;
+        while aside.exists() {
+            count += 1;
+            aside = with_end(path, &format!(".damaged-{}", count));
+        }
+        // A second name for the same file costs nothing, but not every disk can do that.
+        if hard_link(path, &aside).is_err() {
+            copy(path, &aside)?;
+            File::open(&aside)?.sync_all()?;
+        }
+        sync_folder(path)?;
+        rename(here, path)?;
+        sync_folder(path)?;
+        Ok(aside)
     }
 
     /// Write a turn at the end. It is only safe after the next `sync`.
