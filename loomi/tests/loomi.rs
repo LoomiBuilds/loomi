@@ -7897,7 +7897,11 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
                     let mut vote = vote.clone();
                     vote.voter = thief.pubkey();
                     let choice = (vote.slot, vote.id, [vote.root, vote.balances, vote.holdings]);
-                    let sig = thief.sign(&serialize(&("loomi vote", choice)).unwrap());
+                    let choice = serialize(&("loomi vote", choice)).unwrap();
+                    if now < STORM.start || !copied.insert(choice.clone()) {
+                        continue;
+                    }
+                    let sig = thief.sign(&choice);
                     vote.sig = Signature::clone_from_slice(sig.as_ref());
                     assert!(vote.verify());
                     for to in (0..HONEST).filter(|to| *to == letter.from || to % 2 == 0) {
