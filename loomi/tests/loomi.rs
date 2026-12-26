@@ -7997,7 +7997,7 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
             problems.push(format!("machine {} blames an honest one", i));
         }
     }
-    println!("day {}: {} decisions, {} payments", day, decisions.len(), handed_in.len());
+    println!("day {}: {} of 100 lost, {} slow, {} decisions", day, post.lost, post.slow, decisions.len());
     if problems.is_empty() { Ok(()) } else { Err(format!("day {}: {}", day, problems.join("; "))) }
 }
 
