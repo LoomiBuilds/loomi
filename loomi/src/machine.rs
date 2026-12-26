@@ -1062,9 +1062,31 @@ impl Machine {
         self.stakes.values().map(|stake| (*stake).max(0) as u128).sum()
     }
 
+    /// The newest vote of everyone who wasn't caught. Someone who tells two stories can tell each
+    /// side of a split that it has one more vote than the other, and then neither gives in. So a
+    /// liar doesn't help to pick a side. As far as I know, Ethereum leaves out such voters too.
+    ///
+    /// When it is counted what more than two thirds decided, a liar's vote is still in there. Not
+    /// everyone knows of it at the same moment, and it takes far more than one to do harm there.
+    fn honest_votes(&self) -> impl Iterator<Item = &SignedVote> {
+        self.newest_votes.values().filter(move |vote| !self.caught.contains_key(&vote.voter))
+    }
+
     /// What each voter voted for last.
     fn vote_ids(&self) -> HashMap<PublicKey, Hash> {
-        self.newest_votes.iter().map(|(voter, vote)| (*voter, vote.id)).collect()
+        self.honest_votes().map(|vote| (vote.voter, vote.id)).collect()
+    }
+
+    /// Say what somebody else voted, another one in each turn. A liar may have said something
+    /// else to the others, and whoever has both votes has the proof.
+    fn pass_on_vote(&self, now: u64) -> Option<Message> {
+        let me = self.keypair.pubkey();
+        let mut votes: Vec<&SignedVote> = self.honest_votes()
+            .filter(|vote| vote.voter != me && vote.slot < now)
+            .collect();
+        votes.sort_by(|a, b| a.voter.cmp(&b.voter));
+        let index = (now as usize).checked_rem(votes.len())?;
+        Some(Message::Vote(votes[index].clone()))
     }
 
     fn count_vote(&mut self, vote: SignedVote) {
