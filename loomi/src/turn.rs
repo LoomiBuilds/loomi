@@ -22,6 +22,9 @@ use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 /// A history starts with two entries that say who has all the money. Turn 0 comes after them.
 const OPENING_ENTRIES: usize = 2;
 
+/// Pieces are about this size, so that each fits in one packet on an ordinary network.
+const PIECE_BYTES: usize = 1_000;
+
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum TurnError {
     /// It was written after a different history than this one.
