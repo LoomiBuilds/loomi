@@ -51,7 +51,7 @@ const ADDRESS_LABEL: &[u8] = b"loomi one-time address";
 
 /// The secret behind a single one-time address.
 #[derive(Clone)]
-pub struct OneTimeKey(Scalar);
+pub struct OneTimeKey(pub(crate) Scalar);
 
 /// Shows that whoever signed knows the secret behind a one-time address.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
