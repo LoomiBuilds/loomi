@@ -1468,7 +1468,7 @@ fn lost_payments_are_sent_again() {
     let stream = TcpStream::connect(addr).unwrap();
     let mut stub = AccountantStub::new(&connection, client, stream);
     let not_accepted = stub.transfer_all(&payments).unwrap();
-    assert_eq!(not_accepted, vec![refused.sig]);
+    assert!(not_accepted == vec![refused.sig], "gave up on {}", not_accepted.len());
     assert_eq!(stub.socket.read_timeout().unwrap(), timeout);
 
     // Ask over a good connection. Each payment counted, and none of them counted twice.
