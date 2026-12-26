@@ -2304,3 +2304,74 @@ fn a_failed_call_changes_nothing() {
     record(acc, &mut ledger);
     assert_eq!(ledger.iter().skip(2).map(|entry| entry.events.len()).sum::<usize>(), 2);
 }
+
+#[test]
+fn a_program_can_be_written_in_plain_words() {
+    let text = "
+        load 0  paid  less  require     # the new bid has to be higher
+        load 0  0  equal  jump-if keep  # nobody to pay back yet
+        load 1  load 0  pay
+
+        keep:
+        paid store 0
+        caller store 1
+    ";
+    let code = program_text::parse(text).unwrap();
+    assert_eq!(code, auction());
+
+    // It works in the ledger like any other.
+    let alice = Mint::new(1_000);
+    let mut acc = Accountant::new(&alice, None);
+    let publish = Transaction::new_program(&alice.keypair(), code, alice.seed());
+    let address = publish.sig;
+    acc.process_transaction(publish).unwrap();
+    let bid = Transaction::new_program_call(&alice.keypair(), address, 30, vec![], alice.seed());
+    acc.process_transaction(bid).unwrap();
+    assert_eq!(acc.programs.get(&address).unwrap().held, 30);
+
+    // Every kind of step can be written down and read back, with jumps in both directions and
+    // to the very end. The key of all zeros is a person too, not the number zero.
+    let every_step = vec![
+        Op::Push(Value::Number(i64::min_value())),
+        Op::Push(Value::Number(i64::max_value())),
+        Op::Push(Value::Person(KeyPair::new().pubkey())),
+        Op::Push(Value::Person(Default::default())),
+        Op::Caller,
+        Op::Paid,
+        Op::Input(255),
+        Op::Load(0),
+        Op::Store(MEMORY_SLOTS as u8 - 1),
+        Op::Add,
+        Op::Subtract,
+        Op::Less,
+        Op::Equal,
+        Op::Jump(0),
+        Op::JumpIf(17),
+        Op::Require,
+        Op::Pay,
+    ];
+    assert_eq!(program_text::parse(&program_text::write(&every_step)).unwrap(), every_step);
+    assert_eq!(program_text::parse(&program_text::write(&auction())).unwrap(), auction());
+}
+
+#[test]
+fn a_mistake_in_a_program_says_where_it_is() {
+    let too_long = "add ".repeat(84);
+    let mistakes = [
+        ("paid\nrequier", "line 2: there is no word requier"),
+        ("load\n0", "line 1: load needs something after it"),
+        ("# a comment\nstore 8", "line 2: there is no memory slot 8"),
+        ("load -1", "line 1: there is no memory slot -1"),
+        ("input 256", "line 1: there is no input 256"),
+        ("paid\njump-if home\npaid", "line 2: there is no place called home"),
+        ("here: paid\nhere: paid", "line 2: there are two places called here"),
+        (": paid", "line 1: this place has no name"),
+        ("99999999999999999999", "line 1: there is no word 99999999999999999999"),
+        ("# nothing yet", "line 1: there are no steps"),
+        ("", "line 1: there are no steps"),
+        (&too_long, "line 1: the program is too long"),
+    ];
+    for &(text, answer) in &mistakes {
+        assert_eq!(program_text::parse(text).unwrap_err().to_string(), answer);
+    }
+}
