@@ -7,9 +7,9 @@
 //! payment verification. There the work in the blocks takes the place of the votes.
 //!
 //! Honest machines only vote for a history that their accountant accepts. So if more than two
-//! thirds did, the payment was also possible, and not just written down. What stays true of any
-//! vote here: a voter may still switch once its wait is over. The more turns have followed, the
-//! longer those waits are, and a proof doesn't say how many did.
+//! thirds did, the payment was also possible, and not just written down. And only pledges count
+//! here, which come after the votes and can't be taken back, see `agreement`. With votes alone,
+//! somebody could be shown a payment that is undone a moment later.
 
 use agreement::{agreed, SignedVote};
 use balance_tree::Account;
