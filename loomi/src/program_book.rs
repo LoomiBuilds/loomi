@@ -127,7 +127,7 @@ impl ProgramBook {
             code,
             memory,
             held: 0,
-            notebook: Notebook::new(),
+            belongings: Belongings::default(),
         };
         self.programs.insert(id, program);
     }
