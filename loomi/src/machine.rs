@@ -1128,7 +1128,7 @@ impl Machine {
             let best = self.branches.heaviest_after(&start, &self.vote_ids(), &self.stakes);
             self.meter.switch(work);
             if best == self.last_id() {
-                break;
+                return left;
             }
             // This can end early, at a turn that isn't allowed. That one is gone afterwards,
             // so there is something else to pick the next time.
