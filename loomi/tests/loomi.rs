@@ -47,6 +47,7 @@ use solana::transaction::Transaction;
 use solana::turn::{Turn, TurnError, TurnRules};
 use solana::user_coin::CoinAction;
 use solana::vote_tower::{Tower, VoteError};
+use std::collections::HashMap;
 use std::io::sink;
 use std::net::{TcpStream, UdpSocket};
 use std::process::Command;
