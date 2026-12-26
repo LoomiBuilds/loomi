@@ -123,7 +123,7 @@ impl AccountantStub {
             self.socket.send_to(&data, &self.addr)?;
         }
 
-        let mut accepted = HashSet::new();
+        let (mut accepted, mut missing) = (HashSet::new(), vec![]);
         let mut buf = vec![0u8; 1024];
         while unanswered > 0 {
             let size = match self.socket.recv_from(&mut buf) {
