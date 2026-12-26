@@ -57,7 +57,7 @@ impl TwoStories {
             TwoStories::Turns { ref leader, turns: [ref one, ref other] } => {
                 let mut signatures = Signatures::default();
                 one.number == other.number
-                    && (one.after, one.batch) != (other.after, other.batch)
+                    && (one.after, one.id, one.batch) != (other.after, other.id, other.batch)
                     && one.verify_with(leader, &mut signatures)
                     && other.verify_with(leader, &mut signatures)
             }
