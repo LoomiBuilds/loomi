@@ -347,8 +347,12 @@ fn go_on_paying(
         if wallet.prove(&payment, PATIENCE).is_none() {
             give_up("a payment");
         }
-        start.say(&format!("{} has proof that {} got {}. it took {} turns.",
-            NAMES[own], NAMES[to], tokens, start.now() - before));
+        let turns = match start.now() - before {
+            1 => "1 turn".to_string(),
+            turns => format!("{} turns", turns),
+        };
+        let (from, to_name) = (NAMES[own], NAMES[to]);
+        start.say(&format!("{} has proof that {} got {}. it took {}.", from, to_name, tokens, turns));
         paid.push((to, tokens));
         sleep(turn_length());
     }
