@@ -178,7 +178,7 @@ fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Mac
         if let Ok(message) = deserialize(&buffer[..len]) {
             let is_private = is_private(&message);
             let is_for_anyone = match message {
-                Message::Find(_) => true,
+                Message::Find(_) | Message::Balance(_) => true,
                 _ => false,
             };
             if is_private && !is_for_anyone && !link.others.contains(&from) {
