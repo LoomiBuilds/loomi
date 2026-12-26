@@ -64,6 +64,8 @@ pub struct Node {
     addr: SocketAddr,
     link: Link,
     machine: Arc<Mutex<Machine>>,
+    /// How many are waiting to use the machine from outside.
+    visitors: Arc<AtomicUsize>,
     thread: JoinHandle<Arc<Mutex<Machine>>>,
 }
 
