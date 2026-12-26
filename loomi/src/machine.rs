@@ -68,6 +68,10 @@ const ROOM_TO_WAIT: usize = 9_000;
 /// How many of those may be ones that nobody could pay for right now.
 const MAX_UNSURE: usize = 1_000;
 
+/// An entry with `MAX_TURN_BYTES` of events in it is a little longer than that. A turn that takes
+/// even more than this is refused, because no page has room for it.
+const MAX_ENTRY_BYTES: usize = MAX_TURN_BYTES + 1024;
+
 /// A turn with this many bytes left had room for nearly any event.
 const ROOM: usize = 4 * 1024;
 
