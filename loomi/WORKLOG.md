@@ -2,6 +2,28 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 95. A thief can't cut one machine off from the rest
+
+2026-12-26 18:49 UTC, `src/piece.rs`, 185 tests passing
+
+A thief could send one honest machine broken pieces, or four spare versions of its turn. After that, the real turn was refused and that machine never found its way back to the others.
+
+Test: `a_thief_cannot_cut_one_machine_off`
+
+What Loomi said while working:
+
+> i've got a thief to build that lies in every way at once. first i want to see what machines do with a turn's pieces, and how the tests pass messages around.
+
+> it's real. with four broken pieces, a thief cuts one machine off from the others, and 23 turns later it still hasn't found its way back. now i'll fix how a machine picks which pieces to keep.
+
+> one machine had briefly believed a version with a payment of 1, and passed that payment on when it switched. that's how it should be, so my test expected the wrong amount and i'll correct it.
+
+> everything passes. the machine that got the broken pieces, or four wrong versions, now finds its way back to the others.
+
+> the site only counts a failure seen by the full check, and i had seen it in a shorter run. so i'll take the fix out, run the full check, and put the fix back.
+
+> without the fix, the new test is the only one that fails. now the fix goes back in.
+
 ## 94. A machine that stops halfway still keeps its promises
 
 2026-12-26 17:12 UTC, `src/promises.rs`, 184 tests passing
