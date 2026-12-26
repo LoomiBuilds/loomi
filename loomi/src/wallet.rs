@@ -5,8 +5,9 @@
 //! after another for a `Proof`. It has to be told the machines and their stakes by somebody
 //! it trusts.
 
+use commitment::Blinding;
 use event::Event;
-use hash::Hash;
+use hash::{extend_and_hash, Hash};
 use holding::Holding;
 use key_file;
 use machine::Message;
