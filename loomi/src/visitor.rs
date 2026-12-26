@@ -102,11 +102,12 @@ impl Visitor {
     /// What does this person have? None if nobody could prove anything in time.
     pub fn balance_of(&self, owner: &PublicKey, patience: Duration) -> Option<i64> {
         self.ask_everyone(&Message::Balance(*owner), patience, |message| match message {
-            Message::Statement(statement) => {
-                let (tokens, vote) = statement.verify(owner, &self.stakes)?;
-                Some((vote.slot, tokens))
-            }
-            _ => None,
+            Message::Statement(statement) => match statement.verify(owner, &self.stakes) {
+                Some((tokens, vote)) => Answer::Good(vote.slot, tokens),
+                None if statement.is_sound(&self.stakes) => Answer::Other,
+                None => Answer::Lie,
+            },
+            _ => Answer::Other,
         })
     }
 
