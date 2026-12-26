@@ -1073,9 +1073,11 @@ impl Machine {
         if !self.others_agree(&tower) || !self.keeps_pledge() {
             return None;
         }
+        let left = self.last_left();
         let promises = Promises {
             tower: tower.clone(),
             last_vote: Some(vote.clone()),
+            left,
             ..self.promised()
         };
         if !self.promise(&promises) {
