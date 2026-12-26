@@ -7329,8 +7329,8 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     // Up to the very last place, and then one more.
     flood(&mut machine, &promises[..10_000 - taken], 2);
     assert!(machine.submit(pay(&bank, bob, 400)).is_some(), "a real payment was turned away");
-    let mut now = 3;
-    while machine.balance(&bob) < 700 && now < 200 {
+    let mut now = 2;
+    while machine.balance(&bob) < 500 && now < 200 {
         machine.take_turn(now);
         now += 1;
     }
