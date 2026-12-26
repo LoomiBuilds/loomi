@@ -6191,3 +6191,87 @@ fn many_payments_are_checked_at_once() {
     assert_eq!(reader.balance(&bob), (1..101).sum::<i64>() - 71 - 72);
     assert!(reader.history() == writer.history());
 }
+
+#[test]
+fn payments_travel_in_groups() {
+    let mint = Mint::new(10_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let bob = KeyPair::new().pubkey();
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let clock = Clock::new(SystemTime::now() + Duration::from_secs(3_600), Duration::from_secs(1));
+    let mut payments: Vec<Event> = (1..61)
+        .map(|tokens| Event::Transaction(Transaction::new(&bank, bob, tokens, seed)))
+        .collect();
+    // The hidden ones are much bigger. These have no coins behind them, but their proofs hold.
+    for tokens in 1..5 {
+        let (old, new) = (Coin::new(tokens), Coin::new(tokens));
+        payments.push(Event::new_hidden_payment(&[old], &[new], seed).unwrap());
+    }
+
+    // Hand them to a writer. A reader gets them too, and so does someone who counts packets.
+    let run = |together: bool| {
+        let sockets: Vec<UdpSocket> =
+            (0..3).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+        let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+        let mut sockets = sockets.into_iter();
+        let mut start = |key: KeyPair| {
+            let machine = Machine::new(key, &opening, &seed, &stakes, 50).unwrap();
+            Node::start(machine, sockets.next().unwrap(), &addrs, clock).unwrap()
+        };
+        let (writer, reader) = (start(mint.keypair()), start(KeyPair::new()));
+        let counter = sockets.next().unwrap();
+        counter.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        let counting = spawn(move || {
+            let (mut events, mut packets, mut buffer) = (vec![], 0, vec![0; 64 * 1024]);
+            while events.len() < 64 {
+                let len = counter.recv(&mut buffer).expect("every payment is passed on");
+                packets += 1;
+                match deserialize(&buffer[..len]).unwrap() {
+                    Message::Event(event) => events.push(event),
+                    Message::Events(group) => {
+                        assert!(len < 10_000);
+                        events.extend(group);
+                    }
+                    other => panic!("not a payment: {:?}", other),
+                }
+            }
+            (events, packets)
+        });
+        if together {
+            assert_eq!(writer.submit_all(payments.clone()), 64);
+        } else {
+            assert!(payments.iter().all(|payment| writer.submit(payment.clone())));
+        }
+        let (events, packets) = counting.join().unwrap();
+        assert_eq!(events, payments);
+        wait_for(&[reader], "the reader checked them all", |machine| {
+            let is_done = machine.checks() == 64;
+            if is_done {
+                let time = machine.meter().time(Work::Checking);
+                println!("{} packets, and the reader checked for {:?}", packets, time);
+            }
+            is_done
+        });
+        (packets, writer)
+    };
+    let (alone, _) = run(false);
+    let (grouped, writer) = run(true);
+    assert_eq!(alone, 64);
+    assert!(grouped >= 2 && grouped < 10, "{} packets", grouped);
+
+    // A bad one in a group doesn't stop the others, and nobody passes on what they were told.
+    let mut writer = writer.stop();
+    let mut reader = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
+    let mut group = payments[..5].to_vec();
+    if let Event::Transaction(ref mut payment) = group[2] {
+        payment.last_id = Hash::default();
+    }
+    assert!(reader.receive(Message::Events(group), 0).is_empty());
+    assert_eq!(reader.checks(), 5);
+    // All 60 open payments are written. Four of them it knew already, and the hidden ones are
+    // left out, because their coins don't exist.
+    for message in writer.take_turn(0) {
+        reader.receive(message, 0);
+    }
+    assert_eq!((reader.balance(&bob), reader.checks()), (30 * 61, 5 + 56));
+}

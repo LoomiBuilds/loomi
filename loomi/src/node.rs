@@ -1,7 +1,8 @@
 //! The `node` crate puts a `Machine` on a network. It gives it a socket, a clock and a thread of
 //! its own, and passes on what the machine has to say.
 //!
-//! Messages go over UDP, one in each packet, straight to every other machine. Solana sends its
+//! Messages go over UDP, one in each packet, straight to every other machine. Payments that go out
+//! at the same time share a packet, so that the others can check them together. Solana sends its
 //! blocks over UDP too, but through a tree of machines (Turbine), so that the leader doesn't
 //! have to reach everyone itself. UDP doesn't promise that anything arrives. The spare pieces
 //! make up for some of that, and a machine that still misses a turn asks another one for it.
@@ -88,9 +89,15 @@ impl Node {
 
     /// Hand in something to be written down. False if it isn't valid or there is no room.
     pub fn submit(&self, event: Event) -> bool {
-        let message = self.machine.lock().unwrap().submit(event);
-        self.link.send(message.iter());
-        message.is_some()
+        self.submit_all(vec![event]) == 1
+    }
+
+    /// The same for many at once, which is faster. Returns how many of them were valid.
+    pub fn submit_all(&self, events: Vec<Event>) -> usize {
+        let messages = self.machine.lock().unwrap().submit_all(events);
+        let count = messages.len();
+        self.link.send(messages);
+        count
     }
 
     /// Look at the machine while it runs. It waits in the meantime, so be quick.
@@ -123,9 +130,9 @@ impl Link {
     }
 
     /// Tell everyone.
-    fn send<'a, I: IntoIterator<Item = &'a Message>>(&self, messages: I) {
-        for message in messages {
-            self.send_to(message, &self.others);
+    fn send(&self, messages: Vec<Message>) {
+        for message in Message::pack(messages) {
+            self.send_to(&message, &self.others);
         }
     }
 
@@ -143,7 +150,8 @@ impl Link {
 /// Is this only between the one who sent it and the one who gets it?
 fn is_private(message: &Message) -> bool {
     match *message {
-        Message::Event(_) | Message::Piece(_) | Message::Vote(_) => false,
+        Message::Event(_) | Message::Events(_) => false,
+        Message::Piece(_) | Message::Vote(_) => false,
         _ => true,
     }
 }
@@ -158,13 +166,13 @@ fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Mac
                 last_turn = turn;
                 let messages = machine.lock().unwrap().take_turn(now);
                 let (questions, rest): (Vec<_>, Vec<_>) =
-                    messages.iter().partition(|message| is_private(message));
+                    messages.into_iter().partition(|message| is_private(message));
                 link.send(rest);
                 // One answer is enough, so ask someone else each turn.
                 if !link.others.is_empty() {
                     let someone = now as usize % link.others.len();
                     for question in questions {
-                        link.send_to(question, &link.others[someone..someone + 1]);
+                        link.send_to(&question, &link.others[someone..someone + 1]);
                     }
                 }
             }
@@ -193,7 +201,7 @@ fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Mac
                     link.send_to(message, &[from]);
                 }
             } else {
-                link.send(&messages);
+                link.send(messages);
             }
         }
     }

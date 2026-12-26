@@ -21,7 +21,7 @@
 use accountant::{Accountant, Result};
 use agreement::{agreed_by_checked, SignedVote};
 use balance_tree::BalanceTree;
-use bincode::serialize;
+use bincode::{serialize, serialized_size};
 use branches::Branches;
 use checked::Checked;
 use entry::Entry;
@@ -45,6 +45,11 @@ const MAX_TURN_BYTES: usize = 56 * 1024;
 
 /// No more turns go on a page after this many bytes. One turn alone may be bigger.
 const MAX_PAGE_BYTES: usize = 16 * 1024;
+
+/// No more events go in one packet after this many bytes. One event alone may be bigger. On an
+/// ordinary network a packet like this is cut up on the way, and if one part gets lost, all the
+/// payments in it are. So this isn't as big as it could be.
+const MAX_GROUP_BYTES: usize = 8 * 1024;
 
 /// How many events may wait to be written.
 const MAX_WAITING: usize = 10_000;
@@ -99,6 +104,38 @@ pub enum Message {
     Page(Page),
     /// What is known about this? Anyone may ask, and a `Statement` comes back.
     Holding(Holding),
+    /// Several things that somebody wants written down. Being in one group means nothing: each
+    /// is accepted or refused by itself.
+    Events(Vec<Event>),
+}
+
+impl Message {
+    /// The same messages in fewer packets, with the events put together in groups. The others
+    /// come first, because votes and turns shouldn't have to wait.
+    pub fn pack(messages: Vec<Message>) -> Vec<Message> {
+        let (mut packed, mut groups, mut bytes) = (vec![], vec![], 0);
+        for message in messages {
+            let event = match message {
+                Message::Event(event) => event,
+                other => {
+                    packed.push(other);
+                    continue;
+                }
+            };
+            let size = serialized_size(&event).unwrap() as usize;
+            if groups.is_empty() || bytes + size > MAX_GROUP_BYTES {
+                groups.push(vec![]);
+                bytes = 0;
+            }
+            bytes += size;
+            groups.last_mut().expect("there is one now").push(event);
+        }
+        packed.extend(groups.into_iter().map(|mut group| match group.len() {
+            1 => Message::Event(group.remove(0)),
+            _ => Message::Events(group),
+        }));
+        packed
+    }
 }
 
 /// Pieces that share all of these belong to the same turn: its number, the entry it comes
@@ -282,6 +319,10 @@ impl Machine {
             // Whoever it was handed to sent it to everyone, so there is no need to pass it on.
             Message::Event(event) => {
                 self.submit(event);
+                vec![]
+            }
+            Message::Events(events) => {
+                self.submit_all(events);
                 vec![]
             }
             Message::Vote(vote) => {
