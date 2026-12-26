@@ -114,6 +114,11 @@ pub enum Op {
     /// Take a person, a coin and an amount, and pay them that. On Solana too, a program can hold
     /// tokens that anybody made, through an account that only it can sign for.
     PayCoins,
+    /// Take a program, an amount of money, and then this many values to say to it. The call is
+    /// made when this program is done, so it can't get anything back. On Ethereum and Solana the
+    /// call happens right away. There, whoever is called may call back into a program that is
+    /// only half done, and it takes extra rules or extra care to make that safe.
+    Call(u8),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
