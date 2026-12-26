@@ -6,6 +6,7 @@
 
 use agreement::agreed;
 use bincode::{deserialize, serialize};
+use checked::Checked;
 use entry::Entry;
 use hash::Hash;
 use holding::Holding;
