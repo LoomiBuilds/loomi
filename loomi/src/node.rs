@@ -167,15 +167,6 @@ impl Link {
     }
 }
 
-/// Is this only between the one who sent it and the one who gets it?
-fn is_private(message: &Message) -> bool {
-    match *message {
-        Message::Event(_) | Message::Events(_) => false,
-        Message::Piece(_) | Message::Vote(_) | Message::Caught(_) => false,
-        _ => true,
-    }
-}
-
 /// Would a machine do something with this if it came from a stranger?
 fn is_for_anyone(message: &Message) -> bool {
     match *message {
