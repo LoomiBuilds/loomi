@@ -7856,6 +7856,13 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
         let now = tick / TICKS;
         post.is_stormy = STORM.contains(&now);
         let is_new_turn = tick % TICKS == 0;
+        if is_new_turn && now % 4 == 0 {
+            // The thief can always reach everyone.
+            let is_split = post.dice.roll(3) == 0;
+            for side in post.sides.iter_mut().take(HONEST) {
+                *side = if is_split { post.dice.roll(2) } else { 0 };
+            }
+        }
         if is_new_turn && now == stops {
             machines[HONEST - 1] = None;
         }
