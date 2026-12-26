@@ -13,6 +13,14 @@
 //! this repair. The way to describe what you know, a few turns that lie further and further
 //! back, is how Bitcoin's block locator does it.
 //!
+//! A thief can tell each machine a different vote, and so keep each on another side. So whoever
+//! has the turn passes on the newest votes it heard, and two that can't both be true are proof,
+//! see `two_stories`. From then on nobody asks the thief which history to follow. Ethereum leaves
+//! such voters out in the same way, as far as I know. A thief that names another slot each time
+//! isn't caught by this, but the votes that are passed on still bring everyone to the same one.
+//! The proof counts against the key, so an honest machine that broke its word by accident is left
+//! out as well. If that happens to a third of the stake, nothing gets decided any more.
+//!
 //! Solana calls this a validator. What is missing here: answers have a limit, so when all turns
 //! are full, catching up takes long. A machine that starts again without the file from
 //! `keep_promises` shouldn't use the same key, because nothing keeps it from voting against what
@@ -99,6 +107,11 @@ const MAX_ASKS: usize = 16;
 
 /// A vote from this many turns ago no longer keeps a machine from writing.
 const RECENT_TURNS: u64 = 8;
+
+/// How far ahead of this machine's time a vote may be. A turn's own vote is one ahead, and the
+/// clock of whoever sent it may be one turn early. If there were no limit, a thief could give
+/// everyone a different vote about some far away time, and nothing newer would ever replace it.
+const VOTES_AHEAD: u64 = 2;
 
 /// How many sets of balances to keep while nothing is decided.
 const MAX_TREES: usize = 32;
@@ -436,6 +449,18 @@ impl Machine {
         }).collect()
     }
 
+    /// What the others voted for last, as far as this machine heard. Only the one that has the
+    /// turn says so, because it is the same news from everyone.
+    fn pass_on_votes(&self, now: u64) -> Vec<Message> {
+        let me = self.keypair.pubkey();
+        if self.leader(now) != me {
+            return vec![];
+        }
+        let votes = self.newest_votes.values();
+        let votes = votes.filter(|vote| vote.voter != me && vote.slot + RECENT_TURNS >= now);
+        votes.cloned().map(Message::Vote).collect()
+    }
+
     /// Hand in a payment or anything else to be written down. The others need it too, since
     /// any of them may have the next turn. None if it isn't valid or there is no room.
     pub fn submit(&mut self, event: Event) -> Option<Message> {
@@ -530,6 +555,7 @@ impl Machine {
         if let Some(vote) = self.newest_votes.get(&me).filter(|vote| vote.slot < now) {
             messages.push(Message::Vote(vote.clone()));
         }
+        messages.extend(self.pass_on_votes(now));
         self.asks = 0;
         messages.extend(self.ask(now));
         let is_written = self.last_written.map_or(false, |turn| now <= turn);
@@ -570,6 +596,10 @@ impl Machine {
                 vec![]
             }
             Message::Vote(vote) => {
+                // Its own history shows how much time went by too, even if its clock is behind.
+                if vote.slot > now.max(self.next_turn()).saturating_add(VOTES_AHEAD) {
+                    return vec![];
+                }
                 self.count_vote(vote);
                 self.follow()
             }
@@ -585,7 +615,8 @@ impl Machine {
             }
             Message::Caught(stories) => {
                 self.catch(stories);
-                vec![]
+                // Its vote may have been what kept this machine on another side.
+                self.follow()
             }
             Message::Ask(known) => self.answer(&known),
             Message::Answered(last) => {
@@ -1045,9 +1076,13 @@ impl Machine {
         self.stakes.values().map(|stake| (*stake).max(0) as u128).sum()
     }
 
-    /// What each voter voted for last.
+    /// What each voter voted for last. One that told two stories has no say in this any more. Its
+    /// votes still count for `agreed`, where all have to come to the same answer, also those who
+    /// haven't heard of it. That takes more than two thirds, which a few liars can't spoil.
     fn vote_ids(&self) -> HashMap<PublicKey, Hash> {
-        self.newest_votes.iter().map(|(voter, vote)| (*voter, vote.id)).collect()
+        let votes = self.newest_votes.iter();
+        let votes = votes.filter(|(voter, _)| !self.caught.contains_key(*voter));
+        votes.map(|(voter, vote)| (*voter, vote.id)).collect()
     }
 
     fn count_vote(&mut self, vote: SignedVote) {
