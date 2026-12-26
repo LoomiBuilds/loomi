@@ -196,6 +196,10 @@ fn write_op(op: &Op) -> String {
         Op::Equal => "equal",
         Op::Require => "require",
         Op::Pay => "pay",
+        Op::Coin => "coin",
+        Op::Amount => "amount",
+        Op::Stock => "stock",
+        Op::Send => "send",
     };
     word.to_string()
 }
