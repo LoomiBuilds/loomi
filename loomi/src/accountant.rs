@@ -381,20 +381,7 @@ impl Accountant {
         if !event.verify() {
             return Err(AccountingError::InvalidTransferSignature);
         }
-
-        // Try it on a copy first, so a signature that changes nothing stays out of the ledger.
-        let plan = self.pending.get(&tx_sig).cloned();
-        let mut plan = plan.ok_or(AccountingError::NothingToSign)?;
-        plan.apply_witness(&Witness::Signature(from));
-        if self.pending.get(&tx_sig) == Some(&plan) {
-            return Err(AccountingError::NothingToSign);
-        }
-
-        self.process_verified_sig(from, tx_sig)?;
-        self.historian
-            .sender
-            .send(Signal::Event(event))
-            .map_err(|_| AccountingError::SendError)
+        self.accept_and_record(event)
     }
 
     /// Sign a waiting payment, to let it through or to call it off. The plan says which.
