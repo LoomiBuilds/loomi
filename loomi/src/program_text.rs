@@ -80,6 +80,10 @@ pub fn parse(text: &str) -> Result<Vec<Op>, Mistake> {
             "equal" => Op::Equal,
             "require" => Op::Require,
             "pay" => Op::Pay,
+            "coin" => Op::Coin,
+            "amount" => Op::Amount,
+            "stock" => Op::Stock,
+            "send" => Op::Send,
             // The place may come later in the text, so fill in the step at the end.
             "jump" | "jump-if" => {
                 jumps.push((code.len(), line, after()?));
