@@ -159,6 +159,7 @@ impl Machine {
             votes: vec![],
             decided: None,
             deciding_votes: vec![],
+            trees: vec![],
         })
     }
 
