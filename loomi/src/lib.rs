@@ -21,6 +21,7 @@ pub mod one_time_address;
 pub mod piece;
 pub mod plan;
 pub mod range_proof;
+pub mod receipt;
 pub mod recorder;
 pub mod result;
 pub mod ring_signature;
