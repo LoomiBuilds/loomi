@@ -410,9 +410,6 @@ impl Machine {
         }
     }
 
-    pub fn dbg2(&self) -> String { format!("{:?} pieces {:?}", self.branches.path(&self.last_id()).unwrap().iter().map(|(id, t)| (t.number, self.kept[id].iter().map(|p| p.piece.index).collect::<Vec<_>>())).collect::<Vec<_>>(), self.pieces.iter().map(|(k, h)| (k.0, h.pieces.len(), h.pieces[0].piece.needed)).collect::<Vec<_>>()) }
-    pub fn dbg(&self) -> String { format!("pieces {} kept {} finished {} asks {} answered {:?} votes {:?} behind {}", self.pieces.len(), self.kept.len(), self.finished.len(), self.asks, self.answered.map(|a| self.branches.path(&a).map(|p| p.len())), self.newest_votes.values().map(|v| (v.slot, self.branches.path(&v.id).map(|p| p.len()))).collect::<Vec<_>>(), self.is_behind(self.now)) }
-
     pub fn history(&self) -> &[Entry] {
         &self.history
     }
