@@ -1432,10 +1432,10 @@ fn lossy_connection(client: &UdpSocket, server: &'static str) -> String {
     let client = client.local_addr().unwrap();
     spawn(move || {
         let mut buf = [0u8; 2048];
-        let mut count = 0;
+        let mut dice = Hash::default();
         while let Ok((n, from)) = middle.recv_from(&mut buf) {
-            count += 1;
-            if count % 3 == 0 {
+            dice = hash(&dice);
+            if dice[0] % 3 == 0 {
                 continue;
             }
             if from == client {
