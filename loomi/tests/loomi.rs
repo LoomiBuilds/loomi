@@ -3,6 +3,7 @@
 extern crate bincode;
 extern crate chrono;
 extern crate curve25519_dalek;
+extern crate rayon;
 extern crate solana;
 
 use bincode::{deserialize, serialize};
