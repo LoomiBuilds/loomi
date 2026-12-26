@@ -502,7 +502,8 @@ impl Machine {
             return None;
         }
         let mut tower = self.tower.clone();
-        let vote = SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history).ok()?;
+        let vote = SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, balances);
+        let vote = vote.ok()?;
         if !self.others_agree(&tower) {
             return None;
         }
