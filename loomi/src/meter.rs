@@ -28,6 +28,9 @@ pub enum Work {
     Pieces,
     /// Counting votes, and picking the history to follow.
     Voting,
+    /// Writing to the disk, and waiting until it has everything. Only a machine that keeps its
+    /// ledger or its promises in a file does this.
+    Saving,
 }
 
 pub const ALL_WORK: [Work; 6] = [
