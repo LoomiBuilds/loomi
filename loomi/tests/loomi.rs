@@ -5055,9 +5055,6 @@ fn a_program_can_hold_and_pay_out_coins_that_people_made() {
         caller  {share}  paid  pay-coins
         done:
     ", share = hex(&share), founder = hex(&mint.pubkey()));
-    // The first line about the coin says it twice, so check it in the plain way.
-    let text = text.replace(&format!("{}  store 0  load 0  equal", hex(&share)),
-        &format!("{}  equal", hex(&share)));
     let code = program_text::parse(&text).unwrap();
     assert_eq!(program_text::parse(&program_text::write(&code)).unwrap(), code);
     let publish = Transaction::new_program(&founder, code, seed);
