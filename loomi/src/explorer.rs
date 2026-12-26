@@ -205,7 +205,10 @@ fn explain_program(
             }
             let payments = match programs.call(program, tr.from, tr.tokens, clock.time, input) {
                 Ok(payments) => payments,
-                Err(error) => return vec![format!("(the program refuses this: {:?})", error)],
+                Err(error) => {
+                    let line = format!("(the program refuses this: {:?})", error);
+                    return (vec![line], vec![]);
+                }
             };
             let mut lines: Vec<_> = payments
                 .iter()
