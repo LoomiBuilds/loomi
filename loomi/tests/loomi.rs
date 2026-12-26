@@ -4831,8 +4831,6 @@ fn a_wallet_can_say_which_machine_lied() {
     let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
     let stop = Arc::new(AtomicBool::new(false));
 
-    let certain = |m: &Machine| (m.certain().map(|v| v.slot), m.decided().map(|v| v.slot), m.statement(&bob).is_some());
-    println!("DBG {:?}", machines.iter().map(certain).collect::<Vec<_>>());
     // The first one changes something in each answer. It leaves the real votes in.
     answer_from_the_past(machines.remove(0), sockets.remove(0), stop.clone(), |mut answer| {
         match answer {
