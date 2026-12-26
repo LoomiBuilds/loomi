@@ -1,6 +1,5 @@
 //! The `node` crate puts a `Machine` on a network. It gives it a socket, a clock and a thread of
-//! its own, and passes on what the machine has to say. A second thread takes in what others send
-//! while the machine is busy, and puts it in an `Inbox`.
+//! its own, and passes on what the machine has to say.
 //!
 //! Messages go over UDP, one in each packet, straight to every other machine. Payments that go out
 //! at the same time share a packet, so that the others can check them together. Solana sends its
@@ -12,18 +11,16 @@
 //!
 //! Nothing here limits how much a stranger can send. A stranger who asks for turns gets no
 //! answer, but the address on a packet can be made up. Anyone may ask for a `Proof`
-//! , a `Statement` or a `Page`. That is one packet for one packet, but a much bigger one, and a
-//! `Proof` takes a pass through the whole ledger.
+//! , a `Statement` or a `Page`. That is one packet for one packet, but a much bigger one, and it
+//! takes a pass through the whole ledger or all the accounts.
 
 use bincode::{deserialize, serialize};
 use event::Event;
-use inbox::Inbox;
 use machine::{Machine, Message};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::thread::{sleep, spawn, JoinHandle};
+use std::sync::{Arc, Mutex};
+use std::thread::{spawn, JoinHandle};
 use std::time::{Duration, SystemTime};
 
 /// More than the biggest UDP packet there can be.
@@ -31,9 +28,6 @@ const MAX_PACKET: usize = 64 * 1024;
 
 /// How often a node looks at the clock when no messages come in.
 const PAUSE: Duration = Duration::from_millis(10);
-
-/// How long to step aside when somebody else wants the machine.
-const STEP_ASIDE: Duration = Duration::from_millis(1);
 
 /// Says which turn it is. Every machine needs the same start, and a computer clock that is
 /// close to the others'. In Solana, as far as I know, the hashes themselves are the clock.
@@ -64,8 +58,6 @@ pub struct Node {
     addr: SocketAddr,
     link: Link,
     machine: Arc<Mutex<Machine>>,
-    /// How many are waiting to use the machine from outside.
-    visitors: Arc<AtomicUsize>,
     thread: JoinHandle<Arc<Mutex<Machine>>>,
 }
 
@@ -82,27 +74,17 @@ impl Node {
         let others = addrs.iter().cloned().filter(|other| *other != addr).collect();
         let link = Link { socket, others };
         let machine = Arc::new(Mutex::new(machine));
-        let visitors = Arc::new(AtomicUsize::new(0));
         let (own_link, own_machine) = (link.try_clone()?, machine.clone());
-        let own_visitors = visitors.clone();
         Ok(Node {
             addr,
             link,
             machine,
-            visitors,
-            thread: spawn(move || run(own_machine, &own_visitors, &own_link, clock)),
+            thread: spawn(move || run(own_machine, &own_link, clock)),
         })
     }
 
     pub fn addr(&self) -> SocketAddr {
         self.addr
-    }
-
-    fn enter(&self) -> MutexGuard<Machine> {
-        self.visitors.fetch_add(1, Ordering::SeqCst);
-        let machine = self.machine.lock().unwrap();
-        self.visitors.fetch_sub(1, Ordering::SeqCst);
-        machine
     }
 
     /// Hand in something to be written down. False if it isn't valid or there is no room.
@@ -112,7 +94,7 @@ impl Node {
 
     /// The same for many at once, which is faster. Returns how many of them were valid.
     pub fn submit_all(&self, events: Vec<Event>) -> usize {
-        let messages = self.enter().submit_all(events);
+        let messages = self.machine.lock().unwrap().submit_all(events);
         let count = messages.len();
         self.link.send(messages);
         count
@@ -120,7 +102,7 @@ impl Node {
 
     /// Look at the machine while it runs. It waits in the meantime, so be quick.
     pub fn look<T, F: FnOnce(&Machine) -> T>(&self, question: F) -> T {
-        question(&self.enter())
+        question(&self.machine.lock().unwrap())
     }
 
     /// Switch it off, and get the machine back with everything it knew.
@@ -174,40 +156,10 @@ fn is_private(message: &Message) -> bool {
     }
 }
 
-/// Take in everything that comes, until told to stop.
-fn listen(socket: &UdpSocket, inbox: &Inbox, stop: &AtomicBool) {
+fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Machine>> {
     let mut buffer = vec![0; MAX_PACKET];
-    while !stop.load(Ordering::Relaxed) {
-        // An error is nearly always that nothing came in.
-        if let Ok((len, from)) = socket.recv_from(&mut buffer) {
-            // Anyone can send anything here. What doesn't make sense is skipped.
-            if let Ok(message) = deserialize(&buffer[..len]) {
-                if !inbox.add(message, from, len) {
-                    debug!("no room for a message from {}", from);
-                }
-            }
-        }
-    }
-}
-
-fn run(
-    machine: Arc<Mutex<Machine>>,
-    visitors: &AtomicUsize,
-    link: &Link,
-    clock: Clock,
-) -> Arc<Mutex<Machine>> {
-    let (inbox, stop) = (Arc::new(Inbox::default()), Arc::new(AtomicBool::new(false)));
-    let listener = {
-        let socket = link.socket.try_clone().expect("a socket can be shared");
-        let (inbox, stop) = (inbox.clone(), stop.clone());
-        spawn(move || listen(&socket, &inbox, &stop))
-    };
     let mut last_turn = None;
     while Arc::strong_count(&machine) > 1 {
-        // In a flood there is always a next message. Without this, nobody else would get in.
-        if visitors.load(Ordering::SeqCst) > 0 {
-            sleep(STEP_ASIDE);
-        }
         let turn = clock.turn();
         if let Some(now) = turn {
             if turn != last_turn {
@@ -226,8 +178,13 @@ fn run(
             }
         }
 
-        // Handle one message, or none, and then look at the clock again.
-        if let Some((message, from)) = inbox.take(PAUSE) {
+        // An error is nearly always that nothing came in, so go and look at the clock again.
+        let (len, from) = match link.socket.recv_from(&mut buffer) {
+            Ok(received) => received,
+            Err(_) => continue,
+        };
+        // Anyone can send anything here. What doesn't make sense is skipped.
+        if let Ok(message) = deserialize(&buffer[..len]) {
             let is_private = is_private(&message);
             let is_for_anyone = match message {
                 Message::Find(_) | Message::Balance(_) => true,
@@ -248,7 +205,5 @@ fn run(
             }
         }
     }
-    stop.store(true, Ordering::Relaxed);
-    listener.join().expect("the listener crashed");
     machine
 }
