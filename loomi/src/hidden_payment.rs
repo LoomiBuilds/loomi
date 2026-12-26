@@ -110,6 +110,12 @@ impl HiddenPayment {
     }
 }
 
+/// Everything that comes out: the hidden amounts, and the public one if there is one.
+fn and_public(amounts: &[Commitment], public: u64) -> Vec<Commitment> {
+    let public = if public == 0 { None } else { Some(in_public(public)) };
+    amounts.iter().cloned().chain(public).collect()
+}
+
 /// The same coin listed twice would count double, and the proofs wouldn't notice.
 pub(crate) fn all_different(coins: &[Commitment]) -> bool {
     let mut seen = HashSet::new();
