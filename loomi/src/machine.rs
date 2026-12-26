@@ -229,6 +229,9 @@ pub struct Reopened {
     pub turns: usize,
     /// How many bytes there were of a turn that it was still writing when it stopped.
     pub unfinished: u64,
+    /// The last turn that is settled, going by the votes that it kept. None if it has none. If
+    /// this turn isn't in the history, some are missing from the end of the ledger.
+    pub settled: Option<u64>,
 }
 
 pub struct Machine {
