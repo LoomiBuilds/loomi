@@ -35,6 +35,8 @@ pub enum Holding {
         first: Value,
         second: Value,
     },
+    /// How much a program holds of a coin that people made.
+    ProgramCoin { program: ProgramId, coin: CoinId },
 }
 
 impl Holding {
