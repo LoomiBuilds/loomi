@@ -82,12 +82,16 @@ impl Visitor {
             self.send(&Message::Find(seal.to_vec()), machine);
             let start = Instant::now();
             // The answer is checked, so it doesn't matter who it comes from.
-            while let Some((message, _)) = self.receive(start) {
+            while let Some((message, from)) = self.receive(start) {
                 if let Message::Found(proof) = message {
-                    let slot = proof.verify(&self.stakes).map(|vote| vote.slot);
-                    if let Some(slot) = slot.filter(|_| proof.receipt.event.seal() == seal) {
-                        self.newest.set(self.newest.get().max(slot));
-                        return Some(proof);
+                    match proof.verify(&self.stakes).map(|vote| vote.slot) {
+                        Some(slot) if proof.receipt.event.seal() == seal => {
+                            self.newest.set(self.newest.get().max(slot));
+                            return Some(proof);
+                        }
+                        // A real proof of something else may just have been slow.
+                        Some(_) => {}
+                        None => self.count_lie(from),
                     }
                 }
             }
