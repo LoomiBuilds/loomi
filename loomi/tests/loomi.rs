@@ -5455,7 +5455,7 @@ fn a_forgotten_order_does_not_stay_open_forever() {
     let mut shop = TestShop::open(&[&ann]);
     shop.call(&ann, 5, shop::order(BREAD)).unwrap();
     let first = shop.newest_order(&ann);
-    // Ann says nothing. The keeper can't take the money while she can still ask for it only.
+    // Ann says nothing. For a while only she can say what happens to the money.
     shop.pass(119);
     assert_eq!(shop.keep(shop::arrived(first)), Err(ProgramError::Refused));
     shop.pass(1);
