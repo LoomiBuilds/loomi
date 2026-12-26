@@ -201,7 +201,7 @@ fn main() {
     println!("\nwhat a stranger can still see:");
     println!("  who hides money and who gets some out, when, and how much.");
     println!("  that there was a payment, and when.");
-    println!("  eight coins that each spent coin may be. someone who knows these people can guess.");
+    println!("  eight coins that a spent coin may be, and who hid some of them. that helps to guess.");
     println!("  the most that a payment can be worth.");
     println!("  the machine you hand a payment to can also see where on the network it came from.");
     println!("no expert has checked any of this, so it is something to learn from and not to rely on.");
