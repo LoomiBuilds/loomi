@@ -6340,6 +6340,7 @@ fn who_signed_a_private_payment_is_checked_once() {
     forged.proofs = payments[2].proofs.clone();
     forged.proofs[0].image = payments[3].proofs[0].image;
     writer.submit(event(&forged)).unwrap();
+    writer.submit(event(&payments[3])).unwrap();
     assert_eq!(writer.ring_checks(), 5);
     turn(&mut writer, &mut reader, 3);
     assert!(writer.history().last().unwrap().events == vec![event(&payments[3])]);
