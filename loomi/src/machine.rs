@@ -119,6 +119,8 @@ pub enum Message {
     /// Several things that somebody wants written down. Being in one group means nothing: each
     /// is accepted or refused by itself.
     Events(#[serde(with = "packed::events")] Vec<Event>),
+    /// Proof that some machine told two stories. Whoever sees it first tells everyone.
+    Caught(TwoStories),
 }
 
 impl Message {
