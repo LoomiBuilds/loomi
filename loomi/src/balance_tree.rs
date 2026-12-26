@@ -90,7 +90,7 @@ enum Node {
 
 /// The first bit in which two keys differ. None if they are the same.
 fn first_difference(one: &PublicKey, other: &PublicKey) -> Option<usize> {
-    let byte = one.iter().zip(other).position(|(a, b)| a != b)?;
+    let byte = one.iter().zip(other.iter()).position(|(a, b)| a != b)?;
     Some(byte * 8 + (one[byte] ^ other[byte]).leading_zeros() as usize)
 }
 
