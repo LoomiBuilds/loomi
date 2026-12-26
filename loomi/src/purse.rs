@@ -97,6 +97,9 @@ impl Purse {
 
     fn follow(&mut self, payment: &AddressedPayment, keys: &ReceiverKeys) {
         self.remove(&payment.payment.inputs);
+        for (output, note) in payment.payment.outputs.iter().zip(&payment.notes) {
+            self.crowd.add(&note.to, &output.amount);
+        }
         let received = payment.coins_for(keys).into_iter();
         received.for_each(|(coin, _)| self.add(coin));
     }
