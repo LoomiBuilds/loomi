@@ -75,7 +75,7 @@ impl SignedVote {
             voter: keypair.pubkey(),
             slot: vote.slot,
             id: vote.id,
-            root: history_root(history),
+            root,
             balances: roots.map(|roots| roots.0),
             holdings: roots.map(|roots| roots.1),
             sig: Signature::default(),
