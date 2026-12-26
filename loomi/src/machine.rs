@@ -616,7 +616,9 @@ impl Machine {
 
     /// Vote for the history as it is now, if the earlier votes allow that.
     fn vote(&mut self) -> Option<Message> {
+        let before = self.meter.switch(Some(Work::Balances));
         let roots = self.keep_balances();
+        self.meter.switch(before);
         // Without a stake a vote counts for nothing, so there is no use in sending it.
         if self.stakes.get(&self.keypair.pubkey()).map_or(true, |stake| *stake <= 0) {
             return None;
