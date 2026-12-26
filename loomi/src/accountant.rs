@@ -20,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 use std::result;
 use std::sync::mpsc::SendError;
 use transaction::Transaction;
+use user_coin::CoinBook;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AccountingError {
