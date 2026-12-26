@@ -90,6 +90,56 @@ fn bases() -> &'static Bases {
     })
 }
 
+/// What has to add up to nothing if a proof is right: a number for each point.
+struct Sum {
+    /// First the left bases, then the right ones.
+    for_bases: Vec<Scalar>,
+    /// For the two points that amounts are hidden with.
+    for_both: [Scalar; 2],
+    numbers: Vec<Scalar>,
+    points: Vec<RistrettoPoint>,
+    /// Depends on everything in the proof.
+    seed: [u8; 64],
+}
+
+impl Sum {
+    /// Is it nothing? The numbers aren't secret, and how long this takes depends on them.
+    fn is_zero(&self) -> bool {
+        let numbers = self.for_both.iter().chain(&self.numbers);
+        let both = [RISTRETTO_BASEPOINT_POINT, blinding_base()];
+        let points = both.iter().chain(&self.points);
+        let table = &bases().table;
+        let total = table.vartime_mixed_multiscalar_mul(&self.for_bases, numbers, points);
+        total == RistrettoPoint::identity()
+    }
+
+    /// Add up some of these, each multiplied with a number that depends on all of them.
+    fn combine(sums: Vec<Sum>) -> Sum {
+        let mut transcript = Transcript([0; 64]);
+        transcript.add(b"loomi many bulletproofs");
+        sums.iter().for_each(|sum| transcript.add(&sum.seed));
+        let mut all = Sum {
+            for_bases: vec![Scalar::ZERO; 2 * BITS],
+            for_both: [Scalar::ZERO; 2],
+            numbers: vec![],
+            points: vec![],
+            seed: transcript.0,
+        };
+        for sum in sums {
+            let weight = transcript.challenge(&[]);
+            for (total, number) in all.for_bases.iter_mut().zip(&sum.for_bases) {
+                *total += weight * number;
+            }
+            for (total, number) in all.for_both.iter_mut().zip(&sum.for_both) {
+                *total += weight * number;
+            }
+            all.numbers.extend(sum.numbers.iter().map(|number| weight * number));
+            all.points.extend(sum.points);
+        }
+        all
+    }
+}
+
 /// Everything that was said so far, in one hash. Both sides build it, and get the same numbers.
 struct Transcript([u8; 64]);
 
