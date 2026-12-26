@@ -143,7 +143,7 @@ impl AccountantStub {
                 unanswered -= 1;
             }
         }
-        Ok(accepted)
+        Ok((accepted, missing))
     }
 
     pub fn transfer(
