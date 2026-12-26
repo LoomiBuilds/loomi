@@ -102,6 +102,45 @@ impl Waiting {
         }
     }
 
+    /// Leave no more than `room` events, and among those no more than `unsure` that can't be paid
+    /// with what is there now. `backing` says what pays for an event, or None if it can't happen
+    /// any more. Everyone who stays keeps their place in line.
+    pub(crate) fn make_room<F>(&mut self, room: usize, unsure: usize, backing: F)
+    where
+        F: Fn(&Event) -> Option<Backing>,
+    {
+        // How much of each purse is promised to those further ahead, and how many events of each
+        // sort it has in line.
+        let mut purses: HashMap<Vec<u8>, (i64, [usize; 2])> = HashMap::new();
+        let (mut gone, mut sorts) = (vec![], [vec![], vec![]]);
+        for (place, event) in &self.events {
+            let Backing { purse, has, cost } = match backing(event) {
+                Some(backing) => backing,
+                None => {
+                    gone.push(*place);
+                    continue;
+                }
+            };
+            let (promised, counts) = purses.entry(purse).or_insert((0, [0, 0]));
+            let is_paid = has - *promised >= cost;
+            if is_paid {
+                *promised += cost;
+            }
+            let sort = is_paid as usize;
+            sorts[sort].push((counts[sort], *place));
+            counts[sort] += 1;
+        }
+        // The first event of everybody comes before the second one of anybody.
+        sorts.iter_mut().for_each(|sort| sort.sort());
+        let [early, paid] = sorts;
+        let kept = early.len().min(unsure);
+        let too_many = early.into_iter().skip(kept).chain(paid.into_iter().skip(room - kept));
+        gone.extend(too_many.map(|(_, place)| place));
+        for place in gone {
+            self.take(place);
+        }
+    }
+
     fn insert(&mut self, place: i64, event: Event) {
         self.places.entry(event.seal()).or_insert_with(Vec::new).push(place);
         self.events.insert(place, event);
