@@ -20,7 +20,7 @@ use user_coin::CoinId;
 /// What the first input says to do.
 pub(crate) const PROPOSE: i64 = 1;
 pub(crate) const YES: i64 = 2;
-const LEAVE: i64 = 3;
+pub(crate) const LEAVE: i64 = 3;
 
 /// The vote on the earnings of `shop`. There have to be exactly `supply` of the coin `share`,
 /// and nothing here can check that, so whoever joins should. A vote is over after `period`
