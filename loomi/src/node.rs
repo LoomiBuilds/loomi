@@ -120,16 +120,29 @@ impl Link {
         })
     }
 
+    /// Tell everyone.
     fn send<'a, I: IntoIterator<Item = &'a Message>>(&self, messages: I) {
         for message in messages {
-            let bytes = serialize(message).unwrap();
-            for other in &self.others {
-                // The other one may be switched off. That is no reason to stop.
-                if let Err(err) = self.socket.send_to(&bytes, other) {
-                    debug!("could not send to {}: {}", other, err);
-                }
+            self.send_to(message, &self.others);
+        }
+    }
+
+    fn send_to(&self, message: &Message, receivers: &[SocketAddr]) {
+        let bytes = serialize(message).unwrap();
+        for receiver in receivers {
+            // The other one may be switched off. That is no reason to stop.
+            if let Err(err) = self.socket.send_to(&bytes, receiver) {
+                debug!("could not send to {}: {}", receiver, err);
             }
         }
+    }
+}
+
+/// Is this between two machines, and of no use to the others?
+fn is_private(message: &Message) -> bool {
+    match *message {
+        Message::Ask(_) | Message::Answered(_) => true,
+        _ => false,
     }
 }
 
