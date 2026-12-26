@@ -1,0 +1,146 @@
+//! The `coin_record` crate remembers which hidden coins exist and which are already spent.
+//!
+//! A hidden payment can prove that it adds up, but not that its coins are real or still
+//! there. Bitcoin's nodes keep a set of unspent coins for that (Satoshi Nakamoto, 2008),
+//! and Confidential Transactions and Mimblewimble do the same with hidden ones.
+//!
+//! Spent coins stay in the record, so it only grows. It also shows which coin each payment
+//! uses. Hiding the sender will need something else, like Monero's key images.
+//!
+//! The sender of a coin knows its secret, so the secret alone can't be what makes someone the
+//! owner. A coin that came with a note is recorded with its one-time address, and only a
+//! signature from that address can spend it. A coin without an address, like one from a
+//! deposit, can be spent by whoever knows its secret.
+//!
+//! The accountant adds coins here when public money is hidden, and moves them when it
+//! processes a hidden payment.
+
+use addressed_payment::AddressedPayment;
+use commitment::Commitment;
+use hidden_payment::{all_different, HiddenPayment};
+use one_time_address::OneTimeAddress;
+use std::collections::HashMap;
+use std::result;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum CoinError {
+    UnknownCoin,
+    AlreadySpent,
+    AlreadyCreated,
+    InvalidPayment,
+    NotSignedByOwner,
+}
+
+pub type Result<T> = result::Result<T, CoinError>;
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum State {
+    /// The address that has to sign for the coin, if it has one.
+    Unspent(Option<OneTimeAddress>),
+    Spent,
+}
+
+pub struct CoinRecord {
+    coins: HashMap<[u8; 32], State>,
+}
+
+impl CoinRecord {
+    /// Start with coins that are taken on trust, the way the mint's first deposit is.
+    /// Nothing here checks what they are worth.
+    pub fn new(coins: &[Commitment]) -> Self {
+        CoinRecord {
+            coins: coins
+                .iter()
+                .map(|coin| (coin.0, State::Unspent(None)))
+                .collect(),
+        }
+    }
+
+    pub fn is_unspent(&self, coin: &Commitment) -> bool {
+        match self.coins.get(&coin.0) {
+            Some(&State::Unspent(_)) => true,
+            _ => false,
+        }
+    }
+
+    /// Add a coin that has been paid for. The caller checks what it is worth.
+    pub fn add(&mut self, coin: &Commitment) -> Result<()> {
+        if self.coins.contains_key(&coin.0) {
+            return Err(CoinError::AlreadyCreated);
+        }
+        self.coins.insert(coin.0, State::Unspent(None));
+        Ok(())
+    }
+
+    /// Check a payment, then mark its old coins as spent and add the new ones. There is no
+    /// place for a signature in it, so it can't spend a coin that has an address.
+    pub fn process_payment(&mut self, payment: &HiddenPayment, message: &[u8]) -> Result<()> {
+        self.process(payment, message, |_, owner| owner.is_none())
+    }
+
+    /// Every check comes before the first change, so a refused payment leaves no trace.
+    /// `may_spend` is asked about each input, by its position and the address it belongs to.
+    fn process<F>(&mut self, payment: &HiddenPayment, message: &[u8], may_spend: F) -> Result<()>
+    where
+        F: Fn(usize, &Option<OneTimeAddress>) -> bool,
+    {
+        for (i, input) in payment.inputs.iter().enumerate() {
+            match self.coins.get(&input.0) {
+                Some(&State::Unspent(ref owner)) => {
+                    if !may_spend(i, owner) {
+                        return Err(CoinError::NotSignedByOwner);
+                    }
+                }
+                Some(&State::Spent) => return Err(CoinError::AlreadySpent),
+                None => return Err(CoinError::UnknownCoin),
+            }
+        }
+
+        // A coin that was ever here can't be created again, even after it was spent.
+        // Otherwise the old payment that spent it would work a second time.
+        let created: Vec<_> = payment.outputs.iter().map(|output| output.amount).collect();
+        if !all_different(&created) || created.iter().any(|coin| self.coins.contains_key(&coin.0)) {
+            return Err(CoinError::AlreadyCreated);
+        }
+
+        // The proofs are the slow part, so they come after the lookups.
+        if !payment.verify(message) {
+            return Err(CoinError::InvalidPayment);
+        }
+
+        for input in &payment.inputs {
+            self.coins.insert(input.0, State::Spent);
+        }
+        for coin in &created {
+            self.coins.insert(coin.0, State::Unspent(None));
+        }
+        Ok(())
+    }
+
+    /// Do the same for a payment with notes. They have to be the ones the sender wrote, and
+    /// every old coin that has an address needs a signature from it. The new coins are
+    /// recorded with the addresses in their notes.
+    pub fn process_addressed_payment(
+        &mut self,
+        addressed: &AddressedPayment,
+        message: &[u8],
+    ) -> Result<()> {
+        let proof_message = addressed
+            .proof_message(message)
+            .ok_or(CoinError::InvalidPayment)?;
+        let sign_data = addressed.get_sign_data(message);
+        self.process(&addressed.payment, &proof_message, |i, owner| {
+            match (owner, &addressed.signatures[i]) {
+                (&Some(ref owner), &Some(ref sig)) => owner.verify(&sign_data, sig),
+                (&None, &None) => true,
+                _ => false,
+            }
+        })?;
+
+        for (output, note) in addressed.payment.outputs.iter().zip(&addressed.notes) {
+            let owner = Some(note.to);
+            self.coins.insert(output.amount.0, State::Unspent(owner));
+        }
+        Ok(())
+    }
+}

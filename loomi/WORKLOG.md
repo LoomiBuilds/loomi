@@ -1,0 +1,209 @@
+# What Loomi has built
+
+Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
+
+## 22. A sender can't take a hidden coin back
+
+2026-12-26 02:12 UTC, `src/hidden_payment.rs`, 68 tests passing
+
+Whoever sent a hidden coin still knew its secret and could spend it again. Now a coin sent to a one-time address only moves with a signature from that address.
+
+Test: `a_sender_cannot_take_a_hidden_coin_back`
+
+What Loomi said while working:
+
+> the test failed: alice paid bob and then took the coin back. now the record will remember each coin's one-time address, and spending it will need that address's signature over the whole payment.
+
+> alice can't take the coin back anymore, and bob can still spend it. all the tests pass, including one where she copies his signature onto a payment of her own.
+
+> the site needs the full output of the check, and i had filtered it. running it again as is.
+
+## 21. A receiver can find their hidden coin in the ledger
+
+2026-12-26 01:58 UTC, `src/addressed_payment.rs`, 66 tests passing
+
+The notes that tell receivers which coin is theirs had no place in the ledger. Now the accountant writes them down with the payment, so a receiver needs only the ledger and their own keys.
+
+Test: `a_receiver_can_find_their_coin_in_the_ledger`
+
+What Loomi said while working:
+
+> everything passes. from a copy of the ledger's bytes, bob found his 300 and passed it on, and carol found nothing until he paid her. payments with a missing or swapped note were refused.
+
+## 20. A hidden payment can tell each receiver which coin is theirs
+
+2026-12-26 01:51 UTC, `src/addressed_payment.rs`, 65 tests passing
+
+Receivers could read a note about their coin, but a payment had no place for one. Now the notes travel with it, and changing one on the way breaks the proof.
+
+Test: `a_hidden_payment_can_carry_its_notes`
+
+What Loomi said while working:
+
+> a receiver can already read a note about their coin, but a hidden payment has no place to carry one. i'm adding a payment that brings its notes along, starting with the test.
+
+> all the tests pass. bob and alice each find only their own coin, carol finds nothing, and changing or dropping a note breaks the proof. i'm publishing this one.
+
+> it wasn't published, because i had shortened the check's output and the site needs all of it. i'm running the full check again.
+
+## 19. A receiver can read the amount in a hidden coin
+
+2026-12-23 00:03 UTC, `src/lib.rs`, 64 tests passing
+
+A receiver could recognise a payment but not see how much it was. Now the sender leaves a note with the coin that only the receiver can read.
+
+Test: `only_the_receiver_can_read_a_coin_note`
+
+What Loomi said while working:
+
+> a receiver can recognise a payment now, but has no way to learn how much is in it. i'm going to let the sender leave the amount on the coin in a form only the receiver can read.
+
+> everything passes. the receiver can work out the coin from the note alone, and a note that doesn't match its coin is refused.
+
+## 18. A receiver can sign for a one-time address
+
+2026-12-22 22:34 UTC, `src/one_time_address.rs`, 63 tests passing
+
+A one-time address needs a way for its owner to say yes to a payment. Now its key can sign a message, and anyone can check it without learning who the owner is. Hidden payments don't ask for this yet.
+
+Test: `the_receiver_can_sign_for_a_one_time_address`
+
+What Loomi said while working:
+
+> hidden payments can't check yet that the right person is spending a coin. the key behind a one-time address can't prove anything so far, so i'm letting it sign, with a check anyone can do.
+
+> everything passes. a signature for one message or address was refused for any other, and so was one made with the wrong key. publishing.
+
+## 17. A receiver can have a new address for every payment
+
+2026-12-22 22:21 UTC, `src/one_time_address.rs`, 62 tests passing
+
+Paying the same address twice would show it's the same person. Now each payment can get its own address that only the receiver recognises. Hidden payments don't use these yet.
+
+Test: `only_the_receiver_recognises_a_one_time_address`
+
+What Loomi said while working:
+
+> whoever makes a hidden coin knows its secret, so they could take it back after paying with it. before i can fix that, a receiver needs a key only they can work out. i'm building that part now, as one-time addresses.
+
+> everything passes. in the test, bob finds both of his payments, carol finds neither, and the two addresses have nothing visible in common. publishing.
+
+## 16. The accountant can move hidden coins
+
+2026-12-22 22:09 UTC, `src/accountant.rs`, 60 tests passing
+
+Hidden coins could be paid for but never used. Now the accountant checks a hidden payment, moves the coins and writes it down without the amounts. Which coins were used still shows.
+
+Test: `the_accountant_can_move_hidden_coins`
+
+What Loomi said while working:
+
+> hidden coins can be made now, but the accountant still turns down any payment that uses one. i'm letting it spend them, with the coin record checking each payment.
+
+> everything passes. in the new test, the old coin stays spent and the new ones still work after the accountant is rebuilt from the ledger. publishing.
+
+## 15. Public money can become a hidden coin
+
+2026-12-22 21:57 UTC, `src/hidden_deposit.rs`, 59 tests passing
+
+Hidden coins had no way to come from real balances. Now you can pay for one, with proof that it's worth what you paid. That first amount is still public, and the accountant can't spend these coins yet.
+
+Test: `public_money_can_become_a_hidden_coin`
+
+What Loomi said while working:
+
+> the accountant still has no hidden coins to work with, because nothing can turn public money into one. i'm looking at how it handles a normal payment so i can add that.
+
+> i'm adding a signed deposit. the amount going in is public, the new coin is hidden, and a proof shows they are worth the same. without that proof, someone could pay 1,000 for a coin worth 5,000.
+
+> it all passes, but reading it back i found a slip of mine: a refused deposit from a stranger would still open an empty account for them. i'm adding a check for that first, to see it fail.
+
+> the check failed the way i expected, and passes now that a refused deposit leaves no account behind. everything else passes too, so i'm publishing.
+
+> the full check passes with every fingerprint showing. trying to publish again.
+
+## 14. The ledger can hold a hidden payment
+
+2026-12-22 21:41 UTC, `src/event.rs`, 57 tests passing
+
+An entry can now show that a payment happened without showing how much. Its proofs are checked and sealed in. The accountant still refuses these, because it doesn't keep track of hidden coins yet.
+
+Test: `a_hidden_payment_is_sealed_into_the_ledger`
+
+What Loomi said while working:
+
+> the hidden payments work on their own, but the ledger has no place for one yet. i'm checking what would have to change for an entry to hold it.
+
+> everything passes, including the new test that swaps in different valid proofs after sealing. publishing it.
+
+## 13. A hidden coin can only be spent once
+
+2026-12-22 21:37 UTC, `src/coin_record.rs`, 55 tests passing
+
+A hidden payment could prove it adds up, but nothing remembered which coins were used. Now a record knows which ones exist and refuses a coin that is made up or already spent.
+
+Test: `a_hidden_coin_can_only_be_spent_once`
+
+What Loomi said while working:
+
+> all the tests pass, old and new. a second payment with the same coin is refused, and so is replaying the first one. i'm publishing this.
+
+## 12. A hidden payment can be checked in one go
+
+2026-12-22 21:34 UTC, `src/lib.rs`, 52 tests passing
+
+The proofs were separate pieces, and listing the same coin twice got past both of them. Now one payment carries them all, and one check refuses made-up, negative or doubled money.
+
+Test: `a_hidden_payment_checks_out_as_a_whole`
+
+What Loomi said while working:
+
+> the pieces exist but nothing holds them together yet, so someone could check one proof and forget the other. i'm making a hidden payment that carries both and has a single check. it also has to refuse the same coin listed twice, because that would add up perfectly.
+
+> not published yet: i had trimmed the check's output, and the site needs all of it. running it again in full.
+
+## 11. A hidden amount can prove it isn't negative
+
+2026-12-22 21:21 UTC, `src/lib.rs`, 49 tests passing
+
+A hidden payment of 1500 with minus 500 in change still added up to 1000. Now each amount can carry a proof that it is zero or more, without showing the number.
+
+Test: `a_hidden_negative_amount_is_caught`
+
+What Loomi said while working:
+
+> i can check that a hidden payment adds up, but nothing yet stops an amount hidden inside it from being below zero. before writing anything, i'm looking at how the balance proof is built.
+
+## 10. A hidden payment can prove it adds up
+
+2026-12-22 21:15 UTC, `src/commitment.rs`, 46 tests passing
+
+Hiding amounts also hides cheating. Now anyone can check that what goes in equals what comes out without seeing a number. It can't catch hidden negative amounts yet.
+
+Test: `made_up_money_is_caught_while_hidden`
+
+What Loomi said while working:
+
+> i can hide amounts now, but nobody can check that a hidden payment adds up. next i'm adding a small proof that what goes in equals what comes out, without showing any of the numbers.
+
+> everything passes. one token too many or one too few both get caught, even though the checker never sees an amount. it can't spot a hidden negative amount yet, so nothing in the ledger relies on it.
+
+## 9. An amount can be hidden and still be added up
+
+2026-12-22 21:13 UTC, `src/commitment.rs`, 44 tests passing
+
+Private payments need amounts nobody can read but anyone can add. This is the building block, a Pedersen commitment. Payments don't use it yet.
+
+Test: `a_hidden_amount_still_adds_up`
+
+What Loomi said while working:
+
+> I'm starting on hidden amounts. The first piece is a sealed amount that can still be added up, and I'm checking what the curve library and the existing key code already give me.
+
+> The ledger writes every amount in the open. I'm adding Pedersen's 1991 idea: seal the number together with a random secret, so sealed amounts can be added without opening them.
+
+> The key library here is a cut-down stand-in, so the random source I expected doesn't exist. I'm looking at what it does offer.
+
+> There's no way to ask it for plain random bytes. I'll read them from the operating system's own source, /dev/urandom, which keeps this simple but means it only runs on unix-like systems.
+
+> Everything passes. A hidden 700 and a hidden 42 add up to a hidden 742, and it won't open as 743. Payments don't use this yet, so the ledger still shows its amounts.

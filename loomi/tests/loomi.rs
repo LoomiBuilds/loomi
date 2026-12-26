@@ -1,0 +1,912 @@
+//! Run against the 2018 code twice: as it was left, and with Loomi's changes.
+//! Every test here should fail on the first and pass on the second.
+extern crate bincode;
+extern crate chrono;
+extern crate curve25519_dalek;
+extern crate solana;
+
+use bincode::{deserialize, serialize};
+use chrono::prelude::*;
+use curve25519_dalek::constants::RISTRETTO_BASEPOINT_POINT;
+use curve25519_dalek::ristretto::CompressedRistretto;
+use curve25519_dalek::scalar::Scalar;
+use solana::accountant::{Accountant, AccountingError};
+use solana::accountant_skel::{AccountantSkel, Request, Response};
+use solana::addressed_payment::AddressedPayment;
+use solana::balance_proof::BalanceProof;
+use solana::coin_note::CoinNote;
+use solana::coin_record::{CoinError, CoinRecord};
+use solana::commitment::{Blinding, Commitment};
+use solana::entry::{create_entry, next_tick, Entry};
+use solana::event::Event;
+use solana::hash::{hash, Hash};
+use solana::hidden_deposit::HiddenDeposit;
+use solana::hidden_payment::{Coin, HiddenOutput, HiddenPayment};
+use solana::ledger::verify_slice;
+use solana::mint::Mint;
+use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, ReceiverKeys};
+use solana::range_proof::RangeProof;
+use solana::recorder::Signal;
+use solana::signature::{KeyPair, KeyPairUtil, Signature};
+use solana::streamer::{self, PACKET_SIZE};
+use solana::transaction::Transaction;
+use std::io::sink;
+use std::net::UdpSocket;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
+use std::thread::sleep;
+use std::time::Duration;
+
+#[test]
+fn negative_transfer_is_rejected() {
+    let alice = Mint::new(10_000);
+    let bob = KeyPair::new().pubkey();
+    let mut acc = Accountant::new(&alice, None);
+    acc.transfer(1_000, &alice.keypair(), bob, alice.seed()).unwrap();
+    let theft = acc.transfer(-500, &alice.keypair(), bob, alice.seed());
+    assert_eq!(acc.get_balance(&bob), Some(1_000), "bob's balance changed");
+    assert!(theft.is_err());
+}
+
+#[test]
+fn deleting_a_timestamp_is_caught() {
+    let zero = Hash::default();
+    let mut entry = create_entry(&zero, 0, vec![Event::new_timestamp(&KeyPair::new(), Utc::now())]);
+    assert!(entry.verify(&zero));
+    entry.events.clear();
+    assert!(!entry.verify(&zero));
+}
+
+#[test]
+fn deleting_a_cancellation_is_caught() {
+    let zero = Hash::default();
+    let key = KeyPair::new();
+    let tx_sig = Signature::default();
+    let sig = Signature::clone_from_slice(key.sign(&tx_sig).as_ref());
+    let mut entry = create_entry(&zero, 0, vec![Event::Signature { from: key.pubkey(), tx_sig, sig }]);
+    assert!(entry.verify(&zero));
+    entry.events.clear();
+    assert!(!entry.verify(&zero));
+}
+
+#[test]
+fn an_empty_tick_counts_every_hash() {
+    let zero = Hash::default();
+    assert_eq!(next_tick(&zero, 1).id, hash(&zero));
+}
+
+fn record(acc: Accountant, ledger: &mut Vec<Entry>) {
+    acc.historian.sender.send(Signal::Tick).unwrap();
+    drop(acc.historian.sender);
+    ledger.extend(acc.historian.receiver.iter());
+}
+
+#[test]
+fn ledger_still_verifies_after_a_restart() {
+    let alice = Mint::new(10_000);
+    let bob = KeyPair::new().pubkey();
+    let mut ledger = alice.create_entries();
+
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    acc.transfer(100, &alice.keypair(), bob, alice.seed()).unwrap();
+    record(acc, &mut ledger);
+
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    assert_eq!(acc.get_balance(&bob), Some(100));
+    acc.transfer(200, &alice.keypair(), bob, alice.seed()).unwrap();
+    record(acc, &mut ledger);
+
+    assert_eq!(ledger.len(), 4);
+    assert!(verify_slice(&ledger, &alice.seed()));
+}
+
+/// A real server on a real socket, and a client to talk to it.
+fn serve(alice: &Mint, addr: &str) -> (UdpSocket, Arc<AtomicBool>) {
+    let exit = Arc::new(AtomicBool::new(false));
+    let skel = AccountantSkel::new(Accountant::new(alice, None), sink());
+    AccountantSkel::serve(Arc::new(Mutex::new(skel)), addr, exit.clone()).unwrap();
+    sleep(Duration::from_millis(200));
+    let client = UdpSocket::bind("127.0.0.1:0").unwrap();
+    client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    (client, exit)
+}
+
+fn balance(buf: &[u8]) -> Option<i64> {
+    match deserialize(buf).unwrap() {
+        Response::Balance { val, .. } => val,
+        _ => panic!("not a balance"),
+    }
+}
+
+#[test]
+fn a_cancelable_payment_arrives() {
+    let (alice, addr) = (Mint::new(10_000), "127.0.0.1:9100");
+    let (client, exit) = serve(&alice, addr);
+    let bob = KeyPair::new().pubkey();
+    let promise = Transaction::new_on_date(&alice.keypair(), bob, Utc::now(), 700, alice.seed());
+    let data = serialize(&Request::Transaction(promise)).unwrap();
+    println!("a cancelable payment is {} bytes, a packet holds {}", data.len(), PACKET_SIZE);
+    client.send_to(&data, addr).unwrap();
+    sleep(Duration::from_millis(300));
+
+    client.send_to(&serialize(&Request::GetBalance { key: alice.pubkey() }).unwrap(), addr).unwrap();
+    let mut buf = [0u8; 1024];
+    let (n, _) = client.recv_from(&mut buf).unwrap();
+    exit.store(true, Ordering::Relaxed);
+    assert_eq!(balance(&buf[..n]), Some(9_300));
+}
+
+#[test]
+fn garbage_does_not_silence_the_next_question() {
+    let (alice, addr) = (Mint::new(10_000), "127.0.0.1:9101");
+    let (client, exit) = serve(&alice, addr);
+    let question = serialize(&Request::GetBalance { key: alice.pubkey() }).unwrap();
+    let mut answers = 0;
+    let mut buf = [0u8; 1024];
+    // Garbage only hurts questions read in the same batch, so ask in many small bursts.
+    for _ in 0..20 {
+        for _ in 0..4 {
+            client.send_to(&[255u8; 40], addr).unwrap();
+            client.send_to(&question, addr).unwrap();
+        }
+        client.set_read_timeout(Some(Duration::from_millis(400))).unwrap();
+        for _ in 0..4 {
+            match client.recv_from(&mut buf) {
+                Ok((n, _)) => {
+                    assert_eq!(balance(&buf[..n]), Some(10_000));
+                    answers += 1;
+                }
+                Err(_) => break,
+            }
+        }
+    }
+    exit.store(true, Ordering::Relaxed);
+    assert_eq!(answers, 80);
+}
+
+#[test]
+fn one_bad_address_does_not_cost_the_next_reply() {
+    let reader = UdpSocket::bind("127.0.0.1:0").unwrap();
+    reader.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let exit = Arc::new(AtomicBool::new(false));
+    let recycler = Arc::new(Mutex::new(Vec::new()));
+    let (sender, receiver) = channel();
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let thread = streamer::responder(socket, exit.clone(), recycler.clone(), receiver);
+
+    let replies: streamer::SharedResponses = streamer::allocate(&recycler);
+    {
+        let mut r = replies.write().unwrap();
+        r.responses.resize(2, streamer::Response::default());
+        r.responses[0].meta.size = 1; // addressed to 0.0.0.0:0, which nobody can deliver to
+        r.responses[1].meta.size = 1;
+        r.responses[1].data[0] = 42;
+        r.responses[1].meta.set_addr(&reader.local_addr().unwrap());
+    }
+    sender.send(replies).unwrap();
+    let mut buf = [0u8; 8];
+    let got = reader.recv_from(&mut buf);
+    exit.store(true, Ordering::Relaxed);
+    drop(sender);
+    thread.join().unwrap();
+    assert!(got.is_ok(), "the second reply never came");
+    assert_eq!(buf[0], 42);
+}
+
+#[test]
+fn a_hidden_amount_still_adds_up() {
+    let (rent_key, food_key) = (Blinding::random(), Blinding::random());
+    let rent = Commitment::new(700, &rent_key);
+    let food = Commitment::new(42, &food_key);
+
+    // Whoever adds these two sees neither number.
+    let total = rent.plus(&food).unwrap();
+    let total_key = rent_key.plus(&food_key);
+    assert!(total.opens_to(742, &total_key));
+    assert!(!total.opens_to(743, &total_key), "opened to a wrong total");
+    assert!(!total.opens_to(742, &rent_key), "opened with the wrong secret");
+}
+
+#[test]
+fn equal_hidden_amounts_look_different() {
+    let one = Commitment::new(700, &Blinding::random());
+    let other = Commitment::new(700, &Blinding::random());
+    assert_ne!(one, other);
+}
+
+#[test]
+fn a_hidden_amount_survives_the_trip() {
+    let key = Blinding::random();
+    let sent = Commitment::new(700, &key);
+    let data = serialize(&sent).unwrap();
+    assert_eq!(data.len(), 32);
+    let received: Commitment = deserialize(&data).unwrap();
+    assert!(received.opens_to(700, &key));
+
+    // Bytes that are not a commitment are refused, on either side of the sum.
+    let junk: Commitment = deserialize(&[255u8; 32]).unwrap();
+    assert!(sent.plus(&junk).is_none());
+    assert!(junk.plus(&sent).is_none());
+}
+
+#[test]
+fn a_hidden_payment_proves_it_balances() {
+    let (coin_key, pay_key, change_key) = (Blinding::random(), Blinding::random(), Blinding::random());
+    let coin = Commitment::new(1_000, &coin_key);
+    let pay = Commitment::new(300, &pay_key);
+    let change = Commitment::new(700, &change_key);
+    let secret = coin_key.minus(&pay_key.plus(&change_key));
+    let proof = BalanceProof::new(&[coin], &[pay, change], &secret, b"rent");
+
+    // It still checks out after a trip over the wire, with only hidden amounts in view.
+    let proof: BalanceProof = deserialize(&serialize(&proof).unwrap()).unwrap();
+    assert!(proof.verify(&[coin], &[pay, change], b"rent"));
+
+    // It is good for this payment only.
+    assert!(!proof.verify(&[coin], &[pay, change], b"food"), "moved to another message");
+    assert!(!proof.verify(&[coin], &[change, pay], b"rent"), "outputs were swapped");
+    assert!(!proof.verify(&[coin], &[pay], b"rent"), "an output was dropped");
+    let junk: Commitment = deserialize(&[255u8; 32]).unwrap();
+    assert!(!proof.verify(&[coin], &[pay, junk], b"rent"), "accepted a broken commitment");
+}
+
+#[test]
+fn made_up_money_is_caught_while_hidden() {
+    let (coin_key, pay_key, change_key) = (Blinding::random(), Blinding::random(), Blinding::random());
+    let secret = coin_key.minus(&pay_key.plus(&change_key));
+    let coin = Commitment::new(1_000, &coin_key);
+    let pay = Commitment::new(300, &pay_key);
+
+    // One token too many, then one too few. The sender knows every secret and still can't prove it.
+    for tokens in &[701, 699] {
+        let change = Commitment::new(*tokens, &change_key);
+        let proof = BalanceProof::new(&[coin], &[pay, change], &secret, b"rent");
+        assert!(!proof.verify(&[coin], &[pay, change], b"rent"));
+    }
+}
+
+/// Hide an amount below zero. Commitment::new won't, but a cheater can do the arithmetic.
+fn hide_negative(tokens: u64, key: &Blinding) -> Commitment {
+    let zero = serialize(&Commitment::new(0, key)).unwrap();
+    let mut bytes = [0u8; 32];
+    bytes.copy_from_slice(&zero);
+    let point = CompressedRistretto(bytes).decompress().unwrap();
+    let below = point - RISTRETTO_BASEPOINT_POINT * Scalar::from(tokens);
+    deserialize(below.compress().as_bytes()).unwrap()
+}
+
+#[test]
+fn a_hidden_negative_amount_is_caught() {
+    let (coin_key, pay_key, change_key) = (Blinding::random(), Blinding::random(), Blinding::random());
+    let coin = Commitment::new(1_000, &coin_key);
+    let pay = Commitment::new(1_500, &pay_key);
+    let change = hide_negative(500, &change_key);
+
+    // 1000 = 1500 - 500, so the balance proof alone lets this through.
+    let secret = coin_key.minus(&pay_key.plus(&change_key));
+    let balance = BalanceProof::new(&[coin], &[pay, change], &secret, b"rent");
+    assert!(balance.verify(&[coin], &[pay, change], b"rent"));
+
+    // The honest output has a range proof. No amount the sender claims gives the other one its own.
+    assert!(RangeProof::new(1_500, &pay_key).verify(&pay));
+    for claim in &[0, 500, 0u64.wrapping_sub(500)] {
+        assert!(!RangeProof::new(*claim, &change_key).verify(&change));
+    }
+}
+
+#[test]
+fn a_range_proof_covers_every_amount_we_can_hide() {
+    for tokens in &[0, 1, 700, u64::max_value()] {
+        let key = Blinding::random();
+        let proof = RangeProof::new(*tokens, &key);
+        assert!(proof.verify(&Commitment::new(*tokens, &key)), "refused {}", tokens);
+    }
+}
+
+#[test]
+fn a_changed_range_proof_is_refused() {
+    let key = Blinding::random();
+    let hidden = Commitment::new(700, &key);
+    let data = serialize(&RangeProof::new(700, &key)).unwrap();
+    println!("a range proof is {} bytes", data.len());
+    let proof: RangeProof = deserialize(&data).unwrap();
+    assert!(proof.verify(&hidden));
+    assert!(!proof.verify(&Commitment::new(700, &Blinding::random())), "moved to another amount");
+
+    // The shared challenge, a count, then four 32-byte parts for each bit. Touch one of each.
+    for position in &[0, 40, 72, 104, 136] {
+        let mut changed = data.clone();
+        changed[*position] ^= 1;
+        let proof: RangeProof = deserialize(&changed).unwrap();
+        assert!(!proof.verify(&hidden), "byte {} was not checked", position);
+    }
+
+    // Leave out the last bit.
+    let mut short = data.clone();
+    short[32] = 63;
+    short.truncate(data.len() - 128);
+    let proof: RangeProof = deserialize(&short).unwrap();
+    assert!(!proof.verify(&hidden), "a bit was dropped");
+}
+
+#[test]
+fn a_hidden_payment_checks_out_as_a_whole() {
+    let coin = Coin::new(1_000);
+    let (pay, change) = (Coin::new(300), Coin::new(700));
+    let payment = HiddenPayment::new(&[coin.clone()], &[pay, change], b"rent").unwrap();
+
+    let data = serialize(&payment).unwrap();
+    println!("a hidden payment with change is {} bytes", data.len());
+    let payment: HiddenPayment = deserialize(&data).unwrap();
+    assert!(payment.verify(b"rent"));
+    assert!(!payment.verify(b"food"), "moved to another message");
+
+    // An honest sender is told about a mistake instead of getting a payment that won't verify.
+    assert!(HiddenPayment::new(&[coin.clone()], &[Coin::new(1_001)], b"rent").is_none());
+    assert!(HiddenPayment::new(&[coin.clone(), coin], &[Coin::new(2_000)], b"rent").is_none());
+}
+
+#[test]
+fn a_hidden_payment_with_a_negative_output_is_refused() {
+    let coin = Coin::new(1_000);
+    let (pay_key, change_key) = (Blinding::random(), Blinding::random());
+    let pay = Commitment::new(1_500, &pay_key);
+    let change = hide_negative(500, &change_key);
+    let secret = coin.blinding.minus(&pay_key.plus(&change_key));
+    let balance = BalanceProof::new(&[coin.commitment()], &[pay, change], &secret, b"rent");
+    assert!(balance.verify(&[coin.commitment()], &[pay, change], b"rent"));
+
+    let payment = HiddenPayment {
+        inputs: vec![coin.commitment()],
+        outputs: vec![
+            HiddenOutput { amount: pay, range: RangeProof::new(1_500, &pay_key) },
+            HiddenOutput { amount: change, range: RangeProof::new(500, &change_key) },
+        ],
+        balance,
+    };
+    assert!(!payment.verify(b"rent"));
+}
+
+#[test]
+fn a_hidden_coin_cannot_be_counted_twice() {
+    let coin = Coin::new(1_000);
+    let double = Coin::new(2_000);
+    let inputs = vec![coin.commitment(), coin.commitment()];
+    let secret = coin.blinding.plus(&coin.blinding).minus(&double.blinding);
+    let balance = BalanceProof::new(&inputs, &[double.commitment()], &secret, b"rent");
+
+    // 1000 + 1000 = 2000, so both kinds of proof are happy.
+    assert!(balance.verify(&inputs, &[double.commitment()], b"rent"));
+    let range = RangeProof::new(2_000, &double.blinding);
+    assert!(range.verify(&double.commitment()));
+
+    let outputs = vec![HiddenOutput { amount: double.commitment(), range }];
+    let payment = HiddenPayment { inputs, outputs, balance };
+    assert!(!payment.verify(b"rent"));
+}
+
+#[test]
+fn a_hidden_coin_can_only_be_spent_once() {
+    let coin = Coin::new(1_000);
+    let (pay, change) = (Coin::new(300), Coin::new(700));
+    let mut record = CoinRecord::new(&[coin.commitment()]);
+    let first = HiddenPayment::new(&[coin.clone()], &[pay.clone(), change.clone()], b"rent").unwrap();
+    assert_eq!(record.process_payment(&first, b"rent"), Ok(()));
+    assert!(!record.is_unspent(&coin.commitment()));
+    assert!(record.is_unspent(&pay.commitment()));
+    assert!(record.is_unspent(&change.commitment()));
+
+    // The second payment is fine on its own. Only the record knows the coin is gone.
+    let other = Coin::new(1_000);
+    let second = HiddenPayment::new(&[coin], &[other.clone()], b"food").unwrap();
+    assert!(second.verify(b"food"));
+    assert_eq!(record.process_payment(&second, b"food"), Err(CoinError::AlreadySpent));
+    assert!(!record.is_unspent(&other.commitment()));
+
+    // Sending the first one again doesn't work either, but the new coins can be spent.
+    assert_eq!(record.process_payment(&first, b"rent"), Err(CoinError::AlreadySpent));
+    let next = HiddenPayment::new(&[pay], &[Coin::new(300)], b"tea").unwrap();
+    assert_eq!(record.process_payment(&next, b"tea"), Ok(()));
+}
+
+#[test]
+fn a_refused_hidden_payment_changes_nothing() {
+    let coin = Coin::new(1_000);
+    let mut record = CoinRecord::new(&[coin.commitment()]);
+
+    // One real coin and one that was never created.
+    let made_up = Coin::new(5_000);
+    let output = Coin::new(6_000);
+    let payment = HiddenPayment::new(&[coin.clone(), made_up], &[output.clone()], b"rent").unwrap();
+    assert!(payment.verify(b"rent"));
+    assert_eq!(record.process_payment(&payment, b"rent"), Err(CoinError::UnknownCoin));
+    assert!(!record.is_unspent(&output.commitment()));
+
+    // A real coin, but the proof was made for another message.
+    let output = Coin::new(1_000);
+    let payment = HiddenPayment::new(&[coin.clone()], &[output.clone()], b"rent").unwrap();
+    assert_eq!(record.process_payment(&payment, b"food"), Err(CoinError::InvalidPayment));
+    assert!(record.is_unspent(&coin.commitment()));
+    assert!(!record.is_unspent(&output.commitment()));
+
+    // The coin is still there for the honest payment.
+    assert_eq!(record.process_payment(&payment, b"rent"), Ok(()));
+}
+
+#[test]
+fn a_hidden_coin_can_only_be_created_once() {
+    let (coin, next) = (Coin::new(1_000), Coin::new(1_000));
+    let mut record = CoinRecord::new(&[coin.commitment()]);
+    let there = HiddenPayment::new(&[coin.clone()], &[next.clone()], b"rent").unwrap();
+    assert_eq!(record.process_payment(&there, b"rent"), Ok(()));
+
+    // If a spent coin could come back, anyone could send the old payment again and spend it.
+    let back = HiddenPayment::new(&[next.clone()], &[coin], b"back").unwrap();
+    assert!(back.verify(b"back"));
+    assert_eq!(record.process_payment(&back, b"back"), Err(CoinError::AlreadyCreated));
+
+    // Two equal coins in one payment would be recorded as one, and the other would be lost.
+    let half = Coin::new(500);
+    let twins = HiddenPayment::new(&[next.clone()], &[half.clone(), half], b"twins").unwrap();
+    assert!(twins.verify(b"twins"));
+    assert_eq!(record.process_payment(&twins, b"twins"), Err(CoinError::AlreadyCreated));
+    assert!(record.is_unspent(&next.commitment()));
+}
+
+#[test]
+fn a_hidden_payment_is_sealed_into_the_ledger() {
+    let zero = Hash::default();
+    let coin = Coin::new(1_000);
+    let created = [Coin::new(300), Coin::new(700)];
+    let event = Event::new_hidden_payment(&[coin.clone()], &created, zero).unwrap();
+    let entry = create_entry(&zero, 0, vec![event]);
+    let tick = next_tick(&entry.id, 1);
+    let ledger = vec![entry, tick];
+
+    // Someone who only has the bytes can still check it.
+    let ledger: Vec<Entry> = deserialize(&serialize(&ledger).unwrap()).unwrap();
+    assert!(verify_slice(&ledger, &zero));
+
+    let mut deleted = ledger.clone();
+    deleted[0].events.clear();
+    assert!(!verify_slice(&deleted, &zero), "the payment was deleted");
+
+    // The same coins with new proofs. The event is fine on its own, but it isn't the one we sealed.
+    let again = Event::new_hidden_payment(&[coin], &created, zero).unwrap();
+    assert!(again.verify());
+    let mut swapped = ledger.clone();
+    swapped[0].events[0] = again;
+    assert!(!verify_slice(&swapped, &zero), "the proofs were swapped");
+}
+
+#[test]
+fn an_entry_with_a_bad_hidden_payment_is_refused() {
+    let zero = Hash::default();
+    let event = Event::new_hidden_payment(&[Coin::new(1_000)], &[Coin::new(1_000)], zero).unwrap();
+    let payment = match event {
+        Event::HiddenPayment { payment, .. } => payment,
+        _ => panic!("not a hidden payment"),
+    };
+
+    // Whoever writes the entry can seal anything, so the proofs have to be checked too.
+    let moved = Event::HiddenPayment { payment, last_id: hash(&zero) };
+    assert!(!create_entry(&zero, 0, vec![moved]).verify(&zero));
+}
+
+#[test]
+fn public_money_can_become_a_hidden_coin() {
+    let alice = Mint::new(10_000);
+    let me = alice.keypair().pubkey();
+    let coin = Coin::new(1_000);
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    let deposit = HiddenDeposit::new(&alice.keypair(), &coin, alice.seed());
+    assert_eq!(acc.process_hidden_deposit(deposit.clone()), Ok(()));
+    assert_eq!(acc.get_balance(&me), Some(9_000));
+    assert!(acc.hidden_coins.is_unspent(&coin.commitment()));
+
+    // Sending it again must not take the money twice.
+    let again = acc.process_hidden_deposit(deposit);
+    assert_eq!(again, Err(AccountingError::HiddenCoin(CoinError::AlreadyCreated)));
+
+    // Nobody can hide more than they have, even an amount that doesn't fit in a balance.
+    for tokens in &[9_001, u64::max_value()] {
+        let big = Coin::new(*tokens);
+        let deposit = HiddenDeposit::new(&alice.keypair(), &big, alice.seed());
+        assert_eq!(acc.process_hidden_deposit(deposit), Err(AccountingError::InsufficientFunds));
+        assert!(!acc.hidden_coins.is_unspent(&big.commitment()));
+    }
+    assert_eq!(acc.get_balance(&me), Some(9_000));
+
+    // A stranger with no money is refused, and doesn't get an account out of it.
+    let stranger = KeyPair::new();
+    let deposit = HiddenDeposit::new(&stranger, &Coin::new(1), alice.seed());
+    assert_eq!(acc.process_hidden_deposit(deposit), Err(AccountingError::InsufficientFunds));
+    assert_eq!(acc.get_balance(&stranger.pubkey()), None);
+
+    // The ledger alone is enough to get back to the same place.
+    record(acc, &mut ledger);
+    assert!(verify_slice(&ledger, &alice.seed()));
+    let acc = Accountant::new_from_entries(ledger, None);
+    assert_eq!(acc.get_balance(&me), Some(9_000));
+    assert!(acc.hidden_coins.is_unspent(&coin.commitment()));
+}
+
+#[test]
+fn a_hidden_deposit_cannot_lie_about_its_coin() {
+    let alice = Mint::new(10_000);
+    let mut acc = Accountant::new(&alice, None);
+    let coin = Coin::new(5_000);
+    let honest = HiddenDeposit::new(&alice.keypair(), &coin, alice.seed());
+    assert!(honest.verify());
+
+    // Pay 1000 for a coin worth 5000. The signature is good, so only the proof can catch it.
+    let mut cheap = honest.clone();
+    cheap.tokens = 1_000;
+    cheap.sign(&alice.keypair());
+    assert_eq!(acc.process_hidden_deposit(cheap), Err(AccountingError::InvalidTransfer));
+    assert_eq!(acc.get_balance(&alice.keypair().pubkey()), Some(10_000));
+    assert!(!acc.hidden_coins.is_unspent(&coin.commitment()));
+
+    // Someone else can't put their name on a copy and get the coin recorded first.
+    let mallory = KeyPair::new();
+    let mut copied = honest.clone();
+    copied.from = mallory.pubkey();
+    copied.sign(&mallory);
+    assert!(!copied.verify());
+
+    // And without a new signature, nothing in it can be changed.
+    let mut changed = honest;
+    changed.last_id = hash(&changed.last_id);
+    assert!(!changed.verify());
+}
+
+#[test]
+fn the_accountant_can_move_hidden_coins() {
+    let alice = Mint::new(10_000);
+    let (me, seed) = (alice.keypair().pubkey(), alice.seed());
+    let coin = Coin::new(1_000);
+    let (pay, change) = (Coin::new(300), Coin::new(700));
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    let payment = HiddenPayment::new(&[coin.clone()], &[pay.clone(), change.clone()], &seed).unwrap();
+
+    // The payment adds up, but nobody has paid for its coin yet.
+    let early = acc.process_hidden_payment(payment.clone(), seed);
+    assert_eq!(early, Err(AccountingError::HiddenCoin(CoinError::UnknownCoin)));
+
+    acc.process_hidden_deposit(HiddenDeposit::new(&alice.keypair(), &coin, seed)).unwrap();
+    let moved = acc.process_hidden_payment(payment.clone(), hash(&seed));
+    assert_eq!(moved, Err(AccountingError::HiddenCoin(CoinError::InvalidPayment)));
+    assert_eq!(acc.process_hidden_payment(payment.clone(), seed), Ok(()));
+    record(acc, &mut ledger);
+    assert!(verify_slice(&ledger, &seed));
+
+    // Only the deposit and the good payment were written down.
+    let events: Vec<_> = ledger.iter().skip(2).flat_map(|entry| entry.events.clone()).collect();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[1], Event::HiddenPayment { payment: payment.clone(), last_id: seed });
+
+    // After a restart the old coin is still spent, and the new ones can be used.
+    let mut acc = Accountant::new_from_entries(ledger, None);
+    assert_eq!(acc.get_balance(&me), Some(9_000));
+    assert!(acc.hidden_coins.is_unspent(&pay.commitment()));
+    let again = acc.process_hidden_payment(payment, seed);
+    assert_eq!(again, Err(AccountingError::HiddenCoin(CoinError::AlreadySpent)));
+    let next = HiddenPayment::new(&[change], &[Coin::new(700)], &seed).unwrap();
+    assert_eq!(acc.process_hidden_payment(next, seed), Ok(()));
+}
+
+#[test]
+fn only_the_receiver_recognises_a_one_time_address() {
+    let (bob, carol) = (ReceiverKeys::new(), ReceiverKeys::new());
+
+    // Bob hands out one address. The sender only ever has these bytes.
+    let data = serialize(&bob.address()).unwrap();
+    let address: Address = deserialize(&data).unwrap();
+    let first = OneTimeAddress::new(&address).unwrap();
+    let second = OneTimeAddress::new(&address).unwrap();
+
+    // What gets written down has no part in common with his address, or with each other.
+    let (one, two) = (serialize(&first).unwrap(), serialize(&second).unwrap());
+    for (i, part) in one.chunks(32).enumerate() {
+        assert!(data.chunks(32).all(|known| known != part), "part {} gives bob away", i);
+        assert!(two.chunks(32).all(|other| other != part), "part {} links the two", i);
+    }
+
+    // Bob finds both and gets a different key for each. Carol finds neither.
+    let first: OneTimeAddress = deserialize(&one).unwrap();
+    let key = bob.key_for(&first).expect("bob missed his payment");
+    assert!(key.opens(&first));
+    assert!(!key.opens(&second), "one key opened both");
+    assert!(bob.key_for(&second).unwrap().opens(&second));
+    assert!(carol.key_for(&first).is_none());
+    assert!(carol.key_for(&second).is_none());
+}
+
+#[test]
+fn a_damaged_one_time_address_belongs_to_nobody() {
+    let bob = ReceiverKeys::new();
+    let good = serialize(&OneTimeAddress::new(&bob.address()).unwrap()).unwrap();
+    let other = serialize(&OneTimeAddress::new(&bob.address()).unwrap()).unwrap();
+
+    // Two halves that are fine by themselves, but come from different payments.
+    let mixed: OneTimeAddress = deserialize(&[&good[..32], &other[32..]].concat()).unwrap();
+    assert!(bob.key_for(&mixed).is_none());
+
+    // Bytes that aren't a point at all are refused without a panic.
+    let junk: OneTimeAddress = deserialize(&[&good[..32], &[255u8; 32][..]].concat()).unwrap();
+    assert!(bob.key_for(&junk).is_none());
+    let nobody: Address = deserialize(&[255u8; 64]).unwrap();
+    assert!(OneTimeAddress::new(&nobody).is_none());
+}
+
+#[test]
+fn the_receiver_can_sign_for_a_one_time_address() {
+    let bob = ReceiverKeys::new();
+    let first = OneTimeAddress::new(&bob.address()).unwrap();
+    let second = OneTimeAddress::new(&bob.address()).unwrap();
+    let key = bob.key_for(&first).unwrap();
+    let data = serialize(&key.sign(b"rent")).unwrap();
+    let sig: OneTimeSignature = deserialize(&data).unwrap();
+    assert!(first.verify(b"rent", &sig));
+
+    // It is good for this message and this address only.
+    assert!(!first.verify(b"food", &sig), "moved to another message");
+    assert!(!second.verify(b"rent", &sig), "moved to another address");
+    let wrong_key = bob.key_for(&second).unwrap().sign(b"rent");
+    assert!(!first.verify(b"rent", &wrong_key), "signed with another key");
+
+    // Touch the nonce point, then the response.
+    for position in &[0, 32] {
+        let mut changed = data.clone();
+        changed[*position] ^= 1;
+        let sig: OneTimeSignature = deserialize(&changed).unwrap();
+        assert!(!first.verify(b"rent", &sig), "byte {} was not checked", position);
+    }
+
+    // Signing the same thing again must use a new nonce, or the two would give the key away.
+    let again = serialize(&key.sign(b"rent")).unwrap();
+    assert!(again[..32] != data[..32], "the nonce was used twice");
+
+    // Bytes that aren't a point or a number are refused without a panic.
+    let junk: OneTimeSignature = deserialize(&[255u8; 64]).unwrap();
+    assert!(!first.verify(b"rent", &junk));
+    let nowhere: OneTimeAddress = deserialize(&[255u8; 64]).unwrap();
+    assert!(!nowhere.verify(b"rent", &sig));
+}
+
+#[test]
+fn only_the_receiver_can_read_a_coin_note() {
+    let (bob, carol) = (ReceiverKeys::new(), ReceiverKeys::new());
+    let (coin, note) = CoinNote::new(&bob.address(), 300).unwrap();
+    let (other_coin, other_note) = CoinNote::new(&bob.address(), 300).unwrap();
+    let commitment = coin.commitment();
+
+    // The same amount looks different every time, and isn't there to read.
+    let (data, other) = (serialize(&note).unwrap(), serialize(&other_note).unwrap());
+    assert!(data[64..] != other[64..], "two equal amounts look the same");
+    assert!(data[64..] != serialize(&300u64).unwrap()[..], "the amount is in the open");
+
+    // Bob needs only the note and the commitment. Carol gets nothing from them.
+    let note: CoinNote = deserialize(&data).unwrap();
+    let (found, key) = note.open(&bob, &commitment).expect("bob can't read his note");
+    assert_eq!(found.tokens, 300);
+    assert!(key.opens(&note.to));
+    assert!(note.open(&carol, &commitment).is_none());
+
+    // What he found is enough to use the coin.
+    let payment = HiddenPayment::new(&[found], &[Coin::new(300)], b"rent").unwrap();
+    assert_eq!(payment.inputs, vec![commitment]);
+    assert!(payment.verify(b"rent"));
+
+    // A note that doesn't match its coin is refused, whichever part is wrong.
+    assert!(note.open(&bob, &other_coin.commitment()).is_none());
+    let richer = Commitment::new(301, &coin.blinding);
+    assert!(note.open(&bob, &richer).is_none(), "the amount was not checked");
+    for position in &[0, 32, 64] {
+        let mut changed = data.clone();
+        changed[*position] ^= 1;
+        let changed: CoinNote = deserialize(&changed).unwrap();
+        assert!(changed.open(&bob, &commitment).is_none(), "byte {} was not checked", position);
+    }
+}
+
+#[test]
+fn a_hidden_payment_can_carry_its_notes() {
+    let (alice, bob, carol) = (ReceiverKeys::new(), ReceiverKeys::new(), ReceiverKeys::new());
+    let coin = Coin::new(1_000);
+    let to = [(bob.address(), 300), (alice.address(), 700)];
+    let sent = AddressedPayment::new(&[coin.clone()], &to, b"rent").unwrap();
+
+    // Everyone gets the same bytes. Bob finds his coin, Alice her change, Carol nothing.
+    let sent: AddressedPayment = deserialize(&serialize(&sent).unwrap()).unwrap();
+    assert!(sent.verify(b"rent"));
+    assert!(!sent.verify(b"food"), "moved to another message");
+    let amounts = |keys| -> Vec<u64> {
+        sent.coins_for(keys).iter().map(|&(ref coin, _)| coin.tokens).collect()
+    };
+    assert_eq!(amounts(&bob), vec![300]);
+    assert_eq!(amounts(&alice), vec![700]);
+    assert_eq!(amounts(&carol), Vec::<u64>::new());
+
+    // Bob can pay Carol with what he found, and she finds that.
+    let (found, key) = sent.coins_for(&bob).pop().unwrap();
+    assert!(key.opens(&sent.notes[0].to));
+    let next = AddressedPayment::new(&[found], &[(carol.address(), 300)], b"tea").unwrap();
+    assert_eq!(next.payment.inputs, vec![sent.payment.outputs[0].amount]);
+    assert!(next.verify(b"tea"));
+    assert_eq!(next.coins_for(&carol).len(), 1);
+
+    // Nobody along the way can replace, swap, drop or add a note.
+    let mut changed = sent.clone();
+    changed.notes[0] = CoinNote::new(&carol.address(), 300).unwrap().1;
+    assert!(!changed.verify(b"rent"), "a note was replaced");
+    let mut changed = sent.clone();
+    changed.notes.swap(0, 1);
+    assert!(!changed.verify(b"rent"), "the notes were swapped");
+    let mut changed = sent.clone();
+    changed.notes.pop();
+    assert!(!changed.verify(b"rent"), "a note was dropped");
+    let mut changed = sent.clone();
+    changed.notes.push(next.notes[0]);
+    assert!(!changed.verify(b"rent"), "a note was added");
+    assert!(!sent.payment.verify(b"rent"), "all notes were taken off");
+
+    // Even the sender can't leave a coin without a note.
+    let short = AddressedPayment::with_notes(&[coin.clone()], &[Coin::new(1_000)], vec![], b"rent");
+    assert!(!short.unwrap().verify(b"rent"), "a coin has no note");
+
+    // A sender is told about a sum that's wrong or an address that isn't one.
+    assert!(AddressedPayment::new(&[coin.clone()], &[(bob.address(), 999)], b"rent").is_none());
+    let nobody: Address = deserialize(&[255u8; 64]).unwrap();
+    assert!(AddressedPayment::new(&[coin], &[(nobody, 1_000)], b"rent").is_none());
+}
+
+#[test]
+fn a_receiver_can_find_their_coin_in_the_ledger() {
+    let alice = Mint::new(10_000);
+    let seed = alice.seed();
+    let (me, bob, carol) = (ReceiverKeys::new(), ReceiverKeys::new(), ReceiverKeys::new());
+    let coin = Coin::new(1_000);
+    let to = [(bob.address(), 300), (me.address(), 700)];
+    let payment = AddressedPayment::new(&[coin.clone()], &to, &seed).unwrap();
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    acc.process_hidden_deposit(HiddenDeposit::new(&alice.keypair(), &coin, seed)).unwrap();
+
+    // A payment with a missing or swapped note is refused, and the coin stays unspent.
+    let mut missing = payment.clone();
+    missing.notes.pop();
+    let mut swapped = payment.clone();
+    swapped.notes.swap(0, 1);
+    for bad in vec![missing, swapped] {
+        let refused = acc.process_addressed_payment(bad.clone(), seed);
+        assert_eq!(refused, Err(AccountingError::HiddenCoin(CoinError::InvalidPayment)));
+        assert!(acc.hidden_coins.is_unspent(&coin.commitment()));
+
+        // Whoever writes an entry can seal anything, so checking the ledger has to catch it too.
+        let event = Event::AddressedPayment { payment: bad, last_id: seed };
+        assert!(!create_entry(&seed, 0, vec![event]).verify(&seed));
+    }
+    assert_eq!(acc.process_addressed_payment(payment.clone(), seed), Ok(()));
+    record(acc, &mut ledger);
+
+    // From here on there are only the bytes of the ledger, and each receiver's own keys.
+    let ledger: Vec<Entry> = deserialize(&serialize(&ledger).unwrap()).unwrap();
+    assert!(verify_slice(&ledger, &seed));
+    let find = |keys: &ReceiverKeys| -> Vec<Coin> {
+        let mut found = vec![];
+        for event in ledger.iter().flat_map(|entry| &entry.events) {
+            if let Event::AddressedPayment { ref payment, .. } = *event {
+                found.extend(payment.coins_for(keys).into_iter().map(|(coin, _)| coin));
+            }
+        }
+        found
+    };
+    assert!(find(&carol).is_empty());
+    assert_eq!(find(&me)[0].tokens, 700);
+    let found = find(&bob);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].tokens, 300);
+
+    // After a restart the old coin is still spent, and bob can pass his on.
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    let again = acc.process_addressed_payment(payment, seed);
+    assert_eq!(again, Err(AccountingError::HiddenCoin(CoinError::AlreadySpent)));
+    let next = AddressedPayment::new(&found, &[(carol.address(), 300)], &seed).unwrap();
+    assert_eq!(acc.process_addressed_payment(next, seed), Ok(()));
+    assert!(!acc.hidden_coins.is_unspent(&found[0].commitment()));
+}
+
+#[test]
+fn a_sender_cannot_take_a_hidden_coin_back() {
+    let (alice, bob, carol) = (ReceiverKeys::new(), ReceiverKeys::new(), ReceiverKeys::new());
+    let coin = Coin::new(1_000);
+    let mut record = CoinRecord::new(&[coin.commitment()]);
+
+    // Alice makes the coin for Bob, so she knows its amount and its blinding too.
+    let (sent, note) = CoinNote::new(&bob.address(), 1_000).unwrap();
+    let paid = AddressedPayment::with_notes(&[coin], &[sent.clone()], vec![note], b"rent").unwrap();
+    assert_eq!(record.process_addressed_payment(&paid, b"rent"), Ok(()));
+
+    // That is enough to make a payment that adds up, with or without notes.
+    let plain = HiddenPayment::new(&[sent.clone()], &[Coin::new(1_000)], b"back").unwrap();
+    assert!(plain.verify(b"back"));
+    assert!(record.process_payment(&plain, b"back").is_err(), "alice took it back");
+    assert_eq!(record.process_payment(&plain, b"back"), Err(CoinError::NotSignedByOwner));
+    let to = [(alice.address(), 1_000)];
+    let noted = AddressedPayment::new(&[sent.clone()], &to, b"back").unwrap();
+    assert!(noted.verify(b"back"));
+    assert!(record.process_addressed_payment(&noted, b"back").is_err(), "alice took it back");
+    assert!(record.is_unspent(&sent.commitment()));
+
+    // Bob found the coin with his own keys, and he can spend it.
+    let (found, _) = paid.coins_for(&bob).pop().unwrap();
+    let next = AddressedPayment::new(&[found], &[(carol.address(), 1_000)], b"tea").unwrap();
+    assert_eq!(record.process_addressed_payment(&next, b"tea"), Ok(()));
+    assert!(!record.is_unspent(&sent.commitment()));
+}
+
+#[test]
+fn a_spending_signature_covers_the_whole_payment() {
+    let alice = Mint::new(10_000);
+    let seed = alice.seed();
+    let (me, bob, carol) = (ReceiverKeys::new(), ReceiverKeys::new(), ReceiverKeys::new());
+    let (coin, extra) = (Coin::new(300), Coin::new(200));
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    for coin in &[&coin, &extra] {
+        acc.process_hidden_deposit(HiddenDeposit::new(&alice.keypair(), coin, seed)).unwrap();
+    }
+    let (sent, note) = CoinNote::new(&bob.address(), 300).unwrap();
+    let paid = AddressedPayment::with_notes(&[coin], &[sent.clone()], vec![note], &seed).unwrap();
+    acc.process_addressed_payment(paid.clone(), seed).unwrap();
+    record(acc, &mut ledger);
+
+    // After a restart, bob spends his coin together with one that has no address.
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    let (found, key) = paid.coins_for(&bob).pop().unwrap();
+    let to = [(carol.address(), 500)];
+    let good = AddressedPayment::new(&[found, extra.clone()], &to, &seed).unwrap();
+    assert!(good.signatures[0].is_some());
+    assert!(good.signatures[1].is_none());
+
+    // Alice knows both secrets, so she can make her own payment and copy bob's signature.
+    let mut redirected =
+        AddressedPayment::new(&[sent, extra], &[(me.address(), 500)], &seed).unwrap();
+    redirected.signatures = good.signatures.clone();
+    let mut missing = good.clone();
+    missing.signatures[0] = None;
+    let mut other_message = good.clone();
+    other_message.signatures[0] = Some(key.sign(b"something else"));
+    let mut moved = good.clone();
+    moved.signatures.swap(0, 1);
+    let mut unasked = good.clone();
+    unasked.signatures[1] = good.signatures[0];
+    for bad in vec![redirected, missing, other_message, moved, unasked] {
+        assert!(bad.verify(&seed), "refused for another reason");
+        let refused = acc.process_addressed_payment(bad, seed);
+        assert_eq!(refused, Err(AccountingError::HiddenCoin(CoinError::NotSignedByOwner)));
+    }
+
+    // One place for each input, no more and no less.
+    let mut short = good.clone();
+    short.signatures.pop();
+    let mut long = good.clone();
+    long.signatures.push(None);
+    for bad in vec![short, long] {
+        assert!(!bad.verify(&seed));
+        let refused = acc.process_addressed_payment(bad, seed);
+        assert_eq!(refused, Err(AccountingError::HiddenCoin(CoinError::InvalidPayment)));
+    }
+
+    // None of that got in the way of the real one, and the ledger can be replayed with it.
+    assert_eq!(acc.process_addressed_payment(good.clone(), seed), Ok(()));
+    record(acc, &mut ledger);
+    let ledger: Vec<Entry> = deserialize(&serialize(&ledger).unwrap()).unwrap();
+    assert!(verify_slice(&ledger, &seed));
+    let acc = Accountant::new_from_entries(ledger, None);
+    assert!(acc.hidden_coins.is_unspent(&good.payment.outputs[0].amount));
+}

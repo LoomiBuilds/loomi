@@ -1,0 +1,93 @@
+//! The `event` crate provides the data structures for log events.
+
+use addressed_payment::AddressedPayment;
+use bincode::serialize;
+use chrono::prelude::*;
+use hash::{hash, Hash};
+use hidden_deposit::HiddenDeposit;
+use hidden_payment::{Coin, HiddenPayment};
+use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
+use transaction::Transaction;
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub enum Event {
+    Transaction(Transaction),
+    Signature {
+        from: PublicKey,
+        tx_sig: Signature,
+        sig: Signature,
+    },
+    Timestamp {
+        from: PublicKey,
+        dt: DateTime<Utc>,
+        sig: Signature,
+    },
+    /// A payment without its amounts. The proofs inside are made for this `last_id`.
+    /// They don't show that the coins exist or are unspent.
+    HiddenPayment {
+        payment: HiddenPayment,
+        last_id: Hash,
+    },
+    /// Public money turned into a hidden coin.
+    HiddenDeposit(HiddenDeposit),
+    /// A hidden payment with a note for each new coin, so its receiver can find it here.
+    AddressedPayment {
+        payment: AddressedPayment,
+        last_id: Hash,
+    },
+}
+
+impl Event {
+    pub fn new_timestamp(from: &KeyPair, dt: DateTime<Utc>) -> Self {
+        let sign_data = serialize(&dt).unwrap();
+        let sig = Signature::clone_from_slice(from.sign(&sign_data).as_ref());
+        Event::Timestamp {
+            from: from.pubkey(),
+            dt,
+            sig,
+        }
+    }
+
+    /// Use up the coins in `spent` to make the ones in `created`. None if they don't add up.
+    pub fn new_hidden_payment(spent: &[Coin], created: &[Coin], last_id: Hash) -> Option<Self> {
+        let payment = HiddenPayment::new(spent, created, &last_id)?;
+        Some(Event::HiddenPayment { payment, last_id })
+    }
+
+    /// Return the bytes that seal this event into an entry's hash. A signature is enough where
+    /// there is one. A hidden payment has none, and the same coins can have many valid proofs,
+    /// so hash all of it.
+    pub fn seal(&self) -> Vec<u8> {
+        match self.get_signature() {
+            Some(sig) => sig.to_vec(),
+            None => hash(&serialize(self).unwrap()).to_vec(),
+        }
+    }
+
+    // TODO: Rename this to transaction_signature().
+    pub fn get_signature(&self) -> Option<Signature> {
+        match *self {
+            Event::Transaction(ref tr) => Some(tr.sig),
+            Event::Signature { sig, .. } | Event::Timestamp { sig, .. } => Some(sig),
+            Event::HiddenPayment { .. } | Event::AddressedPayment { .. } => None,
+            Event::HiddenDeposit(ref deposit) => Some(deposit.sig),
+        }
+    }
+
+    pub fn verify(&self) -> bool {
+        match *self {
+            Event::Transaction(ref tr) => tr.verify(),
+            Event::Signature { from, tx_sig, sig } => sig.verify(&from, &tx_sig),
+            Event::Timestamp { from, dt, sig } => sig.verify(&from, &serialize(&dt).unwrap()),
+            Event::HiddenPayment {
+                ref payment,
+                ref last_id,
+            } => payment.verify(last_id),
+            Event::HiddenDeposit(ref deposit) => deposit.verify(),
+            Event::AddressedPayment {
+                ref payment,
+                ref last_id,
+            } => payment.verify(last_id),
+        }
+    }
+}
