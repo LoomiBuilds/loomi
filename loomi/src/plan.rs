@@ -6,6 +6,7 @@
 use chrono::prelude::*;
 use signature::PublicKey;
 use std::mem;
+use user_coin::CoinAction;
 
 pub enum Witness {
     Timestamp(DateTime<Utc>),
