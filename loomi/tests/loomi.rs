@@ -8471,7 +8471,6 @@ fn what_was_settled_stays_settled_after_a_restart() {
     // The votes also show when turns are gone from the end of the ledger, which the file with
     // the turns can't. The machine knows then that it is behind, and leaves the writing to others.
     let (whole, good) = (fs::read(file(0)).unwrap(), fs::read(votes(0)).unwrap());
-    let own = (end..).find(|turn| rules.schedule.leader(*turn) == keys[0].pubkey()).unwrap();
     let cut_off = |bytes: &[u8]| {
         fs::write(file(0), &bytes[..bytes.len() - 1]).unwrap();
         let (_, reopened) = start(0);
