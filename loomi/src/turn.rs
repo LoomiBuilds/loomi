@@ -11,6 +11,7 @@
 //! A leader can still sign two different turns with the same number. Nothing here notices that.
 
 use bincode::serialize;
+use checked::Signatures;
 use entry::{next_hash, Entry};
 use event::Event;
 use hash::{hash, Hash};
@@ -22,8 +23,9 @@ use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 /// A history starts with two entries that say who has all the money. Turn 0 comes after them.
 const OPENING_ENTRIES: usize = 2;
 
-/// Pieces are about this size, so that each fits in one packet on an ordinary network.
-const PIECE_BYTES: usize = 1_000;
+/// Pieces are about this size, so that each fits in one packet on an ordinary network. That has
+/// room for 1,472 bytes, and the signatures and the path to the root need some of it too.
+const PIECE_BYTES: usize = 850;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum TurnError {
@@ -121,8 +123,14 @@ impl TurnPiece {
     /// What a turn signature covers is the hash of its entries, and every piece has that too.
     /// So one piece is enough to see that the leader made a turn with this number.
     pub fn verify(&self, leader: &PublicKey) -> bool {
+        self.verify_with(leader, &mut Signatures::default())
+    }
+
+    /// The same, for someone who may have seen other pieces of this turn. All of them share both
+    /// signatures, so for the rest it only takes some hashing.
+    pub fn verify_with(&self, leader: &PublicKey, signatures: &mut Signatures) -> bool {
         let signed = sign_data(self.number, &self.after, &self.piece.batch);
-        self.sig.verify(leader, &signed) && self.piece.verify(leader)
+        signatures.verify(leader, &signed, &self.sig) && self.piece.verify_with(leader, signatures)
     }
 }
 

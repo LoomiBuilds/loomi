@@ -63,22 +63,44 @@ pub(crate) fn top(leaf: Hash, path: &[Step]) -> Hash {
 pub(crate) fn climb(mut level: Vec<Hash>, mut index: usize) -> Option<(Hash, Vec<Step>)> {
     let mut path = vec![];
     while level.len() > 1 {
-        let is_right = index % 2 == 1;
-        if is_right {
-            path.push(Step::Left(level[index - 1]));
-        } else if let Some(other) = level.get(index + 1) {
-            path.push(Step::Right(*other));
-        }
-
-        // One without a partner moves up as it is. Bitcoin pairs it with itself, which let two
-        // different lists have the same root.
-        level = level
-            .chunks(2)
-            .map(|two| if two.len() == 2 { pair(&two[0], &two[1]) } else { two[0] })
-            .collect();
+        path.extend(partner(&level, index));
+        level = next_level(&level);
         index /= 2;
     }
     level.first().map(|root| (*root, path))
+}
+
+/// The same for every leaf, without hashing it all again for each.
+pub(crate) fn climb_all(leaves: Vec<Hash>) -> Option<(Hash, Vec<Vec<Step>>)> {
+    let count = leaves.len();
+    let mut paths = vec![vec![]; count];
+    let (mut level, mut height) = (leaves, 0);
+    while level.len() > 1 {
+        for (index, path) in paths.iter_mut().enumerate() {
+            path.extend(partner(&level, index >> height));
+        }
+        level = next_level(&level);
+        height += 1;
+    }
+    level.first().map(|root| (*root, paths))
+}
+
+/// What the hash at `index` is paired with. None if it has no partner.
+fn partner(level: &[Hash], index: usize) -> Option<Step> {
+    if index % 2 == 1 {
+        Some(Step::Left(level[index - 1]))
+    } else {
+        level.get(index + 1).map(|other| Step::Right(*other))
+    }
+}
+
+/// One without a partner moves up as it is. Bitcoin pairs it with itself, which let two
+/// different lists have the same root.
+fn next_level(level: &[Hash]) -> Vec<Hash> {
+    level
+        .chunks(2)
+        .map(|two| if two.len() == 2 { pair(&two[0], &two[1]) } else { two[0] })
+        .collect()
 }
 
 fn leaves(entries: &[Entry]) -> Vec<Hash> {

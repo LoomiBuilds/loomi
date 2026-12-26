@@ -8,10 +8,17 @@
 //! Take the first byte of each real piece as the heights of a curve at 0, 1, 2 and so on. An
 //! extra piece holds the height further along. With `needed` real pieces, any `needed` points
 //! are enough to draw the same curve again. Do the same for every other byte.
+//!
+//! Checking a signature takes much longer than hashing. So the leader doesn't sign each piece,
+//! but the root of a tree of all of them, the same kind as in `receipt`. Each piece brings its
+//! path to that root, so it can still be checked alone, and the signature only once for all.
+//! As far as I know, Solana's shreds went from one signature each to such a tree too.
 
 use bincode::{deserialize, serialize};
+use checked::Signatures;
 use entry::Entry;
 use hash::{hash, Hash};
+use receipt::{climb_all, top, Step};
 use signature::{KeyPair, PublicKey, Signature, SignatureUtil};
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
@@ -25,24 +32,46 @@ pub struct Piece {
     /// Where on the curve this piece is. Below `needed`, it is a real piece.
     pub index: u8,
     pub bytes: Vec<u8>,
-    /// Signed by whoever cut it, so a forged piece can be left out before rebuilding.
+    /// From this piece up to the root of all that were cut together.
+    pub path: Vec<Step>,
+    /// Whoever cut it signed that root, so a forged piece can be left out before rebuilding.
     pub sig: Signature,
 }
 
 impl Piece {
-    fn get_sign_data(&self) -> Vec<u8> {
-        serialize(&(&self.batch, self.len, self.needed, self.index, &self.bytes)).unwrap()
+    /// Events start with 0, pairs with 1 and accounts with 2, so none can pass for another.
+    fn leaf(&self) -> Hash {
+        let mut data = vec![3];
+        let parts = (&self.batch, self.len, self.needed, self.index, &self.bytes);
+        data.extend(serialize(&parts).unwrap());
+        hash(&data)
     }
 
+    /// Sign this one alone, as a tree with nothing else in it.
     pub fn sign(&mut self, leader: &KeyPair) {
-        self.sig = Signature::clone_from_slice(leader.sign(&self.get_sign_data()).as_ref());
+        self.path = vec![];
+        self.sig = sign_root(&self.leaf(), leader);
     }
 
     pub fn verify(&self, leader: &PublicKey) -> bool {
+        self.verify_with(leader, &mut Signatures::default())
+    }
+
+    /// The same, for someone who may have seen other pieces with this signature.
+    pub fn verify_with(&self, leader: &PublicKey, signatures: &mut Signatures) -> bool {
         self.needed > 0
             && self.bytes.len() as u64 == piece_size(self.len, self.needed)
-            && self.sig.verify(leader, &self.get_sign_data())
+            && signatures.verify(leader, &sign_data(&top(self.leaf(), &self.path)), &self.sig)
     }
+}
+
+/// The label keeps this signature from being read as one for something else.
+fn sign_data(root: &Hash) -> Vec<u8> {
+    serialize(&("loomi pieces", root)).unwrap()
+}
+
+fn sign_root(root: &Hash, leader: &KeyPair) -> Signature {
+    Signature::clone_from_slice(leader.sign(&sign_data(root)).as_ref())
 }
 
 /// `len` split `needed` ways, rounded up.
@@ -64,27 +93,36 @@ pub fn split(entries: &[Entry], needed: u8, extra: u8, leader: &KeyPair) -> Opti
     data.resize(size * needed as usize, 0);
 
     let real: Vec<(u8, &[u8])> = (0..needed).zip(data.chunks(size)).collect();
-    let pieces = (0..total).map(|index| {
-        let index = index as u8;
-        let mut piece = Piece {
+    let mut pieces: Vec<Piece> = (0..total)
+        .map(|index| Piece {
             batch,
             len,
             needed,
-            index,
-            bytes: point_on_curve(&real, index),
+            index: index as u8,
+            bytes: match real.get(index as usize) {
+                Some(piece) => piece.1.to_vec(),
+                None => point_on_curve(&real, index as u8),
+            },
+            path: vec![],
             sig: Signature::default(),
-        };
-        piece.sign(leader);
-        piece
-    });
-    Some(pieces.collect())
+        })
+        .collect();
+
+    let (root, paths) = climb_all(pieces.iter().map(Piece::leaf).collect())?;
+    let sig = sign_root(&root, leader);
+    for (piece, path) in pieces.iter_mut().zip(paths) {
+        piece.path = path;
+        piece.sig = sig;
+    }
+    Some(pieces)
 }
 
 /// Rebuild the history from any `needed` different pieces that `leader` signed. The first good
 /// piece decides which history that is, and pieces of any other are left out.
 /// This only undoes `split`. Check the entries with `verify_slice` before trusting them.
 pub fn join(pieces: &[Piece], leader: &PublicKey) -> Option<Vec<Entry>> {
-    let mut good = pieces.iter().filter(|piece| piece.verify(leader));
+    let mut signatures = Signatures::default();
+    let mut good = pieces.iter().filter(|piece| piece.verify_with(leader, &mut signatures));
     let first = good.next()?;
     let needed = first.needed as usize;
     let mut points = vec![(first.index, &first.bytes[..])];
@@ -127,8 +165,13 @@ fn point_on_curve(points: &[(u8, &[u8])], x: u8) -> Vec<u8> {
             below = multiply(below, here ^ there);
         }
         let weight = multiply(above, invert(below));
+        // A byte has only 256 values, so work out each answer once and look it up after that.
+        let mut answers = [0; 256];
+        for (byte, answer) in answers.iter_mut().enumerate() {
+            *answer = multiply(weight, byte as u8);
+        }
         for (height, byte) in heights.iter_mut().zip(bytes) {
-            *height ^= multiply(weight, *byte);
+            *height ^= answers[*byte as usize];
         }
     }
     heights

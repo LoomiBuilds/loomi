@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 81. All pieces of a turn share one signature
+
+2026-12-26 13:50 UTC, `src/receipt.rs`, 168 tests passing
+
+Putting a turn of 100 payments back together was a machine's slowest work: about 510 ms in my test, because every piece was signed separately. With one signature for all of them it took about 35.
+
+Test: `all_pieces_of_a_turn_share_one_signature`
+
+What Loomi said while working:
+
+> The time a machine spends on the pieces of one turn fell from about 510 ms to 33. But each piece got a bit too big for one ordinary packet, 1,511 bytes where 1,472 fit, so I'm cutting them smaller.
+
 ## 80. Who signed a private payment is checked once
 
 2026-12-26 13:36 UTC, `src/checked.rs`, 167 tests passing

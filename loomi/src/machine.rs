@@ -23,7 +23,7 @@ use agreement::{agreed_by_checked, SignedVote};
 use balance_tree::BalanceTree;
 use bincode::{serialize, serialized_size};
 use branches::Branches;
-use checked::Checked;
+use checked::{Checked, Signatures};
 use entry::Entry;
 use event::Event;
 use hash::Hash;
@@ -163,6 +163,8 @@ pub struct Machine {
     waiting: Vec<Event>,
     /// The events it has checked, so that it doesn't do that every time they come by.
     checked: Checked,
+    /// The signatures on pieces that it has checked. All pieces of a turn have the same two.
+    signatures: Signatures,
     pieces: HashMap<TurnKey, Vec<TurnPiece>>,
     /// The turns that were put together and checked, good or bad.
     finished: HashSet<TurnKey>,
@@ -212,6 +214,7 @@ impl Machine {
             tower: Tower::new(*seed, hashes_per_turn),
             waiting: vec![],
             checked: Checked::default(),
+            signatures: Signatures::default(),
             pieces: HashMap::new(),
             finished: HashSet::new(),
             kept: HashMap::new(),
@@ -243,6 +246,11 @@ impl Machine {
     /// How many times it looked at who signed a private payment.
     pub fn ring_checks(&self) -> usize {
         self.accountant.hidden_coins.ring_checks()
+    }
+
+    /// How many signatures on pieces of turns it had to check in full, good or bad.
+    pub fn piece_checks(&self) -> usize {
+        self.signatures.count()
     }
 
     /// How long it was busy with each kind of work since it was made.
@@ -520,9 +528,11 @@ impl Machine {
     /// Keep a piece if it is of use. Clocks differ a little, so it may be one turn early.
     fn keep_piece(&mut self, piece: TurnPiece, now: u64) -> bool {
         let key = (piece.number, piece.after, piece.piece.batch);
-        if piece.number > now.saturating_add(1) || self.finished.contains(&key)
-            || !piece.verify(&self.leader(piece.number))
-        {
+        if piece.number > now.saturating_add(1) || self.finished.contains(&key) {
+            return false;
+        }
+        let leader = self.leader(piece.number);
+        if !piece.verify_with(&leader, &mut self.signatures) {
             return false;
         }
         if !self.pieces.contains_key(&key) {
