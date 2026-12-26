@@ -209,7 +209,8 @@ impl Accountant {
             // Hidden coins are checked where they are recorded.
             Event::HiddenDeposit(_)
             | Event::HiddenPayment { .. }
-            | Event::AddressedPayment { .. } => {}
+            | Event::AddressedPayment { .. }
+            | Event::HiddenWithdrawal(_) => {}
         }
         self.process_verified_event(event, false)
     }
