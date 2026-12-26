@@ -16,6 +16,7 @@ use plan::{Condition, Payment, Plan};
 use program::{Op, Value};
 use program_book::{ProgramAction, ProgramBook};
 use program_text;
+use signature::PublicKey;
 use transaction::Transaction;
 use user_coin::CoinAction;
 
