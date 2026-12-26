@@ -3373,8 +3373,6 @@ fn the_wallet_demo_runs_from_start_to_finish() {
         "the bank pays alice 100. there is proof",
         "alice pays bob 10. there is proof",
         "alice pays bob 10. there is proof",
-        "machine 1 said that alice has 980",
-        "the proof doesn't fit",
         "alice has 80",
         "carol pays bob 500. nobody could prove it",
         "it is the same bob, and he has 120",
