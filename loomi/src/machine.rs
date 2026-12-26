@@ -13,7 +13,7 @@
 //! history again, which gets slow when it is long.
 
 use accountant::{Accountant, Result};
-use agreement::{agreed, SignedVote};
+use agreement::{agreed_by_checked, SignedVote};
 use bincode::serialize;
 use branches::Branches;
 use entry::Entry;
