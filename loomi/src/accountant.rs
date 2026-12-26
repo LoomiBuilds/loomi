@@ -135,6 +135,14 @@ impl Accountant {
             return Err(AccountingError::InvalidTransferSignature);
         }
 
+        // Someone's own coin has its own balances, and nothing to wait for.
+        if let Plan::Coin(ref action) = tr.plan {
+            if !self.coins.apply(&tr.from, &tr.sig, action) {
+                return Err(AccountingError::InsufficientFunds);
+            }
+            return Ok(());
+        }
+
         if !Self::is_deposit(allow_deposits, &tr.from, &tr.plan) {
             if let Some(x) = self.balances.get_mut(&tr.from) {
                 *x -= tr.tokens;
