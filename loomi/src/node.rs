@@ -204,6 +204,10 @@ fn run(
     };
     let mut last_turn = None;
     while Arc::strong_count(&machine) > 1 {
+        // In a flood there is always a next message. Without this, nobody else would get in.
+        if visitors.load(Ordering::SeqCst) > 0 {
+            sleep(STEP_ASIDE);
+        }
         let turn = clock.turn();
         if let Some(now) = turn {
             if turn != last_turn {
