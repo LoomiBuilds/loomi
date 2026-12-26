@@ -8661,14 +8661,8 @@ fn a_machine_waits_for_the_disk_no_more_than_it_has_to() {
     drop(machine);
     fs::write(folder.join("alone-promises"), &old).unwrap();
     let mut machine = start_alone();
-    // The others decide on a history that doesn't have its turn, so it has to leave that one.
-    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
-    let other = rules.write(&opening, &keys[0].keypair(), own, vec![
-        Event::Transaction(Transaction::new(&mint.keypair(), bob, 9, seed)),
-    ]);
-    drop(other);
-    assert_eq!(PromiseFile::new(&folder.join("alone-promises")).read().unwrap().unwrap().last_written,
-               Some(own));
+    let promised = PromiseFile::new(&folder.join("alone-promises")).read().unwrap().unwrap();
+    assert_eq!(promised.last_written, Some(own));
     assert!(!machine.take_turn(own).iter().any(|message| match *message {
         Message::Piece(ref piece) => piece.number == own,
         _ => false,
