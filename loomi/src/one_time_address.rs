@@ -175,6 +175,17 @@ fn public(secret: &Scalar) -> [u8; 32] {
     (RISTRETTO_BASEPOINT_POINT * secret).compress().to_bytes()
 }
 
+/// A secret number from other secrets. Each use has its own label. The parts have to have a fixed
+/// length, since nothing shows where one ends.
+fn number(label: &[u8], parts: &[&[u8]]) -> Scalar {
+    let mut hasher = Sha512::default();
+    hasher.input(label);
+    parts.iter().for_each(|part| hasher.input(part));
+    let mut bytes = [0u8; 64];
+    bytes.copy_from_slice(&hasher.result());
+    Scalar::from_bytes_mod_order_wide(&bytes)
+}
+
 pub(crate) fn point(bytes: &[u8; 32]) -> Option<RistrettoPoint> {
     CompressedRistretto(*bytes).decompress()
 }
