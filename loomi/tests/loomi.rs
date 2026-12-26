@@ -2006,3 +2006,100 @@ fn lost_payments_are_sent_again() {
     assert_eq!(stub.get_balance(&alice.pubkey()).unwrap(), Some(800));
     exit.store(true, Ordering::Relaxed);
 }
+
+/// The highest bid stays in the program, and whoever was outbid gets their money back.
+/// The first memory slot is the best bid so far and the second is who made it.
+fn auction() -> Vec<Op> {
+    vec![
+        Op::Load(0),
+        Op::Paid,
+        Op::Less,
+        Op::Require, // the new bid has to be higher
+        Op::Load(0),
+        Op::Push(Value::Number(0)),
+        Op::Equal,
+        Op::JumpIf(11), // nobody to pay back yet
+        Op::Load(1),
+        Op::Load(0),
+        Op::Pay,
+        Op::Paid,
+        Op::Store(0),
+        Op::Caller,
+        Op::Store(1),
+    ]
+}
+
+#[test]
+fn a_small_program_can_run_an_auction() {
+    let (alice, bob) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
+    let empty = vec![Value::Number(0); MEMORY_SLOTS];
+    let bid = |caller, paid, held| Call { caller, paid, held, input: vec![] };
+
+    let first = run(&auction(), &bid(alice, 30, 30), &empty).unwrap();
+    assert_eq!(first.payments, vec![]);
+    assert_eq!(first.memory[..2], [Value::Number(30), Value::Person(alice)]);
+
+    // Bob has to beat thirty, not match it.
+    let same = run(&auction(), &bid(bob, 30, 60), &first.memory);
+    assert_eq!(same, Err(ProgramError::Refused));
+
+    let second = run(&auction(), &bid(bob, 50, 80), &first.memory).unwrap();
+    assert_eq!(second.payments, vec![Payment { tokens: 30, to: alice }]);
+    assert_eq!(second.memory[..2], [Value::Number(50), Value::Person(bob)]);
+}
+
+#[test]
+fn a_program_that_never_ends_is_stopped() {
+    // Adds up every number from the input down to one.
+    let sum = vec![
+        Op::Input(0),
+        Op::Store(0),
+        Op::Load(0),
+        Op::Push(Value::Number(0)),
+        Op::Equal,
+        Op::JumpIf(15),
+        Op::Load(1),
+        Op::Load(0),
+        Op::Add,
+        Op::Store(1),
+        Op::Load(0),
+        Op::Push(Value::Number(1)),
+        Op::Subtract,
+        Op::Store(0),
+        Op::Jump(2),
+    ];
+    let empty = vec![Value::Number(0); MEMORY_SLOTS];
+    let caller = KeyPair::new().pubkey();
+    let from = |n| Call { caller, paid: 0, held: 0, input: vec![Value::Number(n)] };
+
+    assert_eq!(run(&sum, &from(10), &empty).unwrap().memory[1], Value::Number(55));
+    // Counting down from minus one never reaches zero.
+    assert_eq!(run(&sum, &from(-1), &empty), Err(ProgramError::TooManySteps));
+    assert_eq!(run(&[Op::Jump(0)], &from(0), &empty), Err(ProgramError::TooManySteps));
+}
+
+#[test]
+fn a_broken_program_fails_without_a_crash() {
+    let person = KeyPair::new().pubkey();
+    let call = Call { caller: person, paid: 10, held: 10, input: vec![] };
+    let empty = vec![Value::Number(0); MEMORY_SLOTS];
+    let number = |n| Op::Push(Value::Number(n));
+    let fails = |code: Vec<Op>, error| assert_eq!(run(&code, &call, &empty), Err(error));
+
+    // It can only pay out what it holds, even in several goes, and never less than nothing.
+    let pay = |n| vec![Op::Caller, number(n), Op::Pay];
+    assert!(run(&pay(10), &call, &empty).is_ok());
+    fails(pay(11), ProgramError::NotEnoughMoney);
+    fails(pay(-1), ProgramError::NotEnoughMoney);
+    fails([pay(6), pay(6)].concat(), ProgramError::NotEnoughMoney);
+
+    fails(vec![Op::Add], ProgramError::NothingThere);
+    fails(vec![Op::Input(0)], ProgramError::NothingThere);
+    fails(vec![Op::Load(255)], ProgramError::NothingThere);
+    fails(vec![number(1), Op::Store(255)], ProgramError::NothingThere);
+    fails(vec![Op::Jump(2)], ProgramError::NothingThere);
+    fails(vec![Op::Caller, number(1), Op::Add], ProgramError::WrongKind);
+    fails(vec![number(5), number(5), Op::Pay], ProgramError::WrongKind);
+    fails(vec![number(i64::max_value()), number(1), Op::Add], ProgramError::TooBig);
+    fails(vec![number(i64::min_value()), number(1), Op::Subtract], ProgramError::TooBig);
+}
