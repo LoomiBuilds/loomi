@@ -350,7 +350,8 @@ impl Machine {
                 self.tower = old.tower;
                 self.last_written = old.last_written;
                 // It may have stopped before anyone got this one.
-                old.last_vote.into_iter().for_each(|vote| self.count_vote(vote));
+                let votes = old.deciding_votes.into_iter().chain(old.last_vote);
+                votes.for_each(|vote| self.count_vote(vote));
             }
             // See now whether it can be written, and not only when it's time to vote.
             None => file.write(&self.promised())?,
