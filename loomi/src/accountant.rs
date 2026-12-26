@@ -174,12 +174,6 @@ impl Accountant {
             return result;
         }
 
-        // The signature was never used before, so no other program has this address.
-        if let Plan::Program(ProgramAction::Publish { ref code }) = tr.plan {
-            self.programs.publish(tr.sig, code.clone());
-            return Ok(());
-        }
-
         if !Self::is_deposit(allow_deposits, &tr.from, &tr.plan) {
             if let Some(x) = self.balances.get_mut(&tr.from) {
                 *x -= tr.tokens;
