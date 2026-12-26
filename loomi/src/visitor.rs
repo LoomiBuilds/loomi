@@ -225,7 +225,7 @@ impl Visitor {
     /// why everyone is asked. It takes one honest machine that is up to date to notice.
     fn ask_everyone<T, F>(&self, question: &Message, patience: Duration, check: F) -> Option<T>
     where
-        F: Fn(Message) -> Option<(u64, T)>,
+        F: Fn(Message) -> Answer<T>,
     {
         let start = Instant::now();
         while start.elapsed() <= patience {
