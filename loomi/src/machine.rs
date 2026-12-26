@@ -569,7 +569,6 @@ impl Machine {
         self.votes.push(vote);
 
         if let Some(decision) = agreed_by_checked(&self.votes, &self.stakes).cloned() {
-            let what = |vote: &SignedVote| (vote.slot, vote.id, vote.root);
             let (old, votes) = mem::replace(&mut self.votes, vec![])
                 .into_iter()
                 .partition(|vote| vote.slot <= decision.slot);
