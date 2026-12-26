@@ -73,7 +73,12 @@ impl SignedVote {
 
     /// The label keeps this signature from being read as one for something else.
     fn get_sign_data(&self) -> Vec<u8> {
-        serialize(&("loomi vote", self.slot, &self.id, &self.root)).unwrap()
+        serialize(&("loomi vote", self.choice())).unwrap()
+    }
+
+    /// Everything that was voted for. Only votes with the same choice are counted together.
+    pub(crate) fn choice(&self) -> (u64, Hash, Option<Hash>, Option<Hash>) {
+        (self.slot, self.id, self.root, self.balances)
     }
 
     pub fn verify(&self) -> bool {
