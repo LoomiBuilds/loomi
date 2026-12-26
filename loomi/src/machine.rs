@@ -443,9 +443,15 @@ impl Machine {
     }
 
     /// The furthest history that more than two thirds of the stake voted for, as far as this
-    /// machine has heard.
+    /// machine has heard. Until it is `certain`, it can still be undone.
     pub fn decided(&self) -> Option<&SignedVote> {
         self.decided.as_ref()
+    }
+
+    /// The furthest history that more than two thirds of the stake pledged. This stays, as long as
+    /// less than a third lies.
+    pub fn certain(&self) -> Option<&SignedVote> {
+        self.certain.as_ref()
     }
 
     /// Proof against each machine that told two stories, as far as this one knows.
