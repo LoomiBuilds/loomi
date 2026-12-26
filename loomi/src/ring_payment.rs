@@ -39,6 +39,8 @@ pub struct RingPayment {
     /// For each stand-in the coins that it may stand for.
     pub rings: Vec<Vec<Commitment>>,
     pub proofs: Vec<CoinRing>,
+    /// This much is missing from `hidden`, as in a `HiddenWithdrawal`.
+    pub payout: Option<Payout>,
 }
 
 impl RingPayment {
