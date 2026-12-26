@@ -1084,6 +1084,7 @@ impl Machine {
             return None;
         }
         self.tower = tower;
+        self.left = left;
         self.count_vote(vote.clone());
         Some(Message::Vote(vote))
     }
