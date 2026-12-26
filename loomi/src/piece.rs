@@ -83,6 +83,16 @@ fn piece_size(len: u64, needed: u8) -> u64 {
 /// Cut `entries` into `needed` real pieces and add `extra` ones. Any `needed` of them will do.
 /// None if no real pieces are asked for, or more than the 256 that a byte can number.
 pub fn split(entries: &[Entry], needed: u8, extra: u8, leader: &KeyPair) -> Option<Vec<Piece>> {
+    split_bytes(serialize(entries).unwrap(), needed, extra, leader)
+}
+
+/// The same for anything that was turned into bytes already.
+pub fn split_bytes(
+    mut data: Vec<u8>,
+    needed: u8,
+    extra: u8,
+    leader: &KeyPair,
+) -> Option<Vec<Piece>> {
     let total = u16::from(needed) + u16::from(extra);
     if needed == 0 || total > 256 {
         return None;
