@@ -6358,7 +6358,7 @@ fn all_pieces_of_a_turn_share_one_signature() {
     let stakes: HashMap<_, _> = vec![(leader, 10)].into_iter().collect();
     let mut writer = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
     let pay = |tokens| Event::Transaction(Transaction::new(&bank, bob, tokens, seed));
-    writer.submit_all((1..101).map(pay).collect());
+    writer.submit_all((1..151).map(pay).collect());
     let pieces: Vec<TurnPiece> = writer.take_turn(0).into_iter()
         .filter_map(|message| match message {
             Message::Piece(piece) => Some(piece),
