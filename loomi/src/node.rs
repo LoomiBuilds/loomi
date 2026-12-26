@@ -201,7 +201,7 @@ fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Mac
                     link.send_to(message, &[from]);
                 }
             } else {
-                link.send(&messages);
+                link.send(messages);
             }
         }
     }
