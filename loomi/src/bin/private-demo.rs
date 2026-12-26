@@ -139,7 +139,7 @@ fn main() {
     }
     println!("  each coin leaves a mark when it is spent, and this mark was there already.");
     println!("  nobody could prove it, so it didn't happen.");
-    println!("  but she gave something away: the machines saw her coin among two different crowds.");
+    println!("  the machines know now that one coin was tried twice, but not which of the eight.");
 
     println!("\na stranger without any key reads the whole ledger. then alice, bob and carol read the \
         same one, each with their own key.");
