@@ -55,7 +55,7 @@ pub fn retell(program: &Program, told: &Told) -> Option<String> {
         shop::STOCK => {
             let (item, price) = (order?, number(told.input.get(2))?);
             let more = number(told.input.get(3))?;
-            let left = number(Some(&recall(shop::left_of(item))))? + more;
+            let left = number(Some(&recall(shop::left_of(item))))?.checked_add(more)?;
             format!(
                 "the shop sells item {} for {} now, and has {} more. that makes {}",
                 item, price, more, left
