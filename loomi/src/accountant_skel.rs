@@ -160,7 +160,7 @@ impl<W: Write + Send + 'static> AccountantSkel<W> {
                     let len = v.len();
                     rsp.data[..len].copy_from_slice(&v);
                     rsp.meta.size = len;
-                    rsp.meta.set_addr(&packet.meta.get_addr());
+                    rsp.meta.set_addr(&addr);
                     num += 1;
                 }
             }
