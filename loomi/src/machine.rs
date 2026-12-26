@@ -924,6 +924,12 @@ impl Machine {
     }
 
     fn add_vote(&mut self, vote: SignedVote) {
+        let known = self.votes.iter().chain(&self.deciding_votes).chain(self.newest_votes.values());
+        let same = known.filter(|other| other.voter == vote.voter && other.slot == vote.slot);
+        let stories = same.filter_map(|other| TwoStories::from_votes(other, &vote)).next();
+        if let Some(stories) = stories {
+            self.catch(stories);
+        }
         let is_old = self.decided.as_ref().map_or(false, |decided| vote.slot <= decided.slot);
         let has_stake = self.stakes.get(&vote.voter).map_or(false, |stake| *stake > 0);
         // A tower only votes for something later than before, so the highest slot is the newest.
