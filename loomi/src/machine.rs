@@ -516,11 +516,13 @@ impl Machine {
     /// that aren't possible are dropped, but the next leader may still have them.
     fn choose_events(&mut self) -> Vec<Event> {
         let (mut chosen, mut bytes) = (vec![], 0);
-        for event in mem::replace(&mut self.waiting, vec![]) {
-            bytes += serialize(&event).unwrap().len();
+        while let Some(size) = self.waiting.first().map(|event| serialized_size(event).unwrap()) {
+            bytes += size as usize;
             if bytes > MAX_TURN_BYTES && !chosen.is_empty() {
-                self.waiting.push(event);
-            } else if self.accountant.accept_event(&event).is_ok() {
+                break;
+            }
+            let event = self.waiting.pop().expect("somebody is first in line");
+            if self.accountant.accept_event(&event).is_ok() {
                 chosen.push(event);
             }
         }
