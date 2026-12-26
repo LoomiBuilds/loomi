@@ -253,9 +253,14 @@ fn explain_program(
             };
             // Coins only come with the first call.
             let brought = brought.iter().map(|coins| coins.0).collect();
-            let mut lines = explain_work(&done[0], "it", brought, programs);
-            for work in &done[1..] {
+            let mut lines: Vec<String> = meaning.into_iter().collect();
+            lines.extend(explain_work(&done[0], "it", brought, programs));
+            // The programs did their work in the order in which they were called.
+            let calls = done.iter().flat_map(|work| &work.calls);
+            for (work, call) in done[1..].iter().zip(calls) {
                 let name = format!("the program {}", short(&work.program));
+                let called = programs.get(&work.program);
+                lines.extend(called.and_then(|program| retell_spending(program, &call.input)));
                 lines.extend(explain_work(work, &name, vec![], programs));
             }
             let receivers = done.iter().flat_map(|work| {
