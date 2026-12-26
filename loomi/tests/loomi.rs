@@ -4487,6 +4487,37 @@ fn a_stranger_and_an_owner_read_the_same_ledger() {
 }
 
 #[test]
+fn the_private_demo_runs_from_start_to_finish() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_private-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+
+    // Every machine refuses what isn't honest.
+    assert_eq!(text.matches("it isn't honest, and i won't write it down").count(), 5, "{}", text);
+    assert!(text.contains("nobody could prove it, so it didn't happen"), "{}", text);
+
+    // The stranger's line and the receiver's line about the same payment are in the same turn.
+    let turns: Vec<&str> = text.split("\n  turn ").collect();
+    let turn = turns.iter().find(|turn| turn.contains("alice reads: you use 60")).expect(&text);
+    let secret = "a stranger reads: someone pays someone in secret. it comes from one of 8 coins";
+    assert!(turn.contains(secret), "{}", turn);
+    assert!(turn.contains("alice reads: you use 60. 12 goes to someone in secret"), "{}", turn);
+    assert!(turn.contains("bob reads: someone sends you 12 in secret"), "{}", turn);
+    let stranger = turn.lines().find(|line| line.contains("a stranger reads")).unwrap();
+    for word in &["alice", "bob", "12"] {
+        assert!(!stranger.contains(word), "{}", stranger);
+    }
+
+    // Money that comes out can be seen, but not whose it was.
+    assert!(text.contains("a stranger reads: carol gets 10 out of hiding"), "{}", text);
+    assert!(text.contains("alice has 48, bob has 17, carol has 35"), "{}", text);
+    assert!(text.contains("all five machines have the same history"), "{}", text);
+    assert!(text.contains("that is 1000 in all, the same as at the start"), "{}", text);
+    assert!(text.contains("what a stranger can still see"), "{}", text);
+}
+
+#[test]
 fn a_machine_checks_the_same_event_only_once() {
     let (mint, bob) = (Mint::new(1_000), KeyPair::new().pubkey());
     let (seed, opening) = (mint.seed(), mint.create_entries());
