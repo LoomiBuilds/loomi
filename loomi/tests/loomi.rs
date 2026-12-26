@@ -7650,11 +7650,12 @@ fn live_through_a_bad_day(day: u64) {
         }
     }
 
-    // It is over. They all have the same history, and nothing that was ever decided was undone.
-    println!("day {}: {} messages arrived, {} got lost, {} payments, {} decisions",
-             day, count, lost, paid, decisions.len());
+    // It is over. They all have the same history, and nothing that five have seen was undone. One
+    // that fewer have seen could still be, on a very unlucky day.
     let history = machines[0].history();
     let ids: HashSet<Hash> = history.iter().map(|entry| entry.id).collect();
+    println!("day {}: {} messages arrived, {} got lost, {} payments, {} decisions, {} undone",
+             day, count, lost, paid, decisions.len(), heard.difference(&ids).count());
     assert!(decisions.iter().all(|id| ids.contains(id)), "day {}: a decision was undone", day);
     assert!(decisions.len() > 10);
     let acc = Accountant::replay(history, &seed, None).unwrap();
