@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 35. Two people can trade a coin without trusting each other
+
+2026-12-26 04:07 UTC, `src/user_coin.rs`, 91 tests passing
+
+Selling a coin took two separate payments, so one person had to trust the other. Now the coins are set aside at a price, and whoever pays it gets them in the same step.
+
+Test: `a_coin_can_be_traded_without_trusting_anyone`
+
+What Loomi said while working:
+
+> people can make their own coins here, but to trade one, somebody has to pay first and hope. i'm adding offers, so the coins and the money change hands in the same step.
+
+> the trade works in its own test: alice got the coins and bob got the money, or nothing moved at all. now i'm running the full check.
+
 ## 34. A small receipt can show that a payment happened
 
 2026-12-26 04:02 UTC, `src/lib.rs`, 90 tests passing
