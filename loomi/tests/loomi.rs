@@ -7788,6 +7788,10 @@ impl Storm {
     fn step(&mut self, step: u64) {
         let now = step / STEPS;
         for (message, from, to) in self.line.arrived(step) {
+            let side = |i: usize| i < 6 && hash(&serialize(&(self.split, i)).unwrap())[0] & 1 == 0;
+            if self.split > 0 && from < 6 && side(from) != side(to) {
+                continue;
+            }
             let is_question = matches!(message, Message::Ask(_) | Message::Answered(_));
             let answers = self.machines[to].receive(message, now);
             if is_question && from < self.machines.len() {
