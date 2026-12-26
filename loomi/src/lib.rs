@@ -53,6 +53,7 @@ pub mod result;
 pub mod retell;
 pub mod ring_payment;
 pub mod ring_signature;
+pub mod settled;
 pub mod shop;
 pub mod signature;
 pub mod stranger;
