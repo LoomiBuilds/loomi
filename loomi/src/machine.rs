@@ -729,6 +729,7 @@ impl Machine {
 
     /// The turns of this machine's history that follow the last one that both have. If they
     /// have none in common, start after the opening. The one who asked checks it all again.
+    /// Whoever was away may also have missed who the liars are.
     fn answer(&self, known: &[Hash]) -> Vec<Message> {
         let known: HashSet<&Hash> = known.iter().collect();
         let path = self.branches.path(&self.last_id()).expect("its own history is known");
