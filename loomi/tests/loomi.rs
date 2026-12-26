@@ -32,6 +32,7 @@ use solana::ring_signature::RingSignature;
 use solana::signature::{KeyPair, KeyPairUtil, Signature};
 use solana::streamer::{self, PACKET_SIZE};
 use solana::transaction::Transaction;
+use solana::vote_tower::{Tower, VoteError};
 use std::io::sink;
 use std::net::UdpSocket;
 use std::sync::atomic::{AtomicBool, Ordering};
