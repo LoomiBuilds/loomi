@@ -7948,7 +7948,7 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
         }
 
         for (i, machine) in machines.iter().enumerate() {
-            if let Some(vote) = machine.as_ref().and_then(|machine| machine.decided()) {
+            if let Some(vote) = machine.as_ref().and_then(|machine| machine.certain()) {
                 if !decisions.iter().any(|(other, _, old)| *other == i && old.id == vote.id) {
                     decisions.push((i, now, vote.clone()));
                 }
