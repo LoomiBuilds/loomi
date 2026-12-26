@@ -15,6 +15,12 @@
 //!
 //! The challenges are hashes of everything before them (Fiat and Shamir, 1986), starting with
 //! the hidden amount itself. Leaving something out of such a hash has broken real systems.
+//!
+//! Checking a proof means adding up points until nothing is left. Most of those are the same 128
+//! for every proof, so many proofs can be checked in one sum. The paper has this too. Each proof
+//! counts a different number of times in there, and those numbers depend on all the proofs, so
+//! nobody can make two bad ones that cancel out, except by luck that never comes. The answer is
+//! only about all of them together. If it is no, each has to be checked alone to find the bad one.
 
 use commitment::{blinding_base, Blinding, Commitment};
 use curve25519_dalek::constants::RISTRETTO_BASEPOINT_POINT;
