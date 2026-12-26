@@ -59,7 +59,7 @@ impl Purse {
     }
 
     pub fn total(&self) -> u64 {
-        self.coins.iter().map(|coin| coin.tokens).sum()
+        self.coins.iter().map(|(_, coin)| coin.tokens).sum()
     }
 
     /// Take the oldest coins until there is enough. None if there isn't.
