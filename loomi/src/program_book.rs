@@ -86,7 +86,17 @@ impl Program {
 
     /// All of its notes, and the two values that each one is filed under.
     pub fn notebook(&self) -> &Notebook {
-        &self.notebook
+        &self.belongings.notebook
+    }
+
+    /// How much of this coin it holds.
+    pub fn coins(&self, coin: &CoinId) -> u64 {
+        self.belongings.coins.get(coin).cloned().unwrap_or(0)
+    }
+
+    /// Every coin it holds, and how much.
+    pub fn all_coins(&self) -> &HashMap<CoinId, u64> {
+        &self.belongings.coins
     }
 
     /// How many notes it has.
