@@ -7417,14 +7417,7 @@ fn apart_with_votes(is_caught: bool, slot: &dyn Fn(u64) -> u64) {
     for now in end..end + 30 {
         lie(&mut machines[..3], now);
         lie(&mut machines[3..], now);
-        println!("DBG lied {:?}", machines.iter().map(|m| m.history().last().unwrap().id[0]).collect::<Vec<_>>());
-        for m in play(&mut machines, now) { match m {
-            Message::Vote(v) => println!("DBG   vote {:?} {} {}", keys.iter().position(|k| k.pubkey() == v.voter), v.slot, v.id[0]),
-            Message::Piece(p) => println!("DBG   piece {} after {} id {}", p.number, p.after[0], p.id[0]),
-            _ => println!("DBG   other"),
-        } }
-        println!("DBG {} leader {:?} {:?}", now, keys.iter().position(|k| k.pubkey() == machines[0].leader(now)),
-            machines.iter().map(|m| (m.history().last().unwrap().id[0], m.history().len(), m.decided().map(|d| d.slot))).collect::<Vec<_>>());
+        play(&mut machines, now);
     }
     for machine in &machines {
         assert!(machine.history() == machines[0].history(), "two halves went on without each other");
