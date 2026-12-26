@@ -27,6 +27,12 @@ pub enum ProgramAction {
         program: ProgramId,
         input: Vec<Value>,
     },
+    /// The same, and give it some of a coin that people made too.
+    CallWithCoins {
+        program: ProgramId,
+        coins: SomeCoins,
+        input: Vec<Value>,
+    },
 }
 
 impl ProgramAction {
