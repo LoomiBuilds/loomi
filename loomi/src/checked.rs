@@ -17,6 +17,7 @@ use bincode::serialize;
 use event::Event;
 use hash::{hash, Hash};
 use rayon::prelude::*;
+use signature::{PublicKey, Signature, SignatureUtil};
 use std::collections::{HashSet, VecDeque};
 
 /// How many good ones to remember. The oldest one makes room for a new one.
