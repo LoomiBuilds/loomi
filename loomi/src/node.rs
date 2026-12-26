@@ -208,11 +208,11 @@ fn run(
     link: &Link,
     clock: Clock,
 ) -> Arc<Mutex<Machine>> {
-    let (inbox, stop) = (Arc::new(Inbox::default()), Arc::new(AtomicBool::new(false)));
+    let (inbox, stop) = (Arc::new(Inbox::new(&link.others)), Arc::new(AtomicBool::new(false)));
     let listener = {
-        let socket = link.socket.try_clone().expect("a socket can be shared");
+        let link = link.try_clone().expect("a socket can be shared");
         let (inbox, stop) = (inbox.clone(), stop.clone());
-        spawn(move || listen(&socket, &inbox, &stop))
+        spawn(move || listen(&link, &inbox, &stop))
     };
     let mut last_turn = None;
     while Arc::strong_count(&machine) > 1 {
