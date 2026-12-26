@@ -3474,7 +3474,7 @@ fn every_balance_has_one_answer() {
 }
 
 /// Say that `owner` is rich, and prove it with a ledger that nobody else has.
-fn rich_lie(key: &KeyPair, owner: &GenericKey) -> Statement {
+fn rich_lie(key: &KeyPair, owner: &PublicKey) -> Statement {
     let mint = Mint::new(1_000_000);
     let mut history = mint.create_entries();
     let gift = Transaction::new(&mint.keypair(), *owner, 900_000, mint.seed());
