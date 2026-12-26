@@ -18,6 +18,7 @@
 //! processes a hidden payment.
 
 use addressed_payment::AddressedPayment;
+use coin_ring::Member;
 use commitment::Commitment;
 use hidden_payment::{all_different, HiddenPayment};
 use hidden_withdrawal::HiddenWithdrawal;
