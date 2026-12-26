@@ -41,6 +41,8 @@ impl CoinAction {
         match *self {
             CoinAction::Create { supply } => supply > 0,
             CoinAction::Send { amount, .. } => amount > 0,
+            CoinAction::Offer { amount, price, .. } => amount > 0 && price > 0,
+            CoinAction::Buy { .. } | CoinAction::Withdraw { .. } => true,
         }
     }
 }
