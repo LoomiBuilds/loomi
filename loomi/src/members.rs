@@ -19,7 +19,7 @@ use user_coin::CoinId;
 
 /// What the first input says to do.
 pub(crate) const PROPOSE: i64 = 1;
-const YES: i64 = 2;
+pub(crate) const YES: i64 = 2;
 const LEAVE: i64 = 3;
 
 /// The vote on the earnings of `shop`. There have to be exactly `supply` of the coin `share`,
