@@ -43,7 +43,8 @@ const HIDDEN: u64 = 30;
 /// Stop with an error when something takes longer than this.
 const PATIENCE: Duration = Duration::from_secs(200);
 
-/// How big the crowd is, and how long a turn takes. Both ways get the same.
+/// How big the crowd is, and how long a turn takes. Both ways get the same. With turns that are
+/// much longer than this, both mostly wait. With much shorter ones, the old way loses its turns.
 struct Size {
     open: usize,
     private: usize,
