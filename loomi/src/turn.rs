@@ -17,7 +17,8 @@ use event::Event;
 use hash::{hash, Hash};
 use leader_schedule::LeaderSchedule;
 use ledger::{next_ticks, verify_hashes};
-use piece::{join, split, Piece};
+use packed::{pack, unpack};
+use piece::{join_bytes, split_bytes, Piece};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 
 /// A history starts with two entries that say who has all the money. Turn 0 comes after them.
@@ -69,16 +70,16 @@ impl Turn {
     /// The last hash alone isn't enough to sign, because the same hashes can be divided over
     /// the entries in many ways. The label keeps this from being read as another signature.
     fn get_sign_data(&self) -> Vec<u8> {
-        let entries = hash(&serialize(&self.entries).unwrap());
+        let entries = hash(&pack(&self.entries));
         sign_data(self.number, &self.after, &entries)
     }
 
     /// Cut the turn into pieces. More than half of them can get lost. `leader` has to be the
     /// one who signed the turn. None if the turn is too big to cut.
     pub fn cut(&self, leader: &KeyPair) -> Option<Vec<TurnPiece>> {
-        let needed = serialize(&self.entries).unwrap().len() / PIECE_BYTES + 1;
-        let needed = needed.min(127) as u8;
-        let pieces = split(&self.entries, needed, needed + 2, leader)?;
+        let data = pack(&self.entries);
+        let needed = (data.len() / PIECE_BYTES + 1).min(127) as u8;
+        let pieces = split_bytes(data, needed, needed + 2, leader)?;
         let label = |piece| TurnPiece {
             number: self.number,
             after: self.after,
@@ -95,7 +96,7 @@ impl Turn {
         Some(Turn {
             number: first.number,
             after: first.after,
-            entries: join(&parts, leader)?,
+            entries: unpack(&join_bytes(&parts, leader)?)?,
             sig: first.sig,
         })
     }

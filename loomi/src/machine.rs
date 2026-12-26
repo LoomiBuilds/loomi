@@ -21,7 +21,6 @@
 use accountant::{Accountant, Result};
 use agreement::{agreed_by_checked, SignedVote};
 use balance_tree::BalanceTree;
-use bincode::{serialize, serialized_size};
 use branches::Branches;
 use checked::{Checked, Signatures};
 use entry::Entry;
@@ -30,6 +29,7 @@ use hash::Hash;
 use holding::{self, Holding};
 use leader_schedule::LeaderSchedule;
 use meter::{Meter, Work};
+use packed::{self, Packed};
 use page::Page;
 use proof::{Proof, Statement};
 use receipt::{Receipt, RunningRoot};
@@ -40,7 +40,7 @@ use turn::{Turn, TurnPiece, TurnRules};
 use vote_tower::Tower;
 use waiting::Waiting;
 
-/// How many bytes of events go into one turn. The rest wait for the next one. A `Page` has to
+/// How many bytes of `Packed` events go into one turn. The rest wait for the next one. A `Page` has to
 /// fit into one packet of 65,507 bytes, so this leaves room for about thirty votes.
 const MAX_TURN_BYTES: usize = 56 * 1024;
 
@@ -107,14 +107,15 @@ pub enum Message {
     Holding(Holding),
     /// Several things that somebody wants written down. Being in one group means nothing: each
     /// is accepted or refused by itself.
-    Events(Vec<Event>),
+    Events(#[serde(with = "packed::events")] Vec<Event>),
 }
 
 impl Message {
     /// The same messages in fewer packets, with the events put together in groups. The others
     /// come first, because votes and turns shouldn't have to wait.
     pub fn pack(messages: Vec<Message>) -> Vec<Message> {
-        let (mut packed, mut groups, mut bytes) = (vec![], vec![], 0);
+        let (mut packed, mut groups) = (vec![], vec![]);
+        let (mut group, mut bytes) = (Packed::default(), 0);
         for message in messages {
             let event = match message {
                 Message::Event(event) => event,
@@ -123,9 +124,11 @@ impl Message {
                     continue;
                 }
             };
-            let size = serialized_size(&event).unwrap() as usize;
+            let mut size = group.push(&event);
             if groups.is_empty() || bytes + size > MAX_GROUP_BYTES {
                 groups.push(vec![]);
+                group = Packed::default();
+                size = group.push(&event);
                 bytes = 0;
             }
             bytes += size;
@@ -432,7 +435,7 @@ impl Machine {
         let opening = self.branches.opening().len();
         let (mut start, mut bytes) = (end + 1, 0);
         while start > opening {
-            bytes += serialize(&self.history[start - 1]).unwrap().len();
+            bytes += packed::size(&self.history[start - 1]);
             if bytes > MAX_PAGE_BYTES && start <= end {
                 break;
             }
@@ -515,9 +518,9 @@ impl Machine {
     /// Carry out the waiting events, first come first served, until the turn is full. The ones
     /// that aren't possible are dropped, but the next leader may still have them.
     fn choose_events(&mut self) -> Vec<Event> {
-        let (mut chosen, mut bytes) = (vec![], 0);
-        while let Some(size) = self.waiting.first().map(|event| serialized_size(event).unwrap()) {
-            bytes += size as usize;
+        let (mut chosen, mut packed, mut bytes) = (vec![], Packed::default(), 0);
+        while let Some(size) = self.waiting.first().map(|event| packed.push(event)) {
+            bytes += size;
             if bytes > MAX_TURN_BYTES && !chosen.is_empty() {
                 break;
             }

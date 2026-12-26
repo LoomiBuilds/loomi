@@ -1,0 +1,173 @@
+//! The `packed` crate writes events down in fewer bytes, for when they are sent. What fits into a
+//! turn is limited, so shorter payments mean more of them.
+//!
+//! An ordinary payment says its amount twice, has a length in front of every key although they are
+//! all as long, and names the same recent entry as hundreds of others. The short form says each of
+//! these once. What a signature covers doesn't change, and what comes out is exactly what went in.
+//! Anything that isn't an ordinary payment is written as it was. A private payment is nearly all
+//! keys and proofs, which look like random numbers, so there is nothing to leave out.
+//!
+//! Solana's transactions name every key once and point to it by its place in a list. This does
+//! that for the recent entry only.
+
+use bincode::{deserialize, serialize, serialized_size};
+use entry::Entry;
+use event::Event;
+use generic_array::GenericArray;
+use hash::Hash;
+use plan::{Payment, Plan};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use transaction::Transaction;
+
+/// How many different recent entries to list. That's what one byte can point to.
+const MAX_IDS: usize = 256;
+
+#[derive(Serialize, Deserialize)]
+enum Short {
+    Payment {
+        from: [u8; 32],
+        to: [u8; 32],
+        tokens: i64,
+        /// Where the `last_id` is in the list.
+        id: u8,
+        /// The two halves of the signature.
+        sig: [[u8; 32]; 2],
+    },
+    Other(Event),
+}
+
+/// Some events in their short form.
+#[derive(Serialize, Deserialize, Default)]
+pub struct Packed {
+    ids: Vec<[u8; 32]>,
+    events: Vec<Short>,
+}
+
+impl Packed {
+    pub fn new<'a, I: IntoIterator<Item = &'a Event>>(events: I) -> Self {
+        let mut packed = Packed::default();
+        for event in events {
+            packed.push(event);
+        }
+        packed
+    }
+
+    /// Add an event, and return how many bytes longer this got.
+    pub fn push(&mut self, event: &Event) -> usize {
+        let ids = self.ids.len();
+        let short = self.shorten(event).unwrap_or_else(|| Short::Other(event.clone()));
+        let size = serialized_size(&short).unwrap() as usize + (self.ids.len() - ids) * 32;
+        self.events.push(short);
+        size
+    }
+
+    /// None if this isn't an ordinary payment, or if the list is full.
+    fn shorten(&mut self, event: &Event) -> Option<Short> {
+        let (tr, payment) = match *event {
+            Event::Transaction(ref tr) => match tr.plan {
+                Plan::Pay(ref payment) if payment.tokens == tr.tokens => (tr, payment),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let last_id = bytes(&tr.last_id);
+        let id = self.ids.iter().position(|id| *id == last_id).unwrap_or(self.ids.len());
+        if id >= MAX_IDS {
+            return None;
+        }
+        if id == self.ids.len() {
+            self.ids.push(last_id);
+        }
+        Some(Short::Payment {
+            from: bytes(&tr.from),
+            to: bytes(&payment.to),
+            tokens: tr.tokens,
+            id: id as u8,
+            sig: [bytes(&tr.sig[..32]), bytes(&tr.sig[32..])],
+        })
+    }
+
+    /// The events as they were. None if one points to an entry that isn't in the list.
+    pub fn unpack(self) -> Option<Vec<Event>> {
+        let ids = self.ids;
+        let restore = |short| match short {
+            Short::Payment { from, to, tokens, id, sig } => {
+                let to = GenericArray::clone_from_slice(&to);
+                Some(Event::Transaction(Transaction {
+                    from: GenericArray::clone_from_slice(&from),
+                    plan: Plan::Pay(Payment { tokens, to }),
+                    tokens,
+                    last_id: GenericArray::clone_from_slice(ids.get(id as usize)?),
+                    sig: GenericArray::clone_from_slice(&sig.concat()),
+                }))
+            }
+            Short::Other(event) => Some(event),
+        };
+        self.events.into_iter().map(restore).collect()
+    }
+}
+
+fn bytes(slice: &[u8]) -> [u8; 32] {
+    let mut bytes = [0; 32];
+    bytes.copy_from_slice(slice);
+    bytes
+}
+
+/// The number of hashes, the id and the events of an entry.
+type PackedEntry = (u64, [u8; 32], Packed);
+
+fn pack_entry(entry: &Entry) -> PackedEntry {
+    (entry.num_hashes, bytes(&entry.id), Packed::new(&entry.events))
+}
+
+fn unpack_entries(packed: Vec<PackedEntry>) -> Option<Vec<Entry>> {
+    let entry = |(num_hashes, id, events): PackedEntry| {
+        let id = Hash::clone_from_slice(&id);
+        Some(Entry { num_hashes, id, events: events.unpack()? })
+    };
+    packed.into_iter().map(entry).collect()
+}
+
+/// How many bytes an entry takes up when it is sent.
+pub fn size(entry: &Entry) -> usize {
+    serialized_size(&pack_entry(entry)).unwrap() as usize
+}
+
+pub fn pack(entries: &[Entry]) -> Vec<u8> {
+    serialize(&entries.iter().map(pack_entry).collect::<Vec<_>>()).unwrap()
+}
+
+/// None if these bytes don't come from `pack`. There can be more than one way to write the same
+/// entries, so whoever cares has to `pack` them again and compare.
+pub fn unpack(data: &[u8]) -> Option<Vec<Entry>> {
+    unpack_entries(deserialize(data).ok()?)
+}
+
+/// For a field with entries that is part of a message.
+pub mod entries {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(entries: &[Entry], out: S) -> Result<S::Ok, S::Error> {
+        entries.iter().map(pack_entry).collect::<Vec<_>>().serialize(out)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(data: D) -> Result<Vec<Entry>, D::Error> {
+        let packed = Vec::deserialize(data)?;
+        unpack_entries(packed).ok_or_else(|| D::Error::custom("no such recent entry"))
+    }
+}
+
+/// The same for a field with events.
+pub mod events {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(events: &[Event], out: S) -> Result<S::Ok, S::Error> {
+        Packed::new(events).serialize(out)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(data: D) -> Result<Vec<Event>, D::Error> {
+        let packed = Packed::deserialize(data)?;
+        packed.unpack().ok_or_else(|| D::Error::custom("no such recent entry"))
+    }
+}

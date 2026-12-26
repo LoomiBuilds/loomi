@@ -83,11 +83,20 @@ fn piece_size(len: u64, needed: u8) -> u64 {
 /// Cut `entries` into `needed` real pieces and add `extra` ones. Any `needed` of them will do.
 /// None if no real pieces are asked for, or more than the 256 that a byte can number.
 pub fn split(entries: &[Entry], needed: u8, extra: u8, leader: &KeyPair) -> Option<Vec<Piece>> {
+    split_bytes(serialize(entries).unwrap(), needed, extra, leader)
+}
+
+/// The same for anything that was turned into bytes already.
+pub fn split_bytes(
+    mut data: Vec<u8>,
+    needed: u8,
+    extra: u8,
+    leader: &KeyPair,
+) -> Option<Vec<Piece>> {
     let total = u16::from(needed) + u16::from(extra);
     if needed == 0 || total > 256 {
         return None;
     }
-    let mut data = serialize(entries).unwrap();
     let (batch, len) = (hash(&data), data.len() as u64);
     let size = piece_size(len, needed) as usize;
     data.resize(size * needed as usize, 0);
@@ -121,6 +130,11 @@ pub fn split(entries: &[Entry], needed: u8, extra: u8, leader: &KeyPair) -> Opti
 /// piece decides which history that is, and pieces of any other are left out.
 /// This only undoes `split`. Check the entries with `verify_slice` before trusting them.
 pub fn join(pieces: &[Piece], leader: &PublicKey) -> Option<Vec<Entry>> {
+    deserialize(&join_bytes(pieces, leader)?).ok()
+}
+
+/// The same for what `split_bytes` cut.
+pub fn join_bytes(pieces: &[Piece], leader: &PublicKey) -> Option<Vec<u8>> {
     let mut signatures = Signatures::default();
     let mut good = pieces.iter().filter(|piece| piece.verify_with(leader, &mut signatures));
     let first = good.next()?;
@@ -149,7 +163,7 @@ pub fn join(pieces: &[Piece], leader: &PublicKey) -> Option<Vec<Entry>> {
     if hash(&data) != first.batch {
         return None;
     }
-    deserialize(&data).ok()
+    Some(data)
 }
 
 /// Draw the curve through `points` and return its height at `x`, for every byte (Lagrange

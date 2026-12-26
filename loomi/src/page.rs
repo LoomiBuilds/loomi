@@ -10,12 +10,14 @@ use entry::Entry;
 use event::Event;
 use hash::Hash;
 use ledger::verify_hashes;
+use packed;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Page {
     /// The entry that comes before these.
     pub after: Hash,
     /// One for each turn.
+    #[serde(with = "packed::entries")]
     pub entries: Vec<Entry>,
     /// What decided on the last entry. Empty if somebody asked for an earlier page.
     pub votes: Vec<SignedVote>,
