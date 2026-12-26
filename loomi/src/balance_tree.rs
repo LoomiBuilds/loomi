@@ -94,11 +94,12 @@ impl BalanceTree {
             .iter()
             .zip(nexts)
             .map(|(&(owner, value), next)| {
-                let (tokens, person) = match value {
-                    Value::Number(tokens) => (tokens, None),
-                    Value::Person(person) => (0, Some(person)),
+                let (tokens, person, coin) = match value {
+                    Value::Number(tokens) => (tokens, None, None),
+                    Value::Person(person) => (0, Some(person), None),
+                    Value::Coin(coin) => (0, None, Some(coin)),
                 };
-                Account { owner, tokens, person, next }
+                Account { owner, tokens, person, coin, next }
             })
             .collect();
         let leaves = accounts.iter().map(Account::leaf).collect();
