@@ -9,6 +9,7 @@
 use bincode::serialize;
 use event::Event;
 use hash::{hash, Hash};
+use rayon::prelude::*;
 use std::collections::{HashSet, VecDeque};
 
 /// How many events to remember. The oldest one makes room for a new one.
