@@ -16,6 +16,7 @@ use event::Event;
 use hash::{hash, Hash};
 use leader_schedule::LeaderSchedule;
 use ledger::{next_ticks, verify_slice};
+use piece::{join, split, Piece};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 
 /// A history starts with two entries that say who has all the money. Turn 0 comes after them.
