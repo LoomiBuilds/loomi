@@ -178,21 +178,16 @@ impl Transaction {
         Self::new_program_action(from_keypair, action, tokens, last_id)
     }
 
-    /// The same, and give it some of a coin too.
-    pub fn new_program_call_with(
+    /// Run a program, and give it some of a coin that people made besides the `tokens`.
+    pub fn new_program_call_with_coins(
         from_keypair: &KeyPair,
         program: ProgramId,
         tokens: i64,
-        (coin, amount): (CoinId, u64),
+        coins: SomeCoins,
         input: Vec<Value>,
         last_id: Hash,
     ) -> Self {
-        let action = ProgramAction::CallWith {
-            program,
-            input,
-            coin,
-            amount,
-        };
+        let action = ProgramAction::CallWithCoins { program, coins, input };
         Self::new_program_action(from_keypair, action, tokens, last_id)
     }
 
