@@ -7877,8 +7877,9 @@ impl Storm {
         }
     }
 
-    /// Whatever goes wrong, these things have to be true all the time.
-    fn look(&mut self) {
+    /// Whatever goes wrong, these things have to be true all the time. One more should be, but isn't
+    /// yet: that two machines never take different things for decided. See `agreement`.
+    fn look(&self) {
         for (i, machine) in self.machines.iter().enumerate() {
             let tally = machine.tally();
             assert!(tally.is_right(self.mint.tokens), "machine {} has {:?}", i, tally);
