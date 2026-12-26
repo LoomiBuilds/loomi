@@ -772,7 +772,7 @@ impl Machine {
 
     /// Keep a piece if it is of use. Clocks differ a little, so it may be one turn early.
     fn keep_piece(&mut self, piece: TurnPiece, now: u64) -> bool {
-        let key = (piece.number, piece.after, piece.piece.batch);
+        let key = (piece.number, piece.after, piece.id, piece.piece.root());
         if piece.number > now.saturating_add(1) || self.finished.contains(&key) {
             return false;
         }
