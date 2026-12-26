@@ -614,8 +614,12 @@ impl Machine {
     /// that aren't possible are dropped, but the next leader may still have them.
     fn choose_events(&mut self) -> Vec<Event> {
         let (mut chosen, mut packed, mut bytes) = (vec![], Packed::default(), 0);
-        while let Some(size) = self.waiting.first().map(|event| packed.push(event)) {
-            bytes += size;
+        while let Some(event) = self.waiting.first() {
+            bytes += if self.old_way {
+                serialized_size(event).unwrap() as usize
+            } else {
+                packed.push(event)
+            };
             if bytes > MAX_TURN_BYTES && !chosen.is_empty() {
                 break;
             }
