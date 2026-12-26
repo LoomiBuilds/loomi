@@ -67,7 +67,7 @@ impl HiddenDeposit {
 }
 
 /// A commitment that hides nothing.
-fn in_public(tokens: u64) -> Commitment {
+pub(crate) fn in_public(tokens: u64) -> Commitment {
     Commitment::new(tokens, &Blinding(Scalar::ZERO))
 }
 
