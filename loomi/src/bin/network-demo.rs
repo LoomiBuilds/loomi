@@ -201,9 +201,8 @@ fn main() {
     network.hand_in(3, &missed[1], "carol pays dave 15");
     // Go on for ten turns, and until one was machine 5's, so that the others had to get past it.
     let gap = (left..).find(|turn| off.leader(*turn) == network.machines[MACHINES - 1]).unwrap();
-    network.run_until(|machine| {
-        have_all(machine, &missed) && decided(machine).len() > OPENING + gap as usize + 1
-    });
+    let until = OPENING + gap.max(left + 9) as usize + 1;
+    network.run_until(|machine| have_all(machine, &missed) && decided(machine).len() > until);
     println!("the other four went on without it.");
     network.print_money();
     println!("machine 5 is still off, and doesn't know about any of this:");
