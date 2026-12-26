@@ -174,7 +174,15 @@ impl ProgramBook {
         let paid_out: i64 = outcome.payments.iter().map(|payment| payment.tokens).sum();
         program.held = held - paid_out;
         program.memory = outcome.memory;
-        for (place, value) in written {
+        for (coin, amount) in outcome.coins {
+            if amount == 0 {
+                program.belongings.coins.remove(&coin);
+            } else {
+                program.belongings.coins.insert(coin, amount);
+            }
+        }
+        let notebook = &mut program.belongings.notebook;
+        for (place, value) in outcome.written {
             // No note reads as zero too, so a zero doesn't have to be kept.
             if value == Value::Number(0) {
                 program.notebook.remove(&place);
