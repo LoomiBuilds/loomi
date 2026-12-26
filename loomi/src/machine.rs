@@ -374,7 +374,11 @@ impl Machine {
         let mut messages = vec![];
         for event in events {
             // If it is in line already, it came from somebody else, who looks after it.
-            if self.wait(event.clone()) {
+            let is_new = !self.waiting.contains(&event);
+            if !self.waiting.push_within(event.clone(), MAX_WAITING) {
+                continue;
+            }
+            if is_new {
                 self.handed.push_back(Handed { event: event.clone(), said: self.now, repeats: 0 });
             }
             messages.push(Message::Event(event));
