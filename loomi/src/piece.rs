@@ -136,13 +136,6 @@ fn lay_out(mut data: Vec<u8>, needed: u8, extra: u8) -> Option<Vec<Piece>> {
             sig: Signature::default(),
         })
         .collect();
-
-    let (root, paths) = climb_all(pieces.iter().map(Piece::leaf).collect())?;
-    let sig = sign_root(&root, leader);
-    for (piece, path) in pieces.iter_mut().zip(paths) {
-        piece.path = path;
-        piece.sig = sig;
-    }
     Some(pieces)
 }
 
