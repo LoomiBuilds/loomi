@@ -2850,7 +2850,7 @@ fn a_machine_refuses_what_a_lying_leader_sends() {
 
     // Pieces cut by a stranger, or moved to another turn, are not even kept.
     let honest = rules.write(&opening, &liar, one, vec![good]).unwrap();
-    send(&mut machine, &honest, one);
+    assert_eq!(send(&mut machine, &honest, &bob, one), vec![]);
     for mut piece in honest.cut(&liar).unwrap() {
         piece.number = two;
         assert!(machine.receive(Message::Piece(piece), two).is_empty());
