@@ -82,6 +82,9 @@ impl ProgramAction {
             ProgramAction::CallWithCoins { coins, ref input, .. } => {
                 tokens >= 0 && coins.1 > 0 && self.is_short(input)
             }
+            ProgramAction::Part { ref code, .. } | ProgramAction::Finish { ref code, .. } => {
+                tokens == 0 && is_part(code)
+            }
         }
     }
 
