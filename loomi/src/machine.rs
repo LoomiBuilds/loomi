@@ -34,7 +34,7 @@ use page::Page;
 use proof::{Proof, Statement};
 use receipt::{Receipt, RunningRoot};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem;
 use turn::{Turn, TurnPiece, TurnRules};
 use vote_tower::Tower;
