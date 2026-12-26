@@ -96,6 +96,7 @@ impl ProgramAction {
     pub fn as_call(&self) -> Option<(&ProgramId, Option<SomeCoins>, &[Value])> {
         match *self {
             ProgramAction::Publish { .. } => None,
+            ProgramAction::Part { .. } | ProgramAction::Finish { .. } => None,
             ProgramAction::Call { ref program, ref input } => Some((program, None, input)),
             ProgramAction::CallWithCoins { ref program, coins, ref input } => {
                 Some((program, Some(coins), input))
