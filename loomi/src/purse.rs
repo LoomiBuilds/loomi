@@ -65,7 +65,7 @@ impl Purse {
     /// Take the oldest coins until there is enough. None if there isn't.
     pub(crate) fn pick(&self, tokens: u64) -> Option<Vec<Coin>> {
         let (mut picked, mut sum) = (vec![], 0);
-        for coin in &self.coins {
+        for (_, coin) in &self.coins {
             if sum >= tokens {
                 break;
             }
