@@ -893,11 +893,6 @@ impl Machine {
             return messages;
         }
         self.last_written = Some(now);
-        let promises = self.promised();
-        if !self.promise(&promises) {
-            return messages;
-        }
-
         let before = self.meter.switch(Some(Work::Moving));
         let events = self.choose_events();
         self.meter.switch(Some(Work::Hashing));
