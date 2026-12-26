@@ -99,9 +99,17 @@ impl Statement {
         F: Fn(&SignedVote) -> Option<Hash>,
     {
         let tokens = self.account.balance_of(key)?;
+        Some((tokens, self.verify_root(stakes, root_of)?))
+    }
+
+    /// The vote that decided on this, if the account is in the tree with that root.
+    fn verify_root<F>(&self, stakes: &HashMap<PublicKey, i64>, root_of: F) -> Option<&SignedVote>
+    where
+        F: Fn(&SignedVote) -> Option<Hash>,
+    {
         let decision = agreed(&self.votes, stakes)?;
         if self.account.root(&self.path) == root_of(decision)? {
-            Some((tokens, decision))
+            Some(decision)
         } else {
             None
         }
