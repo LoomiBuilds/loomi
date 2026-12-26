@@ -49,7 +49,19 @@ pub fn tree(coins: &CoinBook, programs: &ProgramBook) -> BalanceTree {
     // `Statement::verify_holding` turns them back.
     let coins = coins
         .iter()
-        .map(|(coin, owner, amount)| (Holding::Coin { coin, owner }.key(), amount as i64));
-    let programs = programs.iter().map(|(id, held)| (Holding::Program(id).key(), held));
-    BalanceTree::new(&coins.chain(programs).collect())
+        .map(|(coin, owner, amount)| {
+            (Holding::Coin { coin, owner }.key(), Value::Number(amount as i64))
+        });
+    let programs = programs.iter().flat_map(|(id, program)| {
+        let program_id = *id;
+        let held = (Holding::Program(program_id).key(), Value::Number(program.held));
+        let slots = (0..).zip(&program.memory).map(move |(slot, value)| {
+            (Holding::Slot { program: program_id, slot }.key(), *value)
+        });
+        let notes = program.notebook().iter().map(move |(&(first, second), value)| {
+            (Holding::Note { program: program_id, first, second }.key(), *value)
+        });
+        Some(held).into_iter().chain(slots).chain(notes)
+    });
+    BalanceTree::with_values(coins.chain(programs))
 }
