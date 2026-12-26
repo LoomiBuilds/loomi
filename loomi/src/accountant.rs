@@ -123,6 +123,7 @@ impl Accountant {
             balances: HashMap::new(),
             first_id: start_hash,
             hidden_coins: CoinRecord::new(&[]),
+            hidden_total: 0,
             coins: CoinBook::default(),
             programs: ProgramBook::default(),
             pending: HashMap::new(),
