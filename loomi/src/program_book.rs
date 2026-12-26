@@ -205,7 +205,10 @@ impl ProgramBook {
     }
 
     /// The same for a call that may bring coins that people made. Those are the caller's to move
-    /// too, in and out.
+    /// too, in and out. Returns what each program did, starting with this one.
+    ///
+    /// The calls that a program makes come after it, in the order that it made them. If one of
+    /// them fails, everything is put back as it was.
     pub fn call_with(
         &mut self,
         id: &ProgramId,
@@ -214,43 +217,71 @@ impl ProgramBook {
         brought: Option<SomeCoins>,
         time: i64,
         input: &[Value],
-    ) -> Result<Payout> {
-        let program = self.programs.get_mut(id);
-        let program = program.ok_or(ProgramError::NoSuchProgram)?;
-        let held = program.held.checked_add(paid).ok_or(ProgramError::TooBig)?;
-        let call = Call {
-            caller,
-            paid,
-            held,
-            time,
+    ) -> Result<Vec<Work>> {
+        let (mut done, mut changed) = (vec![], vec![]);
+        let result = self.call_all(id, caller, paid, brought, time, input, &mut done, &mut changed);
+        if result.is_err() {
+            for before in changed.into_iter().rev() {
+                let program = self.programs.get_mut(&before.id).expect("it was just called");
+                program.undo(before);
+            }
+        }
+        result.map(|_| done)
+    }
+
+    fn call_all(
+        &mut self,
+        id: &ProgramId,
+        caller: PublicKey,
+        paid: i64,
+        mut brought: Option<SomeCoins>,
+        time: i64,
+        input: &[Value],
+        done: &mut Vec<Work>,
+        changed: &mut Vec<Before>,
+    ) -> Result<()> {
+        let first = NextCall {
+            program: *id,
+            tokens: paid,
             input: input.to_vec(),
         };
-        let outcome =
-            run_with(&program.code, &call, &program.memory, &program.belongings, brought)?;
+        let mut waiting = VecDeque::new();
+        waiting.push_back((first, None));
+        while let Some((next, by)) = waiting.pop_front() {
+            if done.len() >= MAX_CALLS {
+                return Err(ProgramError::TooManyCalls);
+            }
+            let program = self.programs.get_mut(&next.program);
+            let program = program.ok_or(ProgramError::NoSuchProgram)?;
+            let held = program.held.checked_add(next.tokens).ok_or(ProgramError::TooBig)?;
+            let call = Call {
+                caller,
+                paid: next.tokens,
+                held,
+                time,
+                input: next.input,
+            };
+            // Only the first one gets the coins. A program can't pass any on yet.
+            let coins = brought.take();
+            let mut outcome =
+                run_with(&program.code, &call, &program.memory, &program.belongings, coins, by)?;
 
-        // `run` made sure that the payments don't add up to more than `held`.
-        let paid_out: i64 = outcome.payments.iter().map(|payment| payment.tokens).sum();
-        program.held = held - paid_out;
-        program.memory = outcome.memory;
-        for (coin, amount) in outcome.coins {
-            if amount == 0 {
-                program.belongings.coins.remove(&coin);
-            } else {
-                program.belongings.coins.insert(coin, amount);
-            }
+            // `run_with` made sure that all of this doesn't add up to more than `held`.
+            let payments = mem::replace(&mut outcome.payments, vec![]);
+            let calls = mem::replace(&mut outcome.calls, vec![]);
+            let paid_out: i64 = payments.iter().map(|payment| payment.tokens).sum();
+            let handed_on: i64 = calls.iter().map(|call| call.tokens).sum();
+            let held = held - paid_out - handed_on;
+            waiting.extend(calls.iter().cloned().map(|call| (call, Some(next.program))));
+            done.push(Work {
+                program: next.program,
+                payments,
+                coin_payments: mem::replace(&mut outcome.coin_payments, vec![]),
+                calls,
+                held,
+            });
+            changed.push(program.update(next.program, held, outcome));
         }
-        let notebook = &mut program.belongings.notebook;
-        for (place, value) in outcome.written {
-            // No note reads as zero too, so a zero doesn't have to be kept.
-            if value == Value::Number(0) {
-                notebook.remove(&place);
-            } else {
-                notebook.insert(place, value);
-            }
-        }
-        Ok(Payout {
-            payments: outcome.payments,
-            coin_payments: outcome.coin_payments,
-        })
+        Ok(())
     }
 }
