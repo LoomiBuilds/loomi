@@ -8539,11 +8539,6 @@ fn what_was_settled_stays_settled_after_a_restart() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
-/// The last turn that is settled, as far as this machine knows.
-fn start_settled(machine: &Machine) -> Option<u64> {
-    machine.certain().map(|vote| vote.slot - 1)
-}
-
 #[test]
 fn a_damaged_ledger_does_not_look_like_a_short_one() {
     let folder = std::env::temp_dir().join(format!("loomi-damage-{}", std::process::id()));
