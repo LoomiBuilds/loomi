@@ -9,7 +9,9 @@
 //! may have been. If there are few people around, that can still be enough for a good guess.
 
 use addressed_payment::AddressedPayment;
+use coin_ring::Member;
 use commitment::{Blinding, Commitment};
+use crowd::Crowd;
 use entry::Entry;
 use event::Event;
 use hidden_payment::Coin;
