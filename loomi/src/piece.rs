@@ -121,7 +121,8 @@ pub fn split(entries: &[Entry], needed: u8, extra: u8, leader: &KeyPair) -> Opti
 /// piece decides which history that is, and pieces of any other are left out.
 /// This only undoes `split`. Check the entries with `verify_slice` before trusting them.
 pub fn join(pieces: &[Piece], leader: &PublicKey) -> Option<Vec<Entry>> {
-    let mut good = pieces.iter().filter(|piece| piece.verify(leader));
+    let mut signatures = Signatures::default();
+    let mut good = pieces.iter().filter(|piece| piece.verify_with(leader, &mut signatures));
     let first = good.next()?;
     let needed = first.needed as usize;
     let mut points = vec![(first.index, &first.bytes[..])];
