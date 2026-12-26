@@ -48,6 +48,11 @@ impl Program {
         self.notebook.get(&(first, second)).cloned().unwrap_or(Value::Number(0))
     }
 
+    /// All of its notes, and the two values that each one is filed under.
+    pub fn notebook(&self) -> &Notebook {
+        &self.notebook
+    }
+
     /// How many notes it has.
     pub fn notes(&self) -> usize {
         self.notebook.len()
