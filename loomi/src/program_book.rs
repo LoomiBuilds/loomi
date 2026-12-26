@@ -143,6 +143,20 @@ impl ProgramBook {
         time: i64,
         input: &[Value],
     ) -> Result<Vec<Payment>> {
+        self.call_with(id, caller, paid, None, time, input).map(|payout| payout.payments)
+    }
+
+    /// The same for a call that may bring coins that people made. Those are the caller's to move
+    /// too, in and out.
+    pub fn call_with(
+        &mut self,
+        id: &ProgramId,
+        caller: PublicKey,
+        paid: i64,
+        brought: Option<SomeCoins>,
+        time: i64,
+        input: &[Value],
+    ) -> Result<Payout> {
         let program = self.programs.get_mut(id);
         let program = program.ok_or(ProgramError::NoSuchProgram)?;
         let held = program.held.checked_add(paid).ok_or(ProgramError::TooBig)?;
