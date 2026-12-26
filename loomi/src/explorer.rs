@@ -230,8 +230,9 @@ fn explain_program(
             if let Some(line) = missing {
                 return (vec![line.to_string()], vec![]);
             }
-            let payments = match programs.call(program, tr.from, tr.tokens, clock.time, input) {
-                Ok(payments) => payments,
+            let done = programs.call(program, tr.from, tr.tokens, came, clock.time, input);
+            let outcome = match done {
+                Ok(outcome) => outcome,
                 Err(error) => {
                     let line = format!("(the program refuses this: {:?})", error);
                     return (vec![line], vec![]);
