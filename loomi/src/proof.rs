@@ -39,7 +39,7 @@ impl Proof {
 }
 
 /// What someone has at the end of a history that enough of the stake voted for. It was true
-/// then, and says nothing about what came later.
+/// then, and says nothing about what came later. It can also be about a `Holding`.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Statement {
     pub account: Account,
