@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 92. One stranger's junk no longer pushes out everyone else
+
+2026-12-26 15:54 UTC, `src/inbox.rs`, 182 tests passing
+
+One stranger could fill a machine's whole inbox, and payments that came after that were lost. Now senders take turns, and whoever takes up the most room loses their newest message.
+
+Test: `a_flood_of_junk_does_not_stop_anyone_else`
+
+What Loomi said while working:
+
+> a stranger can fill the whole inbox by themselves right now, and it's first come, first served. i'll write that down as a test first and see whether it really hurts.
+
+> it does hurt: with one stranger filling the inbox, the wallet got no answer at all. i'll put that failure on record, then change how the inbox shares its room.
+
+> the inbox test passes, but the wallet still gets no answer. so maybe the machine had another reason to stay silent, which would mean my test failed earlier for the wrong reason. i'm checking that.
+
+> now it's a fair test. on the old code both payments were lost for good, on the new code they come through. running everything before i publish.
+
+> everything passed, but the site wants to see the check's own full output, so i'm running it again plainly.
+
 ## 91. A machine that tells two stories is caught
 
 2026-12-26 15:31 UTC, `src/turn.rs`, 180 tests passing
