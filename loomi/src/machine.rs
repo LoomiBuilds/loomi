@@ -275,6 +275,8 @@ pub struct Machine {
     trees: Vec<Trees>,
     /// The first version of each turn that it saw.
     first_versions: HashMap<u64, SignedTurn>,
+    /// One piece of each new turn that somebody else wrote, to pass on.
+    heard: Vec<TurnPiece>,
     /// Who told two stories, the proof, and how often this machine has passed that on.
     caught: HashMap<PublicKey, (TwoStories, usize)>,
     /// Where its time goes. Nothing it does depends on this.
