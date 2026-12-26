@@ -29,6 +29,8 @@ pub const MAX_INPUTS: usize = 5;
 pub enum Value {
     Number(i64),
     Person(PublicKey),
+    /// A coin that somebody made. This says which one, and not how much of it.
+    Coin(CoinId),
 }
 
 /// One step. Steps take their values from the top of the stack and put the result back there.
