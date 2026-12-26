@@ -6122,3 +6122,77 @@ fn a_machine_knows_what_takes_it_the_most_time() {
     assert!(reader.meter().time(reader.meter().slowest()) * 6 >= reader.meter().total());
     assert!(writer.meter().total() + reader.meter().total() <= start.elapsed());
 }
+
+#[test]
+fn a_machine_knows_what_takes_it_the_most_time() {
+    // Work inside other work counts once, for the inner kind.
+    let (start, mut meter) = (Instant::now(), Meter::default());
+    meter.switch(Some(Work::Hashing));
+    let outer = meter.switch(Some(Work::Checking));
+    sleep(Duration::from_millis(30));
+    assert_eq!(meter.switch(outer), Some(Work::Checking));
+    assert_eq!(meter.switch(None), Some(Work::Hashing));
+    sleep(Duration::from_millis(5));
+    assert_eq!(meter.switch(None), None);
+    assert_eq!(meter.slowest(), Work::Checking);
+    assert!(meter.time(Work::Checking) >= Duration::from_millis(30));
+    assert!(meter.total() + Duration::from_millis(5) <= start.elapsed());
+
+    // Now a real machine. The mint writes, and the reader checks what it wrote.
+    let mint = Mint::new(1_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let stakes = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let start = Instant::now();
+    let mut writer = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let mut reader = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
+    assert_eq!(reader.meter().total(), Duration::from_secs(0));
+
+    // Turn 0 has eight hidden coins for Alice, and turn 1 a private payment with one of them.
+    let alice = ReceiverKeys::new();
+    let mut coins = vec![];
+    for i in 0..RING_SIZE {
+        let (coin, note) = CoinNote::new(&alice.address(), 30).unwrap();
+        let deposit = HiddenDeposit::with_note(&bank, &coin, Some(note), hash(&[i as u8]));
+        coins.push(note.open(&alice, &deposit.coin).unwrap().0);
+        writer.submit(Event::HiddenDeposit(deposit)).unwrap();
+    }
+    let turn = |writer: &mut Machine, reader: &mut Machine, now| {
+        for message in writer.take_turn(now) {
+            reader.receive(message, now);
+        }
+        assert!(writer.history() == reader.history());
+    };
+    turn(&mut writer, &mut reader, 0);
+    let acc = Accountant::new_from_entries(writer.history().to_vec(), None);
+    let names: Vec<_> = coins.iter().map(|coin| coin.commitment()).collect();
+    let ring = acc.hidden_coins.members(&names).unwrap();
+    let to = [(ReceiverKeys::new().address(), 20), (alice.address(), 10)];
+    let payment = RingPayment::new(&[(coins[0].clone(), ring)], &to, &seed).unwrap();
+
+    // One private payment takes longer to check than one open payment.
+    let mut check = |event: Event| {
+        let before = reader.meter().time(Work::Checking);
+        reader.submit(event).unwrap();
+        reader.meter().time(Work::Checking) - before
+    };
+    let bob = KeyPair::new().pubkey();
+    let open = Event::Transaction(Transaction::new(&bank, bob, 5, seed));
+    let open_time = check(open.clone());
+    let private = Event::RingPayment { payment, last_id: seed };
+    let private_time = check(private.clone());
+    println!("to check one payment: open {:?}, private {:?}", open_time, private_time);
+    assert!(private_time > open_time);
+
+    // Every kind of work took some time on the machine that did all of it, and the parts are
+    // not more than the whole.
+    writer.submit(open).unwrap();
+    writer.submit(private).unwrap();
+    turn(&mut writer, &mut reader, 1);
+    assert_eq!((reader.balance(&bob), reader.history().len()), (5, 4));
+    for work in &ALL_WORK {
+        println!("  {:?}: {:?}", work, reader.meter().time(*work));
+        assert!(reader.meter().time(*work) > Duration::from_secs(0), "{:?}", work);
+    }
+    assert!(reader.meter().time(reader.meter().slowest()) * 6 >= reader.meter().total());
+    assert!(writer.meter().total() + reader.meter().total() <= start.elapsed());
+}
