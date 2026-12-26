@@ -6850,8 +6850,8 @@ fn a_flood_of_junk_does_not_stop_anyone_else() {
         sleep(Duration::from_millis(5));
     }
     let mut machine = node.stop();
-    let turn = (0..).find(|turn| machine.leader(*turn) != voter.pubkey()).unwrap();
-    machine.take_turn(turn);
+    let next = (first + 1..).find(|turn| machine.leader(*turn) != voter.pubkey()).unwrap();
+    machine.take_turn(next);
     assert_eq!((machine.balance(&bob), machine.balance(&carol)), (5, 7));
 }
 
