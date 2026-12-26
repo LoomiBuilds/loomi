@@ -1492,6 +1492,85 @@ fn a_coin_can_be_traded_without_trusting_anyone() {
     check(&Accountant::new_from_entries(ledger, None));
 }
 
+/// Let each machine check `history` and sign a vote for it, with a tower that is still empty.
+fn vote_all(machines: &[KeyPair], history: &[Entry]) -> Vec<SignedVote> {
+    let vote = |key| SignedVote::new(&mut Tower::new(Hash::default(), 1), key, history).unwrap();
+    machines.iter().map(vote).collect()
+}
+
+#[test]
+fn a_receipt_can_be_trusted_when_enough_machines_agree() {
+    let machines: Vec<_> = (0..4).map(|_| KeyPair::new()).collect();
+    let owners = machines.iter().map(|key| key.pubkey());
+    let stakes = owners.zip(vec![400, 300, 200, 100]).collect();
+    let (ledger, events) = many_payments(20);
+    let votes = vote_all(&machines, &ledger);
+
+    // Bob's wallet has no history. It knows the stakes, and gets some votes and a receipt.
+    let receipt = Receipt::new(&ledger, &events[12]).unwrap();
+    let votes: Vec<SignedVote> = deserialize(&serialize(&votes).unwrap()).unwrap();
+    let decision = agreed(&votes, &stakes).unwrap();
+    assert_eq!(decision.id, ledger.last().unwrap().id);
+    assert!(receipt.verify(&decision.root.unwrap()));
+
+    // It takes more than two thirds of the stake, however many machines that is.
+    assert!(agreed(&votes[..2], &stakes).is_some(), "700 out of 1000");
+    assert!(agreed(&votes[1..], &stakes).is_none(), "600 out of 1000");
+    let equal = machines[..3].iter().map(|key| (key.pubkey(), 1)).collect();
+    assert!(agreed(&votes[..2], &equal).is_none(), "exactly two thirds");
+    assert!(agreed(&votes[..3], &equal).is_some());
+    assert!(agreed(&[], &stakes).is_none());
+
+    // Voting twice counts once, and so does voting without a stake: not at all.
+    let repeated = vec![votes[0].clone(), votes[0].clone(), votes[0].clone()];
+    assert!(agreed(&repeated, &stakes).is_none());
+    let strangers: Vec<_> = (0..9).map(|_| KeyPair::new()).collect();
+    assert!(agreed(&vote_all(&strangers, &ledger), &stakes).is_none());
+
+    // A vote can't be changed or cast in someone else's name.
+    for change in 0..4 {
+        let mut forged = votes[..2].to_vec();
+        match change {
+            0 => forged[1] = SignedVote { voter: votes[1].voter, ..votes[3].clone() },
+            1 => forged.iter_mut().for_each(|vote| vote.slot += 1),
+            2 => forged.iter_mut().for_each(|vote| vote.id = Hash::default()),
+            _ => forged.iter_mut().for_each(|vote| vote.root = Some(Hash::default())),
+        }
+        assert!(agreed(&forged, &stakes).is_none(), "change {} was not noticed", change);
+    }
+}
+
+#[test]
+fn machines_that_disagree_decide_nothing() {
+    let machines: Vec<_> = (0..4).map(|_| KeyPair::new()).collect();
+    let stakes = machines.iter().map(|key| (key.pubkey(), 100)).collect();
+    let (ledger, _) = many_payments(20);
+    let (other, _) = many_payments(20);
+
+    // Half vote for each history. Then a third machine joins one side.
+    let mut votes = vote_all(&machines[..2], &ledger);
+    votes.extend(vote_all(&machines[2..], &other));
+    assert!(agreed(&votes, &stakes).is_none());
+    votes.extend(vote_all(&machines[2..3], &ledger));
+    assert_eq!(agreed(&votes, &stakes).unwrap().id, ledger.last().unwrap().id);
+
+    // If so many vote for both that each has enough, neither can be believed.
+    votes.extend(vote_all(&machines[1..2], &other));
+    assert!(agreed(&votes, &stakes).is_none());
+
+    // An honest voter goes through its tower, which refuses to sign for the other side.
+    let mut tower = Tower::new(Hash::default(), 1);
+    let first = SignedVote::new(&mut tower, &machines[0], &ledger[..1]).unwrap();
+    let refused = SignedVote::new(&mut tower, &machines[0], &other[..2]);
+    assert_eq!(refused, Err(VoteError::LockedOut { until: 3 }));
+
+    // It can go on with the first history, and the decision that is furthest along counts.
+    let second = SignedVote::new(&mut tower, &machines[0], &ledger).unwrap();
+    let alone = vec![(machines[0].pubkey(), 100)].into_iter().collect();
+    let votes = [second.clone(), first];
+    assert_eq!(agreed(&votes, &alone), Some(&second));
+}
+
 /// Work out whose turn it is from nothing but a copy of the history.
 fn schedule_from(ledger: &[Entry]) -> LeaderSchedule {
     let acc = Accountant::new_from_entries(ledger.to_vec(), None);
