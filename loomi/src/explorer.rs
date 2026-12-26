@@ -144,7 +144,7 @@ impl Story {
             Event::Transaction(ref tr) => {
                 let (details, people) = explain_program(tr, &mut self.programs, &self.clock);
                 lines.extend(details.iter().map(|line| format!("    {}", line)));
-                paid = payments;
+                receivers = people;
             }
             Event::Timestamp { ref from, dt, .. } => self.clock.hear(from, dt.timestamp()),
             _ => {}
