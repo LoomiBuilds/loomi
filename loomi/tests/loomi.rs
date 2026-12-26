@@ -7437,6 +7437,78 @@ fn apart_with_votes(is_caught: bool, slot: &dyn Fn(u64) -> u64) {
 }
 
 #[test]
+fn a_machine_stays_with_what_was_decided() {
+    let folder = std::env::temp_dir().join(format!("loomi-decided-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("promises");
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..7).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let start = |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let mut machine = start(0);
+    machine.keep_promises(&path).unwrap();
+
+    // Two turns of others that both follow the opening, so only one can be in the history.
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let leader = |turn| keys.iter().find(|key| key.pubkey() == rules.schedule.leader(turn)).unwrap();
+    let mut turns = (0..).filter(|turn| rules.schedule.leader(*turn) != keys[0].pubkey());
+    let (one, other) = (turns.next().unwrap(), turns.nth(3).unwrap());
+    let write = |number| rules.write(&opening, &leader(number).keypair(), number, vec![]).unwrap();
+    let say = |machine: &mut Machine, turn: &Turn, voters: std::ops::Range<usize>| {
+        let history: Vec<Entry> = opening.iter().chain(&turn.entries).cloned().collect();
+        for piece in turn.cut(&leader(turn.number).keypair()).unwrap() {
+            machine.receive(Message::Piece(piece), other);
+        }
+        for key in &keys[voters] {
+            let vote = SignedVote::new(&mut Tower::new(seed, 50), &key.keypair(), &history).unwrap();
+            machine.receive(Message::Vote(vote), other);
+        }
+        history
+    };
+
+    // Five of seven vote for the first one, and this machine is one of them. So that is decided.
+    let (first, second) = (write(one), write(other));
+    let decided = say(&mut machine, &first, 1..5);
+    assert!(machine.history() == &decided[..]);
+    assert_eq!(machine.decided().unwrap().id, decided.last().unwrap().id);
+
+    // Four of the others say something else later. It could be that they never heard of the
+    // decision. This machine did, so it doesn't go along with them.
+    say(&mut machine, &second, 3..7);
+    assert!(machine.history() == &decided[..], "it left what was decided");
+    assert_eq!(machine.decided().unwrap().id, decided.last().unwrap().id);
+
+    // It tells the others what it knows. One that hears the same four and then this one knows
+    // better too. It doesn't even need the turn itself to stop voting against it.
+    let mine = (other + 1..).find(|turn| machine.leader(*turn) == keys[0].pubkey()).unwrap();
+    let news = machine.take_turn(mine);
+    let mut fresh = start(6);
+    for vote in news.iter().filter(|message| matches!(message, Message::Vote(_))) {
+        fresh.receive(vote.clone(), mine);
+    }
+    assert_eq!(fresh.decided().map(|vote| vote.id), Some(first.entries.last().unwrap().id));
+    for piece in second.cut(&leader(other).keypair()).unwrap() {
+        let said = fresh.receive(Message::Piece(piece), mine);
+        assert!(!said.iter().any(|message| matches!(message, Message::Vote(_))));
+    }
+
+    // Stopping and starting again doesn't make it forget.
+    drop(machine);
+    let mut machine = start(0);
+    machine.keep_promises(&path).unwrap();
+    say(&mut machine, &second, 3..7);
+    say(&mut machine, &first, 0..0);
+    assert_eq!(machine.decided().unwrap().id, decided.last().unwrap().id);
+    assert!(machine.history()[..decided.len()] == decided[..]);
+
+    // If more than two thirds decided on something else after all, it can't stay behind forever.
+    let better = say(&mut machine, &second, 1..7);
+    assert!(machine.history() == &better[..]);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn no_money_goes_missing_on_a_bad_day() {
     let days = std::env::var("DAYS").map(|days| days.parse().unwrap()).unwrap_or(1);
     for day in days..days + 40 {
