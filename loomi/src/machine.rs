@@ -14,9 +14,9 @@
 //! back, is how Bitcoin's block locator does it.
 //!
 //! Solana calls this a validator. What is missing here: answers have a limit, so when all turns
-//! are full, catching up takes long. A machine that lost its votes too shouldn't use the same
-//! key again, because nothing keeps it from voting against what it voted for before.
-//! And it keeps every turn it ever checked, also from branches that nobody follows any more.
+//! are full, catching up takes long. A machine that starts again without the file from
+//! `keep_promises` shouldn't use the same key, because nothing keeps it from voting against what
+//! it voted for before. And it keeps every turn it ever checked, also from branches that nobody follows any more.
 
 use accountant::{Accountant, Result};
 use agreement::{agreed_by_checked, SignedVote};
