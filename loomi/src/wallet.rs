@@ -78,7 +78,7 @@ impl Wallet {
 
     /// Put a program in the ledger. The signature of this event is its address.
     pub fn publish(&self, code: Vec<Op>) -> Event {
-        self.submit(Transaction::new_program(&self.keypair, code, self.seed))
+        self.submit(Transaction::new_program(&self.keypair, code, self.new_id()))
     }
 
     /// Run a program, and give it `tokens`. If it refuses, nobody writes the call down.
