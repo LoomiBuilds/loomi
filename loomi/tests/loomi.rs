@@ -6796,7 +6796,7 @@ fn a_flood_of_junk_does_not_stop_anyone_else() {
     // payments that somebody changed after they were signed.
     let bad = (1..200).map(|tokens| {
         let mut payment = Transaction::new(&bank, bob, tokens, seed);
-        payment.data.tokens += 1;
+        payment.last_id = hash(b"another ledger");
         Event::Transaction(payment)
     });
     let junk = vec![Message::Find(vec![7; 60_000]), Message::Events(bad.collect())];
