@@ -7243,6 +7243,13 @@ fn a_machine_that_tells_two_stories_is_caught() {
 
 #[test]
 fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
+    // Other tests measure time while this one runs. With workers of its own, they don't have to
+    // stand in line behind thousands of signatures.
+    let workers = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+    workers.install(flood_a_line_with_what_cannot_be_paid);
+}
+
+fn flood_a_line_with_what_cannot_be_paid() {
     let mint = Mint::new(1_000_000);
     let (seed, bank) = (mint.seed(), mint.keypair());
     let (bob, carol, dave) = (KeyPair::new().pubkey(), KeyPair::new(), KeyPair::new().pubkey());
