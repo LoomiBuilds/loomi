@@ -1035,8 +1035,12 @@ impl Machine {
     /// Has more than a third of the stake voted for something that isn't here? Then at least
     /// one honest machine has it, and a turn written now would leave it out. Old votes don't
     /// count, or everyone could wait forever for a turn that is gone. If the vote is its own, it
-    /// had the turn itself before it stopped.
+    /// had the turn itself before it stopped. And it is always behind if it doesn't have what was
+    /// decided, no matter how long everyone was off.
     fn is_behind(&self, now: u64) -> bool {
+        if self.decided.as_ref().map_or(false, |vote| !self.branches.has_entry(&vote.id)) {
+            return true;
+        }
         let recent = self.missed_votes(now).filter(|vote| vote.slot + RECENT_TURNS >= now);
         let recent: Vec<&PublicKey> = recent.map(|vote| &vote.voter).collect();
         let missed: u128 = recent.iter().map(|voter| self.stakes[*voter] as u128).sum();
