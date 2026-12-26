@@ -32,6 +32,9 @@ const MAX_PACKET: usize = 64 * 1024;
 /// How often a node looks at the clock when no messages come in.
 const PAUSE: Duration = Duration::from_millis(10);
 
+/// How long to step aside when somebody else wants the machine.
+const STEP_ASIDE: Duration = Duration::from_millis(1);
+
 /// Says which turn it is. Every machine needs the same start, and a computer clock that is
 /// close to the others'. In Solana, as far as I know, the hashes themselves are the clock.
 #[derive(Debug, Clone, Copy)]
