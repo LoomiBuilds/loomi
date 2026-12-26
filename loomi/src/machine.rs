@@ -1123,21 +1123,78 @@ impl Machine {
         support * 3 > self.total_stake() * 2
     }
 
-    /// May it vote for this history, if its last vote was for another one? Only when more than a
-    /// third of the stake went some other way than that vote. Before that, enough of the others
-    /// may have voted the same, and then somebody may count on it already.
-    fn may_switch(&self) -> bool {
-        let last = match self.tower.votes().last() {
-            Some(vote) => vote.id,
-            None => return true,
-        };
-        if self.history.iter().any(|entry| entry.id == last) {
-            return true;
+    fn is_in_history(&self, id: &Hash) -> bool {
+        self.history.iter().rev().any(|entry| entry.id == *id)
+    }
+
+    /// May it vote for this history without breaking its pledge? If the turn that it pledged isn't
+    /// in it, there has to be a later one in it that enough others voted for. Then the one that was
+    /// pledged can't become certain any more.
+    fn keeps_pledge(&self) -> bool {
+        self.pledge.as_ref().map_or(true, |pledge| {
+            let is_later = |decided: &SignedVote| {
+                decided.slot > pledge.slot && self.is_in_history(&decided.id)
+            };
+            self.is_in_history(&pledge.id) || self.decided.as_ref().map_or(false, is_later)
+        })
+    }
+
+    /// The slot of its last vote that was for something else than the history it follows now.
+    fn last_left(&self) -> u64 {
+        let last = self.tower.votes().last().filter(|vote| !self.is_in_history(&vote.id));
+        last.map_or(self.left, |vote| vote.slot)
+    }
+
+    /// Pledge what was decided, if this machine follows it. Not if it voted for something else
+    /// that is later, because then its vote may have helped that along already.
+    fn make_pledge(&mut self) -> Option<Message> {
+        let me = self.keypair.pubkey();
+        let has_stake = self.stakes.get(&me).map_or(false, |stake| *stake > 0);
+        let decided = self.decided.as_ref()?;
+        let is_new = self.pledge.as_ref().map_or(true, |pledge| pledge.slot < decided.slot);
+        if !is_new || !has_stake || is_enough_alone(&me, &self.stakes)
+            || decided.slot < self.last_left() || !self.is_in_history(&decided.id)
+        {
+            return None;
         }
-        let votes = self.vote_ids();
-        let others = votes.iter().filter(|(_, id)| self.branches.leads_to(&last, id) == Some(false));
-        let others: u128 = others.map(|(voter, _)| self.stakes[voter] as u128).sum();
-        others * 3 > self.total_stake()
+        let pledge = decided.pledge(&self.keypair);
+        if !self.promise(&Promises { pledge: Some(pledge.clone()), ..self.promised() }) {
+            return None;
+        }
+        self.pledge = Some(pledge.clone());
+        self.add_pledge(pledge.clone());
+        Some(Message::Pledge(pledge))
+    }
+
+    /// Count a pledge whose signature was checked.
+    fn add_pledge(&mut self, pledge: SignedVote) {
+        let is_old = self.certain.as_ref().map_or(false, |certain| pledge.slot <= certain.slot);
+        let has_stake = self.stakes.get(&pledge.voter).map_or(false, |stake| *stake > 0);
+        if is_old || !has_stake || self.pledges.contains(&pledge) {
+            return;
+        }
+        Self::make_room_for(&mut self.pledges, &pledge.voter);
+        self.pledges.push(pledge);
+        if let Some(certain) = agreed_by_checked(&self.pledges, &self.stakes).cloned() {
+            let (old, new) = mem::replace(&mut self.pledges, vec![])
+                .into_iter()
+                .partition(|pledge| pledge.slot <= certain.slot);
+            self.pledges = new;
+            self.proving = old;
+            self.proving.retain(|pledge| pledge.choice() == certain.choice());
+            if let Some(index) = self.trees.iter().position(|trees| trees.id == certain.id) {
+                self.trees.drain(..index);
+            }
+            self.certain = Some(certain);
+        }
+    }
+
+    /// One voter can't fill up the memory. Its oldest vote makes room for a new one.
+    fn make_room_for(votes: &mut Vec<SignedVote>, voter: &PublicKey) {
+        if votes.iter().filter(|vote| vote.voter == *voter).count() >= MAX_VOTES_EACH {
+            let oldest = votes.iter().position(|vote| vote.voter == *voter).unwrap();
+            votes.remove(oldest);
+        }
     }
 
     fn total_stake(&self) -> u128 {
