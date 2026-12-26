@@ -65,7 +65,7 @@ pub fn retell(program: &Program, told: &Told) -> Option<String> {
             "{} orders item {}. it is order {}, and {} is set aside until it arrives",
             short(told.caller),
             order?,
-            number(program.memory.get(shop::ORDERS as usize))? + 1,
+            number(program.memory.get(shop::ORDERS as usize))?.checked_add(1)?,
             told.tokens
         ),
         shop::ARRIVED if is_buyer => format!(
