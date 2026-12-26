@@ -163,7 +163,7 @@ pub struct Machine {
     /// The balances at the end of `history`.
     accountant: Accountant,
     tower: Tower,
-    waiting: Vec<Event>,
+    waiting: Waiting,
     /// The events it has checked, so that it doesn't do that every time they come by.
     checked: Checked,
     /// The signatures on pieces that it has checked. All pieces of a turn have the same two.
