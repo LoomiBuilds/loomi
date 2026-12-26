@@ -67,6 +67,11 @@ pub enum Message {
     Event(Event),
     Piece(TurnPiece),
     Vote(SignedVote),
+    /// What comes after these? They are the last entries of some turns that the sender has.
+    /// One machine is enough to ask, and the answer is only for the one who asked.
+    Ask(Vec<Hash>),
+    /// The end of an answer, with the last turn that was in it. There may be more to ask for.
+    Answered(Hash),
 }
 
 /// Pieces that share all of these belong to the same turn: its number, the entry it comes
