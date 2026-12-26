@@ -324,6 +324,12 @@ impl Accountant {
     }
 
     fn process_verified_timestamp(&mut self, from: PublicKey, dt: DateTime<Utc>) -> Result<()> {
+        // If this is the first timestamp we've seen, it probably came from the genesis block,
+        // so we'll trust it.
+        if self.last_time == Utc.timestamp(0, 0) {
+            self.time_sources.insert(from);
+        }
+
         if self.time_sources.contains(&from) {
             if dt > self.last_time {
                 self.last_time = dt;
