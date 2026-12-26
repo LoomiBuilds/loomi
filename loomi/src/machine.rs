@@ -711,9 +711,9 @@ impl Machine {
         self.prove_in(&self.certain_trees()?.holdings, &holding.key())
     }
 
-    fn decided_trees(&self) -> Option<&Trees> {
-        let decided = self.decided.as_ref()?;
-        self.trees.iter().find(|trees| trees.id == decided.id)
+    fn certain_trees(&self) -> Option<&Trees> {
+        let certain = self.certain.as_ref()?;
+        self.trees.iter().find(|trees| trees.id == certain.id)
     }
 
     fn prove_in(&self, tree: &BalanceTree, key: &PublicKey) -> Option<Statement> {
