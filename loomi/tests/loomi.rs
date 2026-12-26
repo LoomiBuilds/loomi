@@ -6796,11 +6796,12 @@ fn payments_without_money_do_not_hold_up_the_rest() {
     let mut junk: Vec<Event> = (1..901).map(|tokens| pay(&poor, tokens)).collect();
     junk.push(Event::Transaction(Transaction::new(&poor, bob, 1, hash(b"another ledger"))));
     machine.receive(Message::Events(junk), 0);
-    machine.receive(Message::Event(pay(&bank, 5)), 0);
+    let good: Vec<Event> = (1..6).map(|tokens| pay(&bank, tokens)).collect();
+    machine.receive(Message::Events(good.clone()), 0);
 
-    // It is in the very next turn, and the junk is gone.
+    // All five are in the very next turn, and the junk is gone.
     machine.take_turn(0);
-    assert_eq!(machine.balance(&bob), 5);
+    assert_eq!(machine.balance(&bob), 15);
     let written: Vec<Event> =
         machine.history()[2..].iter().flat_map(|entry| entry.events.clone()).collect();
     assert_eq!(written, vec![pay(&bank, 5)]);
