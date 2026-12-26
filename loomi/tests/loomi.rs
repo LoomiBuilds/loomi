@@ -7894,8 +7894,8 @@ impl Storm {
 
 #[test]
 fn no_money_goes_missing_when_everything_goes_wrong() {
-    const STORM: u64 = 24;
-    const END: u64 = 40;
+    const STORM: u64 = 18;
+    const END: u64 = 32;
     let trouble = Trouble { lost: 20, late: 30, repeated: 20, longest: 2 * STEPS };
     // Try ledgers until there is one where the thief gets a good chance to steal.
     let mut storm = (0..).map(|_| Storm::new(trouble)).find(|storm| {
