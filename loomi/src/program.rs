@@ -31,6 +31,8 @@ pub const MAX_NOTES: usize = 16;
 pub enum Value {
     Number(i64),
     Person(PublicKey),
+    /// A coin that somebody made. This is which one, not how much of it.
+    Coin(CoinId),
 }
 
 /// What a program remembers besides its slots. Each note is filed under two values, such as a
