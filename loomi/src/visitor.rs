@@ -54,7 +54,23 @@ impl Visitor {
             machines: machines.to_vec(),
             socket,
             newest: Cell::new(0),
+            lies: RefCell::new(HashMap::new()),
         })
+    }
+
+    /// How many answers from this machine had a proof that doesn't fit. An old answer isn't
+    /// counted, because a slow machine can give one too.
+    ///
+    /// This is only a hint about where to stop asking. The address on a packet can be made up,
+    /// so it doesn't show anyone else that the machine did it.
+    pub fn lies(&self, machine: &SocketAddr) -> usize {
+        self.lies.borrow().get(machine).cloned().unwrap_or(0)
+    }
+
+    fn count_lie(&self, from: SocketAddr) {
+        if self.machines.contains(&from) {
+            *self.lies.borrow_mut().entry(from).or_insert(0) += 1;
+        }
     }
 
     /// Ask one machine after another for proof that the event with this `Event::seal` was
