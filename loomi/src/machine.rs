@@ -33,6 +33,10 @@
 //! `keep_promises` shouldn't use the same key, because nothing keeps it from voting against what
 //! it voted for before. And it keeps every turn it ever checked, also from branches that nobody
 //! follows any more.
+//!
+//! `keep_ledger` makes it write all of those to a file as well, before it votes for them. So what
+//! more than two thirds voted for is also on that many disks, and a network that was switched off
+//! as a whole can go on where it was. See `ledger_file` for what is in there.
 
 use accountant::{Accountant, Result};
 use agreement::{agreed_by_checked, is_enough_alone, SignedVote};
