@@ -251,8 +251,12 @@ impl Machine {
                 }
             }
             Message::Find(seal) => self.find(&seal).map(Message::Found).into_iter().collect(),
-            // This is for wallets. A machine has its own copy of the ledger.
-            Message::Found(_) => vec![],
+            Message::Balance(owner) => {
+                let statement = self.statement(&owner).map(Message::Statement);
+                statement.into_iter().collect()
+            }
+            // These are for wallets. A machine has its own copy of the ledger.
+            Message::Found(_) | Message::Statement(_) => vec![],
         }
     }
 
