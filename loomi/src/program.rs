@@ -1,16 +1,13 @@
 //! The `program` module runs small programs that people write themselves. A program is a list of
 //! steps that work on a stack of values, the way Bitcoin's Script and Ethereum's virtual machine
-//! do. It can remember a few values between calls and pay out the money it holds. It can hold and
-//! send the coins that people make too, and that is enough for a shop.
+//! do. It can remember a few values between calls and pay out the money it holds.
 //! Nothing here touches the ledger: `run` only says what should happen.
 
 use bincode::serialize;
 use plan::Payment;
 use signature::PublicKey;
-use std::collections::{BTreeMap, HashMap};
-use std::convert::TryFrom;
+use std::collections::HashMap;
 use std::result;
-use user_coin::{CoinId, CoinPayment};
 
 /// How many values a program can remember.
 pub const MEMORY_SLOTS: usize = 8;
@@ -29,8 +26,6 @@ pub const MAX_INPUTS: usize = 5;
 pub enum Value {
     Number(i64),
     Person(PublicKey),
-    /// A coin that somebody made. This says which one, and not how much of it.
-    Coin(CoinId),
 }
 
 /// One step. Steps take their values from the top of the stack and put the result back there.
@@ -66,14 +61,6 @@ pub enum Op {
     /// has to see the same time, so it can't be the time on their own machine. Solana gives
     /// its programs a clock for the same reason.
     Now,
-    /// Which coin came with this call. There is nothing to put down if none did.
-    Coin,
-    /// How much of it came, or zero.
-    Amount,
-    /// Take a coin, and put down how much of it the program holds.
-    Stock,
-    /// Take a person, a coin and an amount, and send it to them.
-    Send,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -85,14 +72,11 @@ pub enum ProgramError {
     TooManySteps,
     /// It reached for a value, a slot or a step that doesn't exist.
     NothingThere,
-    /// It used a person as a number, for example, or a number as a coin.
+    /// It used a person as a number, or a number as a person.
     WrongKind,
     /// The result doesn't fit in a number.
     TooBig,
     NotEnoughMoney,
-    NotEnoughCoins,
-    /// It can't send coins to anyone, so they would never come out again.
-    NoUseForCoins,
 }
 
 pub type Result<T> = result::Result<T, ProgramError>;
@@ -112,9 +96,6 @@ pub struct Call {
 pub struct Outcome {
     pub memory: Vec<Value>,
     pub payments: Vec<Payment>,
-    pub sent: Vec<CoinPayment>,
-    /// How much the program has now of each coin that came or went.
-    pub coins: BTreeMap<CoinId, u64>,
 }
 
 fn pop(stack: &mut Vec<Value>) -> Result<Value> {
@@ -124,29 +105,15 @@ fn pop(stack: &mut Vec<Value>) -> Result<Value> {
 fn pop_number(stack: &mut Vec<Value>) -> Result<i64> {
     match pop(stack)? {
         Value::Number(n) => Ok(n),
-        _ => Err(ProgramError::WrongKind),
+        Value::Person(_) => Err(ProgramError::WrongKind),
     }
 }
 
 fn pop_person(stack: &mut Vec<Value>) -> Result<PublicKey> {
     match pop(stack)? {
         Value::Person(person) => Ok(person),
-        _ => Err(ProgramError::WrongKind),
+        Value::Number(_) => Err(ProgramError::WrongKind),
     }
-}
-
-fn pop_coin(stack: &mut Vec<Value>) -> Result<CoinId> {
-    match pop(stack)? {
-        Value::Coin(coin) => Ok(coin),
-        _ => Err(ProgramError::WrongKind),
-    }
-}
-
-/// There can be more of a coin than fits in a number here. Such an amount is refused, because
-/// it would turn negative.
-fn amount(coins: u64) -> Result<Value> {
-    let number = i64::try_from(coins).map_err(|_| ProgramError::TooBig)?;
-    Ok(Value::Number(number))
 }
 
 fn read(values: &[Value], index: u8) -> Result<Value> {
@@ -170,28 +137,6 @@ pub fn check(code: &[Op]) -> bool {
 /// Run a program from its first step. The same call on the same memory always ends the same way,
 /// so everyone who replays the ledger gets the same answer.
 pub fn run(code: &[Op], call: &Call, memory: &[Value]) -> Result<Outcome> {
-    run_with_coins(code, call, None, &HashMap::new(), memory)
-}
-
-/// The same for a program that already has the coins in `stock`, and gets `came` with this call.
-pub fn run_with_coins(
-    code: &[Op],
-    call: &Call,
-    came: Option<(CoinId, u64)>,
-    stock: &HashMap<CoinId, u64>,
-    memory: &[Value],
-) -> Result<Outcome> {
-    // Only what changes is kept here. Anyone can send a program many kinds of coins, and it
-    // shouldn't get slower from that.
-    let mut coins = BTreeMap::new();
-    let left = |coins: &BTreeMap<CoinId, u64>, coin: &CoinId| {
-        coins.get(coin).or_else(|| stock.get(coin)).cloned().unwrap_or(0)
-    };
-    if let Some((coin, amount)) = came {
-        let sum = left(&coins, &coin).checked_add(amount);
-        coins.insert(coin, sum.ok_or(ProgramError::TooBig)?);
-    }
-    let mut sent = vec![];
     let mut memory = memory.to_vec();
     let mut payments = vec![];
     let mut held = call.held;
@@ -200,12 +145,7 @@ pub fn run_with_coins(
 
     for _ in 0..MAX_STEPS {
         if next == code.len() {
-            return Ok(Outcome {
-                memory,
-                payments,
-                sent,
-                coins,
-            });
+            return Ok(Outcome { memory, payments });
         }
         let op = *code.get(next).ok_or(ProgramError::NothingThere)?;
         next += 1;
@@ -256,24 +196,6 @@ pub fn run_with_coins(
                 }
                 held -= tokens;
                 payments.push(Payment { tokens, to });
-            }
-            Op::Coin => {
-                let (coin, _) = came.ok_or(ProgramError::NothingThere)?;
-                stack.push(Value::Coin(coin));
-            }
-            Op::Amount => stack.push(amount(came.map_or(0, |(_, amount)| amount))?),
-            Op::Stock => {
-                let coin = pop_coin(&mut stack)?;
-                stack.push(amount(left(&coins, &coin))?);
-            }
-            Op::Send => {
-                let number = pop_number(&mut stack)?;
-                let coin = pop_coin(&mut stack)?;
-                let to = pop_person(&mut stack)?;
-                let amount = u64::try_from(number).map_err(|_| ProgramError::NotEnoughCoins)?;
-                let rest = left(&coins, &coin).checked_sub(amount);
-                coins.insert(coin, rest.ok_or(ProgramError::NotEnoughCoins)?);
-                sent.push(CoinPayment { coin, amount, to });
             }
         }
     }
