@@ -7396,7 +7396,8 @@ fn apart_with_votes(is_caught: bool, slot: &dyn Fn(u64) -> u64) {
         keys[3 * half..3 * half + 3].iter().any(|key| key.pubkey() == leader)
     };
     let first = |half| (0..).find(|turn| leads(half, *turn)).unwrap();
-    let end = first(0).max(first(1)) + 1;
+    let both = first(0).max(first(1)) + 1;
+    let end = (both..).find(|turn| leads(0, *turn) || leads(1, *turn)).unwrap();
     let mut late = vec![];
     for (half, (to, tokens)) in vec![(bob, 5), (carol, 7)].into_iter().enumerate() {
         let half = &mut machines[3 * half..3 * half + 3];
