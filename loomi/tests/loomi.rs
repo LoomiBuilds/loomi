@@ -2292,7 +2292,8 @@ fn a_failed_call_changes_nothing() {
     // As many values as allowed, at their largest, still travel in one message.
     let input = vec![Value::Person(bob.pubkey()); MAX_INPUTS];
     let full = Transaction::new_program_call(&bob, address, 0, input.clone(), alice.seed());
-    assert!(serialize(&Request::Transaction(full.clone())).unwrap().len() <= PACKET_SIZE);
+    let size = serialize(&Request::Transaction(full.clone())).unwrap().len();
+    assert!(size <= PACKET_SIZE, "{} bytes", size);
     assert_eq!(acc.process_transaction(full), failed(ProgramError::WrongKind));
     let input = [input, vec![Value::Number(0)]].concat();
     let too_many = Transaction::new_program_call(&bob, address, 0, input, alice.seed());
