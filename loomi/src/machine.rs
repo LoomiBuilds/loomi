@@ -220,6 +220,10 @@ pub struct Machine {
     /// One for each history it had. The oldest is the one that was decided, if this machine had
     /// exactly that.
     trees: Vec<Trees>,
+    /// The first version of each turn that it saw.
+    first_versions: HashMap<u64, SignedTurn>,
+    /// Who told two stories, the proof, and how often this machine has passed that on.
+    caught: HashMap<PublicKey, (TwoStories, usize)>,
     /// Where its time goes. Nothing it does depends on this.
     meter: Meter,
     /// See `work_the_old_way`.
