@@ -81,15 +81,66 @@ impl CoinBook {
                 self.balances.insert((*sig, *from), supply);
             }
             CoinAction::Send { coin, amount, to } => {
-                let left = match self.balance(&coin, from).checked_sub(amount) {
-                    Some(left) => left,
-                    None => return false,
-                };
-                self.balances.insert((coin, *from), left);
-                // This can't overflow. All the balances of a coin add up to its supply.
-                *self.balances.entry((coin, to)).or_insert(0) += amount;
+                if !self.take(coin, from, amount) {
+                    return false;
+                }
+                self.give(coin, to, amount);
             }
+            CoinAction::Offer {
+                coin,
+                amount,
+                price,
+            } => {
+                if !self.take(coin, from, amount) {
+                    return false;
+                }
+                let offer = Offer {
+                    seller: *from,
+                    coin,
+                    amount,
+                    price,
+                };
+                self.offers.insert(*sig, offer);
+            }
+            CoinAction::Buy { .. } | CoinAction::Withdraw { .. } => return false,
         }
         true
+    }
+
+    /// Hand the coins of an offer to `from`, and return the seller. With `paid`, it has to be
+    /// the price, and the caller pays it to the seller. Without, only the seller may do this.
+    /// Returns None, and changes nothing, if there is no such offer.
+    pub fn close_offer(
+        &mut self,
+        id: &Signature,
+        from: &PublicKey,
+        paid: Option<i64>,
+    ) -> Option<PublicKey> {
+        let allowed = self.offers.get(id).map_or(false, |offer| match paid {
+            Some(tokens) => tokens == offer.price,
+            None => *from == offer.seller,
+        });
+        if !allowed {
+            return None;
+        }
+        let offer = self.offers.remove(id)?;
+        self.give(offer.coin, *from, offer.amount);
+        Some(offer.seller)
+    }
+
+    /// Returns false, and takes nothing, if `from` doesn't have enough.
+    fn take(&mut self, coin: CoinId, from: &PublicKey, amount: u64) -> bool {
+        match self.balance(&coin, from).checked_sub(amount) {
+            Some(left) => {
+                self.balances.insert((coin, *from), left);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// This can't overflow. A coin's balances and offers add up to its supply.
+    fn give(&mut self, coin: CoinId, to: PublicKey, amount: u64) {
+        *self.balances.entry((coin, to)).or_insert(0) += amount;
     }
 }
