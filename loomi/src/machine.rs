@@ -805,13 +805,13 @@ impl Machine {
                 self.catch(stories);
             }
         }
-        if !self.pieces.contains_key(&key) {
-            let others = self.pieces.keys().chain(&self.finished);
-            if others.filter(|other| other.0 == key.0).count() >= MAX_VERSIONS {
-                return false;
-            }
+        if !self.pieces.contains_key(&key) && !self.has_room_for(&key, &leader, now) {
+            return false;
         }
-        let pieces = self.pieces.entry(key).or_insert_with(Vec::new);
+        self.heard += 1;
+        let incoming = self.pieces.entry(key).or_default();
+        incoming.heard = self.heard;
+        let pieces = &mut incoming.pieces;
         if pieces.iter().any(|other| other.piece.index == piece.piece.index) {
             return false;
         }
