@@ -162,19 +162,51 @@ impl Accountant {
     /// Process a transaction whose `verify` already returned true. That check needs no
     /// balances, so many can be done at once before the money moves in order.
     pub(crate) fn process_checked_transaction(&mut self, tr: Transaction) -> Result<()> {
-        if self.get_balance(&tr.from).unwrap_or(0) < tr.tokens {
-            return Err(AccountingError::InsufficientFunds);
-        }
+        self.accept_and_record(Event::Transaction(tr))
+    }
 
-        self.process_verified_transaction(&tr, false)?;
-        if let Err(SendError(_)) = self.historian
+    fn accept_and_record(&mut self, event: Event) -> Result<()> {
+        self.accept_event(&event)?;
+        self.historian
             .sender
-            .send(Signal::Event(Event::Transaction(tr)))
-        {
-            return Err(AccountingError::SendError);
-        }
+            .send(Signal::Event(event))
+            .map_err(|_| AccountingError::SendError)
+    }
 
-        Ok(())
+    /// Carry out an event if the balances and the clock allow it. Its `verify` has to have
+    /// returned true. New events and the ones in somebody else's history both come through
+    /// here, so a machine accepts from others exactly what it would write down itself.
+    fn accept_event(&mut self, event: &Event) -> Result<()> {
+        match *event {
+            Event::Transaction(ref tr) => {
+                if self.get_balance(&tr.from).unwrap_or(0) < tr.tokens {
+                    return Err(AccountingError::InsufficientFunds);
+                }
+            }
+            Event::Signature { from, tx_sig, .. } => {
+                // Try it on a copy first, so a signature that changes nothing is refused.
+                let plan = self.pending.get(&tx_sig).cloned();
+                let mut plan = plan.ok_or(AccountingError::NothingToSign)?;
+                plan.apply_witness(&Witness::Signature(from));
+                if self.pending.get(&tx_sig) == Some(&plan) {
+                    return Err(AccountingError::NothingToSign);
+                }
+            }
+            Event::Timestamp { from, dt, .. } => {
+                if !self.time_sources.contains(&from) {
+                    return Err(AccountingError::UntrustedClock);
+                }
+                // This also stops anyone from sending an old reading a second time.
+                if dt <= self.last_time {
+                    return Err(AccountingError::OldTime);
+                }
+            }
+            // Hidden coins are checked where they are recorded.
+            Event::HiddenDeposit(_)
+            | Event::HiddenPayment { .. }
+            | Event::AddressedPayment { .. } => {}
+        }
+        self.process_verified_event(event, false)
     }
 
     fn process_verified_transaction(
