@@ -1185,6 +1185,84 @@ fn history_survives_losing_some_of_its_pieces() {
     assert_eq!(join(&most[56..], &leader.pubkey()), Some(ledger));
 }
 
+/// The start of a key, a signature or a hidden coin, the way the explorer writes it.
+fn short(bytes: &[u8]) -> String {
+    bytes[..4].iter().map(|byte| format!("{:02x}", byte)).collect()
+}
+
+#[test]
+fn the_history_can_be_read_in_plain_words() {
+    let mint = Mint::new(1_000);
+    let (alice, bob, carol) = (mint.keypair(), KeyPair::new(), KeyPair::new());
+    let (a, b, c) = (short(&alice.pubkey()), short(&bob.pubkey()), short(&carol.pubkey()));
+    let seed = mint.seed();
+    let noon = Utc.ymd(2018, 3, 28).and_hms(12, 0, 0);
+
+    let pay = Transaction::new(&alice, bob.pubkey(), 30, seed);
+    let buy = Transaction::new_purchase(&alice, bob.pubkey(), 40, seed);
+    let both = (bob.pubkey(), carol.pubkey());
+    let joint = Transaction::new_joint_payment(&alice, both, carol.pubkey(), 50, noon, seed);
+    let coin = Transaction::new_coin(&bob, 7, seed);
+    let send = Transaction::new_coin_payment(&bob, coin.sig, carol.pubkey(), 2, seed);
+    let sig = Signature::clone_from_slice(alice.sign(&buy.sig).as_ref());
+    let sign = Event::Signature { from: alice.pubkey(), tx_sig: buy.sig, sig };
+    let (old, new, change) = (Coin::new(60), Coin::new(45), Coin::new(15));
+    let deposit = HiddenDeposit::new(&alice, &old, seed);
+    let hidden = Event::new_hidden_payment(&[old.clone()], &[new.clone(), change.clone()], seed);
+    let name = |coin: &Coin| short(&serialize(&coin.commitment()).unwrap());
+
+    let expected = vec![
+        "entry 0: nothing happened".to_string(),
+        "entry 1:".to_string(),
+        format!("  {} starts with all the money, 1000", a),
+        "entry 2:".to_string(),
+        format!("  {} pays {} 30", a, b),
+        format!(
+            "  {} sets 40 aside as {}: {} gets 40 once {} signs, or {} gets 40 once {} signs",
+            a, short(&buy.sig), b, a, a, b
+        ),
+        format!(
+            "  {} sets 50 aside as {}: {} gets 50 once {} and {} sign, \
+             or {} gets 50 from 2018-03-28 12:00:00 UTC",
+            a, short(&joint.sig), c, b, c, a
+        ),
+        "entry 3: nothing happened".to_string(),
+        "entry 4:".to_string(),
+        format!("  {} makes a new coin, {}, and has all 7 of it", b, short(&coin.sig)),
+        format!("  {} sends {} 2 of the coin {}", b, c, short(&coin.sig)),
+        format!("  {} signs for {}", a, short(&buy.sig)),
+        format!("  {} says it is 2018-03-28 12:00:00 UTC", a),
+        "entry 5:".to_string(),
+        format!("  {} turns 60 into a hidden coin, {}", a, name(&old)),
+        // Neither 45 nor 15 is in here, because the ledger doesn't say.
+        format!(
+            "  someone turns hidden coins {} into {}, {}, and the amounts are hidden",
+            name(&old), name(&new), name(&change)
+        ),
+    ];
+
+    let mut ledger = mint.create_entries();
+    let mut add = |events| {
+        let last_id = ledger.last().unwrap().id;
+        ledger.push(create_entry(&last_id, 0, events));
+    };
+    add(vec![Event::Transaction(pay), Event::Transaction(buy), Event::Transaction(joint)]);
+    add(vec![]);
+    let clock = Event::new_timestamp(&alice, noon);
+    add(vec![Event::Transaction(coin), Event::Transaction(send), sign, clock]);
+    add(vec![Event::HiddenDeposit(deposit), hidden.unwrap()]);
+    assert_eq!(explain(&ledger, &seed), expected);
+
+    // Someone changes a payment afterwards. It is pointed out at that entry and nowhere else.
+    if let Event::Transaction(ref mut tr) = ledger[2].events[0] {
+        *tr = Transaction::new(&alice, bob.pubkey(), 31, seed);
+    }
+    let mut changed = expected.clone();
+    changed[3] = "entry 2: (this doesn't add up)".to_string();
+    changed[4] = format!("  {} pays {} 31", a, b);
+    assert_eq!(explain(&ledger, &seed), changed);
+}
+
 /// Work out whose turn it is from nothing but a copy of the history.
 fn schedule_from(ledger: &[Entry]) -> LeaderSchedule {
     let acc = Accountant::new_from_entries(ledger.to_vec(), None);
