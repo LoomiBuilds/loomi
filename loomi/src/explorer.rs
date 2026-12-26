@@ -202,7 +202,7 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
 }
 
 /// The steps of a program that is published, or what a program does when it is called, and the
-/// payments it makes. `programs` has to have seen every earlier transaction. Empty if this
+/// people it gives something to. `programs` has to have seen every earlier transaction. Empty if this
 /// isn't about a program.
 fn explain_program(
     tr: &Transaction,
