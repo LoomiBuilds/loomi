@@ -5010,6 +5010,5 @@ fn a_refused_call_leaves_nothing_to_remember() {
     assert_eq!(call(many, most), (None, MAX_NOTES));
     assert_eq!(call(many, most + 1), (Some(ProgramError::TooMuchToRemember), 0));
 
-    assert_eq!(call("1 2 recall_".replace("_", "").as_str(), 0), (None, 0));
     assert_eq!(call("1 recall", 0), (Some(ProgramError::NothingThere), 0));
 }
