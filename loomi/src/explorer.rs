@@ -67,6 +67,45 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
     }
 }
 
+/// The steps of a program that is published, or what a program does when it is called.
+/// `programs` has to have seen every earlier transaction. Empty if this isn't about a program.
+fn explain_program(tr: &Transaction, programs: &mut ProgramBook) -> Vec<String> {
+    match tr.plan {
+        Plan::Program(ProgramAction::Publish { ref code }) => {
+            programs.publish(tr.sig, code.clone());
+            program_text::write(code).lines().map(String::from).collect()
+        }
+        Plan::Program(ProgramAction::Call {
+            ref program,
+            ref input,
+        }) => {
+            if programs.get(program).is_none() {
+                let line = "the program isn't in these entries, so its work isn't shown";
+                return vec![line.to_string()];
+            }
+            let payments = match programs.call(program, tr.from, tr.tokens, input) {
+                Ok(payments) => payments,
+                Err(error) => return vec![format!("(the program refuses this: {:?})", error)],
+            };
+            let mut lines: Vec<_> = payments
+                .iter()
+                .map(|payment| format!("it pays {} {}", short(&payment.to), payment.tokens))
+                .collect();
+            let held = programs.get(program).map_or(0, |program| program.held);
+            lines.push(format!("it holds {} now", held));
+            lines
+        }
+        _ => vec![],
+    }
+}
+
+fn explain_value(value: &Value) -> String {
+    match *value {
+        Value::Number(n) => n.to_string(),
+        Value::Person(ref person) => short(person),
+    }
+}
+
 fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
     let from = short(&tr.from);
     let ways = match tr.plan {
