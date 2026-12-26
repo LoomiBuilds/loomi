@@ -13,6 +13,16 @@ use std::net::{TcpStream, UdpSocket};
 use std::time::Duration;
 use transaction::Transaction;
 
+/// How many payments to send before asking what happened to them. Sending more at once
+/// fills the server's inbox faster than it is emptied, and the rest is dropped.
+const WINDOW: usize = 64;
+
+/// How many signatures fit in one question, at 64 bytes each in a packet of 512.
+const SIGS_PER_QUESTION: usize = 7;
+
+/// How often to send a payment before giving up on it.
+const TRIES: usize = 20;
+
 pub struct AccountantStub {
     pub addr: String,
     pub socket: UdpSocket,
