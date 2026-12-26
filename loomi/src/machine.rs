@@ -576,12 +576,14 @@ impl Machine {
         Some(Message::Vote(vote))
     }
 
-    /// Remember the balances as they are now, in case this is what gets decided. Returns the
-    /// root to vote for.
-    fn keep_balances(&mut self) -> Hash {
-        let (id, tree) = (self.last_id(), BalanceTree::new(&self.accountant.balances));
-        let root = tree.root();
-        self.trees.retain(|tree| tree.0 != id);
+    /// Remember the amounts as they are now, in case this is what gets decided. Returns the
+    /// roots to vote for.
+    fn keep_balances(&mut self) -> (Hash, Hash) {
+        let id = self.last_id();
+        let balances = BalanceTree::new(&self.accountant.balances);
+        let holdings = holding::tree(&self.accountant.coins, &self.accountant.programs);
+        let roots = (balances.root(), holdings.root());
+        self.trees.retain(|trees| trees.id != id);
         if self.trees.len() >= MAX_TREES {
             self.trees.remove(0);
         }
