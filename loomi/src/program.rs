@@ -288,6 +288,19 @@ pub fn run_with(
                     return Err(ProgramError::TooMuchToRemember);
                 }
             }
+            Op::Coin => stack.push(brought.map_or(Value::Number(0), |(coin, _)| Value::Coin(coin))),
+            Op::CoinsPaid => stack.push(Value::Number(brought.map_or(0, |(_, amount)| amount))),
+            Op::PayCoins => {
+                let amount = pop_number(&mut stack)?;
+                let coin = pop_coin(&mut stack)?;
+                let to = pop_person(&mut stack)?;
+                let held = coins.entry(coin).or_insert_with(|| held_before(&coin));
+                if amount < 0 || amount as u64 > *held {
+                    return Err(ProgramError::NotEnoughCoins);
+                }
+                *held -= amount as u64;
+                coin_payments.push(CoinPayment { coin, amount, to });
+            }
         }
     }
     Err(ProgramError::TooManySteps)
