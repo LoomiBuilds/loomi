@@ -40,7 +40,7 @@ pub enum Plan {
     Pay(Payment),
     After(Condition, Payment),
     Race((Condition, Payment), (Condition, Payment)),
-    /// Make or send a coin of someone's own. No ordinary tokens move.
+    /// Make, send or trade a coin of someone's own. Ordinary tokens only move in a trade.
     Coin(CoinAction),
     /// Pay once both people have signed. If `otherwise` happens first, do that instead.
     Both {
