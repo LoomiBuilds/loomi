@@ -56,7 +56,7 @@ pub struct Meter {
 impl Default for Meter {
     fn default() -> Self {
         Meter {
-            times: [Duration::from_secs(0); ALL_WORK.len()],
+            times: [Duration::from_secs(0); KINDS],
             now: None,
             since: Instant::now(),
         }
