@@ -760,6 +760,10 @@ impl Machine {
 
     /// Put a turn at the end of the history, after its events were carried out.
     fn append(&mut self, turn: Turn) {
+        let written = turn.entries.last().map_or(0, packed::size);
+        if written + ROOM < MAX_TURN_BYTES && self.leader(turn.number) != self.keypair.pubkey() {
+            self.had_room = Some(turn.number);
+        }
         for event in turn.entries.iter().flat_map(|entry| &entry.events) {
             self.waiting.remove(&event.seal());
         }
