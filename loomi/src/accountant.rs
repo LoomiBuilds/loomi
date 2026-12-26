@@ -315,7 +315,6 @@ impl Accountant {
 mod tests {
     use super::*;
     use recorder::ExitReason;
-    use signature::KeyPairUtil;
 
     #[test]
     fn test_accountant() {
