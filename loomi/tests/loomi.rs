@@ -7297,6 +7297,15 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     assert_eq!((machine.balance(&bob), machine.balance(&dave)), (100, 9));
     assert_eq!(machine.balance(&spender.pubkey()), 0);
 
+    // What was taken out of a packet again leaves nothing behind in it.
+    let elsewhere = Event::Transaction(Transaction::new(&bank, bob, 1, hash(b"elsewhere")));
+    let mut packed = Packed::new(&late[..1]);
+    let size = packed.push(&elsewhere);
+    packed.undo();
+    assert_eq!(serialize(&packed).unwrap(), serialize(&Packed::new(&late[..1])).unwrap());
+    assert_eq!(packed.push(&elsewhere), size);
+    assert_eq!(packed.unpack().unwrap(), vec![late[0].clone(), elsewhere]);
+
     // A crowd where nobody has anything, and everyone sends a single payment.
     let crowd: Vec<Event> = (0..10_500).map(|_| pay(&KeyPair::new(), dave, 1)).collect();
     flood(&mut machine, &crowd, 2);
