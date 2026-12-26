@@ -179,7 +179,7 @@ fn main() {
     for (i, gift) in gifts.iter().enumerate() {
         network.hand_in(i + 1, gift, &format!("the mint pays {} 100", NAMES[i]));
     }
-    println!("they take turns writing. a turn is shown here when more than two thirds voted for it.");
+    println!("they take turns writing. a turn is shown once more than two thirds voted for it.");
     network.run_until(|machine| have_all(machine, &gifts));
     network.print_money();
 
