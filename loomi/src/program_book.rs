@@ -39,6 +39,19 @@ pub struct Program {
     pub memory: Vec<Value>,
     /// The money it was paid and hasn't paid out.
     pub held: i64,
+    notebook: Notebook,
+}
+
+impl Program {
+    /// The note that is filed under these two values, or zero if there is none.
+    pub fn recall(&self, first: Value, second: Value) -> Value {
+        self.notebook.get(&(first, second)).cloned().unwrap_or(Value::Number(0))
+    }
+
+    /// How many notes it has.
+    pub fn notes(&self) -> usize {
+        self.notebook.len()
+    }
 }
 
 #[derive(Default)]
