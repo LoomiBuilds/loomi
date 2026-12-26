@@ -25,9 +25,10 @@ pub enum ProgramAction {
 
 impl ProgramAction {
     /// Check what can be checked without knowing which programs there are.
-    pub fn verify(&self) -> bool {
+    pub fn verify(&self, tokens: i64) -> bool {
         match *self {
-            ProgramAction::Publish { ref code } => check(code),
+            ProgramAction::Publish { ref code } => tokens == 0 && check(code),
+            ProgramAction::Call { ref input, .. } => tokens >= 0 && input.len() <= MAX_INPUTS,
         }
     }
 }
