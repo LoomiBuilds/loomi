@@ -58,6 +58,20 @@ impl SettledFile {
         Ok(settled)
     }
 
+    /// The same, but if it can't be read, leave it where it is.
+    pub(crate) fn look(&self, ledger: &Hash) -> Result<(KeptVotes, Option<Settled>)> {
+        let bytes = match read(&self.path) {
+            Err(ref err) if err.kind() == ErrorKind::NotFound => {
+                return Ok((KeptVotes::Nothing, None));
+            }
+            result => result?,
+        };
+        let settled = unseal(&bytes).and_then(|bytes| deserialize(&bytes).ok());
+        let settled = settled.filter(|settled: &Settled| settled.ledger == *ledger);
+        let kept = settled.as_ref().map_or(KeptVotes::Unreadable, |_| KeptVotes::Good);
+        Ok((kept, settled))
+    }
+
     /// Replace what was in there. If the machine stops halfway, the old one is still whole.
     pub fn write(&self, settled: &Settled) -> Result<()> {
         let new = with_end(&self.path, ".new");
