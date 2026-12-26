@@ -167,9 +167,6 @@ impl CoinRecord {
             return Err(CoinError::AlreadySpent);
         }
         self.new_coins(&payment.hidden.payment)?;
-        if !payment.verify(message) {
-            return Err(CoinError::InvalidPayment);
-        }
         if !payment.verify_rings(&members, message) {
             return Err(CoinError::NotSignedByOwner);
         }
