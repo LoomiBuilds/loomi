@@ -2844,7 +2844,7 @@ fn a_machine_refuses_what_a_lying_leader_sends() {
     // The first payment in here is fine and the second isn't, so neither counts.
     let events = vec![good.clone(), pay(&bob, &liar, 6)];
     let lie = rules.write(&opening, &liar, one, events).unwrap();
-    assert_eq!(send_signed(&mut machine, &lie, one), vec![]);
+    assert_eq!(send(&mut machine, &lie, &liar, one), vec![]);
     assert_eq!(machine.history(), &opening[..]);
     assert_eq!(machine.balance(&bob.pubkey()), 0);
 
