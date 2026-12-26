@@ -230,6 +230,40 @@ impl ProgramBook {
         self.programs.iter()
     }
 
+    /// Carry out an action that writes down steps. A call does nothing here. The caller checks
+    /// the action, and that `id` hasn't been used before.
+    pub fn write_down(&mut self, id: ProgramId, action: &ProgramAction) -> Result<()> {
+        match *action {
+            ProgramAction::Publish { ref code } => self.publish(id, code.clone()),
+            ProgramAction::Part { ref after, ref code } => {
+                let code = self.go_on(after.as_ref(), code)?;
+                self.parts.insert(id, code);
+            }
+            ProgramAction::Finish { ref after, ref code } => {
+                let code = self.go_on(Some(after), code)?;
+                // It isn't too long, so a slot or a step must be missing.
+                if !check_up_to(&code, MAX_LONG_CODE_BYTES) {
+                    return Err(ProgramError::NothingThere);
+                }
+                self.publish(id, code);
+            }
+            ProgramAction::Call { .. } | ProgramAction::CallWithCoins { .. } => {}
+        }
+        Ok(())
+    }
+
+    fn go_on(&self, after: Option<&ProgramId>, code: &[Op]) -> Result<Vec<Op>> {
+        let mut whole = match after {
+            Some(id) => self.parts.get(id).cloned().ok_or(ProgramError::NoSuchProgram)?,
+            None => vec![],
+        };
+        whole.extend(code);
+        if serialize(&whole).unwrap().len() > MAX_LONG_CODE_BYTES {
+            return Err(ProgramError::TooBig);
+        }
+        Ok(whole)
+    }
+
     /// Add a program with an empty memory. The caller checks that `id` hasn't been used before.
     pub fn publish(&mut self, id: ProgramId, code: Vec<Op>) {
         let memory = vec![Value::Number(0); MEMORY_SLOTS];
