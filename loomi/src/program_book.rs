@@ -167,8 +167,8 @@ impl ProgramBook {
             time,
             input: input.to_vec(),
         };
-        let (outcome, written) =
-            run_with_notes(&program.code, &call, &program.memory, &program.notebook)?;
+        let outcome =
+            run_with(&program.code, &call, &program.memory, &program.belongings, brought)?;
 
         // `run` made sure that the payments don't add up to more than `held`.
         let paid_out: i64 = outcome.payments.iter().map(|payment| payment.tokens).sum();
