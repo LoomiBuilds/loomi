@@ -34,42 +34,56 @@ pub struct Purse {
 impl Purse {
     /// Read a whole history. This believes what is in it, so check it before.
     pub fn new(history: &[Entry], owner: &PublicKey, keys: &ReceiverKeys) -> Self {
-        let mut purse = Purse {
+        let mut purse = Self::empty();
+        for event in history.iter().flat_map(|entry| &entry.events) {
+            purse.read(event, owner, keys);
+        }
+        purse
+    }
+
+    pub(crate) fn empty() -> Self {
+        Purse {
             coins: vec![],
             seen: HashSet::new(),
             crowd: Crowd::default(),
-        };
-        for event in history.iter().flat_map(|entry| &entry.events) {
-            match *event {
-                Event::HiddenDeposit(ref deposit) => {
-                    if let Some(ref note) = deposit.note {
-                        purse.crowd.add(&note.to, &deposit.coin);
-                        let opened = note.open(keys, &deposit.coin);
-                        opened.into_iter().for_each(|(coin, _)| purse.add(coin));
-                        continue;
-                    }
-                    if deposit.from != *owner {
-                        continue;
-                    }
-                    let coin = keys.deposit_coin(deposit.tokens, &deposit.last_id);
-                    // Someone who made the coin in another way knows about it themselves.
-                    if coin.commitment() == deposit.coin {
-                        purse.add(coin);
-                    }
-                }
-                Event::AddressedPayment { ref payment, .. } => purse.follow(payment, keys),
-                Event::RingPayment { ref payment, .. } => {
-                    // Only the owner knows this mark, and so which coin is gone.
-                    let spent: HashSet<_> = payment.images().map(Some).collect();
-                    purse.coins.retain(|(image, _)| !spent.contains(image));
-                    purse.follow(&payment.hidden, keys);
-                }
-                Event::HiddenWithdrawal(ref taken) => purse.follow(&taken.payment, keys),
-                Event::HiddenPayment { ref payment, .. } => purse.remove(&payment.inputs),
-                _ => {}
-            }
         }
-        purse
+    }
+
+    /// Read what comes next in the history. The owner and the keys have to stay the same.
+    pub(crate) fn read(&mut self, event: &Event, owner: &PublicKey, keys: &ReceiverKeys) {
+        match *event {
+            Event::HiddenDeposit(ref deposit) => {
+                if let Some(ref note) = deposit.note {
+                    self.crowd.add(&note.to, &deposit.coin);
+                    let opened = note.open(keys, &deposit.coin);
+                    opened.into_iter().for_each(|(coin, _)| self.add(coin));
+                    return;
+                }
+                if deposit.from != *owner {
+                    return;
+                }
+                let coin = keys.deposit_coin(deposit.tokens, &deposit.last_id);
+                // Someone who made the coin in another way knows about it themselves.
+                if coin.commitment() == deposit.coin {
+                    self.add(coin);
+                }
+            }
+            Event::AddressedPayment { ref payment, .. } => self.follow(payment, keys),
+            Event::RingPayment { ref payment, .. } => {
+                // Only the owner knows this mark, and so which coin is gone.
+                let spent: HashSet<_> = payment.images().map(Some).collect();
+                self.coins.retain(|(image, _)| !spent.contains(image));
+                self.follow(&payment.hidden, keys);
+            }
+            Event::HiddenWithdrawal(ref taken) => self.follow(&taken.payment, keys),
+            Event::HiddenPayment { ref payment, .. } => self.remove(&payment.inputs),
+            _ => {}
+        }
+    }
+
+    /// What is in each coin.
+    pub(crate) fn amounts(&self) -> Vec<(Commitment, u64)> {
+        self.coins.iter().map(|(_, coin)| (coin.commitment(), coin.tokens)).collect()
     }
 
     pub fn total(&self) -> u64 {
