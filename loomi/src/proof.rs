@@ -12,7 +12,8 @@
 //! longer those waits are, and a proof doesn't say how many did.
 
 use agreement::{agreed, SignedVote};
-use receipt::Receipt;
+use balance_tree::Account;
+use receipt::{Receipt, Step};
 use signature::PublicKey;
 use std::collections::HashMap;
 
