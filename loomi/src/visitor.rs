@@ -139,12 +139,17 @@ impl Visitor {
         let start = Instant::now();
         let (slot, page) =
             self.ask_everyone(&Message::Read(None), patience, |message| match message {
+                // Only the newest page comes with votes, so this is an earlier one.
+                Message::Page(ref page) if page.votes.is_empty() => Answer::Other,
                 Message::Page(page) => {
-                    let (slot, end) = agreed(&page.votes, &self.stakes).map(|v| (v.slot, v.id))?;
-                    let is_good = page.leads_to(&end, hashes_per_turn);
-                    Some((slot, (slot, page))).filter(|_| is_good)
+                    match agreed(&page.votes, &self.stakes).map(|vote| (vote.slot, vote.id)) {
+                        Some((slot, end)) if page.leads_to(&end, hashes_per_turn) => {
+                            Answer::Good(slot, (slot, page))
+                        }
+                        _ => Answer::Lie,
+                    }
                 }
-                _ => None,
+                _ => Answer::Other,
             })?;
 
         // The slot of a vote is how many turns there are. Go back until there are enough.
