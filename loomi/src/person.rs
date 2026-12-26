@@ -47,6 +47,7 @@ impl Follower {
             Event::HiddenDeposit(ref deposit) => deposit.from == self.person,
             Event::HiddenWithdrawal(ref withdrawal) => withdrawal.to == self.person,
             Event::HiddenPayment { .. } | Event::AddressedPayment { .. } => false,
+            Event::RingPayment { .. } => false,
         }
     }
 
