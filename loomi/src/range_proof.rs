@@ -272,9 +272,9 @@ fn fold(
             } else {
                 inner(&l[half..], &r[..half])
             };
-            numbers.push(product * w);
-            points.push(RISTRETTO_BASEPOINT_POINT);
-            encode(RistrettoPoint::vartime_multiscalar_mul(&numbers, &points))
+            let table = &bases().table;
+            let (number, point) = ([product * w], [RISTRETTO_BASEPOINT_POINT]);
+            encode(table.vartime_mixed_multiscalar_mul(&numbers, &number, &point))
         };
         let parts = (cross(true), cross(false));
         let u = transcript.challenge(&[&parts.0, &parts.1]);
