@@ -47,10 +47,23 @@ impl CoinAction {
     }
 }
 
-/// Who has how much of each coin that people made.
+/// Coins that are set aside until someone pays the price.
+struct Offer {
+    seller: PublicKey,
+    coin: CoinId,
+    amount: u64,
+    price: i64,
+}
+
+/// Who has how much of each coin that people made, and what is for sale.
+///
+/// Trading in one step, so that nobody has to go first, is called an atomic swap. Exchanges
+/// that run on Solana, such as Serum, match offers the same way in spirit, with far more to
+/// them. Here a buyer picks one offer and takes all of it.
 #[derive(Default)]
 pub struct CoinBook {
     balances: HashMap<(CoinId, PublicKey), u64>,
+    offers: HashMap<Signature, Offer>,
 }
 
 impl CoinBook {
