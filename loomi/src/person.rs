@@ -72,7 +72,8 @@ impl Follower {
             Plan::Program(ProgramAction::Publish { ref code }) => {
                 code.contains(&Op::Push(Value::Person(self.person)))
             }
-            Plan::Program(ProgramAction::Call { ref input, .. }) => {
+            Plan::Program(ProgramAction::Call { ref input, .. })
+            | Plan::Program(ProgramAction::CallWith { ref input, .. }) => {
                 input.contains(&Value::Person(self.person))
             }
         }
