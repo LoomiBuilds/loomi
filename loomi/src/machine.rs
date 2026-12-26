@@ -912,7 +912,18 @@ impl Machine {
         }
         self.keep_turn(turn.clone(), pieces);
         self.append(turn);
-        messages.extend(self.vote());
+        // Nobody hears of the turn before this is over. So the promise to write no other one can
+        // go to the disk together with the vote. It only has to go alone if there is no vote.
+        let vote = self.vote();
+        let promises = self.promised();
+        if vote.is_none() && !self.promise(&promises) {
+            // Then it never wrote it. Otherwise somebody who asks could still get to see it.
+            self.branches.remove(&id);
+            self.go_to_best();
+            return messages;
+        }
+        messages.extend(said);
+        messages.extend(vote);
         messages.extend(self.make_pledge());
         messages
     }
