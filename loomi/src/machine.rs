@@ -93,6 +93,13 @@ pub struct Machine {
     pieces: HashMap<TurnKey, Vec<TurnPiece>>,
     /// The turns that were put together and checked, good or bad.
     finished: HashSet<TurnKey>,
+    /// The pieces of every turn in `branches`, by the id of its last entry. Only its leader
+    /// could sign them, so they have to be kept to pass them on to someone who missed them.
+    kept: HashMap<Hash, Vec<TurnPiece>>,
+    /// How often it asked for something in this turn.
+    asks: usize,
+    /// Where the last answer ended.
+    answered: Option<Hash>,
     /// The last turn that this machine wrote. It never writes one twice.
     last_written: Option<u64>,
     /// The newest vote of each voter.
