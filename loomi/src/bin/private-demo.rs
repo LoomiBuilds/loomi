@@ -87,9 +87,10 @@ fn main() {
     let (alice, bob, carol) = (&people[0], &people[1], &people[2]);
     let mut names = vec!["alice".to_string(), "bob".to_string(), "carol".to_string()];
     names.extend((1..RING_SIZE - 2).map(|number| format!("neighbour {}", number)));
+    let keys: Vec<String> = people.iter().map(|who| short(&who.pubkey())).collect();
     let with_names = |line: &str| {
-        let people = people.iter().zip(&names);
-        people.fold(line.to_string(), |line, (who, name)| line.replace(&short(&who.pubkey()), name))
+        let pairs = keys.iter().zip(&names);
+        pairs.fold(line.to_string(), |line, (key, name)| line.replace(key, name))
     };
     let purse = |wallet: &Wallet| {
         let purse = wallet.purse(&opening, HASHES_PER_TURN, PATIENCE);
