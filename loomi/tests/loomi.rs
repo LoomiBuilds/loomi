@@ -7962,7 +7962,7 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
         if amounts != expected {
             problems.push(format!("machine {} has {:?} and not {:?}", i, amounts, expected));
         }
-        let all = amounts.iter().sum::<i64>() + 900 + of(&mint.pubkey());
+        let all = amounts.iter().sum::<i64>() + 900 + of(mint.pubkey());
         if all != 1_000_000 {
             problems.push(format!("machine {} has {} in all", i, all));
         }
