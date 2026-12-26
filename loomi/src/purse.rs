@@ -30,7 +30,10 @@ pub struct Purse {
 impl Purse {
     /// Read a whole history. This believes what is in it, so check it before.
     pub fn new(history: &[Entry], owner: &PublicKey, keys: &ReceiverKeys) -> Self {
-        let mut purse = Purse { coins: vec![] };
+        let mut purse = Purse {
+            coins: vec![],
+            seen: HashSet::new(),
+        };
         for event in history.iter().flat_map(|entry| &entry.events) {
             match *event {
                 Event::HiddenDeposit(ref deposit) if deposit.from == *owner => {
