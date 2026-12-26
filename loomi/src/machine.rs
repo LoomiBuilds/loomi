@@ -108,7 +108,7 @@ pub enum Message {
     Holding(Holding),
     /// Several things that somebody wants written down. Being in one group means nothing: each
     /// is accepted or refused by itself.
-    Events(Vec<Event>),
+    Events(#[serde(with = "packed::events")] Vec<Event>),
 }
 
 impl Message {
