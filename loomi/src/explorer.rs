@@ -24,6 +24,7 @@ use user_coin::CoinAction;
 pub fn explain(entries: &[Entry], start: &Hash) -> Vec<String> {
     let mut lines = vec![];
     let mut last_id = *start;
+    let mut programs = ProgramBook::default();
     for (i, entry) in entries.iter().enumerate() {
         let mut heading = format!("entry {}:", i);
         if entry.events.is_empty() {
