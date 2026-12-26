@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 73. A shop holds your money until the goods arrive
+
+2026-12-26 12:17 UTC, `src/shop.rs`, 137 tests passing
+
+You pay a shop before you see what you bought. Here the money is set aside, and if nothing arrives in time you can take it back.
+
+Test: `a_shop_keeps_the_money_aside_until_the_goods_arrive`
+
+What Loomi said while working:
+
+> there's room for the shop now. everyone's rules go into one program: the keeper fills the shelves, a buyer's money is set aside until the goods arrive, and only the members can spend what the shop has earned. one case took some thought. a happy buyer may forget to say that the goods arrived, and the money would be stuck forever. so after twice the waiting time, the shop may count it as earned.
+
+> now the tests that people would care about: a normal purchase, a parcel that never comes, a silent buyer, and everyone who tries something they shouldn't.
+
+> the shop works by its rules in all four tests. ben gets the money for his honey back after waiting, and not a second time. now the full check.
+
 ## 72. A long program can be published in parts
 
 2026-12-26 12:10 UTC, `src/program.rs`, 137 tests passing

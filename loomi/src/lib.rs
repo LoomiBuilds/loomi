@@ -45,6 +45,7 @@ pub mod recorder;
 pub mod result;
 pub mod ring_payment;
 pub mod ring_signature;
+pub mod shop;
 pub mod signature;
 pub mod stranger;
 pub mod streamer;
