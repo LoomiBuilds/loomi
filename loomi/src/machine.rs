@@ -5,9 +5,12 @@
 //! and tell it which turn it is, and it returns the messages that should go to all the others.
 //! So the same machine can run on a real network, or in a test that loses messages on purpose.
 //!
-//! Solana calls this a validator. What is missing here: a machine keeps the first good turn it
-//! gets and never goes back on it, and one that lost a turn has no way to ask for it. Every
-//! vote also checks the whole history again, which gets slow when it is long.
+//! When there is more than one history, a machine follows the one with the most votes behind it.
+//! Its `Tower` makes it wait before it may vote for a different one than before.
+//!
+//! Solana calls this a validator. What is missing here: a machine that lost a turn has no way
+//! to ask for it, and can't follow a history that has it. Every vote also checks the whole
+//! history again, which gets slow when it is long.
 
 use accountant::{Accountant, Result};
 use agreement::{agreed, SignedVote};
