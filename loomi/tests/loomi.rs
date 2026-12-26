@@ -6869,3 +6869,71 @@ fn a_payment_that_got_lost_is_said_again() {
     }
     assert!(repeats > 0 && repeats < 10, "it was said {} times", repeats);
 }
+
+#[test]
+fn the_old_way_and_the_new_way_give_the_same_answers() {
+    let mint = Mint::new(1_000_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let bob = KeyPair::new().pubkey();
+    let keys = vec![Mint::new(10), Mint::new(10)];
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut machines: Vec<Machine> = keys.iter()
+        .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
+        .collect();
+    machines[0].work_the_old_way();
+
+    // Turn by turn, both get the same things to write down, and either may be the one to do it.
+    let mut play = |events: Vec<Event>, now| {
+        for machine in &mut machines {
+            machine.receive(Message::Events(events.clone()), now);
+        }
+        let sent: Vec<Message> = machines.iter_mut().flat_map(|m| m.take_turn(now)).collect();
+        for message in sent {
+            let votes: Vec<Message> =
+                machines.iter_mut().flat_map(|m| m.receive(message.clone(), now)).collect();
+            for vote in votes {
+                machines.iter_mut().for_each(|m| assert!(m.receive(vote.clone(), now).is_empty()));
+            }
+        }
+        // It takes both votes, so they have to be for the same balances and the same events.
+        let end = machines[0].history().last().unwrap().id;
+        assert!(machines[0].history() == machines[1].history());
+        assert!(machines.iter().all(|machine| machine.decided().unwrap().id == end));
+    };
+
+    let owners: Vec<_> = (0..RING_SIZE).map(|_| ReceiverKeys::new()).collect();
+    let (mut coins, mut ring, mut deposits) = (vec![], vec![], vec![]);
+    for (i, keys) in owners.iter().enumerate() {
+        let (coin, note) = CoinNote::new(&keys.address(), 30).unwrap();
+        let deposit = HiddenDeposit::with_note(&bank, &coin, Some(note), hash(&[i as u8]));
+        ring.push((note.to, deposit.coin));
+        coins.push(note.open(keys, &deposit.coin).unwrap().0);
+        deposits.push(Event::HiddenDeposit(deposit));
+    }
+    play(deposits, 0);
+    let to = [(owners[0].address(), 20), (owners[1].address(), 10)];
+    let payment = RingPayment::new(&[(coins[0].clone(), ring.clone())], &to, &seed).unwrap();
+    // Changed after it was signed, and paid by someone who has nothing.
+    let mut changed = payment.clone();
+    changed.hidden.payment.outputs.swap(0, 1);
+    let unpaid = Transaction::new(&KeyPair::new(), bob, 5, seed);
+    let mut events = vec![
+        Event::RingPayment { payment: changed, last_id: seed },
+        Event::RingPayment { payment, last_id: seed },
+        Event::Transaction(unpaid),
+    ];
+    let pay = |tokens| Event::Transaction(Transaction::new(&bank, bob, tokens, seed));
+    events.extend((1..501).map(pay));
+    play(events, 1);
+    (2..12).for_each(|now| play(vec![], now));
+
+    for machine in &machines {
+        assert_eq!(machine.balance(&bob), (1..501).sum::<i64>());
+        assert_eq!(machine.history().iter().map(|entry| entry.events.len()).sum::<usize>(), 510);
+    }
+    let (old, new) = (&machines[0], &machines[1]);
+    println!("signatures on pieces: {} the old way, {} now", old.piece_checks(), new.piece_checks());
+    println!("busy for {:?} the old way, {:?} now", old.meter().total(), new.meter().total());
+    assert!(old.piece_checks() > new.piece_checks());
+    assert!(old.meter().total() > new.meter().total());
+}
