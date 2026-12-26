@@ -18,6 +18,7 @@ use one_time_address::{Address, ReceiverKeys};
 use program::{Op, Value};
 use program_book::ProgramId;
 use proof::Proof;
+use purse::{with_change, Purse};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::HashMap;
 use std::io;
