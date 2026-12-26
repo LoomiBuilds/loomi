@@ -7562,7 +7562,7 @@ fn live_through_a_bad_day(day: u64) {
     // What is on its way: when it arrives, a number so that no two are the same, from, and to.
     let mut on_the_way: BTreeMap<(u64, u64), (usize, usize, Vec<u8>)> = BTreeMap::new();
     let (mut count, mut lost, mut paid) = (0, 0, 0);
-    let mut decisions = HashSet::new();
+    let (mut decisions, mut heard) = (HashSet::new(), HashSet::new());
     for moment in MOMENTS..TURNS * MOMENTS {
         let now = moment / MOMENTS;
         if now == HARD_TURNS {
