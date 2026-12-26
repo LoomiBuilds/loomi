@@ -639,6 +639,9 @@ impl Machine {
             return false;
         }
         let leader = self.leader(piece.number);
+        if self.old_way {
+            self.signatures.forget();
+        }
         if !piece.verify_with(&leader, &mut self.signatures) {
             return false;
         }
