@@ -180,7 +180,7 @@ impl CoinRecord {
             return Err(CoinError::AlreadySpent);
         }
         self.new_coins(&payment.hidden.payment)?;
-        if !payment.verify_rings(&members, message) {
+        if !self.are_signed(&[(payment, message, members)])[0] {
             return Err(CoinError::NotSignedByOwner);
         }
 
