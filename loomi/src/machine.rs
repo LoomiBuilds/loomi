@@ -295,6 +295,7 @@ impl Machine {
             finished: HashSet::new(),
             kept: HashMap::new(),
             asks: 0,
+            known: 0,
             answered: None,
             last_written: None,
             promises: None,
