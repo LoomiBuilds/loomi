@@ -8482,11 +8482,23 @@ fn what_was_settled_stays_settled_after_a_restart() {
     let (mut machine, reopened) = start(0);
     let settled = before[0].0.as_ref().unwrap().slot - 1;
     assert_eq!((reopened.unfinished, reopened.settled), (0, Some(settled)));
-    println!("DBG theft {} end {} settled {} whole {} now {} shared {}", theft, end, settled, history.len(), machine.history().len(), machine.history().iter().zip(&history).filter(|(a, b)| a == b).count());
-    // One turn can also make up for some that nobody took, so this may be more than two entries.
-    assert!(machine.history().len() < history.len() && history.starts_with(machine.history()));
-    assert!(machine.find(&paid.seal()).is_none(), "it showed a proof for a history that it doesn't have");
-    assert!(machine.take_turn(own.min(end + 3)).iter().any(|m| matches!(m, Message::Ask(_))));
+    // The votes are for a turn that isn't here now. So it can't tell which of the thief's stories
+    // the others went on with, and may start with the wrong one.
+    let shared = machine.history().iter().zip(&history).take_while(|(one, other)| one == other);
+    assert!(shared.count() >= 2 + theft as usize && machine.history() != &history[..]);
+    assert!(machine.find(&paid.seal()).is_none(), "it can't prove what it doesn't have");
+    let said = machine.take_turn(end);
+    assert!(!said.iter().any(|message| match *message {
+        Message::Piece(ref piece) => piece.number == end,
+        _ => false,
+    }));
+    let ask = said.into_iter().find(|message| matches!(message, Message::Ask(_))).unwrap();
+    // One other machine is enough to be whole again.
+    for message in start(1).0.receive(ask, end) {
+        machine.receive(message, end);
+    }
+    assert!(machine.history() == &history[..]);
+    assert!(machine.find(&paid.seal()).unwrap().verify(&stakes).is_some());
     drop(machine);
     fs::write(file(0), &whole).unwrap();
 
