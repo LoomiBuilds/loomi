@@ -92,12 +92,27 @@ pub fn split(entries: &[Entry], needed: u8, extra: u8, leader: &KeyPair) -> Opti
 }
 
 /// The same for anything that was turned into bytes already.
-pub fn split_bytes(
-    mut data: Vec<u8>,
-    needed: u8,
-    extra: u8,
-    leader: &KeyPair,
-) -> Option<Vec<Piece>> {
+pub fn split_bytes(data: Vec<u8>, needed: u8, extra: u8, leader: &KeyPair) -> Option<Vec<Piece>> {
+    let mut pieces = lay_out(data, needed, extra)?;
+    let (root, paths) = climb_all(pieces.iter().map(Piece::leaf).collect())?;
+    let sig = sign_root(&root, leader);
+    for (piece, path) in pieces.iter_mut().zip(paths) {
+        piece.path = path;
+        piece.sig = sig;
+    }
+    Some(pieces)
+}
+
+/// The root that `split_bytes` would sign. Whoever cut the pieces could have put garbage into
+/// some of them. Then it would depend on which ones arrived whether they can be put together, and
+/// two honest machines could disagree. So cut the result again, and see if it's the same tree.
+pub(crate) fn root_of(data: Vec<u8>, needed: u8, extra: u8) -> Option<Hash> {
+    let pieces = lay_out(data, needed, extra)?;
+    climb_all(pieces.iter().map(Piece::leaf).collect()).map(|(root, _)| root)
+}
+
+/// The pieces, but nobody signed them yet.
+fn lay_out(mut data: Vec<u8>, needed: u8, extra: u8) -> Option<Vec<Piece>> {
     let total = u16::from(needed) + u16::from(extra);
     if needed == 0 || total > 256 {
         return None;
