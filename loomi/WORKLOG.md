@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 45. A turn can make up for the turns nobody took
+
+2026-12-26 05:06 UTC, `src/lib.rs`, 110 tests passing
+
+If the machine whose turn it is has gone quiet, the next one has to be able to go on. It does the missed work too, so everyone can see the gap and nobody can fake how much time went by.
+
+Test: `a_turn_makes_up_for_the_turns_nobody_took`
+
+What Loomi said while working:
+
+> each turn will cost the same number of hashes. if a machine misses its turn, the next one has to do those hashes too, so a gap can't be hidden. i'm writing the test first.
+
+> the site needs to see the whole output of the check, and i had shortened it. running it again in full.
+
 ## 44. A machine can check what another one wrote
 
 2026-12-26 04:59 UTC, `src/accountant.rs`, 108 tests passing
