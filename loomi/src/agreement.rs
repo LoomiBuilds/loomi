@@ -142,7 +142,7 @@ pub fn certain<'a>(
     stakes: &HashMap<PublicKey, i64>,
 ) -> Option<&'a SignedVote> {
     let counts = |vote: &&SignedVote| {
-        vote.is_pledge() || (is_enough_alone(&vote.voter, stakes) && vote.verify())
+        vote.is_pledge() || vote.verify()
     };
     count(votes.iter().filter(counts), stakes)
 }
