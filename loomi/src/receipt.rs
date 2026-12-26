@@ -42,11 +42,7 @@ impl Receipt {
 
     /// Check that the event is in the history with this `root`, and that it is properly signed.
     pub fn verify(&self, root: &Hash) -> bool {
-        let top = self.path.iter().fold(leaf(&self.event), |id, step| match *step {
-            Step::Left(ref other) => pair(other, &id),
-            Step::Right(ref other) => pair(&id, other),
-        });
-        top == *root && self.event.verify()
+        top(leaf(&self.event), &self.path) == *root && self.event.verify()
     }
 }
 
