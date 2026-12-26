@@ -7411,6 +7411,8 @@ fn apart_with_votes(is_caught: bool, slot: &dyn Fn(u64) -> u64) {
 
     // Now they hear everything from each other, but the thief goes on. It tells both halves that
     // it is on their side, so that each has four of the seven votes.
+    lie(&mut machines[..3], end);
+    lie(&mut machines[3..], end);
     deliver(&mut machines, late, end);
     for now in end..end + 30 {
         lie(&mut machines[..3], now);
