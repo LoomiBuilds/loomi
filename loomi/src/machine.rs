@@ -1186,6 +1186,10 @@ impl Machine {
         if is_old || !has_stake || self.pledges.contains(&pledge) {
             return;
         }
+        // The vote of someone who is enough alone was checked before it got here.
+        if !pledge.is_pledge() && !(is_enough_alone(&pledge.voter, &self.stakes) && pledge.verify()) {
+            return;
+        }
         Self::make_room_for(&mut self.pledges, &pledge.voter);
         self.pledges.push(pledge);
         if let Some(certain) = agreed_by_checked(&self.pledges, &self.stakes).cloned() {
