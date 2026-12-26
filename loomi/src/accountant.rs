@@ -11,6 +11,7 @@ use hash::Hash;
 use hidden_deposit::HiddenDeposit;
 use hidden_payment::HiddenPayment;
 use historian::Historian;
+use ledger::verify_slice;
 use mint::Mint;
 use plan::{Plan, Witness};
 use program::ProgramError;
@@ -20,7 +21,6 @@ use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::hash_map::Entry::Occupied;
 use std::collections::{HashMap, HashSet};
 use std::result;
-use std::sync::mpsc::SendError;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinBook};
 
@@ -40,6 +40,8 @@ pub enum AccountingError {
     HiddenCoin(CoinError),
     /// The program that was called failed, so the call didn't happen.
     Program(ProgramError),
+    /// The hashes or signatures of the history are wrong, or it doesn't start the way it should.
+    BadHistory,
     SendError,
 }
 
@@ -72,13 +74,43 @@ impl Accountant {
         I: IntoIterator<Item = Entry>,
     {
         let entries: Vec<Entry> = entries.into_iter().collect();
+        let mut acc = Self::open(&entries, ms_per_tick);
+        for event in entries[2..].iter().flat_map(|entry| &entry.events) {
+            acc.process_verified_event(event, false).unwrap();
+        }
+        acc
+    }
+
+    /// Work out the balances from a history that someone else wrote, and refuse it if it has
+    /// anything in it that this accountant wouldn't have written down itself. Every validator
+    /// on Solana replays what the leader sends in this way, and so does a Bitcoin node.
+    ///
+    /// The history has to come right after `start`. Its first two entries say who has all the
+    /// money, and there is nothing to check that against, so the caller has to know them.
+    pub fn replay(entries: &[Entry], start: &Hash, ms_per_tick: Option<u64>) -> Result<Self> {
+        let good_start = entries.len() >= 2 && entries[0].events.is_empty()
+            && match entries[1].events[..] {
+                [Event::Transaction(ref tr)] => Self::is_deposit(true, &tr.from, &tr.plan),
+                _ => false,
+            };
+        if !good_start || !verify_slice(entries, start) {
+            return Err(AccountingError::BadHistory);
+        }
+
+        let mut acc = Self::open(entries, ms_per_tick);
+        for event in entries[2..].iter().flat_map(|entry| &entry.events) {
+            acc.accept_event(event)?;
+        }
+        Ok(acc)
+    }
+
+    /// Set up the accounts from the first two entries. New entries will follow the last one.
+    fn open(entries: &[Entry], ms_per_tick: Option<u64>) -> Self {
         let last_id = entries.last().unwrap().id;
-        let mut entries = entries.into_iter();
 
         // The first item in the ledger is required to be an entry with zero num_hashes,
         // which implies its id can be used as the ledger's seed.
-        let entry0 = entries.next().unwrap();
-        let start_hash = entry0.id;
+        let start_hash = entries[0].id;
 
         let hist = Historian::new(&last_id, ms_per_tick);
         let mut acc = Accountant {
@@ -96,19 +128,13 @@ impl Accountant {
         // The second item in the ledger is a special transaction where the to and from
         // fields are the same. That entry should be treated as a deposit, not a
         // transfer to oneself.
-        let entry1 = entries.next().unwrap();
+        let entry1 = &entries[1];
         acc.process_verified_event(&entry1.events[0], true).unwrap();
 
         // Whoever signed that also gets to tell the time. Believing the first person to state
         // one would let anybody release the payments that wait for a date.
         if let Event::Transaction(ref tr) = entry1.events[0] {
             acc.time_sources.insert(tr.from);
-        }
-
-        for entry in entries {
-            for event in entry.events {
-                acc.process_verified_event(&event, false).unwrap();
-            }
         }
         acc
     }
@@ -135,19 +161,51 @@ impl Accountant {
     /// Process a transaction whose `verify` already returned true. That check needs no
     /// balances, so many can be done at once before the money moves in order.
     pub(crate) fn process_checked_transaction(&mut self, tr: Transaction) -> Result<()> {
-        if self.get_balance(&tr.from).unwrap_or(0) < tr.tokens {
-            return Err(AccountingError::InsufficientFunds);
-        }
+        self.accept_and_record(Event::Transaction(tr))
+    }
 
-        self.process_verified_transaction(&tr, false)?;
-        if let Err(SendError(_)) = self.historian
+    fn accept_and_record(&mut self, event: Event) -> Result<()> {
+        self.accept_event(&event)?;
+        self.historian
             .sender
-            .send(Signal::Event(Event::Transaction(tr)))
-        {
-            return Err(AccountingError::SendError);
-        }
+            .send(Signal::Event(event))
+            .map_err(|_| AccountingError::SendError)
+    }
 
-        Ok(())
+    /// Carry out an event if the balances and the clock allow it. Its `verify` has to have
+    /// returned true. New events and the ones in somebody else's history both come through
+    /// here, so a machine accepts from others exactly what it would write down itself.
+    fn accept_event(&mut self, event: &Event) -> Result<()> {
+        match *event {
+            Event::Transaction(ref tr) => {
+                if self.get_balance(&tr.from).unwrap_or(0) < tr.tokens {
+                    return Err(AccountingError::InsufficientFunds);
+                }
+            }
+            Event::Signature { from, tx_sig, .. } => {
+                // Try it on a copy first, so a signature that changes nothing is refused.
+                let plan = self.pending.get(&tx_sig).cloned();
+                let mut plan = plan.ok_or(AccountingError::NothingToSign)?;
+                plan.apply_witness(&Witness::Signature(from));
+                if self.pending.get(&tx_sig) == Some(&plan) {
+                    return Err(AccountingError::NothingToSign);
+                }
+            }
+            Event::Timestamp { from, dt, .. } => {
+                if !self.time_sources.contains(&from) {
+                    return Err(AccountingError::UntrustedClock);
+                }
+                // This also stops anyone from sending an old reading a second time.
+                if dt <= self.last_time {
+                    return Err(AccountingError::OldTime);
+                }
+            }
+            // Hidden coins are checked where they are recorded.
+            Event::HiddenDeposit(_)
+            | Event::HiddenPayment { .. }
+            | Event::AddressedPayment { .. } => {}
+        }
+        self.process_verified_event(event, false)
     }
 
     fn process_verified_transaction(
@@ -322,20 +380,7 @@ impl Accountant {
         if !event.verify() {
             return Err(AccountingError::InvalidTransferSignature);
         }
-
-        // Try it on a copy first, so a signature that changes nothing stays out of the ledger.
-        let plan = self.pending.get(&tx_sig).cloned();
-        let mut plan = plan.ok_or(AccountingError::NothingToSign)?;
-        plan.apply_witness(&Witness::Signature(from));
-        if self.pending.get(&tx_sig) == Some(&plan) {
-            return Err(AccountingError::NothingToSign);
-        }
-
-        self.process_verified_sig(from, tx_sig)?;
-        self.historian
-            .sender
-            .send(Signal::Event(event))
-            .map_err(|_| AccountingError::SendError)
+        self.accept_and_record(event)
     }
 
     /// Sign a waiting payment, to let it through or to call it off. The plan says which.
@@ -369,19 +414,7 @@ impl Accountant {
         if !event.verify() {
             return Err(AccountingError::InvalidTransferSignature);
         }
-        if !self.time_sources.contains(&from) {
-            return Err(AccountingError::UntrustedClock);
-        }
-        // This also stops anyone from sending an old reading a second time.
-        if dt <= self.last_time {
-            return Err(AccountingError::OldTime);
-        }
-
-        self.process_verified_timestamp(from, dt)?;
-        self.historian
-            .sender
-            .send(Signal::Event(event))
-            .map_err(|_| AccountingError::SendError)
+        self.accept_and_record(event)
     }
 
     fn process_verified_timestamp(&mut self, from: PublicKey, dt: DateTime<Utc>) -> Result<()> {

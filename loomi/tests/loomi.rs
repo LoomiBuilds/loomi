@@ -2551,3 +2551,103 @@ fn the_auction_demo_runs_from_start_to_finish() {
         rest = &rest[place + line.len()..];
     }
 }
+
+#[test]
+fn a_machine_does_not_have_to_believe_what_another_wrote() {
+    let alice = Mint::new(1_000);
+    let (bob, carol) = (KeyPair::new(), KeyPair::new());
+    let seed = alice.seed();
+    let noon = Utc.ymd(2018, 3, 28).and_hms(12, 0, 0);
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    let payment = Transaction::new(&alice.keypair(), bob.pubkey(), 100, seed);
+    acc.process_transaction(payment.clone()).unwrap();
+    let publish = Transaction::new_program(&alice.keypair(), auction(), seed);
+    let program = publish.sig;
+    acc.process_transaction(publish).unwrap();
+    acc.process_transaction(Transaction::new_program_call(&bob, program, 30, vec![], seed)).unwrap();
+    let purchase = Transaction::new_purchase(&alice.keypair(), carol.pubkey(), 50, seed);
+    let waiting = purchase.sig;
+    acc.process_transaction(purchase).unwrap();
+    acc.sign_pending(&alice.keypair(), waiting).unwrap();
+    if let Event::Timestamp { from, dt, sig } = Event::new_timestamp(&alice.keypair(), noon) {
+        acc.process_timestamp(from, dt, sig).unwrap();
+    }
+    record(acc, &mut ledger);
+
+    // An honest history passes, and whoever checked it can go on writing where it ends.
+    let mut acc = Accountant::replay(&ledger, &seed, None).unwrap();
+    acc.transfer(20, &bob, carol.pubkey(), seed).unwrap();
+    record(acc, &mut ledger);
+    let acc = Accountant::replay(&ledger, &seed, None).unwrap();
+    assert_eq!(acc.get_balance(&bob.pubkey()), Some(50));
+    assert_eq!(acc.get_balance(&carol.pubkey()), Some(70));
+    assert_eq!(acc.programs.get(&program).unwrap().held, 30);
+
+    // Now someone writes things down that an accountant would have refused. Every hash and
+    // every signature is right, so that alone doesn't show it.
+    let sign_again = Signature::clone_from_slice(alice.keypair().sign(&waiting).as_ref());
+    let low_bid = Transaction::new_program_call(&carol, program, 10, vec![], seed);
+    let early = noon - chrono::Duration::hours(1);
+    let lies = vec![
+        (
+            Event::Transaction(Transaction::new(&bob, carol.pubkey(), 51, seed)),
+            AccountingError::InsufficientFunds,
+        ),
+        (Event::Transaction(payment), AccountingError::InvalidTransferSignature),
+        (Event::Transaction(low_bid), AccountingError::Program(ProgramError::Refused)),
+        (
+            Event::Signature { from: alice.pubkey(), tx_sig: waiting, sig: sign_again },
+            AccountingError::NothingToSign,
+        ),
+        (Event::new_timestamp(&bob, Utc::now()), AccountingError::UntrustedClock),
+        (Event::new_timestamp(&alice.keypair(), early), AccountingError::OldTime),
+    ];
+    let end = ledger.last().unwrap().id;
+    for (event, error) in lies {
+        let mut lie = ledger.clone();
+        lie.push(create_entry(&end, 0, vec![event]));
+        assert!(verify_slice(&lie, &seed));
+        assert_eq!(Accountant::replay(&lie, &seed, None).err(), Some(error));
+    }
+
+    // Two payments that are fine alone, but not together, don't pass by sharing an entry.
+    let spend = |who: &KeyPair| {
+        Event::Transaction(Transaction::new(&bob, who.pubkey(), 40, seed))
+    };
+    let mut twice = ledger.clone();
+    twice.push(create_entry(&end, 0, vec![spend(&alice.keypair()), spend(&carol)]));
+    let refused = Accountant::replay(&twice, &seed, None).err();
+    assert_eq!(refused, Some(AccountingError::InsufficientFunds));
+}
+
+#[test]
+fn a_history_with_a_strange_beginning_is_refused() {
+    let alice = Mint::new(1_000);
+    let bob = KeyPair::new();
+    let seed = alice.seed();
+    let good = alice.create_entries();
+    let bad = |entries: &[Entry]| {
+        let refused = Accountant::replay(entries, &seed, None).err();
+        assert_eq!(refused, Some(AccountingError::BadHistory));
+    };
+    assert!(Accountant::replay(&good, &seed, None).is_ok());
+    bad(&[]);
+    bad(&good[..1]);
+
+    // A second event beside the first money would never be looked at, so it can't be there.
+    let give = |to| Event::Transaction(Transaction::new(&alice.keypair(), to, 1_000, seed));
+    let first = |events| vec![good[0].clone(), create_entry(&good[0].id, 0, events)];
+    bad(&first(vec![give(alice.pubkey()), give(bob.pubkey())]));
+    bad(&first(vec![give(bob.pubkey())]));
+    bad(&first(vec![]));
+    let early = create_entry(&seed, 0, vec![give(bob.pubkey())]);
+    let deposit = create_entry(&early.id, 0, alice.create_events());
+    bad(&[early, deposit]);
+
+    // And everything has to follow from the start that everyone knows.
+    let mut broken = good.clone();
+    broken[1].num_hashes += 1;
+    bad(&broken);
+    assert!(Accountant::replay(&good, &hash(&seed), None).is_err());
+}
