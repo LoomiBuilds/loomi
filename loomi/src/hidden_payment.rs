@@ -102,6 +102,15 @@ impl HiddenPayment {
 
     /// Check a payment from `new_with_public`.
     pub(crate) fn verify_with_public(&self, public: u64, message: &[u8]) -> bool {
+        self.verify_rest(public, message)
+            && self.outputs
+                .par_iter()
+                .all(|output| output.range.verify(&output.amount))
+    }
+
+    /// Check everything but the range proofs. `RangeProof::verify_all` can do those for many
+    /// payments at once.
+    pub(crate) fn verify_rest(&self, public: u64, message: &[u8]) -> bool {
         let amounts: Vec<_> = self.outputs.iter().map(|output| output.amount).collect();
         all_different(&self.inputs)
             && self.balance.verify(&self.inputs, &and_public(&amounts, public), message)
