@@ -2,6 +2,7 @@ use accountant::Accountant;
 use bincode::{deserialize, serialize};
 use entry::Entry;
 use hash::Hash;
+use rayon::prelude::*;
 use result::Result;
 use serde_json;
 use signature::PublicKey;
