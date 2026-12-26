@@ -10,10 +10,12 @@
 //! Each time it asks the next one, since any of them may be switched off. A payment is sent again
 //! by the machine that it was handed to, when that sees that somebody else doesn't have it.
 //!
-//! Nothing here limits how much a stranger can send. A stranger who asks for turns gets no
-//! answer, but the address on a packet can be made up. Anyone may ask for a `Proof`
-//! , a `Statement` or a `Page`. That is one packet for one packet, but a much bigger one, and a
-//! `Proof` takes a pass through the whole ledger.
+//! A stranger can send as much as they like, but not take the room or the turn of somebody else.
+//! The `Inbox` sees to that. A stranger who asks for turns gets no answer. Anyone may ask for a
+//! `Proof`, a `Statement` or a `Page`. That is one packet for one packet, but a much bigger one,
+//! and a `Proof` takes a pass through the whole ledger. The address on a packet can be made up,
+//! so the answer may go to someone who never asked. And if packets come in faster than this
+//! computer can read them, some get lost before anyone here can see who they are from.
 
 use bincode::{deserialize, serialize};
 use event::Event;
@@ -174,15 +176,25 @@ fn is_private(message: &Message) -> bool {
     }
 }
 
+/// Would a machine do something with this if it came from a stranger?
+fn is_for_anyone(message: &Message) -> bool {
+    match *message {
+        Message::Find(_) | Message::Balance(_) => true,
+        Message::Holding(_) | Message::Read(_) => true,
+        _ => !is_private(message),
+    }
+}
+
 /// Take in everything that comes, until told to stop.
-fn listen(socket: &UdpSocket, inbox: &Inbox, stop: &AtomicBool) {
+fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
     let mut buffer = vec![0; MAX_PACKET];
     while !stop.load(Ordering::Relaxed) {
         // An error is nearly always that nothing came in.
-        if let Ok((len, from)) = socket.recv_from(&mut buffer) {
+        if let Ok((len, from)) = link.socket.recv_from(&mut buffer) {
             // Anyone can send anything here. What doesn't make sense is skipped.
             if let Ok(message) = deserialize(&buffer[..len]) {
-                if !inbox.add(message, from, len) {
+                let is_welcome = is_for_anyone(&message) || link.others.contains(&from);
+                if is_welcome && !inbox.add(message, from, len) {
                     debug!("no room for a message from {}", from);
                 }
             }
@@ -196,11 +208,11 @@ fn run(
     link: &Link,
     clock: Clock,
 ) -> Arc<Mutex<Machine>> {
-    let (inbox, stop) = (Arc::new(Inbox::default()), Arc::new(AtomicBool::new(false)));
+    let (inbox, stop) = (Arc::new(Inbox::new(&link.others)), Arc::new(AtomicBool::new(false)));
     let listener = {
-        let socket = link.socket.try_clone().expect("a socket can be shared");
+        let link = link.try_clone().expect("a socket can be shared");
         let (inbox, stop) = (inbox.clone(), stop.clone());
-        spawn(move || listen(&socket, &inbox, &stop))
+        spawn(move || listen(&link, &inbox, &stop))
     };
     let mut last_turn = None;
     while Arc::strong_count(&machine) > 1 {
@@ -229,14 +241,6 @@ fn run(
         // Handle one message, or none, and then look at the clock again.
         if let Some((message, from)) = inbox.take(PAUSE) {
             let is_private = is_private(&message);
-            let is_for_anyone = match message {
-                Message::Find(_) | Message::Balance(_) => true,
-                Message::Holding(_) | Message::Read(_) => true,
-                _ => false,
-            };
-            if is_private && !is_for_anyone && !link.others.contains(&from) {
-                continue;
-            }
             let now = clock.turn().unwrap_or(0);
             let messages = machine.lock().unwrap().receive(message, now);
             if is_private {

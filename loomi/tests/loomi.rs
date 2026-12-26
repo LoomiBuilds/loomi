@@ -6781,6 +6781,131 @@ fn a_busy_machine_does_not_lose_its_mail() {
 }
 
 #[test]
+fn a_flood_of_junk_does_not_stop_anyone_else() {
+    let mint = Mint::new(1_000_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let (own, voter) = (KeyPair::new(), KeyPair::new());
+    let (bob, carol) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
+    let stakes: HashMap<_, _> =
+        vec![(own.pubkey(), 1), (voter.pubkey(), 10)].into_iter().collect();
+    let pay = |to, tokens| {
+        Message::Event(Event::Transaction(Transaction::new(&bank, to, tokens, seed)))
+    };
+
+    // Junk: questions that make no sense, and payments from someone who has nothing. A pile that
+    // is full for big messages may still have a gap for small ones, so those come last.
+    let poor = KeyPair::new();
+    let unpaid: Vec<Event> = (1..200).map(|tokens| {
+        Event::Transaction(Transaction::new(&poor, bob, tokens, seed))
+    }).collect();
+    let junk = vec![
+        (Message::Find(vec![7; 60_000]), MAX_PILE_BYTES / 60_000 + 100),
+        (Message::Find(vec![7; 1_000]), 80),
+        (Message::Find(vec![]), 120),
+        (Message::Events(unpaid.clone()), MAX_PILE_BYTES / 25_000),
+        (Message::Event(unpaid[0].clone()), 200),
+    ];
+
+    let clock = Clock::new(SystemTime::now() + Duration::from_secs(3_600), Duration::from_secs(1));
+    let bind = || UdpSocket::bind("127.0.0.1:0").unwrap();
+    let (friend, stranger, wallet, socket) = (bind(), bind(), bind(), bind());
+    let addrs = vec![friend.local_addr().unwrap(), socket.local_addr().unwrap()];
+    let mut machine = Machine::new(own, &opening, &seed, &stakes, 50).unwrap();
+    // It has written one turn, and with the other one's vote for that, people can ask about it.
+    let first = (0..).find(|turn| machine.leader(*turn) != voter.pubkey()).unwrap();
+    machine.take_turn(first);
+    let vote = SignedVote::new(&mut Tower::new(seed, 50), &voter, machine.history()).unwrap();
+    assert_eq!(machine.statement(&mint.pubkey()), None);
+    let node = Node::start(machine, socket, &addrs, clock).unwrap();
+    let send = |from: &UdpSocket, bytes: &[u8]| {
+        from.send_to(bytes, addrs[1]).unwrap();
+    };
+
+    // The stranger sends more of both than there is room for, and everyone else comes after that.
+    // The machine can't do anything while someone looks at it, so none of the junk is gone yet.
+    node.look(|_| {
+        for (message, times) in &junk {
+            let bytes = serialize(message).unwrap();
+            for _ in 0..*times {
+                send(&stranger, &bytes);
+                sleep(Duration::from_millis(4));
+            }
+        }
+        send(&friend, &serialize(&Message::Vote(vote.clone())).unwrap());
+        send(&friend, &serialize(&pay(bob, 5)).unwrap());
+        send(&wallet, &serialize(&pay(carol, 7)).unwrap());
+        send(&wallet, &serialize(&Message::Balance(mint.pubkey())).unwrap());
+        sleep(Duration::from_millis(100));
+    });
+
+    // The vote counts, and the wallet gets an answer.
+    wallet.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    let mut buffer = vec![0; 64 * 1024];
+    let answer = wallet.recv_from(&mut buffer).map(|(len, _)| deserialize(&buffer[..len]).unwrap());
+    match answer {
+        Ok(Message::Statement(_)) => (),
+        other => panic!("the wallet should have an answer: {:?}", other),
+    }
+    assert_eq!(node.look(|machine| machine.decided().unwrap().id), vote.id);
+
+    // Both payments came in too. The machine writes them down when it has a turn.
+    let start = Instant::now();
+    while node.look(|machine| machine.checks()) < 201 {
+        assert!(start.elapsed() < Duration::from_secs(60), "a payment got lost");
+        sleep(Duration::from_millis(5));
+    }
+    let mut machine = node.stop();
+    let next = (first + 1..).find(|turn| machine.leader(*turn) != voter.pubkey()).unwrap();
+    machine.take_turn(next);
+    assert_eq!((machine.balance(&bob), machine.balance(&carol)), (5, 7));
+}
+
+#[test]
+fn senders_take_turns_in_an_inbox() {
+    let mint = Mint::new(1_000);
+    let vote = SignedVote::new(&mut Tower::new(mint.seed(), 50), &mint.keypair(),
+                               &mint.create_entries()).unwrap();
+    let vote = Message::Vote(vote);
+    let pay = |tokens| {
+        let payment = Transaction::new(&mint.keypair(), mint.pubkey(), tokens, mint.seed());
+        Message::Event(Event::Transaction(payment))
+    };
+    let address = |port: u16| format!("127.0.0.1:{}", port).parse().unwrap();
+    let (machine, flooder, person) = (address(1), address(2), address(3));
+    let none = Duration::from_millis(0);
+
+    // Somebody fills up the pile, and then two others come with something small. There is room
+    // for them, because the one who has the most loses something. That one can't get it back.
+    let (inbox, part) = (Inbox::new(&[machine]), MAX_PILE_BYTES / 4);
+    for tokens in 1..5 {
+        assert!(inbox.add(pay(tokens), flooder, part));
+    }
+    assert!(!inbox.add(pay(5), flooder, 1));
+    assert!(inbox.add(pay(6), person, 2_000));
+    assert!(inbox.add(pay(7), address(4), 2_000));
+    assert!(!inbox.add(pay(8), flooder, part));
+
+    // Everyone gets a turn, so nobody waits for all of the junk. The newest of it is gone.
+    let order = vec![(1, flooder), (6, person), (7, address(4)), (2, flooder), (3, flooder)];
+    for (tokens, from) in order {
+        assert_eq!(inbox.take(none), Some((pay(tokens), from)));
+    }
+    assert_eq!(inbox.take(none), None);
+
+    // One bad machine that never stops sending votes can't keep a person waiting forever, and
+    // votes from a stranger don't go before those from a machine.
+    assert!(inbox.add(pay(9), person, 300));
+    assert!(inbox.add(vote.clone(), flooder, 300));
+    for _ in 0..100 {
+        assert!(inbox.add(vote.clone(), machine, 300));
+    }
+    let order: Vec<_> = (0..102).map(|_| inbox.take(none).unwrap().1).collect();
+    assert!(order[..8].iter().all(|from| *from == machine));
+    assert!(order[..20].contains(&person) && order[..20].contains(&flooder));
+    assert_eq!(inbox.take(none), None);
+}
+
+#[test]
 fn an_inbox_keeps_room_for_votes() {
     let mint = Mint::new(1_000);
     let vote = SignedVote::new(&mut Tower::new(mint.seed(), 50), &mint.keypair(),
