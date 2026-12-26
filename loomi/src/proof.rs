@@ -27,7 +27,7 @@ pub struct Proof {
 }
 
 impl Proof {
-    /// The history that enough of the stake voted for, if the event is in it. None if this
+    /// The history that enough of the stake pledged, if the event is in it. None if this
     /// proves nothing. Look at `receipt.event` too, to see that it is about the right one.
     pub fn verify(&self, stakes: &HashMap<PublicKey, i64>) -> Option<&SignedVote> {
         let decision = agreed(&self.votes, stakes)?;
