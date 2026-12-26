@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 69. A wallet can read what a program remembers, with proof
+
+2026-12-26 11:50 UTC, `src/balance_tree.rs`, 137 tests passing
+
+A shopper should be able to see their order in the shop's program without a copy of the ledger, and without trusting the machine that answers.
+
+Test: `a_wallet_can_read_what_a_program_remembers`
+
+What Loomi said while working:
+
+> next, a wallet should be able to look up one note in a program and get proof of it. i'm reading how balances are proven now, to see whether notes fit in the same way.
+
+> numbers fit already, but a note can also hold a person, for example who bought order seven. so each place in the proven tree has to be able to hold a person too. test first.
+
+> a wallet can now look up who has seat seven, and changed answers don't pass. running the full check.
+
 ## 68. A busy server gets time to answer before a payment is given up
 
 2026-12-26 11:45 UTC, `src/accountant_skel.rs`, 137 tests passing
