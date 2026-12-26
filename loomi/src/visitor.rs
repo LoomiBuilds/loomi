@@ -237,14 +237,18 @@ impl Visitor {
                     Some(received) => received,
                     None => break,
                 };
-                if let Some((slot, answer)) = check(message) {
-                    if slot >= self.newest.get() {
-                        self.newest.set(slot);
-                        best = Some(answer);
+                match check(message) {
+                    Answer::Good(slot, answer) => {
+                        if slot >= self.newest.get() {
+                            self.newest.set(slot);
+                            best = Some(answer);
+                        }
+                        if self.machines.contains(&from) {
+                            answered.insert(from);
+                        }
                     }
-                    if self.machines.contains(&from) {
-                        answered.insert(from);
-                    }
+                    Answer::Lie => self.count_lie(from),
+                    Answer::Other => {}
                 }
             }
             if best.is_some() {
