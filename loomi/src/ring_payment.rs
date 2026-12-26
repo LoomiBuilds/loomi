@@ -127,7 +127,8 @@ impl RingPayment {
     }
 }
 
-/// The label keeps the inner payment from being used without its rings.
-fn hidden_message(message: &[u8]) -> Vec<u8> {
-    serialize(&("loomi payment with rings", message)).unwrap()
+/// The label keeps the inner payment from being used without its rings, and nobody can send what
+/// comes out to someone else.
+fn hidden_message(payout: &Option<Payout>, message: &[u8]) -> Vec<u8> {
+    serialize(&("loomi payment with rings", payout, message)).unwrap()
 }
