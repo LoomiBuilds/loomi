@@ -1,6 +1,7 @@
 //! The `program` module runs small programs that people write themselves. A program is a list of
 //! steps that work on a stack of values, the way Bitcoin's Script and Ethereum's virtual machine
-//! do. It can remember a few values between calls and pay out the money it holds.
+//! do. It can remember a few values between calls and pay out the money it holds. It can hold and
+//! send the coins that people make too, and that is enough for a shop.
 //! Nothing here touches the ledger: `run` only says what should happen.
 
 use bincode::serialize;
