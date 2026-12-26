@@ -322,18 +322,9 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             let id = short(&tr.sig);
             return format!("{} publishes a program with {} steps, {}", from, code.len(), id);
         }
-        Plan::Program(ProgramAction::Call {
-            ref program,
-            ref input,
-        }) => {
-            let said: Vec<_> = input.iter().map(explain_value).collect();
-            let said = if said.is_empty() {
-                String::new()
-            } else {
-                format!(" and says {}", said.join(", "))
-            };
-            let program = short(program);
-            return format!("{} calls the program {} with {}{}", from, program, tr.tokens, said);
+        Plan::Program(ref action) => {
+            let (program, input, came) = action.as_call().expect("the rest are calls");
+            return explain_call(tr, program, input, came);
         }
         Plan::After(ref condition, ref payment) => explain_way(condition, payment),
         Plan::Race(ref a, ref b) => {
