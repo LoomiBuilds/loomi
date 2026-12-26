@@ -51,12 +51,8 @@ pub enum Response {
     Balance { key: PublicKey, val: Option<i64> },
     Entries { entries: Vec<Entry> },
     Id { id: Hash, is_last: bool },
-    /// The ones that were accepted, and the ones that never arrived or were refused. Both are
-    /// named, so that a late answer can't be mistaken for one about something else.
-    Accepted {
-        sigs: Vec<Signature>,
-        missing: Vec<Signature>,
-    },
+    /// The ones that were accepted. The rest never arrived, or were refused.
+    Accepted { sigs: Vec<Signature> },
 }
 
 impl<W: Write + Send + 'static> AccountantSkel<W> {
@@ -130,10 +126,9 @@ impl<W: Write + Send + 'static> AccountantSkel<W> {
                 },
                 is_last,
             }),
-            Request::GetAccepted { sigs } => {
-                let accepted = &self.acc.historian.signatures;
-                let (sigs, missing) = sigs.into_iter().partition(|sig| accepted.contains(sig));
-                Some(Response::Accepted { sigs, missing })
+            Request::GetAccepted { mut sigs } => {
+                sigs.retain(|sig| self.acc.historian.signatures.contains(sig));
+                Some(Response::Accepted { sigs })
             }
         }
     }
