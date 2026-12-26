@@ -116,6 +116,7 @@ impl Purse {
     }
 
     fn remove(&mut self, spent: &[Commitment]) {
+        self.crowd.remove(spent);
         self.coins.retain(|(_, coin)| !spent.contains(&coin.commitment()));
     }
 }
