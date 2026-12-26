@@ -75,13 +75,43 @@ impl Accountant {
         I: IntoIterator<Item = Entry>,
     {
         let entries: Vec<Entry> = entries.into_iter().collect();
+        let mut acc = Self::open(&entries, ms_per_tick);
+        for event in entries[2..].iter().flat_map(|entry| &entry.events) {
+            acc.process_verified_event(event, false).unwrap();
+        }
+        acc
+    }
+
+    /// Work out the balances from a history that someone else wrote, and refuse it if it has
+    /// anything in it that this accountant wouldn't have written down itself. Every validator
+    /// on Solana replays what the leader sends in this way, and so does a Bitcoin node.
+    ///
+    /// The history has to come right after `start`. Its first two entries say who has all the
+    /// money, and there is nothing to check that against, so the caller has to know them.
+    pub fn replay(entries: &[Entry], start: &Hash, ms_per_tick: Option<u64>) -> Result<Self> {
+        let good_start = entries.len() >= 2 && entries[0].events.is_empty()
+            && match entries[1].events[..] {
+                [Event::Transaction(ref tr)] => Self::is_deposit(true, &tr.from, &tr.plan),
+                _ => false,
+            };
+        if !good_start || !verify_slice(entries, start) {
+            return Err(AccountingError::BadHistory);
+        }
+
+        let mut acc = Self::open(entries, ms_per_tick);
+        for event in entries[2..].iter().flat_map(|entry| &entry.events) {
+            acc.accept_event(event)?;
+        }
+        Ok(acc)
+    }
+
+    /// Set up the accounts from the first two entries. New entries will follow the last one.
+    fn open(entries: &[Entry], ms_per_tick: Option<u64>) -> Self {
         let last_id = entries.last().unwrap().id;
-        let mut entries = entries.into_iter();
 
         // The first item in the ledger is required to be an entry with zero num_hashes,
         // which implies its id can be used as the ledger's seed.
-        let entry0 = entries.next().unwrap();
-        let start_hash = entry0.id;
+        let start_hash = entries[0].id;
 
         let hist = Historian::new(&last_id, ms_per_tick);
         let mut acc = Accountant {
