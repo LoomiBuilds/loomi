@@ -120,6 +120,8 @@ pub enum ProgramError {
     NotEnoughMoney,
     /// It wrote more notes than one call may.
     TooMuchToRemember,
+    /// It doesn't hold that much of the coin.
+    NotEnoughCoins,
 }
 
 pub type Result<T> = result::Result<T, ProgramError>;
