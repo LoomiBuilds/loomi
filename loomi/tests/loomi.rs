@@ -4165,6 +4165,7 @@ fn a_wallet_can_pay_without_showing_the_amount() {
     assert!(alice.pay_hidden(&before, &bob.hidden_address(), 81).is_none());
     let paid = alice.pay_hidden(&before, &bob.hidden_address(), 30).unwrap();
     assert!(alice.prove(&paid, patience).is_some());
+    arrived(&paid);
     drop(bob);
     let bob = open("bob");
     assert_eq!((purse(&alice).total(), purse(&bob).total(), purse(&carol).total()), (50, 30, 0));
