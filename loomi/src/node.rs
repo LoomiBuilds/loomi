@@ -167,12 +167,22 @@ impl Link {
     }
 }
 
+/// Is this only between the one who sent it and the one who gets it?
+fn is_private(message: &Message) -> bool {
+    match *message {
+        Message::Event(_) | Message::Events(_) => false,
+        Message::Piece(_) | Message::Vote(_) => false,
+        Message::Pledge(_) | Message::Caught(_) => false,
+        _ => true,
+    }
+}
+
 /// Would a machine do something with this if it came from a stranger?
 fn is_for_anyone(message: &Message) -> bool {
     match *message {
         Message::Find(_) | Message::Balance(_) => true,
         Message::Holding(_) | Message::Read(_) => true,
-        _ => !message.is_private(),
+        _ => !is_private(message),
     }
 }
 
@@ -217,7 +227,7 @@ fn run(
                 last_turn = turn;
                 let messages = machine.lock().unwrap().take_turn(now);
                 let (questions, rest): (Vec<_>, Vec<_>) =
-                    messages.into_iter().partition(Message::is_private);
+                    messages.into_iter().partition(|message| is_private(message));
                 link.send(rest);
                 // One answer is enough, so ask someone else each turn.
                 if !link.others.is_empty() {
@@ -231,7 +241,7 @@ fn run(
 
         // Handle one message, or none, and then look at the clock again.
         if let Some((message, from)) = inbox.take(PAUSE) {
-            let is_private = message.is_private();
+            let is_private = is_private(&message);
             let now = clock.turn().unwrap_or(0);
             let messages = machine.lock().unwrap().receive(message, now);
             if is_private {
