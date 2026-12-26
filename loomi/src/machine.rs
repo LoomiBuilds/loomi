@@ -1083,7 +1083,8 @@ impl Machine {
     }
 
     /// Say what somebody else voted, another one in each turn. A liar may have said something
-    /// else to the others, and whoever has both votes has the proof.
+    /// else to the others, and whoever has both votes has the proof. A vote that enough others
+    /// agreed with is known everywhere, so there is no need to go on about that one.
     fn pass_on_vote(&self, now: u64) -> Option<Message> {
         let me = self.keypair.pubkey();
         let mut votes: Vec<&SignedVote> = self.honest_votes()
