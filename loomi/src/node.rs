@@ -139,7 +139,7 @@ impl Link {
     }
 }
 
-/// Is this between two machines, and of no use to the others?
+/// Is this only between the one who sent it and the one who gets it?
 fn is_private(message: &Message) -> bool {
     match *message {
         Message::Ask(_) | Message::Answered(_) => true,
