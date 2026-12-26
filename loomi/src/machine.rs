@@ -902,7 +902,8 @@ impl Machine {
         self.meter.switch(Some(Work::Pieces));
         let pieces = turn.cut(&self.keypair).expect("a turn is small enough to cut");
         self.meter.switch(before);
-        messages.extend(pieces.iter().cloned().map(Message::Piece));
+        let id = pieces[0].id;
+        let said: Vec<Message> = pieces.iter().cloned().map(Message::Piece).collect();
         // The others may send some of these back. Without this, it would put its own turn together
         // again and check it, and that takes as long as writing it.
         if !self.old_way {
