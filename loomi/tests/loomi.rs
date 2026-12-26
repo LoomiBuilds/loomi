@@ -5035,6 +5035,151 @@ fn a_program_can_remember_something_about_everyone() {
 }
 
 #[test]
+fn a_program_can_hold_and_pay_out_coins_that_people_made() {
+    let mint = Mint::new(1_000);
+    let (seed, founder) = (mint.seed(), mint.keypair());
+    let (bob, carol) = (KeyPair::new(), KeyPair::new());
+    let shares = Transaction::new_coin(&founder, 100, seed);
+    let fakes = Transaction::new_coin(&carol, 100, seed);
+    let (share, fake) = (shares.sig, fakes.sig);
+
+    // A booth that sells shares for one each, and takes them back for the same price.
+    let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{:02x}", b)).collect() };
+    let text = format!("
+        coin  0  equal  jump-if sell
+        coin  {share}  store 0  load 0  equal  require   # no other coin counts
+        caller  {founder}  equal  jump-if done           # more shares to sell
+        caller  coins-paid  pay                          # somebody wants out
+        jump done
+        sell:
+        caller  {share}  paid  pay-coins
+        done:
+    ", share = hex(&share), founder = hex(&mint.pubkey()));
+    // The first line about the coin says it twice, so check it in the plain way.
+    let text = text.replace(&format!("{}  store 0  load 0  equal", hex(&share)),
+        &format!("{}  equal", hex(&share)));
+    let code = program_text::parse(&text).unwrap();
+    assert_eq!(program_text::parse(&program_text::write(&code)).unwrap(), code);
+    let publish = Transaction::new_program(&founder, code, seed);
+    let booth = publish.sig;
+
+    let stakes = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let opening = mint.create_entries();
+    let mut machine = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let with_coins = |who: &KeyPair, coin, amount| {
+        Transaction::new_program_call_with_coins(who, booth, 0, (coin, amount), vec![], seed)
+    };
+    let with_money = |who: &KeyPair, tokens| {
+        Transaction::new_program_call(who, booth, tokens, vec![], seed)
+    };
+    let good = vec![
+        shares,
+        fakes,
+        publish,
+        with_coins(&founder, share, 40),
+        Transaction::new(&founder, bob.pubkey(), 50, seed),
+        with_money(&bob, 30),
+        with_coins(&bob, share, 10),
+    ];
+    let refused = vec![
+        // The booth has only 20 left, Bob too, and Carol's coin is worth nothing here.
+        with_money(&bob, 21),
+        with_coins(&bob, share, 21),
+        with_coins(&carol, fake, 5),
+        // A coin that nobody made.
+        with_coins(&bob, booth, 1),
+    ];
+    let good: Vec<Event> = good.into_iter().map(Event::Transaction).collect();
+    for event in good.iter().cloned().chain(refused.into_iter().map(Event::Transaction)) {
+        machine.submit(event).unwrap();
+    }
+    machine.take_turn(0);
+    assert_eq!(machine.history()[2].events, good);
+
+    // Whoever reads the ledger finds every share and all the money.
+    let acc = Accountant::replay(machine.history(), &seed, None).unwrap();
+    let program = acc.programs.get(&booth).unwrap();
+    assert_eq!((program.held, program.coins(&share), program.coins(&fake)), (20, 20, 0));
+    assert_eq!(acc.coins.balance(&share, &bob.pubkey()), 20);
+    assert_eq!(acc.coins.balance(&share, &mint.pubkey()), 60);
+    assert_eq!(acc.coins.balance(&fake, &carol.pubkey()), 100);
+    assert_eq!(acc.get_balance(&bob.pubkey()), Some(30));
+
+    // The votes cover it, so it can be proven to somebody without a copy.
+    let holding = Holding::ProgramCoin { program: booth, coin: share };
+    let proof = machine.holding(&holding).unwrap();
+    assert_eq!(proof.verify_holding(&holding, &stakes).unwrap().0, 20);
+
+    let told = explain_person(machine.history(), &seed, &bob.pubkey()).join("\n");
+    for line in &[
+        format!("it pays {} 30 of the coin {}", short(&bob.pubkey()), short(&share)),
+        format!("with 0 and 10 of the coin {}", short(&share)),
+        format!("it holds 20 of the coin {} now", short(&share)),
+    ] {
+        assert!(told.contains(line), "{:?} is missing in\n{}", line, told);
+    }
+}
+
+#[test]
+fn a_program_can_remember_a_coin_it_was_given() {
+    // It keeps whatever comes first in a slot, and gives it back when it is called without.
+    let text = "
+        coin  0  equal  jump-if back
+        coin  store 0  coins-paid  store 1  jump done
+        back:
+        caller  load 0  load 1  pay-coins  0  store 1
+        done:
+    ";
+    let mint = Mint::new(1_000);
+    let (seed, bob) = (mint.seed(), KeyPair::new());
+    let mut acc = Accountant::new(&mint, None);
+    let most = i64::max_value();
+    let made = Transaction::new_coin(&mint.keypair(), u64::max_value(), seed);
+    let publish =
+        Transaction::new_program(&mint.keypair(), program_text::parse(text).unwrap(), seed);
+    let (coin, locker) = (made.sig, publish.sig);
+    acc.process_transaction(made).unwrap();
+    acc.process_transaction(publish).unwrap();
+    let give = |amount, input| {
+        let coins = (coin, amount);
+        Transaction::new_program_call_with_coins(&mint.keypair(), locker, 0, coins, input, seed)
+    };
+    // None or fewer than none isn't something to give.
+    assert_eq!(acc.process_transaction(give(0, vec![])), Err(AccountingError::InvalidTransfer));
+    assert_eq!(acc.process_transaction(give(-1, vec![])), Err(AccountingError::InvalidTransfer));
+    acc.process_transaction(give(most, vec![])).unwrap();
+    let program = acc.programs.get(&locker).unwrap().memory[0];
+    assert_eq!(program, Value::Coin(coin));
+    let slot = Holding::Slot { program: locker, slot: 0 };
+    let (account, _) = holding::tree(&acc.coins, &acc.programs).prove(&slot.key());
+    assert_eq!(account.value_of(&slot.key()), Some(Value::Coin(coin)));
+
+    let back = Transaction::new_program_call(&bob, locker, 0, vec![], seed);
+    acc.process_transaction(back).unwrap();
+    assert_eq!(acc.coins.balance(&coin, &bob.pubkey()), most as u64);
+    assert_eq!(acc.programs.get(&locker).unwrap().coins(&coin), 0);
+
+    // Whatever may go into a call still fits into one message.
+    let person = Value::Person(bob.pubkey());
+    let mut longest = 0;
+    for value in &[person, Value::Coin(coin), Value::Number(1)] {
+        for count in 0..MAX_INPUTS + 1 {
+            for tr in &[
+                give(1, vec![*value; count]),
+                Transaction::new_program_call(&bob, locker, 0, vec![*value; count], seed),
+            ] {
+                if tr.verify() {
+                    let data = serialize(&Request::Transaction(tr.clone())).unwrap();
+                    longest = longest.max(data.len());
+                }
+            }
+        }
+    }
+    assert!(longest <= PACKET_SIZE, "{} bytes", longest);
+    assert!(give(1, vec![person; 2]).verify());
+}
+
+#[test]
 fn a_wallet_can_read_what_a_program_remembers() {
     let mint = Mint::new(1_000);
     let (seed, bob, carol) = (mint.seed(), KeyPair::new(), KeyPair::new());
