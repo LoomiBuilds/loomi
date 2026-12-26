@@ -190,7 +190,7 @@ fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
     let mut buffer = vec![0; MAX_PACKET];
     while !stop.load(Ordering::Relaxed) {
         // An error is nearly always that nothing came in.
-        if let Ok((len, from)) = socket.recv_from(&mut buffer) {
+        if let Ok((len, from)) = link.socket.recv_from(&mut buffer) {
             // Anyone can send anything here. What doesn't make sense is skipped.
             if let Ok(message) = deserialize(&buffer[..len]) {
                 if !inbox.add(message, from, len) {
