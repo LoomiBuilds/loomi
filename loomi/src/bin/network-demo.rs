@@ -199,7 +199,7 @@ fn main() {
     let missed: Vec<Event> = vec![pay(alice, carol, 30), pay(carol, dave, 15)];
     network.hand_in(1, &missed[0], "alice pays carol 30");
     network.hand_in(3, &missed[1], "carol pays dave 15");
-    // Go on until it was machine 5's turn, so that the others had to get past it.
+    // Go on for ten turns, and until one was machine 5's, so that the others had to get past it.
     let gap = (left..).find(|turn| off.leader(*turn) == network.machines[MACHINES - 1]).unwrap();
     network.run_until(|machine| {
         have_all(machine, &missed) && decided(machine).len() > OPENING + gap as usize + 1
