@@ -150,6 +150,8 @@ pub enum Message {
     Events(#[serde(with = "packed::events")] Vec<Event>),
     /// Proof that some machine told two stories. Whoever sees it first tells everyone.
     Caught(TwoStories),
+    /// The sender saw enough votes for this, and won't go back on it.
+    Pledge(SignedVote),
 }
 
 impl Message {
