@@ -4542,6 +4542,8 @@ fn a_wallet_can_pay_without_showing_the_amount() {
     // Alice gets public money and hides most of it. That part everyone can see.
     let bank = Wallet::new(mint.keypair(), seed, stakes.clone(), &addrs).unwrap();
     assert!(bank.prove(&bank.pay(alice.pubkey(), 100), patience).is_some());
+    let crowd: Vec<Event> = (1..RING_SIZE).map(|_| bank.hide(1)).collect();
+    assert!(crowd.iter().all(|event| bank.prove(event, patience).is_some()));
     assert!(alice.prove(&alice.hide(80), patience).is_some());
     assert_eq!(alice.balance_of(&alice.pubkey(), patience), Some(20));
 
