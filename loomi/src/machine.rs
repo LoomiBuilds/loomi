@@ -360,7 +360,8 @@ impl Machine {
     fn keep_good(&mut self, mut events: Vec<Event>) -> Vec<Event> {
         events.truncate(MAX_WAITING.saturating_sub(self.waiting.len()));
         let before = self.meter.switch(Some(Work::Checking));
-        let answers = self.checked.verify_all(&events.iter().collect::<Vec<_>>());
+        let all: Vec<&Event> = events.iter().collect();
+        let answers = Self::are_good(self.old_way, &mut self.checked, &all);
         self.meter.switch(before);
         let good = events.into_iter().zip(answers).filter(|(_, is_good)| *is_good);
         let events: Vec<Event> = good.map(|(event, _)| event).collect();
