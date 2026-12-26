@@ -5,7 +5,7 @@ use hash::Hash;
 use rayon::prelude::*;
 use result::Result;
 use serde_json;
-use signature::PublicKey;
+use signature::{PublicKey, Signature};
 use std::default::Default;
 use std::io::{ErrorKind, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
