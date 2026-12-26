@@ -17,6 +17,7 @@ use balance_tree::BalanceTree;
 use bincode::serialize;
 use entry::Entry;
 use hash::Hash;
+use holding;
 use receipt::history_root;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::{HashMap, HashSet};
