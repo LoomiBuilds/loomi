@@ -2034,7 +2034,7 @@ fn auction() -> Vec<Op> {
 fn a_small_program_can_run_an_auction() {
     let (alice, bob) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
     let empty = vec![Value::Number(0); MEMORY_SLOTS];
-    let bid = |caller, paid, held| Call { caller, paid, held, input: vec![] };
+    let bid = |caller, paid, held| Call { caller, paid, held, time: 0, input: vec![] };
 
     let first = run(&auction(), &bid(alice, 30, 30), &empty).unwrap();
     assert_eq!(first.payments, vec![]);
