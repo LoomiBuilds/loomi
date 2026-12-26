@@ -321,6 +321,10 @@ impl Machine {
                 self.submit(event);
                 vec![]
             }
+            Message::Events(events) => {
+                self.submit_all(events);
+                vec![]
+            }
             Message::Vote(vote) => {
                 self.count_vote(vote);
                 self.follow()
