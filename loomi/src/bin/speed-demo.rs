@@ -54,7 +54,7 @@ fn size() -> Size {
     if cfg!(debug_assertions) {
         Size { open: 200, private: 8, turn: Duration::from_millis(1_000) }
     } else {
-        Size { open: 5_000, private: 200, turn: Duration::from_millis(100) }
+        Size { open: 5_000, private: 200, turn: Duration::from_millis(50) }
     }
 }
 
