@@ -917,6 +917,15 @@ impl Machine {
     /// Keep a turn that was checked, and its pieces for anyone who asks.
     fn keep_turn(&mut self, turn: Turn, pieces: Vec<TurnPiece>) {
         let id = turn.entries.last().expect("a checked turn has an entry").id;
+        let is_new = !self.branches.contains(&id);
+        if let Some(ledger) = self.ledger.as_mut().filter(|_| is_new) {
+            let cut = &pieces[0].piece;
+            let saved = SavedTurn { turn: turn.clone(), needed: cut.needed, cut_sig: cut.sig };
+            // From then on, `is_saved` is false.
+            if let Err(err) = ledger.add(&saved) {
+                warn!("could not write turn {} to the ledger: {}", turn.number, err);
+            }
+        }
         // It has all pieces of its own turns, and some of those may come back to it later.
         let kept = self.kept.entry(id).or_insert_with(Vec::new);
         if pieces.len() > kept.len() {
