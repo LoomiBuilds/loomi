@@ -10,11 +10,12 @@
 //! They do need to know the stakes, from a source they trust.
 //!
 //! An agreement isn't the end of it. A voter may still switch once the wait in its tower is
-//! over, and nobody is punished here for voting for two histories. With one liar among seven,
-//! and six out of ten messages lost, I have seen two machines decide on different things, in
-//! about one try out of twenty-five. With two out of ten lost I haven't seen it in hundreds of
-//! tries, but nothing rules it out. What is missing is a second round, where voters say that they
-//! saw the agreement and won't leave it. PBFT and Tendermint work like that, as far as I know.
+//! over, and nobody is punished here for voting for two histories. With one liar among seven, I
+//! have seen machines decide on two different things when many messages got lost: in about one try
+//! out of twenty-five with six lost out of ten, and in one out of three hundred with two lost.
+//! They all end on one history again, but for a while a wallet could get proof of a payment that
+//! is then undone. What is missing is a second round, where voters say that they saw the
+//! agreement and won't leave it. PBFT and Tendermint work like that, as far as I know.
 
 use accountant::Accountant;
 use balance_tree::BalanceTree;
