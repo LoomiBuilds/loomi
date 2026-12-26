@@ -214,6 +214,7 @@ impl Machine {
             tower: Tower::new(*seed, hashes_per_turn),
             waiting: vec![],
             checked: Checked::default(),
+            signatures: Signatures::default(),
             pieces: HashMap::new(),
             finished: HashSet::new(),
             kept: HashMap::new(),
