@@ -35,7 +35,7 @@ use solana::hidden_withdrawal::HiddenWithdrawal;
 use solana::holding::{self, Holding};
 use solana::key_file;
 use solana::leader_schedule::LeaderSchedule;
-use solana::ledger::{next_ticks, verify_slice};
+use solana::ledger::{next_ticks, verify_hashes, verify_slice};
 use solana::machine::{Machine, Message};
 use solana::mint::Mint;
 use solana::node::{Clock, Node};
