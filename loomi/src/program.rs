@@ -152,6 +152,18 @@ pub fn check(code: &[Op]) -> bool {
 /// Run a program from its first step. The same call on the same memory always ends the same way,
 /// so everyone who replays the ledger gets the same answer.
 pub fn run(code: &[Op], call: &Call, memory: &[Value]) -> Result<Outcome> {
+    run_with_notes(code, call, memory, &Notebook::new()).map(|(outcome, _)| outcome)
+}
+
+/// The same for a program that has a notebook. Also returns the notes that it wrote. The others
+/// stay as they are, so a big notebook doesn't have to be copied for every call.
+pub fn run_with_notes(
+    code: &[Op],
+    call: &Call,
+    memory: &[Value],
+    notebook: &Notebook,
+) -> Result<(Outcome, Notebook)> {
+    let mut written = Notebook::new();
     let mut memory = memory.to_vec();
     let mut payments = vec![];
     let mut held = call.held;
