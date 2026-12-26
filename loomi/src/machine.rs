@@ -68,10 +68,6 @@ const ROOM_TO_WAIT: usize = 9_000;
 /// How many of those may be ones that nobody could pay for right now.
 const MAX_UNSURE: usize = 1_000;
 
-/// An entry with `MAX_TURN_BYTES` of events in it is a little longer than that. A turn that takes
-/// even more than this is refused, because no page has room for it.
-const MAX_ENTRY_BYTES: usize = MAX_TURN_BYTES + 1024;
-
 /// A turn with this many bytes left had room for nearly any event.
 const ROOM: usize = 4 * 1024;
 
@@ -84,9 +80,8 @@ const MAX_REPEATS: usize = 5;
 /// How many votes to remember from one voter while nothing is decided.
 const MAX_VOTES_EACH: usize = 32;
 
-/// How many versions of the same turn to look at. An honest leader only writes one. If others
-/// voted for something that isn't here, it may be yet another version, so then look at more, but
-/// collect the pieces of only this many at a time.
+/// How many versions of the same turn to look at. An honest leader only writes one. See
+/// `has_room_for` for what happens when there are more.
 const MAX_VERSIONS: usize = 4;
 
 /// Someone who hears nobody else shouldn't stack up votes, since the wait doubles each time.
@@ -172,18 +167,9 @@ impl Message {
     }
 }
 
-/// Pieces that share all of these belong to the same turn: its number, the entry it comes after,
-/// the hash of what is in it, and the root of all pieces that were cut together. Without the last
-/// one, a leader could sign garbage that takes the place of real pieces.
-type TurnKey = (u64, Hash, Hash, Hash);
-
-/// The pieces of a turn that isn't complete yet.
-#[derive(Default)]
-struct Incoming {
-    pieces: Vec<TurnPiece>,
-    /// Goes up with every piece of any turn, so the lowest was left alone for the longest.
-    heard: u64,
-}
+/// Pieces that share all of these belong to the same turn: its number, the entry it comes
+/// after, and the hash of what is in it.
+type TurnKey = (u64, Hash, Hash);
 
 /// An event that somebody handed to this machine, so it has to make sure that others get it.
 struct Handed {
@@ -224,9 +210,7 @@ pub struct Machine {
     checked: Checked,
     /// The signatures on pieces that it has checked. All pieces of a turn have the same two.
     signatures: Signatures,
-    pieces: HashMap<TurnKey, Incoming>,
-    /// How many pieces it kept so far.
-    heard: u64,
+    pieces: HashMap<TurnKey, Vec<TurnPiece>>,
     /// The turns that were put together and checked, good or bad.
     finished: HashSet<TurnKey>,
     /// The pieces of every turn in `branches`, by the id of its last entry. Only its leader
@@ -234,8 +218,6 @@ pub struct Machine {
     kept: HashMap<Hash, Vec<TurnPiece>>,
     /// How often it asked for something in this turn.
     asks: usize,
-    /// How many turns it knew when it asked the last time.
-    known: usize,
     /// Where the last answer ended.
     answered: Option<Hash>,
     /// The last turn that this machine wrote. It never writes one twice.
@@ -291,11 +273,9 @@ impl Machine {
             checked: Checked::default(),
             signatures: Signatures::default(),
             pieces: HashMap::new(),
-            heard: 0,
             finished: HashSet::new(),
             kept: HashMap::new(),
             asks: 0,
-            known: 0,
             answered: None,
             last_written: None,
             promises: None,
@@ -539,7 +519,6 @@ impl Machine {
         if let Some(vote) = self.newest_votes.get(&me).filter(|vote| vote.slot < now) {
             messages.push(Message::Vote(vote.clone()));
         }
-        messages.extend(self.pass_on_vote(now));
         self.asks = 0;
         messages.extend(self.ask(now));
         let is_written = self.last_written.map_or(false, |turn| now <= turn);
@@ -600,9 +579,8 @@ impl Machine {
             Message::Ask(known) => self.answer(&known),
             Message::Answered(last) => {
                 self.answered = Some(last);
-                // If a part of the answer got lost, wait for the next turn to ask again. The same
-                // if it brought nothing, or a liar could use up all the questions of this turn.
-                if self.branches.contains(&last) && self.branches.len() > self.known {
+                // If a part of the answer got lost, wait for the next turn to ask again.
+                if self.branches.contains(&last) {
                     self.ask(now).into_iter().collect()
                 } else {
                     vec![]
@@ -690,11 +668,10 @@ impl Machine {
         })
     }
 
-    /// The votes for turns that are over, but that never came in here. A liar can vote for turns
-    /// that never were, so those votes are no reason to look for anything.
+    /// The votes for turns that are over, but that never came in here.
     fn missed_votes(&self, now: u64) -> impl Iterator<Item = &SignedVote> {
         // A vote's slot is one more than the number of the turn it is for.
-        let votes = self.honest_votes().filter(move |vote| vote.slot <= now);
+        let votes = self.newest_votes.values().filter(move |vote| vote.slot <= now);
         votes.filter(move |vote| !self.branches.contains(&vote.id))
     }
 
@@ -716,8 +693,6 @@ impl Machine {
             return None;
         }
         self.asks += 1;
-        println!("DBG {:?} ask at {} last {:?} answered {:?} open {:?}", &self.keypair.pubkey()[..2], now, &self.last_id()[..4], self.answered.map(|a| a[..4].to_vec()), self.pieces.iter().map(|(k, i)| (k.0, k.1[..4].to_vec(), self.branches.contains(&k.1), i.pieces.len(), i.pieces[0].piece.needed)).collect::<Vec<_>>());
-        self.known = self.branches.len();
         let path = self.branches.path(&self.last_id()).expect("its own history is known");
         let answered = self.answered.filter(|id| self.branches.contains(id));
         let mut known: Vec<Hash> = answered.into_iter().collect();
@@ -731,17 +706,14 @@ impl Machine {
 
     /// The turns of this machine's history that follow the last one that both have. If they
     /// have none in common, start after the opening. The one who asked checks it all again.
-    /// Whoever was away may also have missed who the liars are.
     fn answer(&self, known: &[Hash]) -> Vec<Message> {
         let known: HashSet<&Hash> = known.iter().collect();
         let path = self.branches.path(&self.last_id()).expect("its own history is known");
         let shared = path.iter().rposition(|(id, _)| known.contains(id));
-        let mut messages: Vec<Message> =
-            self.caught.values().map(|(stories, _)| Message::Caught(stories.clone())).collect();
-        let told = messages.len();
+        let mut messages = vec![];
         let mut last = None;
         for (id, _) in &path[shared.map_or(0, |index| index + 1)..] {
-            if messages.len() - told >= MAX_ANSWER_PIECES {
+            if messages.len() >= MAX_ANSWER_PIECES {
                 break;
             }
             messages.extend(self.kept[id].iter().cloned().map(Message::Piece));
@@ -789,7 +761,7 @@ impl Machine {
 
     /// Keep a piece if it is of use. Clocks differ a little, so it may be one turn early.
     fn keep_piece(&mut self, piece: TurnPiece, now: u64) -> bool {
-        let key = (piece.number, piece.after, piece.piece.batch, piece.piece.root());
+        let key = (piece.number, piece.after, piece.piece.batch);
         if piece.number > now.saturating_add(1) || self.finished.contains(&key) {
             return false;
         }
@@ -807,39 +779,17 @@ impl Machine {
                 self.catch(stories);
             }
         }
-        if !self.pieces.contains_key(&key) && !self.has_room_for(&key, &leader, now) {
-            return false;
+        if !self.pieces.contains_key(&key) {
+            let others = self.pieces.keys().chain(&self.finished);
+            if others.filter(|other| other.0 == key.0).count() >= MAX_VERSIONS {
+                return false;
+            }
         }
-        self.heard += 1;
-        let incoming = self.pieces.entry(key).or_default();
-        incoming.heard = self.heard;
-        let pieces = &mut incoming.pieces;
+        let pieces = self.pieces.entry(key).or_insert_with(Vec::new);
         if pieces.iter().any(|other| other.piece.index == piece.piece.index) {
             return false;
         }
         pieces.push(piece);
-        true
-    }
-
-    /// Is there a reason to look at yet another version of a turn? If so, and there are too many
-    /// already, forget the one that was left alone for the longest. In an `Inbox` the senders take
-    /// turns, so a liar can't push one out while somebody else is still sending it.
-    fn has_room_for(&mut self, key: &TurnKey, leader: &PublicKey, now: u64) -> bool {
-        let open: Vec<(u64, TurnKey)> = self.pieces.iter()
-            .filter(|(other, _)| other.0 == key.0)
-            .map(|(other, incoming)| (incoming.heard, *other))
-            .collect();
-        let finished = self.finished.iter().filter(|other| other.0 == key.0).count();
-        if open.len() + finished < MAX_VERSIONS {
-            return true;
-        }
-        if self.missed_votes(now).all(|vote| vote.voter == *leader) {
-            return false;
-        }
-        if open.len() >= MAX_VERSIONS {
-            let (_, oldest) = open.into_iter().min().expect("there are some");
-            self.pieces.remove(&oldest);
-        }
         true
     }
 
@@ -855,14 +805,8 @@ impl Machine {
                 Some(complete) => complete,
                 None => return messages,
             };
-            let pieces = self.pieces.remove(&key).expect("it was made from these").pieces;
+            let pieces = self.pieces.remove(&key).expect("it was made from these");
             self.finished.insert(key);
-            // If they don't fit together, then no other pieces from the same cut will.
-            let turn = match turn {
-                Some(turn) => turn,
-                None => { println!("DBG {:?} unfit {:?}", &self.keypair.pubkey()[..2], key.0); continue },
-            };
-            println!("DBG {:?} complete n{} {:?} after {:?}", &self.keypair.pubkey()[..2], key.0, &turn.entries.last().unwrap().id[..4], &key.1[..4]);
             if self.check_turn(next, &turn, now) {
                 self.keep_turn(turn, pieces);
                 messages.extend(self.follow());
@@ -873,9 +817,6 @@ impl Machine {
     /// Everything about a turn that can be checked without knowing who has how much. `next` is
     /// the first turn that isn't in the history it follows.
     fn check_turn(&mut self, next: u64, turn: &Turn, now: u64) -> bool {
-        if turn.entries.last().map_or(0, packed::size) > MAX_ENTRY_BYTES {
-            return false;
-        }
         let before = self.meter.switch(Some(Work::Hashing));
         let (checked, meter, old_way) = (&mut self.checked, &mut self.meter, self.old_way);
         let are_good = |events: &[&Event]| {
@@ -889,15 +830,17 @@ impl Machine {
         result.is_ok()
     }
 
-    /// A turn with enough pieces, and the first one that the history it follows doesn't have. There
-    /// is no turn if the pieces don't fit together.
-    fn complete_turn(&self, now: u64) -> Option<(TurnKey, u64, Option<Turn>)> {
-        let (key, incoming) = self.pieces.iter().find(|&(key, incoming)| {
+    /// A turn that can be put together, and the first one that the history it follows doesn't have.
+    fn complete_turn(&self, now: u64) -> Option<(TurnKey, u64, Turn)> {
+        let known = self.pieces.iter().filter(|&(key, pieces)| {
             key.0 <= now && self.branches.contains(&key.1)
-                && incoming.pieces.len() >= incoming.pieces[0].piece.needed as usize
-        })?;
-        let turn = Turn::rebuild(&incoming.pieces, &self.leader(key.0));
-        Some((*key, self.branches.next_turn(&key.1)?, turn))
+                && pieces.len() >= pieces[0].piece.needed as usize
+        });
+        let mut turns = known.filter_map(|(key, pieces)| {
+            let turn = Turn::rebuild(pieces, &self.leader(key.0))?;
+            Some((*key, self.branches.next_turn(&key.1)?, turn))
+        });
+        turns.next()
     }
 
     fn last_id(&self) -> Hash {
@@ -954,7 +897,6 @@ impl Machine {
         }
         for (id, turn) in ahead {
             if !self.carry_out(&turn) {
-                println!("DBG {:?} removed {:?} n{}", &self.keypair.pubkey()[..2], &id[..4], turn.number);
                 self.branches.remove(&id);
                 break;
             }
@@ -1012,11 +954,7 @@ impl Machine {
         let vote =
             SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, root, roots);
         let vote = vote.ok()?;
-        // If all it does is take the place of votes that ran out, nobody has to wait any longer
-        // than before. Without this exception, machines that come from different sides can all
-        // be waiting for each other's next vote, and nothing is decided any more.
-        let (_, below) = tower.votes().split_last()?;
-        if !self.tower.votes().starts_with(below) && !self.others_agree(&tower) {
+        if !self.others_agree(&tower) {
             return None;
         }
         let promises = Promises {
@@ -1070,33 +1008,9 @@ impl Machine {
         self.stakes.values().map(|stake| (*stake).max(0) as u128).sum()
     }
 
-    /// The newest vote of everyone who wasn't caught. Someone who tells two stories can tell each
-    /// side of a split that it has one more vote than the other, and then neither gives in. So a
-    /// liar doesn't help to pick a side. As far as I know, Ethereum leaves out such voters too.
-    ///
-    /// When it is counted what more than two thirds decided, a liar's vote is still in there. Not
-    /// everyone knows of it at the same moment, and it takes far more than one to do harm there.
-    fn honest_votes(&self) -> impl Iterator<Item = &SignedVote> {
-        self.newest_votes.values().filter(move |vote| !self.caught.contains_key(&vote.voter))
-    }
-
     /// What each voter voted for last.
     fn vote_ids(&self) -> HashMap<PublicKey, Hash> {
-        self.honest_votes().map(|vote| (vote.voter, vote.id)).collect()
-    }
-
-    /// Say what somebody else voted, another one in each turn. A liar may have said something
-    /// else to the others, and whoever has both votes has the proof. A vote that enough others
-    /// agreed with is known everywhere, so there is no need to go on about that one.
-    fn pass_on_vote(&self, now: u64) -> Option<Message> {
-        let me = self.keypair.pubkey();
-        let mut votes: Vec<&SignedVote> = self.honest_votes()
-            .filter(|vote| vote.voter != me && vote.slot < now)
-            .filter(|vote| self.decided.as_ref().map_or(true, |decided| vote.id != decided.id))
-            .collect();
-        votes.sort_by(|a, b| a.voter.cmp(&b.voter));
-        let index = (now as usize).checked_rem(votes.len())?;
-        Some(Message::Vote(votes[index].clone()))
+        self.newest_votes.iter().map(|(voter, vote)| (*voter, vote.id)).collect()
     }
 
     fn count_vote(&mut self, vote: SignedVote) {
