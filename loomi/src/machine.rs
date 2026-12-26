@@ -218,7 +218,6 @@ impl Machine {
             waiting: vec![],
             checked: Checked::default(),
             signatures: Signatures::default(),
-            signatures: Signatures::default(),
             pieces: HashMap::new(),
             finished: HashSet::new(),
             kept: HashMap::new(),
@@ -250,11 +249,6 @@ impl Machine {
     /// How many times it looked at who signed a private payment.
     pub fn ring_checks(&self) -> usize {
         self.accountant.hidden_coins.ring_checks()
-    }
-
-    /// How many signatures on pieces of turns it had to check in full, good or bad.
-    pub fn piece_checks(&self) -> usize {
-        self.signatures.count()
     }
 
     /// How many signatures on pieces of turns it had to check in full, good or bad.
