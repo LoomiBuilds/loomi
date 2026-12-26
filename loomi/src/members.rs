@@ -11,8 +11,9 @@
 //! used in is over. Otherwise the same shares could vote again for their next owner. Many votes
 //! on Ethereum lock tokens for this reason, and others count what everyone had at one moment.
 
-use program::Value;
+use program::{Op, Value};
 use program_book::ProgramId;
+use program_text::{parse_long, read_form};
 use shop::SPEND;
 use signature::PublicKey;
 use user_coin::CoinId;
