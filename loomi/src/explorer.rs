@@ -201,7 +201,7 @@ fn explain_program(
                 _ => None,
             };
             if let Some(line) = missing {
-                return vec![line.to_string()];
+                return (vec![line.to_string()], vec![]);
             }
             let payments = match programs.call(program, tr.from, tr.tokens, clock.time, input) {
                 Ok(payments) => payments,
