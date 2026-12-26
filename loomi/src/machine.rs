@@ -55,6 +55,15 @@ const MAX_GROUP_BYTES: usize = 8 * 1024;
 /// How many events may wait to be written.
 const MAX_WAITING: usize = 10_000;
 
+/// A turn with this many bytes left had room for nearly any event.
+const ROOM: usize = 4 * 1024;
+
+/// How many events to say again at the start of one turn. All at once would get lost again.
+const MAX_SAID_AGAIN: usize = 800;
+
+/// How often to say the same event again. If nobody wrote it by then, it may not be possible.
+const MAX_REPEATS: usize = 5;
+
 /// How many votes to remember from one voter while nothing is decided.
 const MAX_VOTES_EACH: usize = 32;
 
