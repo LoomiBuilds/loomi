@@ -20,7 +20,7 @@ use program_book::{ProgramBook, ProgramId};
 use signature::PublicKey;
 use user_coin::{CoinBook, CoinId};
 
-/// Something that a wallet can ask the amount of.
+/// Something that a wallet can ask about.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum Holding {
     /// How much somebody has of a coin that people made.
