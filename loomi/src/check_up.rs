@@ -79,8 +79,8 @@ impl CheckUp {
             ),
         });
         lines.push(format!(
-            "{} things are written in it, and {} of them are private payments. how much those \
-             were for can't be seen here either, only that {} is hidden in all",
+            "things written in it: {}. private payments among them: {}. how much those were for \
+             can't be seen here either, only that {} is hidden in all",
             events().count(), private, self.hidden_total
         ));
         if self.left_out > 0 {
