@@ -130,6 +130,11 @@ pub fn split_bytes(
 /// piece decides which history that is, and pieces of any other are left out.
 /// This only undoes `split`. Check the entries with `verify_slice` before trusting them.
 pub fn join(pieces: &[Piece], leader: &PublicKey) -> Option<Vec<Entry>> {
+    deserialize(&join_bytes(pieces, leader)?).ok()
+}
+
+/// The same for what `split_bytes` cut.
+pub fn join_bytes(pieces: &[Piece], leader: &PublicKey) -> Option<Vec<u8>> {
     let mut signatures = Signatures::default();
     let mut good = pieces.iter().filter(|piece| piece.verify_with(leader, &mut signatures));
     let first = good.next()?;
