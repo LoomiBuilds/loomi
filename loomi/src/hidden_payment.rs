@@ -114,9 +114,11 @@ impl HiddenPayment {
         let amounts: Vec<_> = self.outputs.iter().map(|output| output.amount).collect();
         all_different(&self.inputs)
             && self.balance.verify(&self.inputs, &and_public(&amounts, public), message)
-            && self.outputs
-                .par_iter()
-                .all(|output| output.range.verify(&output.amount))
+    }
+
+    /// Each range proof, and the hidden amount it is about.
+    pub(crate) fn ranges<'a>(&'a self) -> impl Iterator<Item = (&'a RangeProof, &'a Commitment)> {
+        self.outputs.iter().map(|output| (&output.range, &output.amount))
     }
 }
 
