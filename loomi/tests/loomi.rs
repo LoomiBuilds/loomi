@@ -4939,3 +4939,77 @@ fn even_a_full_turn_fits_on_a_page() {
     let size = serialize(&Message::Page(page)).unwrap().len();
     assert!(size <= 65_507, "the page has {} bytes", size);
 }
+
+#[test]
+fn a_program_can_remember_something_about_everyone() {
+    let text = "
+        1  caller  recall                       # did this person vote before?
+        1  caller  1  remember
+        0  equal  require
+
+        0  input 0                              # one more vote for this choice
+        0  input 0  recall  1  add  remember
+    ";
+    let code = program_text::parse(text).unwrap();
+    assert_eq!(program_text::parse(&program_text::write(&code)).unwrap(), code);
+
+    // Twelve people vote, which is more than there are memory slots. One of them does it twice.
+    let mint = Mint::new(1_000);
+    let seed = mint.seed();
+    let stakes = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let mut machine =
+        Machine::new(mint.keypair(), &mint.create_entries(), &seed, &stakes, 50).unwrap();
+    let publish = Transaction::new_program(&mint.keypair(), code, seed);
+    let poll = publish.sig;
+    machine.submit(Event::Transaction(publish)).unwrap();
+    let voters: Vec<KeyPair> = (0..12).map(|_| KeyPair::new()).collect();
+    let mut vote = |voter: &KeyPair, choice| {
+        let choice = vec![Value::Number(choice)];
+        let call = Transaction::new_program_call(voter, poll, 0, choice, seed);
+        machine.submit(Event::Transaction(call)).unwrap();
+    };
+    for (i, voter) in voters.iter().enumerate() {
+        vote(voter, if i < 7 { 100 } else { 200 });
+    }
+    vote(&voters[0], 200);
+    machine.take_turn(0);
+    assert_eq!(machine.history()[2].events.len(), 13);
+
+    // Whoever reads the ledger comes to the same count.
+    let acc = Accountant::replay(machine.history(), &seed, None).unwrap();
+    let program = acc.programs.get(&poll).unwrap();
+    let count = |choice| program.recall(Value::Number(0), Value::Number(choice));
+    assert_eq!((count(100), count(200)), (Value::Number(7), Value::Number(5)));
+    // Nobody voted for this one. That reads as zero, like an empty slot.
+    assert_eq!(count(300), Value::Number(0));
+}
+
+#[test]
+fn a_refused_call_leaves_nothing_to_remember() {
+    let (id, caller) = (Signature::default(), KeyPair::new().pubkey());
+    let mut book = ProgramBook::default();
+    let mut call = |text: &str, times: i64| {
+        book.publish(id, program_text::parse(text).unwrap());
+        let result = book.call(&id, caller, 0, 0, &[Value::Number(times)]);
+        (result.err(), book.get(&id).unwrap().notes())
+    };
+
+    // Within the same call it reads what it just wrote.
+    let again = "caller 5 6 remember_".replace("remember_", "remember  caller 5 recall 6 equal require");
+    assert_eq!(call(&again, 0), (None, 1));
+    let refused = "caller 5 6 remember  0 require";
+    assert_eq!(call(refused, 0), (Some(ProgramError::Refused), 0));
+
+    // A zero takes up no room, so this is how to forget something.
+    assert_eq!(call("caller 5 6 remember  caller 5 0 remember", 0), (None, 0));
+
+    // One call can't fill up everyone's memory.
+    let many = "again:  caller  load 0  1  remember  load 0  1  add  store 0
+        load 0  input 0  less  jump-if again";
+    let most = MAX_NOTES as i64;
+    assert_eq!(call(many, most), (None, MAX_NOTES));
+    assert_eq!(call(many, most + 1), (Some(ProgramError::TooMuchToRemember), 0));
+
+    assert_eq!(call("1 2 recall_".replace("_", "").as_str(), 0), (None, 0));
+    assert_eq!(call("1 recall", 0), (Some(ProgramError::NothingThere), 0));
+}
