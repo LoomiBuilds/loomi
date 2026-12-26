@@ -512,6 +512,19 @@ impl Machine {
         Some(Message::Vote(vote))
     }
 
+    /// Remember the balances as they are now, in case this is what gets decided. Returns the
+    /// root to vote for.
+    fn keep_balances(&mut self) -> Hash {
+        let (id, tree) = (self.last_id(), BalanceTree::new(&self.accountant.balances));
+        let root = tree.root();
+        self.trees.retain(|tree| tree.0 != id);
+        if self.trees.len() >= MAX_TREES {
+            self.trees.remove(0);
+        }
+        self.trees.push((id, tree));
+        root
+    }
+
     /// Did more than two thirds of the stake go along with the vote this many votes back?
     fn others_agree(&self, tower: &Tower) -> bool {
         let votes = tower.votes();
