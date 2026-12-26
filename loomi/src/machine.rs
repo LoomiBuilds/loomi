@@ -15,6 +15,7 @@
 use accountant::{Accountant, Result};
 use agreement::{agreed, SignedVote};
 use bincode::serialize;
+use branches::Branches;
 use entry::Entry;
 use event::Event;
 use hash::Hash;
