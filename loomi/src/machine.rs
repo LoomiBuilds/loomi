@@ -375,17 +375,19 @@ impl Machine {
     }
 
     /// The same for many at once, which is faster. Returns the ones that were valid, to send to
-    /// the others. If there isn't room for all of them, the last ones are left out.
+    /// the others. If there isn't room for all of them, some are left out. See `Waiting`.
     pub fn submit_all(&mut self, events: Vec<Event>) -> Vec<Message> {
-        let events = self.keep_good(events);
-        let mut messages = vec![];
-        for event in events {
+        let mut events = self.keep_good(events);
+        for event in &events {
             // If it is in line already, it came from somebody else, who looks after it.
             if self.wait(event.clone()) {
                 self.handed.push_back(Handed { event: event.clone(), said: self.now, repeats: 0 });
             }
-            messages.push(Message::Event(event));
         }
+        if self.make_room() {
+            events.retain(|event| self.waiting.contains(event));
+        }
+        let messages = events.into_iter().map(Message::Event).collect();
         if self.handed.len() > MAX_WAITING {
             let waiting = &self.waiting;
             self.handed.retain(|handed| waiting.contains(&handed.event));
