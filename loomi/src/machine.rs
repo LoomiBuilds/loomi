@@ -354,6 +354,9 @@ impl Machine {
                 }
                 self.tower = old.tower;
                 self.last_written = old.last_written;
+                self.left = old.left;
+                self.pledge = old.pledge.clone();
+                old.pledge.into_iter().for_each(|pledge| self.add_pledge(pledge));
                 // It may have stopped before anyone got this one.
                 old.last_vote.into_iter().for_each(|vote| self.count_vote(vote));
             }
