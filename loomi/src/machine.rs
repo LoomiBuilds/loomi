@@ -26,6 +26,8 @@ use entry::Entry;
 use event::Event;
 use hash::Hash;
 use leader_schedule::LeaderSchedule;
+use proof::Proof;
+use receipt::Receipt;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::{HashMap, HashSet};
 use std::mem;
