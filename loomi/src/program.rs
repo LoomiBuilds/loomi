@@ -15,6 +15,9 @@ pub const MEMORY_SLOTS: usize = 8;
 /// so stop it when it has had its share. Solana caps each transaction's work in a similar way.
 pub const MAX_STEPS: usize = 1_000;
 
+/// How long a program may be. The transaction that publishes it has to fit in one packet.
+pub const MAX_CODE_BYTES: usize = 340;
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Value {
     Number(i64),
