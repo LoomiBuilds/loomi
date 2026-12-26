@@ -437,6 +437,7 @@ impl Machine {
         // Something may have come in before its time, by this machine's clock.
         let mut messages = self.add_turns(now);
         messages.extend(self.say_again(now));
+        messages.extend(self.tell_on());
         let me = self.keypair.pubkey();
         // If it had nothing new to vote for, its last vote may be one that got lost.
         if let Some(vote) = self.newest_votes.get(&me).filter(|vote| vote.slot < now) {
