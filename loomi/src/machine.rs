@@ -1496,7 +1496,8 @@ impl Machine {
             return None;
         }
         let pledge = decided.pledge(&self.keypair);
-        if !self.is_saved() || !self.promise(&Promises { pledge: Some(pledge.clone()), ..self.promised() }) {
+        let promises = Promises { pledge: Some(pledge.clone()), ..self.promised() };
+        if !self.is_saved() || !self.promise(&promises) {
             return None;
         }
         self.pledge = Some(pledge.clone());
