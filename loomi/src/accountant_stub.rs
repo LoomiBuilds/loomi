@@ -65,7 +65,6 @@ impl AccountantStub {
     /// gets further behind if everything is sent again before it could answer.
     pub fn transfer_all(&self, trs: &[Transaction]) -> io::Result<Vec<Signature>> {
         let timeout = self.socket.read_timeout()?;
-        self.socket.set_read_timeout(Some(Duration::from_millis(ANSWER_TIMEOUT_MS)))?;
         let result = self.send_windows(trs);
         self.socket.set_read_timeout(timeout)?;
         result
