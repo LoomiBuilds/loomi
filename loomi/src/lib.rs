@@ -16,6 +16,7 @@ pub mod historian;
 pub mod ledger;
 pub mod mint;
 pub mod one_time_address;
+pub mod piece;
 pub mod plan;
 pub mod range_proof;
 pub mod recorder;
