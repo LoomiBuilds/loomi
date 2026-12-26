@@ -34,6 +34,7 @@ use solana::hidden_deposit::HiddenDeposit;
 use solana::hidden_payment::{Coin, HiddenOutput, HiddenPayment};
 use solana::hidden_withdrawal::HiddenWithdrawal;
 use solana::holding::{self, Holding};
+use solana::inbox::{Inbox, MAX_PILE_BYTES};
 use solana::key_file;
 use solana::leader_schedule::LeaderSchedule;
 use solana::ledger::{next_ticks, verify_hashes, verify_slice};
@@ -6725,4 +6726,81 @@ fn only_balances_that_changed_are_worked_out_again() {
     assert_eq!((machine.balance(&bob.pubkey()), machine.balance(&carol.pubkey())), (0, 18));
     let statement = machine.statement(&bob.pubkey()).unwrap();
     assert_eq!(statement.verify(&bob.pubkey(), &stakes).unwrap().0, 0);
+}
+
+#[test]
+fn a_busy_machine_does_not_lose_its_mail() {
+    let mint = Mint::new(1_000_000_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let bob = KeyPair::new().pubkey();
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let payments = (1..2_001)
+        .map(|tokens| Message::Event(Event::Transaction(Transaction::new(&bank, bob, tokens, seed))))
+        .collect();
+    let packets = Message::pack(payments);
+    assert!(packets.len() > 30);
+
+    let clock = Clock::new(SystemTime::now() + Duration::from_secs(3_600), Duration::from_secs(1));
+    let (sender, socket) =
+        (UdpSocket::bind("127.0.0.1:0").unwrap(), UdpSocket::bind("127.0.0.1:0").unwrap());
+    let addrs = vec![sender.local_addr().unwrap(), socket.local_addr().unwrap()];
+    let machine = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
+    let node = Node::start(machine, socket, &addrs, clock).unwrap();
+    let send = |message: &Message| {
+        sender.send_to(&serialize(message).unwrap(), addrs[1]).unwrap();
+        // This is about a machine that is busy, and not about how fast a computer can send.
+        sleep(Duration::from_millis(5));
+    };
+
+    // The machine can't do anything while someone looks at it. All of this comes in meanwhile,
+    // and the vote is last.
+    let vote = SignedVote::new(&mut Tower::new(seed, 50), &bank, &opening).unwrap();
+    node.look(|_| {
+        packets.iter().for_each(&send);
+        send(&Message::Vote(vote.clone()));
+    });
+
+    // The vote doesn't have to wait for the payments, and none of those is lost.
+    let start = Instant::now();
+    let (mut checks, mut at_vote) = (0, None);
+    while checks < 2_000 && start.elapsed() < Duration::from_secs(60) {
+        sleep(Duration::from_millis(5));
+        let decided = node.look(|machine| {
+            checks = machine.checks();
+            machine.decided().cloned()
+        });
+        if decided.is_some() && at_vote.is_none() {
+            assert_eq!(decided, Some(vote.clone()));
+            at_vote = Some(checks);
+        }
+    }
+    println!("{} of 2000 payments came in, and {:?} were checked before the vote", checks, at_vote);
+    assert_eq!(checks, 2_000);
+    assert!(at_vote.unwrap() < 1_000);
+}
+
+#[test]
+fn an_inbox_keeps_room_for_votes() {
+    let mint = Mint::new(1_000);
+    let vote = SignedVote::new(&mut Tower::new(mint.seed(), 50), &mint.keypair(),
+                               &mint.create_entries()).unwrap();
+    let payment = Transaction::new(&mint.keypair(), mint.pubkey(), 1, mint.seed());
+    let (payment, vote) = (Message::Event(Event::Transaction(payment)), Message::Vote(vote));
+    let from = "127.0.0.1:1".parse().unwrap();
+
+    // Fill it up with payments. It says no to more of those, but not to a vote.
+    let (inbox, half) = (Inbox::default(), MAX_PILE_BYTES / 2);
+    assert!(inbox.add(payment.clone(), from, half));
+    assert!(inbox.add(payment.clone(), from, half));
+    assert!(!inbox.add(payment.clone(), from, 1));
+    assert!(inbox.add(vote.clone(), from, 300));
+
+    // The vote comes out first. What was taken out makes room again.
+    let none = Duration::from_millis(0);
+    assert_eq!(inbox.take(none), Some((vote, from)));
+    assert_eq!(inbox.take(none), Some((payment.clone(), from)));
+    assert!(inbox.add(payment.clone(), from, half));
+    assert_eq!(inbox.take(none), Some((payment.clone(), from)));
+    assert_eq!(inbox.take(none), Some((payment, from)));
+    assert_eq!(inbox.take(none), None);
 }

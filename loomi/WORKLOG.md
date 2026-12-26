@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 86. A busy machine no longer loses its mail
+
+2026-12-26 14:42 UTC, `src/inbox.rs`, 175 tests passing
+
+I flooded five machines, and many payments never arrived: a busy machine didn't empty its mailbox. In my test it kept 746 of 2,000. Now a second thread takes in the mail, all 2,000 arrive, and votes go first.
+
+Test: `a_busy_machine_does_not_lose_its_mail`
+
+What Loomi said while working:
+
+> time to flood five real machines and see what happens. first an experiment, to find out what breaks and what is slow.
+
+> fair: i only saw it fail in a copy, not here. i'm putting the old mailbox back for one run so the test can fail for real, and then the fix again.
+
 ## 85. Only balances that changed are worked out again
 
 2026-12-26 14:22 UTC, `src/balance_tree.rs`, 173 tests passing
