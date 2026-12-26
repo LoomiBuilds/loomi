@@ -1,0 +1,270 @@
+//! The `machine` crate is one member of the network, with its own copy of the ledger. It writes
+//! when it has the turn, checks what the others write, and votes for what it accepts.
+//!
+//! A machine doesn't open connections or look at a clock. Hand it each message that comes in
+//! and tell it which turn it is, and it returns the messages that should go to all the others.
+//! So the same machine can run on a real network, or in a test that loses messages on purpose.
+//!
+//! Solana calls this a validator. What is missing here: a machine keeps the first good turn it
+//! gets and never goes back on it, and one that lost a turn has no way to ask for it. Every
+//! vote also checks the whole history again, which gets slow when it is long.
+
+use accountant::{Accountant, Result};
+use agreement::{agreed, SignedVote};
+use bincode::serialize;
+use entry::Entry;
+use event::Event;
+use hash::Hash;
+use leader_schedule::LeaderSchedule;
+use signature::{KeyPair, KeyPairUtil, PublicKey};
+use std::collections::{HashMap, HashSet};
+use std::mem;
+use turn::{Turn, TurnPiece, TurnRules};
+use vote_tower::Tower;
+
+/// How many bytes of events go into one turn. The rest wait for the next one.
+const MAX_TURN_BYTES: usize = 64 * 1024;
+
+/// How many events may wait to be written.
+const MAX_WAITING: usize = 10_000;
+
+/// How many votes to remember from one voter while nothing is decided.
+const MAX_VOTES_EACH: usize = 32;
+
+/// What machines send each other.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub enum Message {
+    /// Something that somebody wants written down.
+    Event(Event),
+    Piece(TurnPiece),
+    Vote(SignedVote),
+}
+
+/// Pieces that share all of these belong to the same turn: its number, the entry it comes
+/// after, and the hash of what is in it.
+type TurnKey = (u64, Hash, Hash);
+
+pub struct Machine {
+    keypair: KeyPair,
+    rules: TurnRules,
+    stakes: HashMap<PublicKey, i64>,
+    history: Vec<Entry>,
+    /// The balances at the end of `history`.
+    accountant: Accountant,
+    tower: Tower,
+    waiting: Vec<Event>,
+    pieces: HashMap<TurnKey, Vec<TurnPiece>>,
+    refused: HashSet<TurnKey>,
+    votes: Vec<SignedVote>,
+    decided: Option<SignedVote>,
+}
+
+impl Machine {
+    /// Everything but the keypair has to be the same on every machine. `opening` is a history
+    /// that starts at `seed`, usually just the two entries that a mint makes, and `stakes` says
+    /// how often each machine gets a turn and how much its vote counts.
+    pub fn new(
+        keypair: KeyPair,
+        opening: &[Entry],
+        seed: &Hash,
+        stakes: &HashMap<PublicKey, i64>,
+        hashes_per_turn: u64,
+    ) -> Result<Self> {
+        let accountant = Accountant::replay(opening, seed, None)?;
+        let schedule = LeaderSchedule::new(stakes, *seed).expect("somebody needs a stake");
+        Ok(Machine {
+            keypair,
+            rules: TurnRules::new(schedule, hashes_per_turn),
+            stakes: stakes.clone(),
+            history: opening.to_vec(),
+            accountant,
+            tower: Tower::new(*seed, hashes_per_turn),
+            waiting: vec![],
+            pieces: HashMap::new(),
+            refused: HashSet::new(),
+            votes: vec![],
+            decided: None,
+        })
+    }
+
+    pub fn history(&self) -> &[Entry] {
+        &self.history
+    }
+
+    pub fn balance(&self, owner: &PublicKey) -> i64 {
+        self.accountant.get_balance(owner).unwrap_or(0)
+    }
+
+    pub fn leader(&self, turn: u64) -> PublicKey {
+        self.rules.schedule.leader(turn)
+    }
+
+    /// The furthest history that more than two thirds of the stake voted for, as far as this
+    /// machine has heard.
+    pub fn decided(&self) -> Option<&SignedVote> {
+        self.decided.as_ref()
+    }
+
+    /// Hand in a payment or anything else to be written down. The others need it too, since
+    /// any of them may have the next turn. None if it isn't valid or there is no room.
+    pub fn submit(&mut self, event: Event) -> Option<Message> {
+        if self.waiting.len() >= MAX_WAITING || !event.verify() {
+            return None;
+        }
+        if !self.waiting.contains(&event) {
+            self.waiting.push(event.clone());
+        }
+        Some(Message::Event(event))
+    }
+
+    /// Call this once in every turn. If it is this machine's own, it writes it.
+    pub fn take_turn(&mut self, now: u64) -> Vec<Message> {
+        // Something may have come in before its time, by this machine's clock.
+        let mut messages = self.add_turns(now);
+        if self.next_turn() > now || self.leader(now) != self.keypair.pubkey() {
+            return messages;
+        }
+
+        let events = self.choose_events();
+        let turn = self.rules
+            .write(&self.history, &self.keypair, now, events)
+            .expect("it is this machine's turn");
+        let pieces = turn.cut(&self.keypair).expect("a turn is small enough to cut");
+        messages.extend(pieces.into_iter().map(Message::Piece));
+        messages.extend(self.append(turn));
+        messages
+    }
+
+    pub fn receive(&mut self, message: Message, now: u64) -> Vec<Message> {
+        match message {
+            // Whoever it was handed to sent it to everyone, so there is no need to pass it on.
+            Message::Event(event) => {
+                self.submit(event);
+                vec![]
+            }
+            Message::Vote(vote) => {
+                self.count_vote(vote);
+                vec![]
+            }
+            Message::Piece(piece) => {
+                if self.keep_piece(piece, now) {
+                    self.add_turns(now)
+                } else {
+                    vec![]
+                }
+            }
+        }
+    }
+
+    fn next_turn(&self) -> u64 {
+        TurnRules::next_turn(&self.history).expect("a machine starts with an opening")
+    }
+
+    /// Carry out the waiting events, first come first served, until the turn is full. The ones
+    /// that aren't possible are dropped, but the next leader may still have them.
+    fn choose_events(&mut self) -> Vec<Event> {
+        let (mut chosen, mut bytes) = (vec![], 0);
+        for event in mem::replace(&mut self.waiting, vec![]) {
+            bytes += serialize(&event).unwrap().len();
+            if bytes > MAX_TURN_BYTES && !chosen.is_empty() {
+                self.waiting.push(event);
+            } else if self.accountant.accept_event(&event).is_ok() {
+                chosen.push(event);
+            }
+        }
+        chosen
+    }
+
+    /// Keep a piece if it is of use. Clocks differ a little, so it may be one turn early.
+    fn keep_piece(&mut self, piece: TurnPiece, now: u64) -> bool {
+        let key = (piece.number, piece.after, piece.piece.batch);
+        if piece.number < self.next_turn() || piece.number > now.saturating_add(1)
+            || self.refused.contains(&key) || !piece.verify(&self.leader(piece.number))
+        {
+            return false;
+        }
+        let pieces = self.pieces.entry(key).or_insert_with(Vec::new);
+        if pieces.iter().any(|other| other.piece.index == piece.piece.index) {
+            return false;
+        }
+        pieces.push(piece);
+        true
+    }
+
+    /// Add every turn that is complete and follows from the history. One can make room for the
+    /// next, so go on until there are no more.
+    fn add_turns(&mut self, now: u64) -> Vec<Message> {
+        let mut messages = vec![];
+        while let Some((key, turn)) = self.complete_turn(now) {
+            if self.rules.check(&self.history, &turn, now).is_ok() && self.carry_out(&turn) {
+                messages.extend(self.append(turn));
+            } else {
+                self.pieces.remove(&key);
+                self.refused.insert(key);
+            }
+        }
+        messages
+    }
+
+    fn complete_turn(&self, now: u64) -> Option<(TurnKey, Turn)> {
+        let last = self.history.last()?.id;
+        let next = self.pieces.iter().filter(|&(key, pieces)| {
+            key.0 <= now && key.1 == last && pieces.len() >= pieces[0].piece.needed as usize
+        });
+        let mut turns = next.filter_map(|(key, pieces)| {
+            Turn::rebuild(pieces, &self.leader(key.0)).map(|turn| (*key, turn))
+        });
+        turns.next()
+    }
+
+    /// Do what is in someone else's turn. If any of it isn't allowed, none of it happened.
+    fn carry_out(&mut self, turn: &Turn) -> bool {
+        let mut events = turn.entries.iter().flat_map(|entry| &entry.events);
+        if events.all(|event| self.accountant.accept_event(event).is_ok()) {
+            return true;
+        }
+        // Part of it may have been carried out, so work out the balances again without it.
+        self.accountant = Accountant::new_from_entries(self.history.clone(), None);
+        false
+    }
+
+    /// Put a turn at the end of the history, after its events were carried out, and vote.
+    fn append(&mut self, turn: Turn) -> Option<Message> {
+        self.history.extend(turn.entries);
+        let next = self.next_turn();
+        self.pieces.retain(|key, _| key.0 >= next);
+        self.refused.retain(|key| key.0 >= next);
+
+        let new = self.history.last()?.events.iter();
+        let written: HashSet<Vec<u8>> = new.map(|event| event.seal()).collect();
+        self.waiting.retain(|event| !written.contains(&event.seal()));
+
+        // Without a stake a vote counts for nothing, so there is no use in sending it.
+        if self.stakes.get(&self.keypair.pubkey()).map_or(true, |stake| *stake <= 0) {
+            return None;
+        }
+        let vote = SignedVote::new(&mut self.tower, &self.keypair, &self.history).ok()?;
+        self.count_vote(vote.clone());
+        Some(Message::Vote(vote))
+    }
+
+    fn count_vote(&mut self, vote: SignedVote) {
+        let is_old = self.decided.as_ref().map_or(false, |decided| vote.slot <= decided.slot);
+        let has_stake = self.stakes.get(&vote.voter).map_or(false, |stake| *stake > 0);
+        if is_old || !has_stake || self.votes.contains(&vote) || !vote.verify() {
+            return;
+        }
+        // One voter can't fill up the memory. Its oldest vote makes room for the new one.
+        let of_voter = |other: &SignedVote| other.voter == vote.voter;
+        if self.votes.iter().filter(|other| of_voter(other)).count() >= MAX_VOTES_EACH {
+            let oldest = self.votes.iter().position(of_voter).unwrap();
+            self.votes.remove(oldest);
+        }
+        self.votes.push(vote);
+
+        if let Some(decision) = agreed(&self.votes, &self.stakes).cloned() {
+            self.votes.retain(|vote| vote.slot > decision.slot);
+            self.decided = Some(decision);
+        }
+    }
+}

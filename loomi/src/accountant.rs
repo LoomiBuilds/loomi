@@ -175,7 +175,7 @@ impl Accountant {
     /// Carry out an event if the balances and the clock allow it. Its `verify` has to have
     /// returned true. New events and the ones in somebody else's history both come through
     /// here, so a machine accepts from others exactly what it would write down itself.
-    fn accept_event(&mut self, event: &Event) -> Result<()> {
+    pub(crate) fn accept_event(&mut self, event: &Event) -> Result<()> {
         match *event {
             Event::Transaction(ref tr) => {
                 if self.get_balance(&tr.from).unwrap_or(0) < tr.tokens {

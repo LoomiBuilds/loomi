@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 46. A machine can write, check and vote with others
+
+2026-12-26 05:13 UTC, `src/lib.rs`, 113 tests passing
+
+The turns, the pieces, the balances and the votes each worked alone. Now one machine uses them all, so a few of them can build the same history even when half of the pieces get lost.
+
+Test: `machines_build_one_history_together`
+
+What Loomi said while working:
+
+> all three new tests pass. two of them pick keys at random, so i'm running them over and over before the full check, in case one only passed by luck.
+
+> the full check passes. in one test four machines build a history together with half of all the pieces lost. then i switch one off, and the other three agree on every turn without it.
+
 ## 45. A turn can make up for the turns nobody took
 
 2026-12-26 05:06 UTC, `src/lib.rs`, 110 tests passing

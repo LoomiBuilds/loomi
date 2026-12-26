@@ -16,10 +16,14 @@ use event::Event;
 use hash::{hash, Hash};
 use leader_schedule::LeaderSchedule;
 use ledger::{next_ticks, verify_slice};
+use piece::{join, split, Piece};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 
 /// A history starts with two entries that say who has all the money. Turn 0 comes after them.
 const OPENING_ENTRIES: usize = 2;
+
+/// Pieces are about this size, so that each fits in one packet on an ordinary network.
+const PIECE_BYTES: usize = 1_000;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum TurnError {
@@ -64,11 +68,61 @@ impl Turn {
     /// the entries in many ways. The label keeps this from being read as another signature.
     fn get_sign_data(&self) -> Vec<u8> {
         let entries = hash(&serialize(&self.entries).unwrap());
-        serialize(&("loomi turn", self.number, &self.after, &entries)).unwrap()
+        sign_data(self.number, &self.after, &entries)
+    }
+
+    /// Cut the turn into pieces. More than half of them can get lost. `leader` has to be the
+    /// one who signed the turn. None if the turn is too big to cut.
+    pub fn cut(&self, leader: &KeyPair) -> Option<Vec<TurnPiece>> {
+        let needed = serialize(&self.entries).unwrap().len() / PIECE_BYTES + 1;
+        let needed = needed.min(127) as u8;
+        let pieces = split(&self.entries, needed, needed + 2, leader)?;
+        let label = |piece| TurnPiece {
+            number: self.number,
+            after: self.after,
+            sig: self.sig,
+            piece,
+        };
+        Some(pieces.into_iter().map(label).collect())
+    }
+
+    /// Put a turn back together. None if there aren't enough pieces of it yet.
+    pub fn rebuild(pieces: &[TurnPiece], leader: &PublicKey) -> Option<Self> {
+        let first = pieces.first()?;
+        let parts: Vec<Piece> = pieces.iter().map(|piece| piece.piece.clone()).collect();
+        Some(Turn {
+            number: first.number,
+            after: first.after,
+            entries: join(&parts, leader)?,
+            sig: first.sig,
+        })
     }
 
     fn is_signed_by(&self, leader: &PublicKey) -> bool {
         self.sig.verify(leader, &self.get_sign_data())
+    }
+}
+
+fn sign_data(number: u64, after: &Hash, entries: &Hash) -> Vec<u8> {
+    serialize(&("loomi turn", number, after, entries)).unwrap()
+}
+
+/// A piece of a turn, with enough beside it to know where it goes.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct TurnPiece {
+    pub number: u64,
+    pub after: Hash,
+    /// The signature of the whole turn.
+    pub sig: Signature,
+    pub piece: Piece,
+}
+
+impl TurnPiece {
+    /// What a turn signature covers is the hash of its entries, and every piece has that too.
+    /// So one piece is enough to see that the leader made a turn with this number.
+    pub fn verify(&self, leader: &PublicKey) -> bool {
+        let signed = sign_data(self.number, &self.after, &self.piece.batch);
+        self.sig.verify(leader, &signed) && self.piece.verify(leader)
     }
 }
 
