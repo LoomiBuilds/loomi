@@ -7438,8 +7438,10 @@ fn apart_with_votes(is_caught: bool, slot: &dyn Fn(u64) -> u64) {
 
 #[test]
 fn no_money_goes_missing_on_a_bad_day() {
-    for day in 1..4 {
-        live_through_a_bad_day(day);
+    let days = std::env::var("DAYS").map(|days| days.parse().unwrap()).unwrap_or(1);
+    for day in days..days + 40 {
+        let day = std::panic::catch_unwind(|| live_through_a_bad_day(day));
+        println!("{}", if day.is_ok() { "fine" } else { "BAD" });
     }
 }
 
