@@ -40,7 +40,7 @@ pub struct Address {
 /// Where a single payment goes, as everyone sees it.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
 pub struct OneTimeAddress {
-    key: [u8; 32],
+    pub(crate) key: [u8; 32],
     hint: [u8; 32],
 }
 
