@@ -9,8 +9,8 @@
 //! These keys look like people's keys, and anyone can send plain money to one. So this is a
 //! separate tree, and that money ends up in the other one.
 //!
-//! Two things are not in here: coins that are set aside in an offer, and what a program
-//! remembers. For those you still have to read the history.
+//! Coins that are set aside in an offer are not in here. For those you still have to read the
+//! history. The whole tree is made again for every turn, so many notes make every turn slower.
 
 use balance_tree::BalanceTree;
 use bincode::serialize;
