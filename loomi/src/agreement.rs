@@ -12,6 +12,8 @@
 //! An agreement isn't the end of it. A voter may still switch once the wait in its tower is
 //! over, and nobody is punished here for voting for two histories.
 
+use accountant::Accountant;
+use balance_tree::BalanceTree;
 use bincode::serialize;
 use entry::Entry;
 use hash::Hash;
