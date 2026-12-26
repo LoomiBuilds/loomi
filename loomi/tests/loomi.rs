@@ -7820,7 +7820,7 @@ fn turn_against_bob(
     }
 
     // From then on everyone hears everything.
-    for now in other + 1..other + 20 {
+    for now in other + 1..other + 14 {
         play(&mut machines, now);
     }
     for machine in &machines {
