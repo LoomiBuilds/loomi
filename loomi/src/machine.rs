@@ -502,6 +502,11 @@ impl Machine {
         messages
     }
 
+    fn look_after(&mut self, event: Event, repeats: usize) {
+        let now = self.now;
+        self.handed.push_back(Handed { event, since: now, said: now, repeats });
+    }
+
     /// Put an event in line. False if it was there already.
     fn wait(&mut self, event: Event) -> bool {
         let before = self.waiting.len();
