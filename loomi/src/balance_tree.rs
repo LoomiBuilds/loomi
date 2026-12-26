@@ -8,7 +8,7 @@
 //!
 //! In Solana a vote covers a hash of the accounts too, as far as I know. How it gets that hash
 //! is different. Here the whole tree is made again for every turn, which is slow when there are
-//! many accounts. Only plain balances are in it, not people's own coins or what programs hold.
+//! many accounts. People's own coins and what programs hold are in a second one. See `holding`.
 
 use bincode::serialize;
 use hash::{hash, Hash};
