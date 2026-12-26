@@ -207,6 +207,11 @@ fn read(values: &[Value], index: u8) -> Result<Value> {
 /// there. Solana also checks a program before it can be used, and looks at far more.
 /// Passing this doesn't mean the program works. `run` still checks every step.
 pub fn check(code: &[Op]) -> bool {
+    check_up_to(code, MAX_CODE_BYTES)
+}
+
+/// The same for a program that may have another length.
+pub fn check_up_to(code: &[Op], max_bytes: usize) -> bool {
     let steps_exist = code.iter().all(|op| match *op {
         Op::Load(slot) | Op::Store(slot) => (slot as usize) < MEMORY_SLOTS,
         Op::Jump(step) | Op::JumpIf(step) => step as usize <= code.len(),
