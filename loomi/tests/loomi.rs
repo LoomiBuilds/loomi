@@ -2855,7 +2855,7 @@ fn a_machine_refuses_what_a_lying_leader_sends() {
         piece.number = two;
         assert!(machine.receive(Message::Piece(piece), two).is_empty());
     }
-    machine.take_turn(one);
+    assert!(machine.take_turn(one).is_empty());
     assert_eq!(machine.history(), &opening[..]);
 
     // Two honest turns arrive in the wrong order. The later one waits for the earlier one.
