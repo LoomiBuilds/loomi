@@ -17,8 +17,9 @@ use transaction::Transaction;
 /// fills the server's inbox faster than it is emptied, and the rest is dropped.
 const WINDOW: usize = 64;
 
-/// How many signatures fit in one question, at 64 bytes each in a packet of 512.
-const SIGS_PER_QUESTION: usize = 7;
+/// How many signatures fit in one question. Each takes 72 bytes, 64 of its own and 8 for its
+/// length, and a packet holds 512.
+const SIGS_PER_QUESTION: usize = 6;
 
 /// How often to send a payment before giving up on it.
 const TRIES: usize = 20;
