@@ -20,6 +20,37 @@ use signature::PublicKey;
 use transaction::Transaction;
 use user_coin::CoinAction;
 
+/// The ledger's clock, as far as these entries show it.
+struct Clock {
+    /// Whoever got all the money at the start. See `Accountant::new_from_entries`.
+    source: Option<PublicKey>,
+    time: i64,
+}
+
+impl Clock {
+    fn new(entries: &[Entry]) -> Self {
+        let source = entries.get(1).and_then(|entry| match entry.events.first() {
+            Some(&Event::Transaction(ref tr)) if is_first_deposit(tr, 1) => Some(tr.from),
+            _ => None,
+        });
+        Clock { source, time: 0 }
+    }
+
+    /// Like the accountant, listen to one person only, and never go back.
+    fn hear(&mut self, from: &PublicKey, time: i64) {
+        if self.source == Some(*from) && time > self.time {
+            self.time = time;
+        }
+    }
+}
+
+fn is_first_deposit(tr: &Transaction, entry_index: usize) -> bool {
+    match tr.plan {
+        Plan::Pay(ref payment) => entry_index == 1 && payment.to == tr.from,
+        _ => false,
+    }
+}
+
 /// Describe `entries`, which come right after `start`. Anything that was changed, or doesn't
 /// connect to the entry before it, is marked.
 pub fn explain(entries: &[Entry], start: &Hash) -> Vec<String> {
