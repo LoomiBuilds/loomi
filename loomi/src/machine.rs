@@ -1227,7 +1227,8 @@ impl Machine {
             left,
             ..self.promised()
         };
-        if !self.promise(&promises) {
+        // Whoever counts this vote relies on it that this machine has the turn.
+        if !self.is_saved() || !self.promise(&promises) {
             return None;
         }
         self.tower = tower;
