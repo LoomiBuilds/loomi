@@ -138,13 +138,18 @@ impl<W: Write + Send + 'static> AccountantSkel<W> {
         {
             let mut num = 0;
             let mut ursps = rsps.write().unwrap();
+            let mut reqs = vec![];
+            let mut addrs = vec![];
             for packet in &msgs.read().unwrap().packets {
                 let sz = packet.meta.size;
-                let req = match deserialize(&packet.data[0..sz]) {
-                    Ok(req) => req,
-                    Err(_) => continue,
-                };
-                if let Some(resp) = obj.lock().unwrap().process_request(req) {
+                if let Ok(req) = deserialize(&packet.data[0..sz]) {
+                    reqs.push(req);
+                    addrs.push(packet.meta.get_addr());
+                }
+            }
+            let resps = obj.lock().unwrap().process_requests(reqs);
+            for (resp, addr) in resps.into_iter().zip(addrs) {
+                if let Some(resp) = resp {
                     if ursps.responses.len() <= num {
                         ursps
                             .responses
