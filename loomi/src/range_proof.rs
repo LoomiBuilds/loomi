@@ -227,12 +227,11 @@ impl RangeProof {
             numbers.extend(&[u * u, inverse * inverse]);
             points.extend(&[point(&fold.0)?, point(&fold.1)?]);
         }
-        numbers.extend((0..BITS).map(|i| -z - a * shares[i]));
-        numbers.extend((0..BITS).map(|i| {
-            z + inverse_powers[i] * (z * z * twos[i] - b * shares[BITS - 1 - i])
-        }));
-        points.extend(bases().left.iter().chain(&bases().right));
-        let total = RistrettoPoint::vartime_multiscalar_mul(&numbers, &points);
+        let for_left = (0..BITS).map(|i| -z - a * shares[i]);
+        let for_right = (0..BITS)
+            .map(|i| z + inverse_powers[i] * (z * z * twos[i] - b * shares[BITS - 1 - i]));
+        let for_bases: Vec<Scalar> = for_left.chain(for_right).collect();
+        let total = bases().table.vartime_mixed_multiscalar_mul(&for_bases, &numbers, &points);
         Some(total == RistrettoPoint::identity())
     }
 }
