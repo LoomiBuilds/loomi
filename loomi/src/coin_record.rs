@@ -63,7 +63,13 @@ pub struct CoinRecord {
     coins: HashMap<[u8; 32], State>,
     /// The marks of all the coins with an address that were ever spent.
     images: HashSet<KeyImage>,
+    /// The payments whose ring signatures were good. Nothing in the record depends on it, it
+    /// only saves time.
+    rings: Memory,
 }
+
+/// A payment, what it was made for, and the coins in its rings with their addresses.
+type Signed<'a> = (&'a RingPayment, &'a [u8], Vec<Vec<Member>>);
 
 impl CoinRecord {
     /// Start with coins that are taken on trust, the way the mint's first deposit is.
