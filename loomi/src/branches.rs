@@ -42,6 +42,12 @@ impl Branches {
         *id == self.root() || self.turns.contains_key(id)
     }
 
+    /// Is this entry in any turn, also in the middle of one? See `turn_with` for when that matters.
+    pub fn has_entry(&self, id: &Hash) -> bool {
+        let mut entries = self.turns.values().flat_map(|turn| &turn.entries);
+        self.contains(id) || entries.any(|entry| entry.id == *id)
+    }
+
     /// The first turn that could follow the one that ends with `id`. None if it isn't known.
     pub fn next_turn(&self, id: &Hash) -> Option<u64> {
         match self.turns.get(id) {
