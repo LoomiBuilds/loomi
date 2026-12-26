@@ -128,7 +128,7 @@ fn parse_up_to(text: &str, max_bytes: usize) -> Result<Vec<Op>, Mistake> {
         return Err(whole("there are no steps"));
     }
     // The slots are fine and the jumps don't go anywhere yet, so only its length can be wrong.
-    if !check(&code) {
+    if !check_up_to(&code, max_bytes) {
         return Err(whole("the program is too long"));
     }
 
