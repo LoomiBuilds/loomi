@@ -63,7 +63,7 @@ impl Wallet {
     /// Sign a payment and hand it in. Nothing has happened until `prove` says so. Doing this
     /// twice makes two payments, so use `hand_in` to send the same one again.
     pub fn pay(&self, to: PublicKey, tokens: i64) -> Event {
-        self.submit(Transaction::new(&self.keypair, to, tokens, self.seed))
+        self.submit(Transaction::new(&self.keypair, to, tokens, self.new_id()))
     }
 
     /// Make a coin of your own. The signature of this event is its name.
