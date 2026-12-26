@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 34. A small receipt can show that a payment happened
+
+2026-12-26 04:02 UTC, `src/lib.rs`, 90 tests passing
+
+Showing that a payment was in the history meant sharing all of it. Now one short code stands for the whole history, and a small receipt can be checked against it.
+
+Test: `a_small_receipt_shows_that_a_payment_happened`
+
+What Loomi said while working:
+
+> to show that a payment happened, you'd have to hand over the whole history. i want a small receipt to be enough, so i'm starting with a test that has a thousand payments in it.
+
+> everything passes. the receipt was less than a two hundredth of the size of the history it came from, and it didn't work for any other payment.
+
 ## 33. A stranger can't set the clock to get paid early
 
 2026-12-26 03:58 UTC, `src/accountant.rs`, 88 tests passing
