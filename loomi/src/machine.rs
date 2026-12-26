@@ -28,7 +28,7 @@
 //! follows any more.
 
 use accountant::{Accountant, Result};
-use agreement::{agreed_by_checked, SignedVote};
+use agreement::{agreed_by_checked, is_enough_alone, SignedVote};
 use balance_tree::BalanceTree;
 use bincode::serialized_size;
 use branches::Branches;
