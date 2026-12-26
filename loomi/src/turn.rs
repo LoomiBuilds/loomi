@@ -147,8 +147,17 @@ impl TurnPiece {
     /// The same, for someone who may have seen other pieces of this turn. All of them share both
     /// signatures, so for the rest it only takes some hashing.
     pub fn verify_with(&self, leader: &PublicKey, signatures: &mut Signatures) -> bool {
-        let signed = sign_data(self.number, &self.after, &self.piece.batch);
-        signatures.verify(leader, &signed, &self.sig) && self.piece.verify_with(leader, signatures)
+        self.signed().verify_with(leader, signatures) && self.piece.verify_with(leader, signatures)
+    }
+
+    /// The part that the leader signed for the turn as a whole.
+    pub fn signed(&self) -> SignedTurn {
+        SignedTurn {
+            number: self.number,
+            after: self.after,
+            batch: self.piece.batch,
+            sig: self.sig,
+        }
     }
 }
 
