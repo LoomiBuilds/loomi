@@ -25,6 +25,16 @@ const MAX_PACKET: usize = 64 * 1024;
 /// How long to wait for one machine before asking the next.
 const WAIT: Duration = Duration::from_millis(200);
 
+/// What a message turns out to be when it is checked.
+enum Answer<T> {
+    /// It answers the question, and was true at this slot.
+    Good(u64, T),
+    /// Its own proof doesn't fit. No honest machine sends that.
+    Lie,
+    /// It is about something else, such as an earlier question.
+    Other,
+}
+
 pub struct Visitor {
     stakes: HashMap<PublicKey, i64>,
     machines: Vec<SocketAddr>,
