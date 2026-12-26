@@ -47,7 +47,7 @@ pub const ALL_WORK: [Work; 6] = [
 const KINDS: usize = Work::Saving as usize + 1;
 
 pub struct Meter {
-    times: [Duration; ALL_WORK.len()],
+    times: [Duration; KINDS],
     /// What it is busy with. None while it waits for something to do.
     now: Option<Work>,
     since: Instant,
