@@ -11,7 +11,7 @@ use hash::Hash;
 use signature::PublicKey;
 use std::cmp::Reverse;
 use std::collections::HashMap;
-use turn::Turn;
+use turn::{Turn, TurnRules};
 
 pub struct Branches {
     opening: Vec<Entry>,
