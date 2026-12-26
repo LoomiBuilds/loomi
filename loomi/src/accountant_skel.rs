@@ -30,6 +30,8 @@ pub enum Request {
     Transaction(Transaction),
     GetBalance { key: PublicKey },
     GetId { is_last: bool },
+    /// Which of these transactions have been accepted?
+    GetAccepted { sigs: Vec<Signature> },
 }
 
 impl Request {
