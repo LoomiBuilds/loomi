@@ -480,6 +480,7 @@ impl Accountant {
             Event::Signature { from, tx_sig, .. } => self.process_verified_sig(from, tx_sig),
             Event::Timestamp { from, dt, .. } => self.process_verified_timestamp(from, dt),
             Event::HiddenDeposit(ref deposit) => self.process_verified_hidden_deposit(deposit),
+            Event::HiddenWithdrawal(ref withdrawal) => self.record_hidden_withdrawal(withdrawal),
             Event::HiddenPayment {
                 ref payment,
                 ref last_id,
