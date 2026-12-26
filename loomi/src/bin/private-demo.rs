@@ -291,11 +291,18 @@ fn main() {
     let shared = machines.iter().map(|machine| decided(machine).len()).min().unwrap();
     let history = &decided(&machines[0])[..shared];
     assert!(has(history, &taken) && !has(history, &twice) && !has(history, &forged));
-    for (i, machine) in machines.iter().enumerate() {
+    // Check everything again, each time from nothing but that machine's own copy.
+    let replayed: Vec<Accountant> = scope(|threads| {
+        let copies = machines.iter().map(|machine| &decided(machine)[..shared]);
+        let replays: Vec<_> = copies
+            .map(|copy| threads.spawn(move || Accountant::replay(copy, &seed, None)))
+            .collect();
+        let checked = replays.into_iter().map(|replay| replay.join().unwrap());
+        checked.map(|acc| acc.expect("the ledger doesn't add up")).collect()
+    });
+    for (i, (machine, acc)) in machines.iter().zip(&replayed).enumerate() {
         let copy = &decided(machine)[..shared];
         assert!(copy == history, "machine {} has a different history", i + 1);
-        // Check everything again, from nothing but this machine's own copy.
-        let acc = Accountant::replay(copy, &seed, None).expect("the ledger doesn't add up");
         let money: Vec<_> = NAMES.iter().zip(&demo.people)
             .map(|(name, key)| format!("{} {}", name, acc.get_balance(key).unwrap_or(0)))
             .collect();
