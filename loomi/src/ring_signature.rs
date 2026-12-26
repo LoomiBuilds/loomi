@@ -155,7 +155,7 @@ fn next_challenge(transcript: &Sha512, left: &RistrettoPoint, right: &RistrettoP
 
 /// Hp, a point for each address that nobody knows the secret of. With a known one,
 /// everybody could work out the images and see who signed.
-fn hash_to_point(key: &[u8; 32]) -> RistrettoPoint {
+pub(crate) fn hash_to_point(key: &[u8; 32]) -> RistrettoPoint {
     let mut hasher = Sha512::default();
     hasher.input(b"loomi key image base");
     hasher.input(key);
