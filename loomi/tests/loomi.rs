@@ -4141,6 +4141,10 @@ fn a_wallet_can_pay_without_showing_the_amount() {
     let (alice, bob, carol) = (open("alice"), open("bob"), open("carol"));
     let patience = Duration::from_secs(60);
     let purse = |wallet: &Wallet| wallet.purse(&opening, 50, patience).expect("no history came");
+    // A receiver isn't told about a payment, so they may look before every machine has it.
+    let arrived = |event: &Event| {
+        wait_for(&nodes, "all have decided on a payment", |m| m.find(&event.seal()).is_some());
+    };
 
     // Alice gets public money and hides most of it. That part everyone can see.
     let bank = Wallet::new(mint.keypair(), seed, stakes.clone(), &addrs).unwrap();
