@@ -233,7 +233,7 @@ pub fn run_with(
     by: Option<Signature>,
 ) -> Result<Outcome> {
     let mut written = Notebook::new();
-    let (mut coins, mut coin_payments) = (HashMap::new(), vec![]);
+    let (mut coins, mut coin_payments, mut calls) = (HashMap::new(), vec![], vec![]);
     let held_before = |coin: &CoinId| belongings.coins.get(coin).cloned().unwrap_or(0);
     if let Some((coin, amount)) = brought {
         let held = held_before(&coin).checked_add(amount.max(0) as u64);
