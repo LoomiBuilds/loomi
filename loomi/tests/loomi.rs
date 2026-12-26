@@ -7881,8 +7881,11 @@ fn no_money_goes_missing_when_everything_goes_wrong() {
                 said.push(payment);
             }
         }
+        storm.split = if env[4] > 0 && step / STEPS / 5 % 2 == 1 { env[4] + step / STEPS / 5 } else { 0 };
         storm.step(step);
     }
+    println!("decided in the storm: {} heights {:?}", storm.decided.len(), storm.machines.iter().map(|m| m.history().len()).collect::<Vec<_>>());
+    storm.split = 0;
 
     // Then the line gets better, but the thief goes on.
     let mishaps = storm.line.mishaps;
