@@ -97,6 +97,19 @@ impl Wallet {
         self.submit(Transaction::new_program_call(&self.keypair, program, tokens, input, id))
     }
 
+    /// Run a program, and give it some of a coin that people made besides the `tokens`.
+    pub fn call_with_coins(
+        &self,
+        program: ProgramId,
+        tokens: i64,
+        coins: SomeCoins,
+        input: Vec<Value>,
+    ) -> Event {
+        let (key, id) = (&self.keypair, self.new_id());
+        let tr = Transaction::new_program_call_with_coins(key, program, tokens, coins, input, id);
+        self.submit(tr)
+    }
+
     /// A different `last_id` for everything that is signed. The same words always lead to the
     /// same signature, and the accountant takes each signature only once. So without this, a
     /// second payment of the same amount to the same person would be lost.
