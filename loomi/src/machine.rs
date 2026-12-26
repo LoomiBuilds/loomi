@@ -53,7 +53,7 @@ use ledger_file::{Damage, LedgerFile, SavedTurn};
 use meter::{Meter, Work};
 use packed::{self, Packed};
 use page::Page;
-use promises::{PromiseFile, Promises};
+use promises::{PromiseFile, Promises, WAITS};
 use proof::{Proof, Statement};
 use receipt::{history_root, Receipt, RunningRoot};
 use settled::{with_end, Settled, SettledFile};
