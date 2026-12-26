@@ -417,6 +417,9 @@ impl Machine {
                 // If it has a ledger, there can be more than one history in it. This picks one.
                 self.go_to_best();
                 self.keep_balances();
+                if is_behind {
+                    file.write(&self.promised())?;
+                }
             }
             // Going on as if it was new could break a promise that somebody else has seen.
             None if self.has_spoken() => {
