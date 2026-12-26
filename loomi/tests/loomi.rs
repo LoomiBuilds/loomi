@@ -1014,3 +1014,56 @@ fn a_changed_ring_signature_is_refused() {
     assert!(RingSignature::new(&key, &changed, b"rent").is_none());
     assert!(!sig.verify(&changed, b"rent"));
 }
+
+#[test]
+fn a_purchase_waits_until_the_buyer_is_happy() {
+    let alice = Mint::new(1_000);
+    let (buyer, seller, stranger) = (alice.keypair(), KeyPair::new(), KeyPair::new());
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+
+    // Two purchases. The money has left the buyer, but the seller doesn't have it yet.
+    let kept = Transaction::new_purchase(&buyer, seller.pubkey(), 300, alice.seed());
+    let returned = Transaction::new_purchase(&buyer, seller.pubkey(), 200, alice.seed());
+    let (kept_sig, returned_sig) = (kept.sig, returned.sig);
+    acc.process_transaction(kept).unwrap();
+    acc.process_transaction(returned).unwrap();
+    assert_eq!(acc.get_balance(&buyer.pubkey()), Some(500));
+    assert_eq!(acc.get_balance(&seller.pubkey()), None);
+
+    // A stranger can't release it, not even by claiming to be the buyer.
+    assert_eq!(acc.sign_pending(&stranger, kept_sig), Err(AccountingError::NothingToSign));
+    let forged = Signature::clone_from_slice(stranger.sign(&kept_sig).as_ref());
+    assert_eq!(
+        acc.process_signature(buyer.pubkey(), kept_sig, forged),
+        Err(AccountingError::InvalidTransferSignature)
+    );
+    assert_eq!(acc.get_balance(&seller.pubkey()), None);
+
+    // The purchases are still waiting after a restart.
+    record(acc, &mut ledger);
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+
+    // The buyer lets the first one go through. The seller gives the second one back.
+    acc.sign_pending(&buyer, kept_sig).unwrap();
+    assert_eq!(acc.get_balance(&seller.pubkey()), Some(300));
+    acc.sign_pending(&seller, returned_sig).unwrap();
+    assert_eq!(acc.get_balance(&buyer.pubkey()), Some(700));
+
+    // Each one is settled once.
+    assert_eq!(acc.sign_pending(&buyer, kept_sig), Err(AccountingError::NothingToSign));
+    assert_eq!(acc.sign_pending(&buyer, returned_sig), Err(AccountingError::NothingToSign));
+
+    // Both decisions are in the ledger, and nothing that was refused is.
+    record(acc, &mut ledger);
+    assert!(verify_slice(&ledger, &alice.seed()));
+    let is_signature = |event: &&Event| match **event {
+        Event::Signature { .. } => true,
+        _ => false,
+    };
+    let signatures = ledger.iter().flat_map(|entry| &entry.events).filter(is_signature);
+    assert_eq!(signatures.count(), 2);
+    let acc = Accountant::new_from_entries(ledger, None);
+    assert_eq!(acc.get_balance(&buyer.pubkey()), Some(700));
+    assert_eq!(acc.get_balance(&seller.pubkey()), Some(300));
+}
