@@ -708,7 +708,7 @@ impl Machine {
 
     /// The same for someone's own coins, for the money in a program, or for what it remembers.
     pub fn holding(&self, holding: &Holding) -> Option<Statement> {
-        self.prove_in(&self.decided_trees()?.holdings, &holding.key())
+        self.prove_in(&self.certain_trees()?.holdings, &holding.key())
     }
 
     fn decided_trees(&self) -> Option<&Trees> {
