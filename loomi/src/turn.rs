@@ -79,8 +79,8 @@ impl Turn {
     /// one who signed the turn. None if the turn is too big to cut.
     pub fn cut(&self, leader: &KeyPair) -> Option<Vec<TurnPiece>> {
         let data = pack(&self.entries);
-        let (needed, extra) = piece_counts(&data);
-        let pieces = split_bytes(data, needed, extra, leader)?;
+        let needed = (data.len() / PIECE_BYTES + 1).min(127) as u8;
+        let pieces = split_bytes(data, needed, needed + 2, leader)?;
         let label = |piece| TurnPiece {
             number: self.number,
             after: self.after,
@@ -90,20 +90,14 @@ impl Turn {
         Some(pieces.into_iter().map(label).collect())
     }
 
-    /// Put a turn back together. None if there aren't enough pieces of it yet, or if they weren't
-    /// cut the way `cut` does it. Any of the pieces give the same answer, so all machines agree.
+    /// Put a turn back together. None if there aren't enough pieces of it yet.
     pub fn rebuild(pieces: &[TurnPiece], leader: &PublicKey) -> Option<Self> {
         let first = pieces.first()?;
         let parts: Vec<Piece> = pieces.iter().map(|piece| piece.piece.clone()).collect();
-        let data = join_bytes(&parts, leader)?;
-        let (needed, extra) = piece_counts(&data);
-        if root_of(data.clone(), needed, extra) != Some(first.piece.root()) {
-            return None;
-        }
         Some(Turn {
             number: first.number,
             after: first.after,
-            entries: unpack(&data)?,
+            entries: unpack(&join_bytes(&parts, leader)?)?,
             sig: first.sig,
         })
     }
@@ -111,12 +105,6 @@ impl Turn {
     fn is_signed_by(&self, leader: &PublicKey) -> bool {
         self.sig.verify(leader, &self.get_sign_data())
     }
-}
-
-/// How many real pieces to cut this into, and how many extra ones.
-fn piece_counts(data: &[u8]) -> (u8, u8) {
-    let needed = (data.len() / PIECE_BYTES + 1).min(127) as u8;
-    (needed, needed + 2)
 }
 
 fn sign_data(number: u64, after: &Hash, entries: &Hash) -> Vec<u8> {
