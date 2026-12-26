@@ -64,7 +64,8 @@ impl HiddenDeposit {
     /// The label keeps this signature from being read as one for something else.
     fn get_sign_data(&self) -> Vec<u8> {
         let label = "loomi hidden deposit";
-        serialize(&(label, &self.from, self.tokens, &self.coin, &self.proof, &self.last_id)).unwrap()
+        let coin = (self.tokens, &self.coin, &self.note);
+        serialize(&(label, &self.from, coin, &self.proof, &self.last_id)).unwrap()
     }
 
     pub fn sign(&mut self, keypair: &KeyPair) {
