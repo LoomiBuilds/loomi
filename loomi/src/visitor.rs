@@ -1,0 +1,209 @@
+//! The `visitor` crate is for looking things up on the network without a key and without a copy
+//! of the ledger. It asks the machines, and believes nothing that it can't check.
+//!
+//! It has to be told the machines and their stakes by somebody it trusts. Anyone who wants to
+//! know something can use this, so a `Wallet` does too, and so can an explorer.
+
+use agreement::agreed;
+use bincode::{deserialize, serialize};
+use hash::Hash;
+use machine::Message;
+use page::{Chapter, Page};
+use proof::Proof;
+use signature::PublicKey;
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
+use std::io;
+use std::net::{SocketAddr, UdpSocket};
+use std::time::{Duration, Instant};
+
+/// More than the biggest UDP packet there can be.
+const MAX_PACKET: usize = 64 * 1024;
+
+/// How long to wait for one machine before asking the next.
+const WAIT: Duration = Duration::from_millis(200);
+
+pub struct Visitor {
+    stakes: HashMap<PublicKey, i64>,
+    machines: Vec<SocketAddr>,
+    socket: UdpSocket,
+    /// The slot of the newest history that anything was proven for. It never goes back.
+    newest: Cell<u64>,
+}
+
+impl Visitor {
+    pub fn new(stakes: HashMap<PublicKey, i64>, machines: &[SocketAddr]) -> io::Result<Self> {
+        let socket = UdpSocket::bind("0.0.0.0:0")?;
+        socket.set_read_timeout(Some(WAIT))?;
+        Ok(Visitor {
+            stakes,
+            machines: machines.to_vec(),
+            socket,
+            newest: Cell::new(0),
+        })
+    }
+
+    /// Ask one machine after another for proof that the event with this `Event::seal` was
+    /// written down. For a payment that is its signature.
+    ///
+    /// None if nobody could prove it. It may still be written down later.
+    pub fn find(&self, seal: &[u8]) -> Option<Proof> {
+        for machine in &self.machines {
+            self.send(&Message::Find(seal.to_vec()), machine);
+            let start = Instant::now();
+            // The answer is checked, so it doesn't matter who it comes from.
+            while let Some((message, _)) = self.receive(start) {
+                if let Message::Found(proof) = message {
+                    let slot = proof.verify(&self.stakes).map(|vote| vote.slot);
+                    if let Some(slot) = slot.filter(|_| proof.receipt.event.seal() == seal) {
+                        self.newest.set(self.newest.get().max(slot));
+                        return Some(proof);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// What does this person have? None if nobody could prove anything in time.
+    pub fn balance_of(&self, owner: &PublicKey, patience: Duration) -> Option<i64> {
+        self.ask_everyone(&Message::Balance(*owner), patience, |message| match message {
+            Message::Statement(statement) => {
+                let (tokens, vote) = statement.verify(owner, &self.stakes)?;
+                Some((vote.slot, tokens))
+            }
+            _ => None,
+        })
+    }
+
+    /// The last `count` turns that were decided, or all of them if there are fewer. A turn that
+    /// nobody took looks the same as one where nothing happened. `hashes_per_turn` is the same
+    /// on every machine, and has to come from somebody who can be trusted, like the stakes.
+    ///
+    /// None if nobody could show them all in time.
+    pub fn newest_turns(
+        &self,
+        count: usize,
+        hashes_per_turn: u64,
+        patience: Duration,
+    ) -> Option<Chapter> {
+        let start = Instant::now();
+        let (slot, page) =
+            self.ask_everyone(&Message::Read(None), patience, |message| match message {
+                Message::Page(page) => {
+                    let (slot, end) = agreed(&page.votes, &self.stakes).map(|v| (v.slot, v.id))?;
+                    let is_good = page.leads_to(&end, hashes_per_turn);
+                    Some((slot, (slot, page))).filter(|_| is_good)
+                }
+                _ => None,
+            })?;
+
+        // The slot of a vote is how many turns there are. Go back until there are enough.
+        let count = (slot as usize).min(count);
+        let mut after = page.after;
+        let mut found = page.entries.len();
+        let mut pages = vec![page];
+        let mut machines = self.machines.iter().cycle();
+        let mut machine = machines.next()?;
+        while found < count {
+            if start.elapsed() > patience {
+                return None;
+            }
+            match self.page_before(&after, hashes_per_turn, machine) {
+                Some(page) => {
+                    after = page.after;
+                    found += page.entries.len();
+                    pages.push(page);
+                }
+                None => machine = machines.next()?,
+            }
+        }
+
+        let mut entries: Vec<_> = pages.into_iter().rev().flat_map(|page| page.entries).collect();
+        let extra = entries.len().checked_sub(count)?;
+        if let Some(last) = entries.drain(..extra).last() {
+            after = last.id;
+        }
+        Some(Chapter {
+            first: slot - count as u64,
+            after,
+            entries,
+        })
+    }
+
+    /// Ask one machine for the page that ends with this entry.
+    fn page_before(&self, end: &Hash, hashes_per_turn: u64, machine: &SocketAddr) -> Option<Page> {
+        self.send(&Message::Read(Some(*end)), machine);
+        let start = Instant::now();
+        while let Some((message, _)) = self.receive(start) {
+            if let Message::Page(page) = message {
+                if page.leads_to(end, hashes_per_turn) {
+                    return Some(page);
+                }
+            }
+        }
+        None
+    }
+
+    /// Ask all machines, and take the newest answer. `check` returns what a good answer says,
+    /// and its slot. Anything older than what was seen before doesn't count.
+    ///
+    /// One machine can't lie about it, but it can give an answer that was true before. That is
+    /// why everyone is asked. It takes one honest machine that is up to date to notice.
+    fn ask_everyone<T, F>(&self, question: &Message, patience: Duration, check: F) -> Option<T>
+    where
+        F: Fn(Message) -> Option<(u64, T)>,
+    {
+        let start = Instant::now();
+        while start.elapsed() <= patience {
+            self.send_to_all(question);
+            let (asked, mut answered) = (Instant::now(), HashSet::new());
+            let mut best = None;
+            while answered.len() < self.machines.len() {
+                let (message, from) = match self.receive(asked) {
+                    Some(received) => received,
+                    None => break,
+                };
+                if let Some((slot, answer)) = check(message) {
+                    if slot >= self.newest.get() {
+                        self.newest.set(slot);
+                        best = Some(answer);
+                    }
+                    if self.machines.contains(&from) {
+                        answered.insert(from);
+                    }
+                }
+            }
+            if best.is_some() {
+                return best;
+            }
+        }
+        None
+    }
+
+    /// The next message that makes sense, if it comes within `WAIT` after `start`.
+    fn receive(&self, start: Instant) -> Option<(Message, SocketAddr)> {
+        let mut buffer = vec![0; MAX_PACKET];
+        while start.elapsed() < WAIT {
+            if let Ok((len, from)) = self.socket.recv_from(&mut buffer) {
+                if let Ok(message) = deserialize(&buffer[..len]) {
+                    return Some((message, from));
+                }
+            }
+        }
+        None
+    }
+
+    pub(crate) fn send_to_all(&self, message: &Message) {
+        for machine in &self.machines {
+            self.send(message, machine);
+        }
+    }
+
+    fn send(&self, message: &Message, machine: &SocketAddr) {
+        // It may be switched off. There are others to ask.
+        if let Err(err) = self.socket.send_to(&serialize(message).unwrap(), machine) {
+            debug!("could not send to {}: {}", machine, err);
+        }
+    }
+}
