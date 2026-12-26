@@ -7821,7 +7821,7 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
     let mut post = Post {
         lost: dice.roll(60),
         slow: dice.roll(50),
-        sides: vec![0; HONEST + 1],
+        sides: vec![2; HONEST + 1],
         dice,
         is_stormy: false,
         tick: 0,
