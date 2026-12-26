@@ -215,6 +215,30 @@ impl Accountant {
         }
     }
 
+    /// That whoever signed has enough was checked before.
+    fn process_program_action(&mut self, tr: &Transaction, action: &ProgramAction) -> Result<()> {
+        match *action {
+            // The signature was never used before, so no other program has this address.
+            ProgramAction::Publish { ref code } => self.programs.publish(tr.sig, code.clone()),
+            ProgramAction::Call {
+                ref program,
+                ref input,
+            } => {
+                let payments = self.programs
+                    .call(program, tr.from, tr.tokens, input)
+                    .map_err(AccountingError::Program)?;
+                // The program can't fail any more, so now the money moves.
+                if let Some(x) = self.balances.get_mut(&tr.from) {
+                    *x -= tr.tokens;
+                }
+                for payment in payments {
+                    complete_transaction(&mut self.balances, &Plan::Pay(payment));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Take money out of a public balance and record the hidden coin it paid for.
     pub fn process_hidden_deposit(&mut self, deposit: HiddenDeposit) -> Result<()> {
         if !deposit.verify() {
