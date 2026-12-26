@@ -157,6 +157,8 @@ pub struct Machine {
     branches: Branches,
     /// The branch this machine follows.
     history: Vec<Entry>,
+    /// Stands for all events in `history`.
+    root: RunningRoot,
     /// The balances at the end of `history`.
     accountant: Accountant,
     tower: Tower,
