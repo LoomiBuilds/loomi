@@ -3717,3 +3717,144 @@ fn even_a_full_turn_fits_on_a_page() {
     let size = serialize(&Message::Page(page)).unwrap().len();
     assert!(size <= 65_507, "the page has {} bytes", size);
 }
+
+/// Leave the first payment out of a page.
+fn without_a_payment(page: &Page) -> Page {
+    let mut page = page.clone();
+    let entry = page.entries.iter_mut().find(|entry| !entry.events.is_empty());
+    entry.unwrap().events.remove(0);
+    page
+}
+
+/// Write the last turn as two short ones. The hashes are the same, so they still add up.
+fn with_an_extra_turn(page: &Page) -> Page {
+    let mut page = page.clone();
+    let mut last = page.entries.pop().unwrap();
+    let before = page.entries.last().unwrap().id;
+    page.entries.push(next_tick(&before, 25));
+    last.num_hashes -= 25;
+    page.entries.push(last);
+    assert!(verify_slice(&page.entries, &page.after));
+    page
+}
+
+#[test]
+fn a_stranger_can_read_the_newest_turns_without_a_copy() {
+    let mint = Mint::new(100_000);
+    let (seed, bob) = (mint.seed(), KeyPair::new().pubkey());
+    let keys: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut machines: Vec<Machine> = keys.iter()
+        .map(|key| Machine::new(key.keypair(), &mint.create_entries(), &seed, &stakes, 50).unwrap())
+        .collect();
+
+    // Thirty turns with five payments in each. That is too much for one page.
+    let turns = 30;
+    let mut payments = vec![];
+    for now in 0..turns {
+        for i in 1..6 {
+            let tokens = now as i64 * 5 + i;
+            let payment = Event::Transaction(Transaction::new(&mint.keypair(), bob, tokens, seed));
+            let message = machines[0].submit(payment.clone()).unwrap();
+            deliver(&mut machines, vec![message], now);
+            payments.push(payment);
+        }
+        play(&mut machines, now);
+    }
+    let liar = machines.remove(0);
+    let history = liar.history()[2..].to_vec();
+    assert_eq!(history.len() as u64, turns);
+    let page = liar.page(None).unwrap();
+    assert!(page.entries.len() < history.len());
+
+    // A page leads to one history only, and shows every turn at its real length.
+    let end = history.last().unwrap().id;
+    assert!(page.leads_to(&end, 50));
+    assert!(!page.leads_to(&page.after, 50));
+    assert!(!without_a_payment(&page).leads_to(&end, 50));
+    assert!(!with_an_extra_turn(&page).leads_to(&end, 50));
+
+    // The first machine is a liar from now on. It has all the real votes to go with its lies.
+    let mut sockets: Vec<UdpSocket> =
+        (0..5).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let stop = Arc::new(AtomicBool::new(false));
+    let (liar_socket, liar_stop) = (sockets.remove(0), stop.clone());
+    let liar = spawn(move || {
+        liar_socket.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let (mut buffer, mut lies) = (vec![0; 65_536], 0);
+        while !liar_stop.load(Ordering::Relaxed) {
+            let (len, from) = match liar_socket.recv_from(&mut buffer) {
+                Ok(received) => received,
+                Err(_) => continue,
+            };
+            if let Ok(Message::Read(end)) = deserialize(&buffer[..len]) {
+                let page = liar.page(end).or_else(|| liar.page(None)).unwrap();
+                for lie in vec![without_a_payment(&page), with_an_extra_turn(&page)] {
+                    let lie = serialize(&Message::Page(lie)).unwrap();
+                    liar_socket.send_to(&lie, from).unwrap();
+                    lies += 1;
+                }
+            }
+        }
+        lies
+    });
+    let start = SystemTime::now() - Duration::from_secs(turns);
+    let clock = Clock::new(start, Duration::from_secs(1));
+    let nodes: Vec<Node> = machines.into_iter()
+        .zip(sockets)
+        .map(|(machine, socket)| Node::start(machine, socket, &addrs, clock).unwrap())
+        .collect();
+
+    // The stranger has no key, and reads everything back to the first turn.
+    let patience = Duration::from_secs(60);
+    let visitor = Visitor::new(stakes, &addrs).unwrap();
+    let all = visitor.newest_turns(1_000, 50, patience).expect("nobody could show the turns");
+    assert_eq!(all.first, 0);
+    assert_eq!(all.after, mint.create_entries()[1].id);
+    assert!(all.entries[..turns as usize] == history[..]);
+
+    // The turns have the same numbers when only the last few are asked for.
+    let few = visitor.newest_turns(3, 50, patience).unwrap();
+    assert_eq!(few.entries.len(), 3);
+    assert!(few.first >= turns - 3);
+    let lines = explain_turns(&few);
+    assert!(lines[0].starts_with(&format!("turn {}:", few.first)), "{:?}", lines);
+    assert!(lines.iter().all(|line| !line.contains("add up")), "{:?}", lines);
+    let first_line = &explain_turns(&all)[1];
+    assert!(first_line.contains(&format!("pays {} ", short(&bob))), "{}", first_line);
+
+    // Knowing its signature is enough to look up a payment. Nobody can prove one that isn't there.
+    let proof = visitor.find(&payments[7].seal()).unwrap();
+    assert_eq!(proof.receipt.event, payments[7]);
+    assert_eq!(visitor.find(&[7; 64]), None);
+    assert!(visitor.balance_of(&bob, patience).unwrap() >= payments.len() as i64);
+
+    for node in nodes {
+        node.stop();
+    }
+    assert_eq!(visitor.newest_turns(3, 50, Duration::from_secs(1)), None);
+    stop.store(true, Ordering::Relaxed);
+    assert!(liar.join().unwrap() > 0, "nobody asked the liar");
+}
+
+#[test]
+fn even_a_full_turn_fits_on_a_page() {
+    let mint = Mint::new(1_000_000);
+    let (seed, bob) = (mint.seed(), KeyPair::new().pubkey());
+    let stakes = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let opening = mint.create_entries();
+    let mut machine = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    for tokens in 1..501 {
+        let payment = Transaction::new(&mint.keypair(), bob, tokens, seed);
+        machine.submit(Event::Transaction(payment)).unwrap();
+    }
+    machine.take_turn(0);
+    assert!(machine.history()[2].events.len() < 500, "they all fit into one turn");
+
+    // The most that UDP can carry in one packet is 65,507 bytes.
+    let page = machine.page(None).unwrap();
+    assert_eq!(page.entries, &machine.history()[2..]);
+    let size = serialize(&Message::Page(page)).unwrap().len();
+    assert!(size <= 65_507, "the page has {} bytes", size);
+}
