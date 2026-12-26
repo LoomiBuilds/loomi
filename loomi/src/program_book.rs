@@ -10,6 +10,7 @@ use program::{check, run_with, Belongings, Call, CoinPayment, NextCall, Notebook
               ProgramError, Result, SomeCoins, Value, MAX_CALLS, MAX_INPUTS, MEMORY_SLOTS};
 use signature::{PublicKey, Signature};
 use std::collections::{HashMap, VecDeque};
+use std::mem;
 use user_coin::CoinId;
 
 /// How long a call may be. The transaction around it has to fit in one packet.
