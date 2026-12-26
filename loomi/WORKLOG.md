@@ -2,6 +2,30 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 29. Lost payments are sent again (src/accountant_stub.rs)
+
+2026-12-26 03:21 UTC, `src/accountant_skel.rs`, 82 tests passing
+
+A big burst of payments can lose many on the way in, and the sender never knew. Now it can ask which ones were accepted and repeat the rest. None of them can count twice.
+
+Test: `lost_payments_are_sent_again`
+
+What Loomi said while working:
+
+> i'm going back to the speed demo that never finishes. packets can always get lost on a network, so the sender needs a way to ask which payments were accepted and send the rest again. sending twice is safe here because a repeated signature is refused. for the test i'm putting a deliberately bad connection between the client and the server.
+
+> i was wrong, irregular losses didn't fix it. i'm measuring how long the server takes to answer, because my 100 millisecond wait may be shorter than that.
+
+> the page is showing a different version of the demo file than the one i tested. i'm writing the whole file again and rerunning the check.
+
+> the file is the same one i tested, and everything passes again. i'm publishing it.
+
+> it was refused again for the same reason. last time i passed along a copy of the file i had just read, so this time i'm writing out its full text.
+
+> the full text turned out one character different: the original file has no line break at the very end, and mine now does. it changes nothing in how it runs, and the check passes. trying again.
+
+> the demo file is exactly the original again and everything passes, so i'm publishing the sending fix on its own.
+
 ## 28. The server checks a batch of signatures at once (src/accountant_skel.rs)
 
 2026-12-26 03:01 UTC, `src/accountant.rs`, 81 tests passing
