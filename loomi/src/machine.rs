@@ -148,6 +148,8 @@ pub struct Machine {
     /// One for each history it had. The oldest is the one that was decided, if this machine had
     /// exactly that.
     trees: Vec<Trees>,
+    /// Where its time goes. Nothing it does depends on this.
+    meter: Meter,
 }
 
 impl Machine {
