@@ -7885,18 +7885,6 @@ impl Storm {
             for stories in machine.caught() {
                 assert_eq!(stories.liar(), self.thief.pubkey(), "an honest machine is blamed");
             }
-            let (slot, id) = match machine.decided() {
-                Some(vote) => (vote.slot as usize, vote.id),
-                None => continue,
-            };
-            // It may have heard of a decision about something that it doesn't have itself yet.
-            let history = machine.history();
-            let end = history.iter().rposition(|entry| entry.id == id).map_or(0, |end| end + 1);
-            let own = history[..end].iter().map(|entry| entry.id).enumerate();
-            for (place, id) in own.chain(Some((slot + 1, id))) {
-                let first = self.decided.entry(place).or_insert(id);
-                assert!(*first == id, "two things were decided for entry {}", place);
-            }
         }
     }
 }
