@@ -7483,7 +7483,7 @@ fn a_machine_that_stops_halfway_keeps_its_promises() {
     fs::write(folder.join("votes.new"), &good[..good.len() / 2]).unwrap();
     let mut machine = new_machine(0);
     machine.keep_promises(&path).unwrap();
-    assert_eq!(votes(&machine.take_turn(theft + 1)), vec![first]);
+    assert_eq!(votes(&machine.take_turn(theft + 2)), vec![first]);
 
     // A damaged file doesn't count as no promises. Nor does one of somebody else, or of another
     // ledger, and a machine that already voted can't take on other promises.
