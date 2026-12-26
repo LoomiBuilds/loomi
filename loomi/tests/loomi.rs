@@ -7249,6 +7249,38 @@ fn a_machine_that_tells_two_stories_is_caught() {
     assert!(told > 0 && told < 10, "it was told {} times", told);
 }
 
+#[test]
+fn a_machine_that_was_away_hears_who_lied() {
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut machines: Vec<Machine> = keys[..2].iter()
+        .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
+        .collect();
+    let mut late = machines.pop().unwrap();
+    let thief = keys[2].keypair();
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let turn = (0..).find(|turn| rules.schedule.leader(*turn) == thief.pubkey()).unwrap();
+    for to in (0..2).map(|_| KeyPair::new().pubkey()) {
+        let payment = Transaction::new(&mint.keypair(), to, 900, seed);
+        let turn = rules.write(&opening, &thief, turn, vec![Event::Transaction(payment)]).unwrap();
+        for piece in turn.cut(&thief).unwrap() {
+            machines[0].receive(Message::Piece(piece), turn.number);
+        }
+    }
+    // It tells everyone, until it has said it often enough. The other one is off all that time.
+    (turn + 1..turn + 30).for_each(|now| drop(machines[0].take_turn(now)));
+    let told = |message: &Message| matches!(message, Message::Caught(_));
+    assert!(!machines[0].take_turn(turn + 30).iter().any(&told));
+
+    // Then it comes back and asks what it missed.
+    let answers = machines[0].receive(Message::Ask(vec![]), turn + 31);
+    answers.into_iter().for_each(|answer| drop(late.receive(answer, turn + 31)));
+    assert_eq!(late.caught().len(), 1, "it was never told who lied");
+    assert_eq!(late.caught()[0].liar(), thief.pubkey());
+}
+
 /// Put pieces that don't belong together under one signature, as only the leader could.
 fn sign_together(pieces: &mut [TurnPiece; 3], leader: &KeyPair) {
     let leaves: Vec<Hash> = pieces.iter().map(|piece| {
