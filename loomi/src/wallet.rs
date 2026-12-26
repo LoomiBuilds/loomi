@@ -231,4 +231,21 @@ impl Wallet {
     pub fn held_by(&self, program: &ProgramId, patience: Duration) -> Option<u64> {
         self.visitor.amount_of(&Holding::Program(*program), patience)
     }
+
+    /// What does this program keep in a memory slot? An empty one is zero.
+    pub fn read_slot(&self, program: &ProgramId, slot: u8, patience: Duration) -> Option<Value> {
+        let program = *program;
+        self.visitor.value_of(&Holding::Slot { program, slot }, patience)
+    }
+
+    /// Read the note that this program filed under two values. Without a note it is zero.
+    pub fn recall(
+        &self,
+        program: &ProgramId,
+        (first, second): (Value, Value),
+        patience: Duration,
+    ) -> Option<Value> {
+        let program = *program;
+        self.visitor.value_of(&Holding::Note { program, first, second }, patience)
+    }
 }
