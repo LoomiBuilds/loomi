@@ -6,16 +6,23 @@
 //! the gap, and "this person has nothing" can be proven too. The names for that are a sorted
 //! or indexed Merkle tree. DNSSEC shows in the same way that a name doesn't exist.
 //!
+//! The tree forks where keys differ: at the first bit that isn't the same for all of them, zero
+//! goes left and one goes right. So its shape only depends on who is in it, and not on the order
+//! they came in. A change makes new forks from that account up to the root, about ten for a
+//! thousand accounts, and everything else is shared with the tree before it. That is also why a
+//! copy costs next to nothing. This is a crit-bit or Patricia tree, and Ethereum keeps its
+//! accounts in one of that family.
+//!
 //! In Solana a vote covers a hash of the accounts too, as far as I know. How it gets that hash
-//! is different. Here the whole tree is made again for every turn, which is slow when there are
-//! many accounts. People's own coins and what programs hold are in a second one. See `holding`.
+//! is different. People's own coins and what programs hold are in a second one. See `holding`.
 
 use bincode::serialize;
 use hash::{hash, Hash};
 use program::Value;
-use receipt::{climb, top, Step};
+use receipt::{pair, top, Step};
 use signature::PublicKey;
 use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 use user_coin::CoinId;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
