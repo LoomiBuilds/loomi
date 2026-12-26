@@ -6411,6 +6411,97 @@ fn all_pieces_of_a_turn_share_one_signature() {
 }
 
 #[test]
+fn a_long_ledger_does_not_slow_a_machine_down() {
+    let mint = Mint::new(1_000_000_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let bob = KeyPair::new().pubkey();
+    let pay = |tokens| Event::Transaction(Transaction::new(&bank, bob, tokens, seed));
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let mut writer = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let mut reader = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
+
+    // Forty turns with a hundred payments in each. Both machines have checked the signatures
+    // before the watch starts.
+    let mut times = vec![];
+    for now in 0..40 {
+        let first = now as i64 * 100 + 1;
+        let payments: Vec<Event> = (first..first + 100).map(&pay).collect();
+        writer.submit_all(payments.clone());
+        reader.submit_all(payments);
+        let start = Instant::now();
+        for message in writer.take_turn(now) {
+            reader.receive(message, now);
+        }
+        times.push(start.elapsed());
+        assert!(reader.history() == writer.history());
+        // The vote still stands for everything that ever happened.
+        assert_eq!(reader.decided().unwrap().root, history_root(reader.history()));
+    }
+    assert_eq!(reader.balance(&bob), (1..4_001).sum::<i64>());
+    // Take the quickest of ten, because other programs may be busy too.
+    let (early, late) = (times[..10].iter().min().unwrap(), times[30..].iter().min().unwrap());
+    println!("a turn takes {:?} on a short ledger and {:?} on a long one", early, late);
+    assert!(*late < *early * 3 / 2, "{:?} and then {:?}", early, late);
+}
+
+#[test]
+fn a_machine_votes_for_the_right_history_after_it_switched() {
+    let mint = Mint::new(1_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let (leader, key, bob) = (KeyPair::new(), KeyPair::new(), KeyPair::new().pubkey());
+    let stakes: HashMap<_, _> =
+        vec![(leader.pubkey(), 10), (key.pubkey(), 1)].into_iter().collect();
+    let mut machine = Machine::new(key, &opening, &seed, &stakes, 50).unwrap();
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let numbers: Vec<u64> =
+        (0..).filter(|turn| rules.schedule.leader(*turn) == leader.pubkey()).take(12).collect();
+    let mut tokens = 0;
+    let mut write = |history: &[Entry], number, count| {
+        let events = (0..count).map(|_| {
+            tokens += 1;
+            Event::Transaction(Transaction::new(&bank, bob, tokens, seed))
+        });
+        rules.write(history, &leader, number, events.collect()).unwrap()
+    };
+    // Send a turn, and count the votes that come back. Each has to be for what is there now.
+    let send = |machine: &mut Machine, turn: &Turn| {
+        let mut votes = 0;
+        for piece in turn.cut(&leader).unwrap() {
+            for message in machine.receive(Message::Piece(piece), turn.number) {
+                if let Message::Vote(vote) = message {
+                    assert_eq!(vote.id, machine.history().last().unwrap().id);
+                    assert_eq!(vote.root, history_root(machine.history()));
+                    votes += 1;
+                }
+            }
+        }
+        votes
+    };
+
+    // It follows one turn, until the leader votes for another one with fewer payments in it.
+    let left = write(&opening, numbers[1], 5);
+    assert_eq!(send(&mut machine, &left), 1);
+    let other = write(&opening, numbers[2], 2);
+    assert_eq!(send(&mut machine, &other), 0);
+    let mut history = opening.clone();
+    history.extend(other.entries);
+    assert!(machine.history() != &history[..]);
+    let vote = SignedVote::new(&mut Tower::new(seed, 50), &leader, &history).unwrap();
+    machine.receive(Message::Vote(vote), numbers[2]);
+    assert!(machine.history() == &history[..]);
+
+    // As soon as it may vote again, its votes are for what is in this history and nothing else.
+    let mut votes = 0;
+    for number in &numbers[3..] {
+        let turn = write(&history, *number, 1);
+        votes += send(&mut machine, &turn);
+        history.extend(turn.entries);
+        assert!(machine.history() == &history[..]);
+    }
+    assert!(votes > 0);
+}
+
+#[test]
 fn all_pieces_of_a_turn_share_one_signature() {
     let mint = Mint::new(1_000_000);
     let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
