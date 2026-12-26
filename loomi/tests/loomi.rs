@@ -7780,8 +7780,6 @@ struct Storm {
     rules: TurnRules,
     /// What the thief buys twice, from whom.
     shops: [PublicKey; 2],
-    /// The last entry of each turn that some machine ever took for decided.
-    decided: HashMap<usize, Hash>,
     thefts: usize,
 }
 
