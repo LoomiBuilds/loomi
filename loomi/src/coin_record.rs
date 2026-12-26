@@ -74,6 +74,10 @@ pub struct CoinRecord {
 /// A payment, what it was made for, and the coins in its rings with their addresses.
 type Signed<'a> = (&'a RingPayment, &'a [u8], Vec<Vec<Member>>);
 
+fn signed_id(signed: &Signed) -> Hash {
+    hash(&serialize(signed).unwrap())
+}
+
 impl CoinRecord {
     /// Start with coins that are taken on trust, the way the mint's first deposit is.
     /// Nothing here checks what they are worth.
