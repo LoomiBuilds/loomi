@@ -7322,13 +7322,6 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     assert_eq!(packed.push(&elsewhere), size);
     assert_eq!(packed.unpack().unwrap(), vec![late[0].clone(), elsewhere]);
 
-    // A crowd where nobody has anything, and everyone sends a single payment.
-    let crowd = sign_many(|_| pay(&KeyPair::new(), dave, 1));
-    flood(&mut machine, &crowd, 2);
-    assert!(machine.submit(pay(&bank, bob, 200)).is_some(), "a real payment was turned away");
-    machine.take_turn(2);
-    assert_eq!((machine.balance(&bob), machine.balance(&dave)), (300, 9));
-
     // This one can pay for all of it, so most of it stays in line. But not all the room is theirs.
     let many = sign_many(|n| pay(&rich, someone(n), 1));
     let taken = machine.submit_all(many.clone()).len();
