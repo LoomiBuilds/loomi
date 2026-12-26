@@ -35,6 +35,8 @@ pub struct SignedVote {
     pub root: Option<Hash>,
     /// The root of the `BalanceTree`. None if the voter couldn't work out the balances.
     pub balances: Option<Hash>,
+    /// The root of the tree that `holding` makes, for coins and programs.
+    pub holdings: Option<Hash>,
     pub sig: Signature,
 }
 
