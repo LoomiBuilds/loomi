@@ -157,6 +157,7 @@ impl Waiting {
 
     fn take(&mut self, place: i64) -> Option<Event> {
         let event = self.events.remove(&place)?;
+        self.count(&event, place, false);
         let seal = event.seal();
         let is_last = self.places.get_mut(&seal).map_or(false, |places| {
             places.retain(|other| *other != place);
