@@ -6,6 +6,7 @@ pub mod addressed_payment;
 pub mod agreement;
 pub mod auction;
 pub mod balance_proof;
+pub mod balance_tree;
 pub mod branches;
 pub mod coin_note;
 pub mod coin_record;
