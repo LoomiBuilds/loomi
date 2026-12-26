@@ -235,6 +235,18 @@ pub struct Reopened {
     pub settled: Option<u64>,
 }
 
+/// What a machine could still use of a damaged ledger.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Mended {
+    pub reopened: Reopened,
+    /// Where something was wrong. If this is empty, nothing had to be mended.
+    pub damage: Vec<Damage>,
+    /// How many good turns are only of use when it has the ones that are missing before them.
+    pub loose: usize,
+    /// Where the damaged file is now.
+    pub aside: Option<PathBuf>,
+}
+
 pub struct Machine {
     keypair: KeyPair,
     rules: TurnRules,
