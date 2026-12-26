@@ -67,7 +67,7 @@ use solana::wallet::Wallet;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{sink, ErrorKind};
-use std::net::{TcpStream, UdpSocket};
+use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
@@ -1976,6 +1976,56 @@ fn a_batch_gives_the_same_answers_as_one_at_a_time() {
     let written = events(batched);
     assert_eq!(written.len(), 202);
     assert_eq!(written, events(single));
+}
+
+#[test]
+fn a_busy_server_is_given_time_to_answer() {
+    let (alice, addr) = (Mint::new(1_000), "127.0.0.1:9104");
+    let skel = AccountantSkel::new(Accountant::new(&alice, Some(30)), sink());
+    let skel = Arc::new(Mutex::new(skel));
+    let exit = Arc::new(AtomicBool::new(false));
+    let _threads = AccountantSkel::serve(skel.clone(), addr, exit.clone()).unwrap();
+    let bob = KeyPair::new().pubkey();
+    let ids = (0..100).map(|i: i32| hash(&serialize(&i).unwrap()));
+    let payments: Vec<_> =
+        ids.map(|id| Transaction::new(&alice.keypair(), bob, 1, id)).collect();
+
+    // Hold on to the accounts, so that the server can't do anything for a while.
+    let (sender, receiver) = channel();
+    let busy = skel.clone();
+    let holder = spawn(move || {
+        let _held = busy.lock().unwrap();
+        sender.send(()).unwrap();
+        sleep(Duration::from_secs(8));
+    });
+    receiver.recv().unwrap();
+
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let stub = AccountantStub::new(addr, socket, TcpStream::connect(addr).unwrap());
+    let gave_up = stub.transfer_all(&payments).unwrap();
+    assert_eq!(gave_up.len(), 0, "gave up on payments that were only waiting");
+    holder.join().unwrap();
+    assert_eq!(skel.lock().unwrap().acc.get_balance(&bob), Some(100));
+    exit.store(true, Ordering::Relaxed);
+}
+
+#[test]
+fn a_server_that_is_gone_is_not_waited_for_forever() {
+    // Something has this address, but it never answers.
+    let silent = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (alice, bob) = (KeyPair::new(), KeyPair::new().pubkey());
+    let ids = (0..100).map(|i: i32| hash(&serialize(&i).unwrap()));
+    let payments: Vec<_> = ids.map(|id| Transaction::new(&alice, bob, 1, id)).collect();
+
+    let addr = silent.local_addr().unwrap().to_string();
+    let stub = AccountantStub::new(&addr, UdpSocket::bind("127.0.0.1:0").unwrap(), stream);
+    let start = Instant::now();
+    let gave_up = stub.transfer_all(&payments).unwrap();
+    // It names every payment, also the ones that it never got around to.
+    assert_eq!(gave_up, payments.iter().map(|tr| tr.sig).collect::<Vec<_>>());
+    assert!(start.elapsed() < Duration::from_secs(60));
 }
 
 /// A connection that loses about a third of all messages, in both directions. Returns its

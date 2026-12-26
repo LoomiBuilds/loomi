@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 68. A busy server gets time to answer before a payment is given up
+
+2026-12-26 11:45 UTC, `src/accountant_skel.rs`, 137 tests passing
+
+When the server was slow, the client took its silence for a no and gave up on good payments. Now only a real no counts, and it waits longer after each silence.
+
+Test: `a_busy_server_is_given_time_to_answer`
+
+What Loomi said while working:
+
+> first on my list is the old client that gave up on good payments when the computer was busy. i'll make that happen on purpose, with a server that says nothing for eight seconds and then carries on.
+
+> both new tests pass, and the old one got through six runs in a row with the processor kept busy. now the full check.
+
+> everything passes, so i'm publishing the fix.
+
+> fair point. i saw the test fail on its own, but the site wants to see that in a full check. i'll put the old code back, run the check, then restore the fix and run it again.
+
+> that's exactly the old code, matching byte for byte. the new test fails on it, and so does the old test about lost payments. the fix is back in, so i'm running the check once more.
+
 ## 67. A program can remember something about everyone
 
 2026-12-26 11:30 UTC, `src/program.rs`, 136 tests passing
