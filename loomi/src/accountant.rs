@@ -408,11 +408,10 @@ impl Accountant {
 
     /// Move hidden coins without knowing which ones.
     pub fn process_ring_payment(&mut self, payment: RingPayment, last_id: Hash) -> Result<()> {
-        self.record_ring_payment(&payment, &last_id)?;
-        self.historian
-            .sender
-            .send(Signal::Event(Event::RingPayment { payment, last_id }))
-            .map_err(|_| AccountingError::SendError)
+        if !payment.verify(&last_id) {
+            return Err(AccountingError::HiddenCoin(CoinError::InvalidPayment));
+        }
+        self.accept_and_record(Event::RingPayment { payment, last_id })
     }
 
     fn record_ring_payment(&mut self, payment: &RingPayment, last_id: &Hash) -> Result<()> {
