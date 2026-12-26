@@ -5738,6 +5738,14 @@ fn the_explorer_tells_orders_and_votes_in_plain_words() {
         let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, told));
         rest = &rest[place + line.len()..];
     }
+    // Nobody would write this down, but someone could still hand it to an explorer.
+    let last = ledger.last().unwrap().id;
+    let huge = shop::stock(BREAD, 1, i64::max_value());
+    let keeper = all.shop.keeper.keypair();
+    let call = Transaction::new_program_call(&keeper, all.shop.shop, 0, huge, id);
+    ledger.push(create_entry(&last, 0, vec![Event::Transaction(call)]));
+    assert!(explain(&ledger, &seed).join("\n").contains("(the program refuses this: TooBig)"));
+
     // The fake one gets no kind words. It is only shown as it is.
     assert_eq!(told.matches("this is a shop").count(), 1);
     assert!(rest.contains(&format!("calls the program {} with 0 and says 1, 1, 1, 9", short(&fake_id))));
