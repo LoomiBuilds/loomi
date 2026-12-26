@@ -393,6 +393,12 @@ impl Machine {
                 old.last_vote.into_iter().for_each(|vote| self.count_vote(vote));
                 // If it has a ledger, there can be more than one history in it. This picks one.
                 self.go_to_best();
+                self.keep_balances();
+            }
+            // Going on as if it was new could break a promise that somebody else has seen.
+            None if self.has_spoken() => {
+                let problem = "this machine has voted or written before, but its promises are gone";
+                return Err(io::Error::new(io::ErrorKind::NotFound, problem));
             }
             // See now whether it can be written, and not only when it's time to vote.
             None => file.write(&self.promised())?,
