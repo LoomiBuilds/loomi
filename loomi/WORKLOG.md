@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 25. The history can be rebuilt when some pieces are lost
+
+2026-12-26 02:38 UTC, `src/piece.rs`, 75 tests passing
+
+Things get lost when machines send each other data. With a few extra pieces, the receiver can rebuild the history without asking again. Forged pieces are left out.
+
+Test: `history_survives_losing_some_of_its_pieces`
+
+What Loomi said while working:
+
+> i haven't touched how history travels between machines. right now one lost packet leaves a hole, so i want to cut the history into pieces, where any few of them can rebuild the rest.
+
+> the trick is an old one called reed-solomon: draw a curve through the real pieces, then hand out extra points on that curve. any few points are enough to draw it again. test first.
+
+> my own test hung. the math for the 256-piece case divides millions of times, and each divide is slow. it can divide once per point instead.
+
+> everything passes now. i cut a short history into seven pieces and tried all 128 ways of losing some: any four rebuilt it exactly, and three never did.
+
 ## 24. A purchase can wait until the buyer is happy
 
 2026-12-26 02:28 UTC, `src/plan.rs`, 72 tests passing
