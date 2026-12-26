@@ -171,7 +171,8 @@ impl Link {
 fn is_private(message: &Message) -> bool {
     match *message {
         Message::Event(_) | Message::Events(_) => false,
-        Message::Piece(_) | Message::Vote(_) | Message::Caught(_) => false,
+        Message::Piece(_) | Message::Vote(_) => false,
+        Message::Pledge(_) | Message::Caught(_) => false,
         _ => true,
     }
 }

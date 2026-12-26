@@ -33,7 +33,8 @@ impl Branches {
         &self.opening
     }
 
-    fn root(&self) -> Hash {
+    /// The end of the opening.
+    pub fn root(&self) -> Hash {
         self.opening[self.opening.len() - 1].id
     }
 
@@ -128,13 +129,23 @@ impl Branches {
         votes: &HashMap<PublicKey, Hash>,
         stakes: &HashMap<PublicKey, i64>,
     ) -> Hash {
+        self.heaviest_after(&self.root(), votes, stakes)
+    }
+
+    /// The same, but only among the histories that go on after the turn that ends with `start`.
+    pub fn heaviest_after(
+        &self,
+        start: &Hash,
+        votes: &HashMap<PublicKey, Hash>,
+        stakes: &HashMap<PublicKey, i64>,
+    ) -> Hash {
         let weights = self.weights(votes, stakes);
         let mut next: HashMap<Hash, Vec<(&Hash, &Turn)>> = HashMap::new();
         for (id, turn) in &self.turns {
             next.entry(turn.after).or_insert_with(Vec::new).push((id, turn));
         }
 
-        let mut end = self.root();
+        let mut end = *start;
         while let Some(sides) = next.get(&end) {
             let best = sides.iter().max_by_key(|&&(id, turn)| {
                 let weight = weights.get(id).cloned().unwrap_or(0);

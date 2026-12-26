@@ -8,6 +8,10 @@
 //! When there is more than one history, a machine follows the one with the most votes behind it.
 //! Its `Tower` makes it wait before it may vote for a different one than before.
 //!
+//! When more than two thirds voted for a turn, a machine pledges to stay with it, and tells the
+//! others. Only what more than two thirds pledged is shown to people as proof. `agreement` says
+//! why the votes alone aren't enough for that.
+//!
 //! A machine that was away, or lost a turn, sees votes for a history it doesn't have. Then it
 //! says which turns it knows, and whoever it asks sends what comes after those. Solana calls
 //! this repair. The way to describe what you know, a few turns that lie further and further
@@ -28,7 +32,7 @@
 //! follows any more.
 
 use accountant::{Accountant, Result};
-use agreement::{agreed_by_checked, SignedVote};
+use agreement::{agreed_by_checked, is_enough_alone, SignedVote};
 use balance_tree::BalanceTree;
 use bincode::serialized_size;
 use branches::Branches;
@@ -146,6 +150,8 @@ pub enum Message {
     Events(#[serde(with = "packed::events")] Vec<Event>),
     /// Proof that some machine told two stories. Whoever sees it first tells everyone.
     Caught(TwoStories),
+    /// The sender saw enough votes for this, and won't go back on it.
+    Pledge(SignedVote),
 }
 
 impl Message {
@@ -252,9 +258,19 @@ pub struct Machine {
     /// Votes for something later than what was decided.
     votes: Vec<SignedVote>,
     decided: Option<SignedVote>,
-    /// The votes that `decided` comes from, to show to someone who has no copy of the ledger.
+    /// The votes that `decided` comes from, to show to a machine that didn't hear them.
     deciding_votes: Vec<SignedVote>,
-    /// One for each history it had. The oldest is the one that was decided, if this machine had
+    /// This machine's newest pledge.
+    pledge: Option<SignedVote>,
+    /// The slot of its last vote on a history that it went away from. It can't pledge anything
+    /// from before that, because it voted for something else since.
+    left: u64,
+    /// Pledges for something later than what is certain.
+    pledges: Vec<SignedVote>,
+    certain: Option<SignedVote>,
+    /// The pledges that `certain` comes from, to show to someone who has no copy of the ledger.
+    proving: Vec<SignedVote>,
+    /// One for each history it had. The oldest is the one that is certain, if this machine had
     /// exactly that.
     trees: Vec<Trees>,
     /// The first version of each turn that it saw.
@@ -307,6 +323,11 @@ impl Machine {
             votes: vec![],
             decided: None,
             deciding_votes: vec![],
+            pledge: None,
+            left: 0,
+            pledges: vec![],
+            certain: None,
+            proving: vec![],
             trees: vec![],
             first_versions: HashMap::new(),
             caught: HashMap::new(),
@@ -333,6 +354,9 @@ impl Machine {
                 }
                 self.tower = old.tower;
                 self.last_written = old.last_written;
+                self.left = old.left;
+                self.pledge = old.pledge.clone();
+                old.pledge.into_iter().for_each(|pledge| self.add_pledge(pledge));
                 // It may have stopped before anyone got this one.
                 old.last_vote.into_iter().for_each(|vote| self.count_vote(vote));
             }
@@ -350,6 +374,8 @@ impl Machine {
             tower: self.tower.clone(),
             last_vote: self.newest_votes.get(&me).cloned(),
             last_written: self.last_written,
+            pledge: self.pledge.clone(),
+            left: self.left,
         }
     }
 
@@ -417,9 +443,15 @@ impl Machine {
     }
 
     /// The furthest history that more than two thirds of the stake voted for, as far as this
-    /// machine has heard.
+    /// machine has heard. Until it is `certain`, it can still be undone.
     pub fn decided(&self) -> Option<&SignedVote> {
         self.decided.as_ref()
+    }
+
+    /// The furthest history that more than two thirds of the stake pledged. This stays, as long as
+    /// less than a third lies.
+    pub fn certain(&self) -> Option<&SignedVote> {
+        self.certain.as_ref()
     }
 
     /// Proof against each machine that told two stories, as far as this one knows.
@@ -449,16 +481,23 @@ impl Machine {
         }).collect()
     }
 
-    /// What the others voted for last, as far as this machine heard. Only the one that has the
-    /// turn says so, because it is the same news from everyone.
+    /// What the others voted for last, as far as this machine heard, and what decided and proved
+    /// things. Only the one that has the turn says so, because it is the same news from everyone.
     fn pass_on_votes(&self, now: u64) -> Vec<Message> {
         let me = self.keypair.pubkey();
         if self.leader(now) != me {
             return vec![];
         }
-        let votes = self.newest_votes.values();
-        let votes = votes.filter(|vote| vote.voter != me && vote.slot + RECENT_TURNS >= now);
-        votes.cloned().map(Message::Vote).collect()
+        let votes = self.newest_votes.values().filter(|vote| vote.slot + RECENT_TURNS >= now);
+        // Many of these are the newest ones too.
+        let deciding = self.deciding_votes.iter();
+        let deciding = deciding.filter(|vote| self.newest_votes.get(&vote.voter) != Some(*vote));
+        let votes = votes.chain(deciding).filter(|vote| vote.voter != me);
+        // The vote of someone who is enough alone can be among these, and that isn't a pledge.
+        let pledges = self.proving.iter().chain(&self.pledges).filter(|pledge| {
+            pledge.voter != me && !is_enough_alone(&pledge.voter, &self.stakes)
+        });
+        votes.cloned().map(Message::Vote).chain(pledges.cloned().map(Message::Pledge)).collect()
     }
 
     /// Hand in a payment or anything else to be written down. The others need it too, since
@@ -555,6 +594,7 @@ impl Machine {
         if let Some(vote) = self.newest_votes.get(&me).filter(|vote| vote.slot < now) {
             messages.push(Message::Vote(vote.clone()));
         }
+        messages.extend(self.pledge.clone().map(Message::Pledge));
         messages.extend(self.pass_on_votes(now));
         self.asks = 0;
         messages.extend(self.ask(now));
@@ -580,6 +620,7 @@ impl Machine {
         self.keep_turn(turn.clone(), pieces);
         self.append(turn);
         messages.extend(self.vote());
+        messages.extend(self.make_pledge());
         messages
     }
 
@@ -618,6 +659,10 @@ impl Machine {
                 // Its vote may have been what kept this machine on another side.
                 self.follow()
             }
+            Message::Pledge(pledge) => {
+                self.add_pledge(pledge);
+                vec![]
+            }
             Message::Ask(known) => self.answer(&known),
             Message::Answered(last) => {
                 self.answered = Some(last);
@@ -643,34 +688,34 @@ impl Machine {
         }
     }
 
-    /// Proof that this event is in the history that was decided. None if it isn't there.
+    /// Proof that this event is in the history that is certain. None if it isn't there.
     pub fn find(&self, seal: &[u8]) -> Option<Proof> {
-        let decided = self.decided.as_ref()?;
-        // The votes may be for a turn that hasn't come in here yet.
-        let end = self.history.iter().rposition(|entry| entry.id == decided.id)?;
+        let certain = self.certain.as_ref()?;
+        // The pledges may be for a turn that hasn't come in here yet.
+        let end = self.history.iter().rposition(|entry| entry.id == certain.id)?;
         let entries = &self.history[..end + 1];
         let mut events = entries.iter().flat_map(|entry| &entry.events);
         let event = events.find(|event| event.seal() == seal)?;
         Some(Proof {
             receipt: Receipt::new(entries, event)?,
-            votes: self.deciding_votes.clone(),
+            votes: self.proving.clone(),
         })
     }
 
-    /// Proof of what someone had at the end of the history that was decided. None if this
-    /// machine went past that point without stopping. The next decision isn't far away.
+    /// Proof of what someone had at the end of the history that is certain. None if this
+    /// machine went past that point without stopping. The next one isn't far away.
     pub fn statement(&self, owner: &PublicKey) -> Option<Statement> {
-        self.prove_in(&self.decided_trees()?.balances, owner)
+        self.prove_in(&self.certain_trees()?.balances, owner)
     }
 
     /// The same for someone's own coins, for the money in a program, or for what it remembers.
     pub fn holding(&self, holding: &Holding) -> Option<Statement> {
-        self.prove_in(&self.decided_trees()?.holdings, &holding.key())
+        self.prove_in(&self.certain_trees()?.holdings, &holding.key())
     }
 
-    fn decided_trees(&self) -> Option<&Trees> {
-        let decided = self.decided.as_ref()?;
-        self.trees.iter().find(|trees| trees.id == decided.id)
+    fn certain_trees(&self) -> Option<&Trees> {
+        let certain = self.certain.as_ref()?;
+        self.trees.iter().find(|trees| trees.id == certain.id)
     }
 
     fn prove_in(&self, tree: &BalanceTree, key: &PublicKey) -> Option<Statement> {
@@ -678,15 +723,15 @@ impl Machine {
         Some(Statement {
             account,
             path,
-            votes: self.deciding_votes.clone(),
+            votes: self.proving.clone(),
         })
     }
 
-    /// Some turns of the history that was decided, up to the entry `end`, or up to the newest
+    /// Some turns of the history that is certain, up to the entry `end`, or up to the newest
     /// one. None if that isn't here, or if there are no turns before it.
     pub fn page(&self, end: Option<Hash>) -> Option<Page> {
-        let decided = self.decided.as_ref()?;
-        let newest = self.history.iter().rposition(|entry| entry.id == decided.id)?;
+        let certain = self.certain.as_ref()?;
+        let newest = self.history.iter().rposition(|entry| entry.id == certain.id)?;
         let end = match end {
             Some(id) => self.history[..newest + 1].iter().rposition(|entry| entry.id == id)?,
             None => newest,
@@ -706,7 +751,7 @@ impl Machine {
         Some(Page {
             after: self.history[start - 1].id,
             entries: self.history[start..end + 1].to_vec(),
-            votes: if end == newest { self.deciding_votes.clone() } else { vec![] },
+            votes: if end == newest { self.proving.clone() } else { vec![] },
         })
     }
 
@@ -768,7 +813,11 @@ impl Machine {
     /// Keep a turn that was checked, and its pieces for anyone who asks.
     fn keep_turn(&mut self, turn: Turn, pieces: Vec<TurnPiece>) {
         let id = turn.entries.last().expect("a checked turn has an entry").id;
-        self.kept.insert(id, pieces);
+        // It has all pieces of its own turns, and some of those may come back to it later.
+        let kept = self.kept.entry(id).or_insert_with(Vec::new);
+        if pieces.len() > kept.len() {
+            *kept = pieces;
+        }
         self.branches.add(turn);
     }
 
@@ -781,6 +830,7 @@ impl Machine {
     /// room in the turn, or a crowd without money could make it come out empty.
     fn choose_events(&mut self) -> Vec<Event> {
         let (mut chosen, mut packed, mut bytes) = (vec![], Packed::default(), 0);
+        let mut refused = HashSet::new();
         while let Some(event) = self.waiting.first() {
             let size = if self.old_way {
                 serialized_size(event).unwrap() as usize
@@ -794,10 +844,23 @@ impl Machine {
             if self.accountant.accept_event(&event).is_ok() {
                 bytes += size;
                 chosen.push(event);
-            } else if !self.old_way {
+                continue;
+            }
+            refused.insert(event.seal());
+            if !self.old_way {
                 packed.undo();
             }
         }
+        // A machine that just came back may not know yet where the money is from. So what somebody
+        // handed to it gets a few more chances, because maybe nobody else has it.
+        let mut again = vec![];
+        for handed in &mut self.handed {
+            if handed.repeats < MAX_REPEATS && refused.contains(&handed.event.seal()) {
+                handed.repeats += 1;
+                again.push(handed.event.clone());
+            }
+        }
+        again.into_iter().for_each(|event| self.waiting.push(event));
         chosen
     }
 
@@ -921,7 +984,11 @@ impl Machine {
         let mut left = vec![];
         loop {
             let work = self.meter.switch(Some(Work::Voting));
-            let best = self.branches.heaviest(&self.vote_ids(), &self.stakes);
+            // Go on from what was decided. If everyone does, it will soon be certain.
+            let decided = self.decided.as_ref().map(|decided| decided.id);
+            let start = decided.filter(|id| self.branches.contains(id));
+            let start = start.unwrap_or_else(|| self.branches.root());
+            let best = self.branches.heaviest_after(&start, &self.vote_ids(), &self.stakes);
             self.meter.switch(work);
             if best == self.last_id() {
                 break;
@@ -933,13 +1000,14 @@ impl Machine {
             self.meter.switch(work);
         }
         if self.last_id() == before {
-            return vec![];
+            return self.make_pledge().into_iter().collect();
         }
         // Tell the others what still has to be written down. They may never have seen it, and
         // it can take long until this machine has a turn.
         left.retain(|event| self.waiting.contains(event));
         let mut messages: Vec<Message> = left.into_iter().map(Message::Event).collect();
         messages.extend(self.vote());
+        messages.extend(self.make_pledge());
         messages
     }
 
@@ -1022,18 +1090,21 @@ impl Machine {
         let vote =
             SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, root, roots);
         let vote = vote.ok()?;
-        if !self.others_agree(&tower) {
+        if !self.others_agree(&tower) || !self.keeps_pledge() {
             return None;
         }
+        let left = self.last_left();
         let promises = Promises {
             tower: tower.clone(),
             last_vote: Some(vote.clone()),
+            left,
             ..self.promised()
         };
         if !self.promise(&promises) {
             return None;
         }
         self.tower = tower;
+        self.left = left;
         self.count_vote(vote.clone());
         Some(Message::Vote(vote))
     }
@@ -1070,6 +1141,83 @@ impl Machine {
         let vote = &votes[votes.len() - 1 - MAX_VOTES_ALONE];
         let support = self.branches.support(&vote.id, &self.vote_ids(), &self.stakes);
         support * 3 > self.total_stake() * 2
+    }
+
+    fn is_in_history(&self, id: &Hash) -> bool {
+        self.history.iter().rev().any(|entry| entry.id == *id)
+    }
+
+    /// May it vote for this history without breaking its pledge? If the turn that it pledged isn't
+    /// in it, there has to be a later one in it that enough others voted for. Then the one that was
+    /// pledged can't become certain any more.
+    fn keeps_pledge(&self) -> bool {
+        self.pledge.as_ref().map_or(true, |pledge| {
+            let is_later = |decided: &SignedVote| {
+                decided.slot > pledge.slot && self.is_in_history(&decided.id)
+            };
+            self.is_in_history(&pledge.id) || self.decided.as_ref().map_or(false, is_later)
+        })
+    }
+
+    /// The slot of its last vote that was for something else than the history it follows now.
+    fn last_left(&self) -> u64 {
+        let last = self.tower.votes().last().filter(|vote| !self.is_in_history(&vote.id));
+        last.map_or(self.left, |vote| vote.slot)
+    }
+
+    /// Pledge what was decided, if this machine follows it. Not if it voted for something else
+    /// that is later, because then its vote may have helped that along already.
+    fn make_pledge(&mut self) -> Option<Message> {
+        let me = self.keypair.pubkey();
+        let has_stake = self.stakes.get(&me).map_or(false, |stake| *stake > 0);
+        let decided = self.decided.as_ref()?;
+        let is_new = self.pledge.as_ref().map_or(true, |pledge| pledge.slot < decided.slot);
+        if !is_new || !has_stake || is_enough_alone(&me, &self.stakes)
+            || decided.slot < self.last_left() || !self.is_in_history(&decided.id)
+        {
+            return None;
+        }
+        let pledge = decided.pledge(&self.keypair);
+        if !self.promise(&Promises { pledge: Some(pledge.clone()), ..self.promised() }) {
+            return None;
+        }
+        self.pledge = Some(pledge.clone());
+        self.add_pledge(pledge.clone());
+        Some(Message::Pledge(pledge))
+    }
+
+    fn add_pledge(&mut self, pledge: SignedVote) {
+        let is_old = self.certain.as_ref().map_or(false, |certain| pledge.slot <= certain.slot);
+        let has_stake = self.stakes.get(&pledge.voter).map_or(false, |stake| *stake > 0);
+        if is_old || !has_stake || self.pledges.contains(&pledge) {
+            return;
+        }
+        // The vote of someone who is enough alone was checked before it got here.
+        if !pledge.is_pledge() && !(is_enough_alone(&pledge.voter, &self.stakes) && pledge.verify()) {
+            return;
+        }
+        Self::make_room_for(&mut self.pledges, &pledge.voter);
+        self.pledges.push(pledge);
+        if let Some(certain) = agreed_by_checked(&self.pledges, &self.stakes).cloned() {
+            let (old, new) = mem::replace(&mut self.pledges, vec![])
+                .into_iter()
+                .partition(|pledge| pledge.slot <= certain.slot);
+            self.pledges = new;
+            self.proving = old;
+            self.proving.retain(|pledge| pledge.choice() == certain.choice());
+            if let Some(index) = self.trees.iter().position(|trees| trees.id == certain.id) {
+                self.trees.drain(..index);
+            }
+            self.certain = Some(certain);
+        }
+    }
+
+    /// One voter can't fill up the memory. Its oldest vote makes room for a new one.
+    fn make_room_for(votes: &mut Vec<SignedVote>, voter: &PublicKey) {
+        if votes.iter().filter(|vote| vote.voter == *voter).count() >= MAX_VOTES_EACH {
+            let oldest = votes.iter().position(|vote| vote.voter == *voter).unwrap();
+            votes.remove(oldest);
+        }
     }
 
     fn total_stake(&self) -> u128 {
@@ -1113,13 +1261,11 @@ impl Machine {
         if is_old {
             return;
         }
-        // One voter can't fill up the memory. Its oldest vote makes room for the new one.
-        let of_voter = |other: &SignedVote| other.voter == vote.voter;
-        if self.votes.iter().filter(|other| of_voter(other)).count() >= MAX_VOTES_EACH {
-            let oldest = self.votes.iter().position(of_voter).unwrap();
-            self.votes.remove(oldest);
+        Self::make_room_for(&mut self.votes, &vote.voter);
+        self.votes.push(vote.clone());
+        if is_enough_alone(&vote.voter, &self.stakes) {
+            self.add_pledge(vote);
         }
-        self.votes.push(vote);
 
         if let Some(decision) = agreed_by_checked(&self.votes, &self.stakes).cloned() {
             let (old, votes) = mem::replace(&mut self.votes, vec![])
@@ -1128,9 +1274,6 @@ impl Machine {
             self.votes = votes;
             self.deciding_votes = old;
             self.deciding_votes.retain(|vote| vote.choice() == decision.choice());
-            if let Some(index) = self.trees.iter().position(|trees| trees.id == decision.id) {
-                self.trees.drain(..index);
-            }
             self.decided = Some(decision);
         }
     }

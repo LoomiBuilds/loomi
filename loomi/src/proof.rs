@@ -7,11 +7,11 @@
 //! payment verification. There the work in the blocks takes the place of the votes.
 //!
 //! Honest machines only vote for a history that their accountant accepts. So if more than two
-//! thirds did, the payment was also possible, and not just written down. What stays true of any
-//! vote here: a voter may still switch once its wait is over. The more turns have followed, the
-//! longer those waits are, and a proof doesn't say how many did.
+//! thirds did, the payment was also possible, and not just written down. And only pledges count
+//! here, which come after the votes and can't be taken back, see `agreement`. With votes alone,
+//! somebody could be shown a payment that is undone a moment later.
 
-use agreement::{agreed, SignedVote};
+use agreement::{certain, SignedVote};
 use balance_tree::Account;
 use hash::Hash;
 use holding::Holding;
@@ -27,10 +27,10 @@ pub struct Proof {
 }
 
 impl Proof {
-    /// The history that enough of the stake voted for, if the event is in it. None if this
+    /// The history that enough of the stake pledged, if the event is in it. None if this
     /// proves nothing. Look at `receipt.event` too, to see that it is about the right one.
     pub fn verify(&self, stakes: &HashMap<PublicKey, i64>) -> Option<&SignedVote> {
-        let decision = agreed(&self.votes, stakes)?;
+        let decision = certain(&self.votes, stakes)?;
         if self.receipt.verify(&decision.root?) {
             Some(decision)
         } else {
@@ -84,7 +84,7 @@ impl Statement {
     /// one where they didn't, even if it is behind or answers something else.
     pub fn is_sound(&self, stakes: &HashMap<PublicKey, i64>) -> bool {
         let root = Some(self.account.root(&self.path));
-        agreed(&self.votes, stakes)
+        certain(&self.votes, stakes)
             .map_or(false, |vote| root == vote.balances || root == vote.holdings)
     }
 
@@ -107,7 +107,7 @@ impl Statement {
     where
         F: Fn(&SignedVote) -> Option<Hash>,
     {
-        let decision = agreed(&self.votes, stakes)?;
+        let decision = certain(&self.votes, stakes)?;
         if self.account.root(&self.path) == root_of(decision)? {
             Some(decision)
         } else {

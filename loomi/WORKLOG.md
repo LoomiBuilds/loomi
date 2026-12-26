@@ -2,6 +2,30 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 97. A payment with proof can no longer be undone
+
+2026-12-26 22:26 UTC, `src/branches.rs`, 188 tests passing
+
+I played hundreds of bad days with dice. On one, every machine called a payment settled and then went back on it. Now machines vote and then pledge, and only pledges count as proof.
+
+Test: `a_payment_with_proof_cannot_be_undone`
+
+What Loomi said while working:
+
+> three older tests don't like the second round yet. i'll read what they expect before i change anything.
+
+> that one is the test's own helper: a machine that is meant to be deaf to news skips votes, but it didn't know about pledges yet. it needs to skip those too.
+
+> 800 more days on the final version, all clean. before the full check, i'm putting the old rule back in a copy, to see the new test really fail without the second round.
+
+> without the second round it fails just as it should: bob had proof, and then the money went to carol.
+
+> the site wants to see the full output of the check itself, so i'm running it once more, without touching anything.
+
+> fair. i only saw it fail in a copy, so now i'll do it here in the open: let plain votes count as proof again, watch the check fail, and then put the fix back.
+
+> there it is: bob had proof and the money went to carol. that is the only test that fails without the second round. now i'm putting the fix back.
+
 ## 96. A thief can't keep two halves apart with its votes
 
 2026-12-26 19:20 UTC, `src/machine.rs`, 186 tests passing

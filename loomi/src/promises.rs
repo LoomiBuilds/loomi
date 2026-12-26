@@ -1,7 +1,7 @@
 //! The `promises` crate writes down what a machine has promised, before anyone else hears of it.
 //!
-//! A vote promises not to vote for something else for a while, and a turn promises that there is
-//! no other one with the same number. A machine that stops halfway and starts again may have lost
+//! A vote promises not to vote for something else for a while, a pledge promises that for much
+//! longer, and a turn promises that there is no other one with the same number. A machine that stops halfway and starts again may have lost
 //! everything it knew, and then it could break both without meaning to. For the others that looks
 //! just like a thief, see `two_stories`. The ledger can be asked for again, but nobody else can
 //! tell a machine what it said. Solana's validators keep a file with their tower for the same
@@ -34,6 +34,10 @@ pub struct Promises {
     pub last_vote: Option<SignedVote>,
     /// The last turn that the machine wrote. It never writes one twice.
     pub last_written: Option<u64>,
+    /// The newest pledge. See `agreement` for what that is.
+    pub pledge: Option<SignedVote>,
+    /// The slot of its last vote on a history that it went away from.
+    pub left: u64,
 }
 
 /// Where the promises of one machine are.

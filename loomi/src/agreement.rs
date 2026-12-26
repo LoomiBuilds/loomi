@@ -9,8 +9,16 @@
 //! against it, and the balances at the end of the history, to check a `Statement` against.
 //! They do need to know the stakes, from a source they trust.
 //!
-//! An agreement isn't the end of it. A voter may still switch once the wait in its tower is
-//! over, and nobody is punished here for voting for two histories.
+//! An agreement isn't the end of it. Not everyone hears of it at once, and a voter may still
+//! switch when the wait in its tower is over. A thief that tells everyone something else can use
+//! that to have it undone. So there is a second round: whoever sees that more than two thirds
+//! voted for something makes a `pledge`, never to vote for a history without it, unless as many
+//! voted for something later. What more than two thirds pledged is `certain`. As long as less
+//! than a third of the stake lies, nothing else can get enough votes after that.
+//!
+//! Two rounds like this are from PBFT (Castro and Liskov, 1999), and the way out of a pledge is
+//! how Tendermint unlocks. Solana's name for the first round is optimistic confirmation, as far
+//! as I know, and it waits for many more votes before it calls something final.
 
 use accountant::Accountant;
 use balance_tree::BalanceTree;
@@ -89,6 +97,23 @@ impl SignedVote {
         serialize(&("loomi vote", self.choice())).unwrap()
     }
 
+    /// Pledge what this vote is for, with another label, so neither can pass for the other. When
+    /// that is allowed is up to the `machine`.
+    pub(crate) fn pledge(&self, keypair: &KeyPair) -> Self {
+        let mut pledge = SignedVote { voter: keypair.pubkey(), ..self.clone() };
+        pledge.sig = Signature::clone_from_slice(keypair.sign(&self.get_pledge_data()).as_ref());
+        pledge
+    }
+
+    fn get_pledge_data(&self) -> Vec<u8> {
+        serialize(&("loomi pledge", self.choice())).unwrap()
+    }
+
+    /// Did the voter sign this as a pledge?
+    pub fn is_pledge(&self) -> bool {
+        self.sig.verify(&self.voter, &self.get_pledge_data())
+    }
+
     /// Everything that was voted for. Only votes with the same choice are counted together.
     pub(crate) fn choice(&self) -> (u64, Hash, [Option<Hash>; 3]) {
         (self.slot, self.id, [self.root, self.balances, self.holdings])
@@ -110,7 +135,26 @@ pub fn agreed<'a>(
     count(votes.iter().filter(|vote| vote.verify()), stakes)
 }
 
-/// The same for votes whose `verify` already returned true.
+/// Find what more than two thirds of the stake pledged, in the same way. This can't be undone, so
+/// it is what someone without a copy of the ledger should go by.
+pub fn certain<'a>(
+    votes: &'a [SignedVote],
+    stakes: &HashMap<PublicKey, i64>,
+) -> Option<&'a SignedVote> {
+    let counts = |vote: &&SignedVote| {
+        vote.is_pledge() || (is_enough_alone(&vote.voter, stakes) && vote.verify())
+    };
+    count(votes.iter().filter(counts), stakes)
+}
+
+/// Someone with more than two thirds of the stake has seen enough votes as soon as it votes
+/// itself. So its vote is also its pledge.
+pub(crate) fn is_enough_alone(voter: &PublicKey, stakes: &HashMap<PublicKey, i64>) -> bool {
+    let total: u128 = stakes.values().map(|stake| (*stake).max(0) as u128).sum();
+    stakes.get(voter).map_or(false, |stake| (*stake).max(0) as u128 * 3 > total * 2)
+}
+
+/// The same as `agreed` for votes, or pledges, whose signatures were checked before.
 pub(crate) fn agreed_by_checked<'a>(
     votes: &'a [SignedVote],
     stakes: &HashMap<PublicKey, i64>,

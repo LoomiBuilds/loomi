@@ -4,7 +4,7 @@
 //! It has to be told the machines and their stakes by somebody it trusts. Anyone who wants to
 //! know something can use this, so a `Wallet` does too, and so can an explorer.
 
-use agreement::agreed;
+use agreement::certain;
 use bincode::{deserialize, serialize};
 use checked::Checked;
 use entry::Entry;
@@ -177,7 +177,7 @@ impl Visitor {
                 // Only the newest page comes with votes, so this is an earlier one.
                 Message::Page(ref page) if page.votes.is_empty() => Answer::Other,
                 Message::Page(page) => {
-                    match agreed(&page.votes, &self.stakes).map(|vote| (vote.slot, vote.id)) {
+                    match certain(&page.votes, &self.stakes).map(|vote| (vote.slot, vote.id)) {
                         Some((slot, end)) if self.is_sound(&page, &end, hashes_per_turn) => {
                             Answer::Good(slot, (slot, page))
                         }
