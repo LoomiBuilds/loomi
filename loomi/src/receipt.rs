@@ -1,0 +1,98 @@
+//! The `receipt` crate shows that something is in the history without handing over the history.
+//!
+//! This is a Merkle tree (Ralph Merkle, 1979), used the way Bitcoin's light wallets use one.
+//! Hash every event, then hash the hashes in pairs, and those in pairs, until one is left: the
+//! root. A receipt holds one event and the hashes it was paired with on the way up. That is
+//! ten for a thousand events, and twenty for a million.
+//!
+//! A receipt is worth as much as the root it is checked against. Get the root from your own
+//! copy of the history or from someone you trust. It shows that an event was written down, not
+//! that the accountant would accept it, and not where in the history it is.
+
+use bincode::serialize;
+use entry::Entry;
+use event::Event;
+use hash::{hash, Hash};
+
+/// A hash to pair with, and the side it goes on.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub enum Step {
+    Left(Hash),
+    Right(Hash),
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Receipt {
+    pub event: Event,
+    /// From the event up to the root.
+    pub path: Vec<Step>,
+}
+
+impl Receipt {
+    /// Write a receipt for `event`. None if it isn't in `entries`.
+    pub fn new(entries: &[Entry], event: &Event) -> Option<Self> {
+        let mut events = entries.iter().flat_map(|entry| &entry.events);
+        let index = events.position(|other| other == event)?;
+        let (_, path) = climb(leaves(entries), index)?;
+        Some(Receipt {
+            event: event.clone(),
+            path,
+        })
+    }
+
+    /// Check that the event is in the history with this `root`, and that it is properly signed.
+    pub fn verify(&self, root: &Hash) -> bool {
+        let top = self.path.iter().fold(leaf(&self.event), |id, step| match *step {
+            Step::Left(ref other) => pair(other, &id),
+            Step::Right(ref other) => pair(&id, other),
+        });
+        top == *root && self.event.verify()
+    }
+}
+
+/// One hash that stands for every event in `entries` and their order. None if there are none.
+pub fn history_root(entries: &[Entry]) -> Option<Hash> {
+    climb(leaves(entries), 0).map(|(root, _)| root)
+}
+
+/// Hash in pairs until one is left. Return it, and what the hash at `index` met on the way.
+fn climb(mut level: Vec<Hash>, mut index: usize) -> Option<(Hash, Vec<Step>)> {
+    let mut path = vec![];
+    while level.len() > 1 {
+        let is_right = index % 2 == 1;
+        if is_right {
+            path.push(Step::Left(level[index - 1]));
+        } else if let Some(other) = level.get(index + 1) {
+            path.push(Step::Right(*other));
+        }
+
+        // One without a partner moves up as it is. Bitcoin pairs it with itself, which let two
+        // different lists have the same root.
+        level = level
+            .chunks(2)
+            .map(|two| if two.len() == 2 { pair(&two[0], &two[1]) } else { two[0] })
+            .collect();
+        index /= 2;
+    }
+    level.first().map(|root| (*root, path))
+}
+
+fn leaves(entries: &[Entry]) -> Vec<Hash> {
+    let events = entries.iter().flat_map(|entry| &entry.events);
+    events.map(leaf).collect()
+}
+
+/// Events and pairs start with a different byte, so that one can't pass for the other.
+/// Certificate Transparency (RFC 6962) does the same.
+fn leaf(event: &Event) -> Hash {
+    let mut data = vec![0];
+    data.extend(serialize(event).unwrap());
+    hash(&data)
+}
+
+fn pair(left: &Hash, right: &Hash) -> Hash {
+    let mut data = vec![1];
+    data.extend_from_slice(left);
+    data.extend_from_slice(right);
+    hash(&data)
+}
