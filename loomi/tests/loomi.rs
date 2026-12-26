@@ -3089,9 +3089,15 @@ fn five_machines_keep_going_when_one_is_switched_off() {
     let next = clock.turn().unwrap() + 1;
     let missed = (next..).find(|turn| off.leader(*turn) == keys[4].pubkey()).unwrap();
     let payment = Transaction::new(&mint.keypair(), bob, 20, seed);
-    assert!(nodes[0].submit(Event::Transaction(payment)));
+    let payment = Event::Transaction(payment);
+    assert!(nodes[0].submit(payment.clone()));
+    // On a busy computer they may split up for a while, and the payment may take longer.
     wait_for(&nodes, "four of them decided on something later", |machine| {
-        machine.decided().map_or(false, |vote| vote.slot > missed + 1)
+        machine.decided().map_or(false, |vote| {
+            let decided = machine.history().get(..2 + vote.slot as usize).unwrap_or(&[]);
+            vote.slot > missed + 1 && decided.last().map(|entry| entry.id) == Some(vote.id)
+                && decided.iter().any(|entry| entry.events.contains(&payment))
+        })
     });
 
     // What they decided is the same history, with the gap in it and the payment.
