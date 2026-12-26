@@ -19,8 +19,8 @@ pub enum Work {
     Checking,
     /// Making the hashes of a turn, or doing them again to see that they are right.
     Hashing,
-    /// Moving the money. For a private payment this includes who signed for its coins, since
-    /// that takes the addresses in the ledger.
+    /// Moving the money. If a private payment uses coins from the same turn, who signed for them
+    /// can only be checked now, so it counts here.
     Moving,
     /// Working out the two hashes that stand for everything that anyone has.
     Balances,
