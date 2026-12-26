@@ -266,9 +266,7 @@ impl Accountant {
         }
 
         if !Self::is_deposit(allow_deposits, &tr.from, &tr.plan) {
-            if let Some(x) = self.balances.get_mut(&tr.from) {
-                *x -= tr.tokens;
-            }
+            self.balances.take(tr.from, tr.tokens);
         }
 
         let mut plan = tr.plan.clone();
