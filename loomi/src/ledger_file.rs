@@ -144,15 +144,14 @@ impl LedgerFile {
     /// the name of the ledger can't be told from the name of another one, so that is an error.
     pub(crate) fn salvage(path: &Path, name: &Hash) -> Result<Salvage> {
         let (file, bytes) = read_locked(path)?;
-        let start = MARK.len() + name.len();
-        if bytes.len() < start || bytes[MARK.len()..start] != name[..] {
-            return Err(not_a_ledger());
-        }
-        let (contents, mut damage) = read_turns(&bytes, start);
-        if !bytes.starts_with(MARK) {
-            damage.insert(0, Damage { place: 0, bytes: MARK.len() as u64, good_before: 0 });
-        }
+        let (contents, damage) = read_damaged(&bytes, name)?;
         Ok(Salvage { contents, damage, _file: file })
+    }
+
+    /// The same, also while a machine is using the file. What it is writing at that moment can
+    /// look unfinished then.
+    pub(crate) fn look(path: &Path, name: &Hash) -> Result<(Contents, Vec<Damage>)> {
+        read_damaged(&read(path)?, name)
     }
 
     /// Let this file, which is at `here`, take the place of the one at `path`. The old one stays,
