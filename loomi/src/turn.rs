@@ -15,7 +15,7 @@ use entry::{next_hash, Entry};
 use event::Event;
 use hash::{hash, Hash};
 use leader_schedule::LeaderSchedule;
-use ledger::{next_ticks, verify_slice};
+use ledger::{next_ticks, verify_hashes};
 use piece::{join, split, Piece};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 
