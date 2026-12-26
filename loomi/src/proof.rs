@@ -11,7 +11,7 @@
 //! here, which come after the votes and can't be taken back, see `agreement`. With votes alone,
 //! somebody could be shown a payment that is undone a moment later.
 
-use agreement::{agreed, SignedVote};
+use agreement::{certain, SignedVote};
 use balance_tree::Account;
 use hash::Hash;
 use holding::Holding;
