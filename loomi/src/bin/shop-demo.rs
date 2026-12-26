@@ -1,29 +1,29 @@
-//! A shop opens on a network of five machines. People buy things there, one parcel never comes,
-//! and the members vote on what the shop does with its earnings. Run it with
-//! `cargo run --bin shop-demo`. It takes about a minute, and makes new keys every time.
+//! A shop opens on a network of five machines, and it belongs to its customers. Run it with
+//! `cargo run --bin shop-demo`. It takes a minute or two, and makes new keys every time.
 //!
-//! The rules are two programs in the ledger, see `shop` and `members`. The people only have
-//! wallets, which talk to the machines over UDP, on this computer's own local connection. No
-//! goods are sent anywhere, of course. That part is made up.
+//! The rules are two programs in the ledger, `shop` and `members`. The first one sets money aside until
+//! the goods arrive. The other one owns what the shop earns, and people with shares vote in it.
+//! No goods change hands here, of course. The ledger only knows what the buyers say about them.
 
 extern crate chrono;
 extern crate solana;
 
-use chrono::prelude::*;
+use chrono::Utc;
 use solana::accountant::Accountant;
 use solana::entry::Entry;
 use solana::event::Event;
 use solana::explorer::explain;
 use solana::machine::Machine;
+use solana::members;
 use solana::mint::Mint;
 use solana::node::{Clock, Node};
 use solana::program::Value;
 use solana::program_book::ProgramId;
-use solana::program_text;
+use solana::program_text::parse_long;
+use solana::shop;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::visitor::Visitor;
 use solana::wallet::Wallet;
-use solana::{members, shop};
 use std::collections::HashMap;
 use std::net::UdpSocket;
 use std::process::exit;
@@ -33,64 +33,90 @@ use std::time::{Duration, Instant, SystemTime};
 const MACHINES: usize = 5;
 const HASHES_PER_TURN: u64 = 1_000;
 
-/// The two entries before the first turn.
+/// The mint writes two entries before the first turn.
 const OPENING: usize = 2;
 
-/// How long to wait for something that should happen, and for something that shouldn't.
+/// How long to wait for something that should happen.
 const PATIENCE: Duration = Duration::from_secs(120);
-const NOT_LONG: Duration = Duration::from_secs(4);
 
+/// How long to wait for something that shouldn't.
+const DOUBT: Duration = Duration::from_secs(6);
+
+/// What the shop sells. It only knows numbers.
 const BREAD: i64 = 1;
 const HONEY: i64 = 2;
-const DAY: i64 = 24 * 60 * 60;
 
-fn give_up() -> ! {
-    println!("\nthis took too long, so something went wrong. i stop here.");
-    exit(1);
+/// After how many seconds an order is late. A real shop would take days.
+const LATE: i64 = 20;
+
+/// For how many seconds a vote stays open.
+const VOTE: i64 = 600;
+
+const SHARES: u64 = 100;
+
+struct Demo {
+    /// The machines that are switched on.
+    nodes: Vec<Node>,
+    /// A key or a signature, and what to call it.
+    names: Vec<(Vec<u8>, &'static str)>,
 }
 
-fn found<T>(thing: Option<T>) -> T {
-    thing.unwrap_or_else(|| give_up())
-}
-
-/// Print this once there is proof that the event was written down.
-fn done(wallet: &Wallet, event: &Event, what: &str) {
-    found(wallet.prove(event, PATIENCE));
-    println!("  {}.", what);
-}
-
-/// Print this if nobody can prove the event.
-fn refused(wallet: &Wallet, event: &Event, what: &str) {
-    if wallet.prove(event, NOT_LONG).is_some() {
-        println!("  {}. it went through, and that should be impossible. i stop here.", what);
-        exit(1);
+impl Demo {
+    /// Wait for proof, and until every machine that is on has it in its decided history.
+    fn done(&self, wallet: &Wallet, event: &Event, what: &str) {
+        found(wallet.prove(event, PATIENCE));
+        wait_until(|| {
+            self.nodes.iter().all(|node| node.look(|machine| has(decided(machine), event)))
+        });
+        println!("  {}. {} machines wrote it down.", what, self.nodes.len());
     }
-    println!("  {}. nobody could prove it, so it didn't happen.", what);
-}
 
-fn number(value: Option<Value>) -> i64 {
-    match found(value) {
-        Value::Number(number) => number,
-        other => panic!("{:?} isn't a number", other),
+    /// Somebody tries what the rules don't allow.
+    fn refused(&self, wallet: &Wallet, event: &Event, what: &str) {
+        if wallet.prove(event, DOUBT).is_some() {
+            println!("  {}. it went through, and that should be impossible. i stop here.", what);
+            exit(1);
+        }
+        println!("  {}. nobody could prove it, so it didn't happen.", what);
     }
-}
 
-/// Buy one of an item. Returns the number of the order, which the wallet looks up with proof.
-fn buy(shop_id: ProgramId, wallet: &Wallet, name: &str, item: i64, price: i64) -> i64 {
-    let event = wallet.call(shop_id, price, shop::order(item));
-    found(wallet.prove(&event, PATIENCE));
-    let place = shop::newest_order_of(wallet.pubkey());
-    let order = number(wallet.recall(&shop_id, place, PATIENCE));
-    let what = if item == BREAD { "bread" } else { "honey" };
-    println!("  {} buys {} for {}. it is order {}.", name, what, price, order);
-    order
-}
+    /// Publish a program in parts, and return its address.
+    fn publish(&self, wallet: &Wallet, text: &str) -> ProgramId {
+        let code = parse_long(text).expect("the text is a program");
+        let last = found(wallet.publish_long(&code, PATIENCE));
+        last.get_signature().expect("a transaction is signed")
+    }
 
-fn print_till(shop_id: ProgramId, wallet: &Wallet) {
-    let holds = found(wallet.held_by(&shop_id, PATIENCE));
-    let earned = number(wallet.read_slot(&shop_id, shop::EARNED, PATIENCE));
-    println!("the shop holds {}. {} of it is earned, and {} is set aside for open orders.",
-        holds, earned, holds as i64 - earned);
+    /// Look up what the shop has. All of it comes with proof.
+    fn print_till(&self, wallet: &Wallet, shop: &ProgramId) {
+        let held = found(wallet.held_by(shop, PATIENCE)) as i64;
+        let earned = number(wallet.read_slot(shop, shop::EARNED, PATIENCE));
+        println!("  the shop holds {}. {} of it is earned, and {} is set aside for orders.",
+            held, earned, held - earned);
+    }
+
+    /// The ledger has the first four bytes of a key where this puts the name.
+    fn with_names(&self, line: &str) -> String {
+        self.names.iter().fold(line.to_string(), |line, (key, name)| {
+            let short: String = key[..4].iter().map(|byte| format!("{:02x}", byte)).collect();
+            line.replace(&short, name)
+        })
+    }
+
+    /// Print one line for each event. The explorer has more to say about programs, and starts
+    /// with what it means. The rest would be every step of both programs here.
+    fn print_story(&self, lines: &[String]) {
+        let is_event = |line: &str| line.starts_with("  ") && !line.starts_with("    ");
+        for (i, line) in lines.iter().enumerate() {
+            let next = lines.get(i + 1).filter(|next| next.starts_with("    "));
+            if is_event(line) && !line.contains(" steps of a longer program") {
+                println!("  {}", self.with_names(next.unwrap_or(line).trim()));
+            } else if line.starts_with("    the shop spends") {
+                println!("  {}", self.with_names(line.trim()));
+            }
+            assert!(!line.contains("add up)"), "the ledger was changed");
+        }
+    }
 }
 
 /// The part of its history that a machine has seen more than two thirds of the stake vote for.
@@ -104,33 +130,34 @@ fn decided(machine: &Machine) -> &[Entry] {
         .unwrap_or(&[])
 }
 
-/// Shorten what the explorer says to one line for each event, and two where a program made
-/// another one do something. The steps of programs are left out.
-fn shorten(lines: &[String]) -> Vec<String> {
-    let mut short = vec![];
-    let mut heading = "";
-    let mut rest = lines.iter().peekable();
-    while let Some(line) = rest.next() {
-        if !line.starts_with(' ') {
-            heading = line;
-            continue;
+fn has(entries: &[Entry], event: &Event) -> bool {
+    entries.iter().any(|entry| entry.events.contains(event))
+}
+
+fn wait_until<F: Fn() -> bool>(is_done: F) {
+    let start = Instant::now();
+    while !is_done() {
+        if start.elapsed() > PATIENCE {
+            give_up();
         }
-        let mut details = vec![];
-        while rest.peek().map_or(false, |next| next.starts_with("    ")) {
-            details.push(rest.next().unwrap().trim());
-        }
-        let is_call = line.contains(" calls the program ");
-        if !is_call || details.is_empty() {
-            short.push(format!("{} {}", heading, line.trim()));
-        }
-        if is_call || line.contains(" publishes ") {
-            // The first detail says what it means.
-            short.extend(details.first().map(|detail| format!("{} {}", heading, detail)));
-            let more = details.iter().skip(1).filter(|detail| detail.starts_with("the shop spends"));
-            short.extend(more.map(|detail| format!("{} {}", heading, detail)));
-        }
+        sleep(Duration::from_millis(50));
     }
-    short
+}
+
+fn number(value: Option<Value>) -> i64 {
+    match found(value) {
+        Value::Number(number) => number,
+        other => panic!("{:?} isn't a number", other),
+    }
+}
+
+fn found<T>(answer: Option<T>) -> T {
+    answer.unwrap_or_else(|| give_up())
+}
+
+fn give_up() -> ! {
+    println!("\nthis took too long, so something went wrong. i stop here.");
+    exit(1);
 }
 
 fn main() {
@@ -149,188 +176,144 @@ fn main() {
         let machine = Machine::new(key, &opening, &seed, &stakes, HASHES_PER_TURN).unwrap();
         nodes.push(Node::start(machine, socket, &addrs, clock).unwrap());
     }
-
     let open = |key| Wallet::new(key, seed, stakes.clone(), &addrs).unwrap();
     let new_wallet = || open(KeyPair::new());
-    let (alice, bob, carol, kate) = (new_wallet(), new_wallet(), new_wallet(), new_wallet());
-    let (baker, bank) = (KeyPair::new().pubkey(), open(mint.keypair()));
-    println!("alice, bob and carol have a wallet, and no copy of the ledger. a wallet only \
-        believes what more than two thirds of the machines voted for. each step below is printed \
-        when there is proof of it.");
-    let customers = [("alice", &alice), ("bob", &bob), ("carol", &carol)];
-    let gifts: Vec<Event> = customers.iter().map(|who| bank.pay(who.1.pubkey(), 100)).collect();
-    for (gift, (name, _)) in gifts.iter().zip(&customers) {
-        done(&bank, gift, &format!("the bank pays {} 100", name));
+    let (ann, ben, cat) = (new_wallet(), new_wallet(), new_wallet());
+    let (keeper, baker, bank) = (new_wallet(), new_wallet(), open(mint.keypair()));
+    let people = [
+        ("ann", ann.pubkey()),
+        ("ben", ben.pubkey()),
+        ("cat", cat.pubkey()),
+        ("the keeper", keeper.pubkey()),
+        ("the baker", baker.pubkey()),
+        ("the bank", bank.pubkey()),
+    ];
+    let names = people.iter().map(|(name, key)| (key.to_vec(), *name)).collect();
+    let mut demo = Demo { nodes, names };
+    let customers = [("ann", &ann, 40), ("ben", &ben, 35), ("cat", &cat, 25)];
+    for (name, wallet, _) in &customers {
+        demo.done(&bank, &bank.pay(wallet.pubkey(), 100), &format!("the bank pays {} 100", name));
     }
-    let tell_time = |day: i64| {
-        let time = Utc.ymd(2018, 3, 28).and_hms(12, 0, 0).timestamp() + day * DAY;
-        let event = Event::new_timestamp(&mint.keypair(), Utc.timestamp(time, 0));
-        bank.hand_in(&event);
-        done(&bank, &event, &format!("the bank tells the ledger that it is {}",
-            Utc.timestamp(time, 0).format("%B %-d").to_string().to_lowercase()));
-    };
-    tell_time(0);
 
-    println!("\nkate opens a shop. its rules are a program, and she can't change them later.");
-    let text = shop::text(&kate.pubkey(), 3 * DAY);
-    let code = program_text::parse_long(&text).unwrap();
-    let published = found(kate.publish_long(&code, PATIENCE));
-    let shop_id = published.get_signature().unwrap();
-    println!("  she publishes it. it has {} steps, so it went into the ledger in parts.", code.len());
-    println!("this is the part that gives a buyer their money back:");
-    let start = text.find("money-back:\n").unwrap();
-    let end = text.find("close:\n").unwrap();
-    text[start..end].trim().lines().for_each(|line| println!("    {}", line.trim()));
+    println!("\na shop opens. it is called harvest, and it is a program in the ledger.");
+    let harvest = demo.publish(&keeper, &shop::text(&keeper.pubkey(), LATE));
+    demo.names.push((harvest.to_vec(), "harvest"));
+    let bread = keeper.call(harvest, 0, shop::stock(BREAD, 10, 5));
+    demo.done(&keeper, &bread, "the keeper has 5 loaves of bread, for 10 each");
+    let honey = keeper.call(harvest, 0, shop::stock(HONEY, 15, 3));
+    demo.done(&keeper, &honey, "the keeper has 3 jars of honey, for 15 each");
 
-    println!("\nthe shop should belong to its customers. kate makes 100 shares and hands them out.");
-    let made = kate.make_coin(100);
+    println!("\nthe shop is given to its customers. there are {} shares, and who has them decides \
+        what happens to the earnings. that is a program too.", SHARES);
+    let made = keeper.make_coin(SHARES);
     let share = made.get_signature().unwrap();
-    done(&kate, &made, "kate makes a coin, and there are 100 of it");
-    let hand_out = [("alice", &alice, 40), ("bob", &bob, 35), ("carol", &carol, 25)];
-    let sent: Vec<Event> = hand_out.iter()
-        .map(|(_, wallet, amount)| kate.send_coin(share, wallet.pubkey(), *amount))
-        .collect();
-    for (event, (name, _, amount)) in sent.iter().zip(&hand_out) {
-        done(&kate, event, &format!("{} gets {}", name, amount));
+    demo.names.push((share.to_vec(), "shares"));
+    demo.done(&keeper, &made, &format!("the keeper makes {} shares", SHARES));
+    for (name, wallet, amount) in &customers {
+        let sent = keeper.send_coin(share, wallet.pubkey(), *amount as u64);
+        demo.done(&keeper, &sent, &format!("{} gets {} shares", name, amount));
     }
-    let text = members::text(&shop_id, &share, 100, 7 * DAY);
-    let code = program_text::parse_long(&text).unwrap();
-    let published = found(kate.publish_long(&code, PATIENCE));
-    let vote_id = published.get_signature().unwrap();
-    println!("  she publishes a second program, where people vote with their shares.");
-    let given = kate.call(shop_id, 0, shop::belong_to(vote_id));
-    done(&kate, &given, "from now on only that program can spend what the shop earns");
+    let votes = demo.publish(&keeper, &members::text(&harvest, &share, SHARES as i64, VOTE));
+    demo.names.push((votes.to_vec(), "harvest-vote"));
+    let given = keeper.call(harvest, 0, shop::belong_to(votes));
+    demo.done(&keeper, &given, "the earnings belong to the vote now. this can't be changed again");
 
-    println!("\nkate fills the shelves, and the first people come in.");
-    let shelves = [
-        kate.call(shop_id, 0, shop::stock(BREAD, 5, 10)),
-        kate.call(shop_id, 0, shop::stock(HONEY, 30, 2)),
-    ];
-    done(&kate, &shelves[0], "there are 10 loaves of bread for 5 each");
-    done(&kate, &shelves[1], "there are 2 jars of honey for 30 each");
-    let alices = buy(shop_id, &alice, "alice", HONEY, 30);
-    let bobs = buy(shop_id, &bob, "bob", BREAD, 5);
-    let carols = buy(shop_id, &carol, "carol", HONEY, 30);
-    print_till(shop_id, &carol);
-    let came = [
-        alice.call(shop_id, 0, shop::arrived(alices)),
-        bob.call(shop_id, 0, shop::arrived(bobs)),
-    ];
-    done(&alice, &came[0], "alice says that her honey arrived");
-    done(&bob, &came[1], "bob says that his bread arrived");
-    print_till(shop_id, &carol);
-
-    println!("\ntwo people try something that is against the rules.");
-    let money_back = carol.call(shop_id, 0, shop::money_back(carols));
-    refused(&carol, &money_back, "carol asks for her money back at once");
-    let grab = kate.call(shop_id, 0, shop::spend(kate.pubkey(), 35));
-    refused(&kate, &grab, "kate tries to take the earnings");
-
-    println!("\nmachine 5 is switched off. the other four go on.");
-    let off = nodes.pop().unwrap().stop();
-    println!("carol's honey never comes. nobody waits for three real days here. the clock in the \
-        ledger is what counts, and the bank is trusted with it.");
-    tell_time(3);
-    // The same request as before. It was only too early.
-    done(&carol, &money_back, "carol asks again, and now the shop has to pay");
-    let has = found(carol.balance_of(&carol.pubkey(), PATIENCE));
-    println!("  carol has {} again.", has);
-
-    println!("\nthe members decide about the earnings. alice wants to pay the baker.");
-    let joined = [
-        alice.call_with_coins(vote_id, 0, (share, 40), vec![]),
-        bob.call_with_coins(vote_id, 0, (share, 35), vec![]),
-    ];
-    done(&alice, &joined[0], "alice puts her 40 shares into the vote");
-    done(&bob, &joined[1], "bob puts in his 35");
-    let proposed = alice.call(vote_id, 0, members::propose(baker, 20));
-    found(alice.prove(&proposed, PATIENCE));
-    let place = members::newest_proposal_of(alice.pubkey());
-    let proposal = number(bob.recall(&vote_id, place, PATIENCE));
-    println!("  alice makes proposal {}: the shop pays the baker 20.", proposal);
-    done(&alice, &alice.call(vote_id, 0, members::yes(proposal)), "alice says yes");
-    let yes = number(bob.recall(&vote_id, members::yes_for(proposal), PATIENCE));
-    let bakers = found(bob.balance_of(&baker, PATIENCE));
-    println!("  {} of 100 shares have said yes, and the baker has {}.", yes, bakers);
-    let last = bob.call(vote_id, 0, members::yes(proposal));
-    found(bob.prove(&last, PATIENCE));
-    let bakers = found(bob.balance_of(&baker, PATIENCE));
-    println!("  bob says yes with 35. the baker has {}. that was more than half, so the vote made \
-        the shop pay.", bakers);
-    print_till(shop_id, &bob);
-
-    println!("\nmachine 5 is switched on again.");
-    let before = off.history().len();
-    let socket = UdpSocket::bind(addrs[MACHINES - 1]).unwrap();
-    nodes.push(Node::start(off, socket, &addrs, clock).unwrap());
-    let start = Instant::now();
-    let has_last = |machine: &Machine| {
-        decided(machine).iter().any(|entry| entry.events.contains(&last))
+    println!("\npeople buy things. the ledger's clock only moves when the bank says what time it is.");
+    let opened = Utc::now();
+    let time = Event::new_timestamp(&mint.keypair(), opened);
+    demo.done(&bank, &time, "the bank tells the time");
+    let buy = |demo: &Demo, name: &str, wallet: &Wallet, item, what: &str| {
+        let price = number(wallet.recall(&harvest, shop::price_of(item), PATIENCE));
+        let ordered = wallet.call(harvest, price, shop::order(item));
+        demo.done(wallet, &ordered, &format!("{} orders {} and pays {}", name, what, price));
+        number(wallet.recall(&harvest, shop::newest_order_of(wallet.pubkey()), PATIENCE))
     };
-    while !nodes.iter().all(|node| node.look(&has_last)) {
-        if start.elapsed() > PATIENCE {
-            give_up();
-        }
-        sleep(Duration::from_millis(50));
-    }
-    let now = nodes[MACHINES - 1].look(|machine| machine.history().len());
-    println!("it asks the others for the {} turns it missed, and checks them. it has all of it now.",
-        now - before);
+    let anns = buy(&demo, "ann", &ann, BREAD, "bread");
+    let bens = buy(&demo, "ben", &ben, HONEY, "honey");
+    let cats = buy(&demo, "cat", &cat, HONEY, "honey");
+    demo.print_till(&cat, &harvest);
+    demo.done(&ann, &ann.call(harvest, 0, shop::arrived(anns)), "ann says that the bread came");
+    demo.done(&ben, &ben.call(harvest, 0, shop::arrived(bens)), "ben says that his honey came");
+    demo.print_till(&cat, &harvest);
 
-    println!("\nsomebody without a key reads the whole ledger. the explorer knows the two programs \
-        by their steps, so it can say what the numbers in them mean. the names are only put in \
-        here, to make it easier to follow.");
+    println!("\nmachine 5 is switched off. the shop stays open.");
+    let off = demo.nodes.pop().unwrap().stop();
+    let before = off.history().len();
+
+    println!("\ncat's honey doesn't come. an order is late after {} seconds.", LATE);
+    let money_back = cat.call(harvest, 0, shop::money_back(cats));
+    demo.refused(&cat, &money_back, "cat wants her money back too early");
+    while Utc::now().timestamp() < opened.timestamp() + LATE {
+        sleep(Duration::from_millis(100));
+    }
+    let time = Event::new_timestamp(&mint.keypair(), Utc::now());
+    demo.done(&bank, &time, "the bank tells the time again, and now the order is late");
+    demo.done(&cat, &money_back, "cat hands in the same message as before, and gets her money back");
+    println!("  cat has {}, as much as before she ordered.",
+        found(cat.balance_of(&cat.pubkey(), PATIENCE)));
+    demo.print_till(&cat, &harvest);
+
+    println!("\nthe keeper looks after the shop, but can't take what it earned.");
+    let grab = keeper.call(harvest, 0, shop::spend(keeper.pubkey(), 25));
+    demo.refused(&keeper, &grab, "the keeper tells the shop to pay the keeper 25");
+
+    println!("\nthe members vote. it takes more than half of all shares.");
+    for (name, wallet, amount) in &customers[..2] {
+        let joined = wallet.call_with_coins(votes, 0, (share, *amount), vec![]);
+        demo.done(wallet, &joined, &format!("{} puts {} shares into the vote", name, amount));
+    }
+    let proposed = ben.call(votes, 0, members::propose(baker.pubkey(), 20));
+    demo.done(&ben, &proposed, "ben proposes that the shop pays the baker 20");
+    let newest = members::newest_proposal_of(ben.pubkey());
+    let proposal = number(ben.recall(&votes, newest, PATIENCE));
+    demo.done(&ben, &ben.call(votes, 0, members::yes(proposal)), "ben says yes");
+    println!("  that is {} of {} shares. the baker has {}.",
+        number(ben.recall(&votes, members::yes_for(proposal), PATIENCE)),
+        SHARES, found(baker.balance_of(&baker.pubkey(), PATIENCE)));
+    let last = ann.call(votes, 0, members::yes(proposal));
+    demo.done(&ann, &last, "ann says yes, and her vote decides it");
+    println!("  the shop paid in the same moment. the baker has {}.",
+        found(baker.balance_of(&baker.pubkey(), PATIENCE)));
+    demo.print_till(&ann, &harvest);
+
+    println!("\nmachine 5 is switched on again. it missed the refund and the vote.");
+    let socket = UdpSocket::bind(addrs[MACHINES - 1]).unwrap();
+    demo.nodes.push(Node::start(off, socket, &addrs, clock).unwrap());
+    wait_until(|| demo.nodes[MACHINES - 1].look(|machine| has(decided(machine), &last)));
+    let now = demo.nodes[MACHINES - 1].look(|machine| machine.history().len());
+    println!("  it had {} turns and now it has {}. it asked the others for them and checked them.",
+        before - OPENING, now - OPENING);
+
+    println!("\nan explorer without any key reads the whole ledger. item {} is bread and item {} is \
+        honey.", BREAD, HONEY);
     let visitor = Visitor::new(stakes.clone(), &addrs).unwrap();
-    while visitor.find(&last.seal()).is_none() {
-        if start.elapsed() > PATIENCE {
-            give_up();
-        }
-    }
+    // With proof of the last vote, it won't take an older ledger than this.
+    wait_until(|| visitor.find(&last.seal()).is_some());
     let history = found(visitor.whole_history(&opening, HASHES_PER_TURN, PATIENCE));
-    let people = vec![
-        ("alice", alice.pubkey()),
-        ("bob", bob.pubkey()),
-        ("carol", carol.pubkey()),
-        ("kate", kate.pubkey()),
-        ("the baker", baker),
-        ("the bank", mint.pubkey()),
-    ];
-    let mut names: Vec<(String, &str)> =
-        people.iter().map(|&(name, ref key)| (short(key), name)).collect();
-    names.extend(vec![(short(&shop_id), "corner"), (short(&vote_id), "vote")]);
-    names.push((short(&share), "shares"));
-    // Only this program's shop sells anything here, so the items can have names too.
-    names.extend(vec![("item 1".to_string(), "bread"), ("item 2".to_string(), "honey")]);
-    for line in shorten(&explain(&history, &seed)) {
-        let line = names.iter().fold(line, |line, (key, name)| line.replace(&key[..], name));
-        println!("  {}", line);
-    }
+    demo.print_story(&explain(&history, &seed));
 
     println!("\nall five are switched off, and their ledgers are laid side by side.");
-    let machines: Vec<Machine> = nodes.into_iter().map(|node| node.stop()).collect();
+    let machines: Vec<Machine> = demo.nodes.into_iter().map(|node| node.stop()).collect();
     // One may have heard the last votes a moment before another.
     let shared = machines.iter().map(|machine| decided(machine).len()).min().unwrap();
     let history = &decided(&machines[0])[..shared];
+    assert!(has(history, &last) && !has(history, &grab));
     for (i, machine) in machines.iter().enumerate() {
         let copy = &decided(machine)[..shared];
         assert!(copy == history, "machine {} has a different history", i + 1);
-        // Check everything again, from nothing but this machine's own copy.
+        // Work everything out again, from nothing but this machine's own copy.
         let acc = Accountant::replay(copy, &seed, None).expect("the ledger doesn't add up");
-        let held = acc.programs.get(&shop_id).unwrap().held;
         let money: Vec<_> = people.iter()
             .map(|(name, key)| format!("{} {}", name, acc.get_balance(key).unwrap_or(0)))
             .collect();
+        let held = acc.programs.get(&harvest).expect("the shop is in the ledger").held;
         println!("  machine {} says: {}, the shop {}", i + 1, money.join(", "), held);
         let total = acc.balances.values().sum::<i64>() + held;
         assert_eq!(total, mint.tokens, "money appeared or was lost");
     }
-    println!("all five have the same {} turns. that is {} in all, the same as at the start.",
-        shared - OPENING, mint.tokens);
-    println!("\nwhat this can't do: the ledger never sees a parcel. carol could have said that \
-        nothing came while eating the honey, and the shop would have had to pay.");
-}
-
-/// The explorer shows the first four bytes of a key or a signature.
-fn short(bytes: &[u8]) -> String {
-    bytes[..4].iter().map(|byte| format!("{:02x}", byte)).collect()
+    println!("all five have the same {} turns. people and the shop together have {}, the same as at \
+        the start.", shared - OPENING, mint.tokens);
+    println!("\nwhat this can't do: the ledger never sees a parcel. if cat had her honey and said \
+        that it didn't come, she would get the money back all the same. and everyone has to trust \
+        the bank to tell the time.");
 }
