@@ -61,7 +61,7 @@ fn complete_transaction(balances: &mut Balances, plan: &Plan) {
 
 pub struct Accountant {
     pub historian: Historian,
-    pub balances: HashMap<PublicKey, i64>,
+    pub balances: Balances,
     pub first_id: Hash,
     pub hidden_coins: CoinRecord,
     /// How much public money is in hidden coins now. Everyone can work this out.
