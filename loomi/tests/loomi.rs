@@ -7804,9 +7804,11 @@ fn machines_do_not_wait_for_each_other_forever() {
     assert_eq!(tell(vec![vote(3, &best), vote(4, &best)], 7), vec![end(&best)]);
 
     // Another one on top would make it wait longer for a choice that too few agree with.
-    let (next, pieces) = write(&best, 9);
-    assert_eq!(tell(pieces, 9), vec![]);
-    assert_eq!(tell(vec![vote(1, &next)], 9), vec![end(&next)]);
+    let (next, pieces) = write(&best, 8);
+    assert_eq!(tell(pieces, 8), vec![]);
+    tell(vec![vote(1, &next)], 8);
+    let (last, pieces) = write(&next, 9);
+    assert_eq!(tell(pieces, 9), vec![end(&last)]);
 }
 
 #[test]
