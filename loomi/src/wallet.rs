@@ -15,7 +15,7 @@ use holding::Holding;
 use key_file;
 use machine::Message;
 use one_time_address::{Address, ReceiverKeys};
-use program::{Op, Value};
+use program::{Op, SomeCoins, Value};
 use program_book::ProgramId;
 use proof::Proof;
 use purse::{with_change, Purse};
