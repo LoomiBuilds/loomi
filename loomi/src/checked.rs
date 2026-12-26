@@ -119,6 +119,42 @@ impl Signatures {
     }
 }
 
+/// This covers all of the event. Its seal wouldn't do, since that can be just a signature.
+fn id(event: &Event) -> Hash {
+    hash(&serialize(event).unwrap())
+}
+
+/// Would `Event::verify` be true for each of these?
+fn are_good(events: &[&Event]) -> Vec<bool> {
+    let mut answers: Vec<bool> = events.par_iter().map(|event| event.verify_rest()).collect();
+    // What is left are the range proofs, for those that have any.
+    let hidden: Vec<(usize, &HiddenPayment)> = events.iter()
+        .enumerate()
+        .filter(|(i, _)| answers[*i])
+        .filter_map(|(i, event)| Some((i, event.hidden_payment()?)))
+        .collect();
+    let cores = rayon::current_num_threads();
+    let share = ((hidden.len() + cores - 1) / cores).max(MIN_IN_SUM);
+    let good: Vec<bool> = hidden.par_chunks(share).flat_map(ranges_are_good).collect();
+    for ((i, _), is_good) in hidden.into_iter().zip(good) {
+        answers[i] = is_good;
+    }
+    answers
+}
+
+/// One sum for all of them. If that is wrong, one bad payment shouldn't cost the others their
+/// place, so each is looked at alone. Then it takes a little longer than it would have without.
+fn ranges_are_good(payments: &[(usize, &HiddenPayment)]) -> Vec<bool> {
+    let ranges: Vec<_> = payments.iter().flat_map(|(_, payment)| payment.ranges()).collect();
+    if RangeProof::verify_all(&ranges) {
+        return vec![true; payments.len()];
+    }
+    let is_good = |payment: &HiddenPayment| {
+        payment.ranges().all(|(range, amount)| range.verify(amount))
+    };
+    payments.iter().map(|(_, payment)| is_good(payment)).collect()
+}
+
 #[derive(Default)]
 pub struct Checked(Memory);
 
