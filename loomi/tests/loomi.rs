@@ -38,6 +38,7 @@ use solana::leader_schedule::LeaderSchedule;
 use solana::ledger::{next_ticks, verify_hashes, verify_slice};
 use solana::machine::{Machine, Message};
 use solana::members;
+use solana::meter::{Meter, Work, ALL_WORK};
 use solana::mint::Mint;
 use solana::node::{Clock, Node};
 use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, ReceiverKeys};
