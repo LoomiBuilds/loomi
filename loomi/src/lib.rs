@@ -9,6 +9,7 @@ pub mod balance_proof;
 pub mod balance_tree;
 pub mod balances;
 pub mod branches;
+pub mod check_up;
 pub mod checked;
 pub mod coin_note;
 pub mod coin_record;
