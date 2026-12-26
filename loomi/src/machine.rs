@@ -162,7 +162,10 @@ impl Machine {
             .expect("it is this machine's turn");
         let pieces = turn.cut(&self.keypair).expect("a turn is small enough to cut");
         messages.extend(pieces.into_iter().map(Message::Piece));
-        messages.extend(self.append(turn));
+        self.last_written = Some(now);
+        self.branches.add(turn.clone());
+        self.append(turn);
+        messages.extend(self.vote());
         messages
     }
 
