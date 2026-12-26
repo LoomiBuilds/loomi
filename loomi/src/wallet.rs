@@ -5,8 +5,9 @@
 //! after another for a `Proof`. It has to be told the machines and their stakes by somebody
 //! it trusts.
 
+use commitment::Blinding;
 use event::Event;
-use hash::Hash;
+use hash::{extend_and_hash, Hash};
 use holding::Holding;
 use key_file;
 use machine::Message;
@@ -25,7 +26,7 @@ use visitor::Visitor;
 
 pub struct Wallet {
     keypair: KeyPair,
-    /// The id of the ledger, which goes into everything that is signed.
+    /// The id of the ledger, which goes into everything that is signed. See `new_id`.
     seed: Hash,
     visitor: Visitor,
 }
@@ -59,29 +60,42 @@ impl Wallet {
         self.keypair.pubkey()
     }
 
-    /// Sign a payment and hand it in. Nothing has happened until `prove` says so.
+    /// Sign a payment and hand it in. Nothing has happened until `prove` says so. Doing this
+    /// twice makes two payments, so use `hand_in` to send the same one again.
     pub fn pay(&self, to: PublicKey, tokens: i64) -> Event {
-        self.submit(Transaction::new(&self.keypair, to, tokens, self.seed))
+        self.submit(Transaction::new(&self.keypair, to, tokens, self.new_id()))
     }
 
     /// Make a coin of your own. The signature of this event is its name.
     pub fn make_coin(&self, supply: u64) -> Event {
-        self.submit(Transaction::new_coin(&self.keypair, supply, self.seed))
+        self.submit(Transaction::new_coin(&self.keypair, supply, self.new_id()))
     }
 
     pub fn send_coin(&self, coin: CoinId, to: PublicKey, amount: u64) -> Event {
-        self.submit(Transaction::new_coin_payment(&self.keypair, coin, to, amount, self.seed))
+        let id = self.new_id();
+        self.submit(Transaction::new_coin_payment(&self.keypair, coin, to, amount, id))
     }
 
     /// Put a program in the ledger. The signature of this event is its address.
     pub fn publish(&self, code: Vec<Op>) -> Event {
-        self.submit(Transaction::new_program(&self.keypair, code, self.seed))
+        self.submit(Transaction::new_program(&self.keypair, code, self.new_id()))
     }
 
     /// Run a program, and give it `tokens`. If it refuses, nobody writes the call down.
     pub fn call(&self, program: ProgramId, tokens: i64, input: Vec<Value>) -> Event {
-        let call = Transaction::new_program_call(&self.keypair, program, tokens, input, self.seed);
-        self.submit(call)
+        let id = self.new_id();
+        self.submit(Transaction::new_program_call(&self.keypair, program, tokens, input, id))
+    }
+
+    /// A different `last_id` for everything that is signed. The same words always lead to the
+    /// same signature, and the accountant takes each signature only once. So without this, a
+    /// second payment of the same amount to the same person would be lost.
+    ///
+    /// Ethereum numbers each account's transactions for this, and Solana puts in a recent hash,
+    /// which also lets a payment expire. Here nobody looks at what is in it, so random is enough.
+    fn new_id(&self) -> Hash {
+        // A blinding is 32 random bytes, and it is used for nothing else.
+        extend_and_hash(&self.seed, &Blinding::random().0.to_bytes())
     }
 
     fn submit(&self, tr: Transaction) -> Event {

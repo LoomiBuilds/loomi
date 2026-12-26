@@ -4033,6 +4033,47 @@ fn a_wallet_is_still_there_when_it_is_opened_again() {
 }
 
 #[test]
+fn the_same_payment_can_be_made_twice() {
+    let (mint, key, bob) = (Mint::new(1_000), Mint::new(10), KeyPair::new().pubkey());
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addrs = vec![socket.local_addr().unwrap()];
+    let clock = Clock::new(SystemTime::now(), Duration::from_millis(500));
+    let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let node = Node::start(machine, socket, &addrs, clock).unwrap();
+    let bank = Wallet::new(mint.keypair(), seed, stakes, &addrs).unwrap();
+    let patience = Duration::from_secs(60);
+    let done = |event: &Event| assert!(bank.prove(event, patience).is_some());
+
+    // Bob gets 30 on two days. Both payments have proof, so he has to have both.
+    let monday = bank.pay(bob, 30);
+    done(&monday);
+    let tuesday = bank.pay(bob, 30);
+    done(&tuesday);
+    assert_eq!(bank.balance_of(&bob, patience), Some(60));
+
+    // The same goes for a coin and for a program. This one keeps whatever it is given.
+    let made = bank.make_coin(100);
+    let publish = bank.publish(program_text::parse("paid 0 less jump-if done done:").unwrap());
+    done(&made);
+    done(&publish);
+    let (coin, program) = (made.get_signature().unwrap(), publish.get_signature().unwrap());
+    for _ in 0..2 {
+        done(&bank.send_coin(coin, bob, 7));
+        done(&bank.call(program, 5, vec![]));
+    }
+    assert_eq!(bank.coin_balance(&coin, &bob, patience), Some(14));
+    assert_eq!(bank.held_by(&program, patience), Some(10));
+
+    // Handing in one payment again is still not a second payment.
+    bank.hand_in(&monday);
+    done(&bank.pay(mint.pubkey(), 1));
+    assert_eq!(bank.balance_of(&bob, patience), Some(60));
+    node.stop();
+}
+
+#[test]
 fn even_a_full_turn_fits_on_a_page() {
     let mint = Mint::new(1_000_000);
     let (seed, bob) = (mint.seed(), KeyPair::new().pubkey());
