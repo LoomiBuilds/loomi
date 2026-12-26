@@ -46,6 +46,11 @@ const MAX_TURN_BYTES: usize = 56 * 1024;
 /// No more turns go on a page after this many bytes. One turn alone may be bigger.
 const MAX_PAGE_BYTES: usize = 16 * 1024;
 
+/// No more events go in one packet after this many bytes. One event alone may be bigger. On an
+/// ordinary network a packet like this is cut up on the way, and if one part gets lost, all the
+/// payments in it are. So this isn't as big as it could be.
+const MAX_GROUP_BYTES: usize = 8 * 1024;
+
 /// How many events may wait to be written.
 const MAX_WAITING: usize = 10_000;
 
