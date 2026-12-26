@@ -106,8 +106,48 @@ impl Wallet {
         extend_and_hash(&self.seed, &Blinding::random().0.to_bytes())
     }
 
+    /// Turn public money into a hidden coin of your own. Everyone sees this, and how much it is.
+    pub fn hide(&self, tokens: u64) -> Event {
+        let id = self.new_id();
+        let coin = self.hidden_keys.deposit_coin(tokens, &id);
+        self.submit_event(Event::HiddenDeposit(HiddenDeposit::new(&self.keypair, &coin, id)))
+    }
+
+    /// Where others can send hidden money. It never appears in the ledger, so it can be handed
+    /// out many times.
+    pub fn hidden_address(&self) -> Address {
+        self.hidden_keys.address()
+    }
+
+    /// Read the whole history to find your hidden coins. For `opening` and `hashes_per_turn` see
+    /// `Visitor::whole_history`. The machines don't learn which coins are yours, because
+    /// everyone who asks gets everything.
+    pub fn purse(
+        &self,
+        opening: &[Entry],
+        hashes_per_turn: u64,
+        patience: Duration,
+    ) -> Option<Purse> {
+        let history = self.visitor.whole_history(opening, hashes_per_turn, patience)?;
+        Some(Purse::new(&history, &self.pubkey(), &self.hidden_keys))
+    }
+
+    /// Pay without showing how much, or to whom. None if there isn't enough in `purse`. Get a new
+    /// purse after each payment, because the coins in the old one may be spent.
+    pub fn pay_hidden(&self, purse: &Purse, to: &Address, tokens: u64) -> Option<Event> {
+        let spent = purse.pick(tokens)?;
+        let sum: u64 = spent.iter().map(|coin| coin.tokens).sum();
+        let to = with_change((*to, tokens), (self.hidden_address(), sum - tokens));
+        let last_id = self.new_id();
+        let payment = AddressedPayment::new(&spent, &to, &last_id)?;
+        Some(self.submit_event(Event::AddressedPayment { payment, last_id }))
+    }
+
     fn submit(&self, tr: Transaction) -> Event {
-        let event = Event::Transaction(tr);
+        self.submit_event(Event::Transaction(tr))
+    }
+
+    fn submit_event(&self, event: Event) -> Event {
         self.hand_in(&event);
         event
     }
