@@ -17,6 +17,7 @@ use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::time::{Duration, Instant};
 use transaction::Transaction;
 use user_coin::CoinId;
