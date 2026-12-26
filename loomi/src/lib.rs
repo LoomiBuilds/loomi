@@ -20,6 +20,7 @@ pub mod leader_schedule;
 pub mod ledger;
 pub mod machine;
 pub mod mint;
+pub mod node;
 pub mod one_time_address;
 pub mod piece;
 pub mod plan;
