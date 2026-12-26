@@ -19,7 +19,7 @@ use hash::{hash, Hash};
 use leader_schedule::LeaderSchedule;
 use ledger::{next_ticks, verify_hashes};
 use packed::{pack, unpack};
-use piece::{join_bytes, split_bytes, Piece};
+use piece::{join_bytes, root_of, split_bytes, Piece};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 
 /// A history starts with two entries that say who has all the money. Turn 0 comes after them.
