@@ -62,6 +62,15 @@ impl Packed {
         size
     }
 
+    /// Take out the event that was added last. `size` is what `push` said about it.
+    pub fn undo(&mut self, size: usize) {
+        if let Some(short) = self.events.pop() {
+            if size > serialized_size(&short).unwrap() as usize {
+                self.ids.pop();
+            }
+        }
+    }
+
     /// None if this isn't an ordinary payment, or if the list is full.
     fn shorten(&mut self, event: &Event) -> Option<Short> {
         let (tr, payment) = match *event {
