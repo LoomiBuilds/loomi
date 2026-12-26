@@ -176,8 +176,17 @@ fn is_private(message: &Message) -> bool {
     }
 }
 
+/// Would a machine do something with this if it came from a stranger?
+fn is_for_anyone(message: &Message) -> bool {
+    match *message {
+        Message::Find(_) | Message::Balance(_) => true,
+        Message::Holding(_) | Message::Read(_) => true,
+        _ => !is_private(message),
+    }
+}
+
 /// Take in everything that comes, until told to stop.
-fn listen(socket: &UdpSocket, inbox: &Inbox, stop: &AtomicBool) {
+fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
     let mut buffer = vec![0; MAX_PACKET];
     while !stop.load(Ordering::Relaxed) {
         // An error is nearly always that nothing came in.
