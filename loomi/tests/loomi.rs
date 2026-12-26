@@ -6792,7 +6792,7 @@ fn payments_without_money_do_not_hold_up_the_rest() {
     };
 
     // Somebody who has nothing signs more payments than fit into two turns. One of them is for
-    // another ledger, and that makes it longer. Then a person who has money makes one payment.
+    // another ledger, and that makes it longer. Then a person who has money makes five payments.
     let mut junk: Vec<Event> = (1..901).map(|tokens| pay(&poor, tokens)).collect();
     junk.push(Event::Transaction(Transaction::new(&poor, bob, 1, hash(b"another ledger"))));
     machine.receive(Message::Events(junk), 0);
