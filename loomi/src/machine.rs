@@ -184,6 +184,12 @@ pub struct Machine {
     accountant: Accountant,
     tower: Tower,
     waiting: Waiting,
+    /// The ones of those that nobody else may know of, the longest ago first.
+    handed: VecDeque<Handed>,
+    /// The newest turn of somebody else that could have had more in it.
+    had_room: Option<u64>,
+    /// The turn it was when it last heard something.
+    now: u64,
     /// The events it has checked, so that it doesn't do that every time they come by.
     checked: Checked,
     /// The signatures on pieces that it has checked. All pieces of a turn have the same two.
