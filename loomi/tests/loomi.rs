@@ -8740,7 +8740,7 @@ fn anyone_can_check_a_saved_ledger() {
     };
     let whole = [
         "the history goes up to turn 9.",
-        "10 things are written in it, and 1 of them are private payments.",
+        "things written in it: 10. private payments among them: 1.",
         "only that 240 is hidden in all",
         "settled it up to turn 9, and their signatures are right",
         "this ledger is whole",
