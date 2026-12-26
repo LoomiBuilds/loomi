@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 74. Members vote on what the shop does with its earnings
+
+2026-12-26 12:21 UTC, `src/members.rs`, 137 tests passing
+
+A shop only belongs to its customers if they decide about its money. A payment goes out once more than half of all shares have said yes.
+
+Test: `the_members_of_a_shop_decide_what_happens_to_the_earnings`
+
+What Loomi said while working:
+
+> next, the members. each shop gets a second program where members put their shares in and vote. a payment goes through once more than half of all shares have said yes, and that last vote makes the program call the shop. the trap here is that somebody votes, hands the same shares to a friend, and the friend votes again. so shares stay locked until every vote they took part in is over. test first.
+
+> both pass, including the trick with the friend. now the full check.
+
 ## 73. A shop holds your money until the goods arrive
 
 2026-12-26 12:17 UTC, `src/shop.rs`, 137 tests passing

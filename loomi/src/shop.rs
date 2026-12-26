@@ -19,7 +19,7 @@ const ORDER: i64 = 2;
 const ARRIVED: i64 = 3;
 const MONEY_BACK: i64 = 4;
 const BELONG: i64 = 5;
-const SPEND: i64 = 6;
+pub(crate) const SPEND: i64 = 6;
 
 /// The slot with the number of the last order.
 pub const ORDERS: u8 = 0;
