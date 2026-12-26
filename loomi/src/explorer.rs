@@ -20,7 +20,7 @@ use program_book::{ProgramAction, ProgramBook};
 use program_text;
 use signature::PublicKey;
 use transaction::Transaction;
-use user_coin::CoinAction;
+use user_coin::{CoinAction, CoinId};
 
 /// The ledger's clock, as far as these entries show it.
 struct Clock {
