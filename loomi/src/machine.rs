@@ -43,6 +43,7 @@ use agreement::{agreed_by_checked, is_enough_alone, SignedVote};
 use balance_tree::BalanceTree;
 use bincode::{serialize, serialized_size};
 use branches::Branches;
+use check_up::{CheckUp, Untrue};
 use checked::{Checked, Signatures};
 use entry::Entry;
 use event::Event;
