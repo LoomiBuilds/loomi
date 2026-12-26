@@ -937,7 +937,12 @@ impl Machine {
         let mut left = vec![];
         loop {
             let work = self.meter.switch(Some(Work::Voting));
-            let best = self.branches.heaviest(&self.vote_ids(), &self.stakes);
+            let decided = self.decided.as_ref().map(|decided| decided.id);
+            let votes = self.vote_ids();
+            let best = match decided.filter(|id| self.branches.contains(id)) {
+                Some(id) => self.branches.heaviest_after(id, &votes, &self.stakes),
+                None => self.branches.heaviest(&votes, &self.stakes),
+            };
             self.meter.switch(work);
             if best == self.last_id() {
                 break;
@@ -1024,7 +1029,13 @@ impl Machine {
         self.history.extend(turn.entries);
     }
 
-    /// Vote for the history as it is now, if the earlier votes allow that.
+    /// Is what was decided in the history that this machine follows? It may not have come in yet.
+    fn has_decided(&self) -> bool {
+        let decided = self.decided.as_ref();
+        decided.map_or(true, |vote| self.history.iter().rev().any(|entry| entry.id == vote.id))
+    }
+
+    /// Vote for the history as it is now, if the earlier votes and what was decided allow that.
     fn vote(&mut self) -> Option<Message> {
         let before = self.meter.switch(Some(Work::Balances));
         let roots = self.keep_balances();
