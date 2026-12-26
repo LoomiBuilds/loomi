@@ -7248,12 +7248,10 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     let pay = |from: &KeyPair, to, tokens| {
         Event::Transaction(Transaction::new(from, to, tokens, seed))
     };
-    let new_machine = || {
-        let key = Mint::new(10);
-        let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
-        let opening = mint.create_entries();
-        Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap()
-    };
+    let key = Mint::new(10);
+    let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
+    let opening = mint.create_entries();
+    let mut machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
     let flood = |machine: &mut Machine, junk: &[Event], now| {
         for group in junk.chunks(500) {
             assert!(machine.receive(Message::Events(group.to_vec()), now).is_empty());
