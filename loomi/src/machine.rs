@@ -487,17 +487,36 @@ impl Machine {
     /// next, so go on until there are no more.
     fn add_turns(&mut self, now: u64) -> Vec<Message> {
         let mut messages = vec![];
-        while let Some((key, history, turn)) = self.complete_turn(now) {
+        loop {
+            let before = self.meter.switch(Some(Work::Pieces));
+            let complete = self.complete_turn(now);
+            self.meter.switch(before);
+            let (key, history, turn) = match complete {
+                Some(complete) => complete,
+                None => return messages,
+            };
             let pieces = self.pieces.remove(&key).expect("it was made from these");
             self.finished.insert(key);
-            let checked = &mut self.checked;
-            let is_good = |event: &Event| checked.verify(event);
-            if self.rules.check_with(&history, &turn, now, is_good).is_ok() {
+            if self.check_turn(&history, &turn, now) {
                 self.keep_turn(turn, pieces);
                 messages.extend(self.follow());
             }
         }
-        messages
+    }
+
+    /// Everything about a turn that can be checked without knowing who has how much.
+    fn check_turn(&mut self, history: &[Entry], turn: &Turn, now: u64) -> bool {
+        let before = self.meter.switch(Some(Work::Hashing));
+        let (checked, meter) = (&mut self.checked, &mut self.meter);
+        let is_good = |event: &Event| {
+            let before = meter.switch(Some(Work::Checking));
+            let is_good = checked.verify(event);
+            meter.switch(before);
+            is_good
+        };
+        let result = self.rules.check_with(history, turn, now, is_good);
+        self.meter.switch(before);
+        result.is_ok()
     }
 
     /// A turn that can be put together, and the history that it follows.
