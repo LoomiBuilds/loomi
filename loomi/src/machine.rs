@@ -86,6 +86,11 @@ const MAX_SAID_AGAIN: usize = 800;
 /// How often to say the same event again. If nobody wrote it by then, it may not be possible.
 const MAX_REPEATS: usize = 5;
 
+/// For how many turns to go on trying a payment that isn't possible yet. After that it is given
+/// up, so that nobody is surprised by it much later. On Solana, as far as I know, a payment has
+/// about 150 blocks before it is too old.
+const TURNS_TO_TRY: u64 = 100;
+
 /// How many votes to remember from one voter while nothing is decided.
 const MAX_VOTES_EACH: usize = 32;
 
