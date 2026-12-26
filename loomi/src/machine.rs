@@ -212,6 +212,7 @@ impl Machine {
             stakes: stakes.clone(),
             branches: Branches::new(opening.to_vec()),
             history: opening.to_vec(),
+            root: RunningRoot::new(opening),
             accountant,
             tower: Tower::new(*seed, hashes_per_turn),
             waiting: vec![],
