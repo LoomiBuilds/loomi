@@ -7650,6 +7650,88 @@ fn a_thief_that_lies_in_every_way_gets_nothing() {
 }
 
 #[test]
+fn garbage_with_a_good_signature_changes_nothing() {
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    // The last one is the liar, and it has the first turn.
+    let mint = (0..).map(|_| Mint::new(1_000)).find(|mint| {
+        let schedule = LeaderSchedule::new(&stakes, mint.seed()).unwrap();
+        schedule.leader(0) == keys[3].pubkey()
+    }).unwrap();
+    let (seed, opening, liar) = (mint.seed(), mint.create_entries(), keys[3].keypair());
+    let new_machine =
+        |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let bob = KeyPair::new().pubkey();
+    let pay = |tokens| Event::Transaction(Transaction::new(&mint.keypair(), bob, tokens, seed));
+    let write = |events| rules.write(&opening, &liar, 0, events).unwrap();
+    let after = |pieces: Vec<TurnPiece>| {
+        let mut machine = new_machine(0);
+        for piece in pieces {
+            assert!(piece.verify(&liar.pubkey()), "the signature should be good");
+            machine.receive(Message::Piece(piece), 0);
+        }
+        machine
+    };
+
+    // The same turn, but with garbage in the pieces that come first. Nothing takes their place.
+    let real = write(vec![pay(5)]);
+    let pieces = real.cut(&liar).unwrap();
+    let garbage = pieces.iter().map(|piece| {
+        let mut piece = piece.clone();
+        piece.piece.bytes.iter_mut().for_each(|byte| *byte ^= 1);
+        piece.piece.sign(&liar);
+        piece
+    });
+    let machine = after(garbage.chain(pieces.clone()).collect());
+    assert_eq!(machine.balance(&bob), 5);
+
+    // If not all pieces were cut like they should be, nobody takes the turn, whichever they got.
+    let first = &pieces[0];
+    let cut = split_bytes(pack(&real.entries), first.piece.needed, first.piece.needed + 7, &liar);
+    let odd: Vec<TurnPiece> = cut.unwrap().into_iter()
+        .map(|piece| TurnPiece { piece, ..first.clone() })
+        .collect();
+    assert!(Turn::rebuild(&odd, &liar.pubkey()).is_none());
+    assert_eq!(after(odd).history(), &opening[..]);
+    assert_eq!(Turn::rebuild(&pieces, &liar.pubkey()), Some(real));
+
+    // A turn that no page has room for is refused, though each payment in it is fine.
+    let payments: Vec<Event> = (1..431).map(|_| pay(1)).collect();
+    let payments: Vec<Event> = payments.into_iter().zip(1..).map(|(_, n)| {
+        Event::Transaction(Transaction::new(&mint.keypair(), hash(&[1, n as u8, (n >> 8) as u8]), 1, seed))
+    }).collect();
+    let size = |count: usize| packed::size(write(payments[..count].to_vec()).entries.last().unwrap());
+    assert!(size(400) < 57 * 1024 && size(430) > 57 * 1024);
+    assert_eq!(after(write(payments[..400].to_vec()).cut(&liar).unwrap()).history().len(), 3);
+    assert_eq!(after(write(payments).cut(&liar).unwrap()).history().len(), 2);
+
+    // The liar writes nothing, but signs two votes, and no machine gets both. They still find
+    // out, because they tell each other what they heard.
+    let vote = |tokens| {
+        let entries = write(vec![pay(tokens)]).entries;
+        let history: Vec<Entry> = opening.iter().cloned().chain(entries).collect();
+        SignedVote::new(&mut Tower::new(seed, 50), &liar, &history).unwrap()
+    };
+    let mut machines: Vec<Machine> = (0..3).map(&new_machine).collect();
+    machines[0].receive(Message::Vote(vote(1)), 1);
+    machines[1].receive(Message::Vote(vote(2)), 1);
+    for now in 1..8 {
+        play(&mut machines, now);
+    }
+    for machine in &machines {
+        let liars: Vec<_> = machine.caught().iter().map(|lie| lie.liar()).collect();
+        assert_eq!(liars, vec![liar.pubkey()]);
+        assert!(machine.history() == machines[0].history());
+    }
+
+    // Someone who was away hears about it when they ask for what they missed.
+    let known = vec![opening[1].id];
+    let answers = machines[0].receive(Message::Ask(known), 8);
+    assert!(answers.iter().any(|answer| matches!(answer, Message::Caught(_))));
+}
+
+#[test]
 fn the_speed_demo_runs_from_start_to_finish() {
     let demo = Command::new(env!("CARGO_BIN_EXE_speed-demo")).output().unwrap();
     let text = String::from_utf8(demo.stdout).unwrap();
