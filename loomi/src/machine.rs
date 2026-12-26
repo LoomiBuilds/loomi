@@ -663,11 +663,11 @@ impl Machine {
             self.accountant.start_again(&self.history);
         }
         for (id, turn) in ahead {
-            if !self.carry_out(turn) {
+            if !self.carry_out(&turn) {
                 self.branches.remove(&id);
                 break;
             }
-            self.append(turn.clone());
+            self.append(turn);
         }
         left
     }
