@@ -16,9 +16,10 @@
 //! I = x * Hp(P) is the key image, from CryptoNote (Nicolas van Saberhagen, 2013). It is always
 //! the same for the same key, so using a key twice shows, but not whose key it was.
 //!
-//! This only signs. No payment uses it yet, and a payment will also have to show that its
-//! amount is the one in the coin that was really spent. A small ring hides little, and
-//! choosing the others well is up to the caller.
+//! This only signs. A payment also has to show that its amount is the one in the coin that was
+//! really spent, and `coin_ring` does both at once. A coin that is spent openly uses this with
+//! a ring of one, to leave the same mark. A small ring hides little, and choosing the others
+//! well is up to the caller.
 
 use commitment::Blinding;
 use curve25519_dalek::constants::RISTRETTO_BASEPOINT_POINT;
