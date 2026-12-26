@@ -644,14 +644,14 @@ impl Machine {
     /// written on the branch that it left, if it had to leave one.
     fn go_to(&mut self, id: &Hash) -> Vec<Event> {
         let path = self.branches.path(id).expect("only known branches are picked");
-        let path: Vec<(Hash, Turn)> = path.into_iter().map(|(id, turn)| (id, turn.clone())).collect();
         let start = self.branches.opening().len();
         let here = self.last_id();
-        let mut ahead = &path[..];
+        // Only copy the turns that it doesn't have yet.
+        let known = path.iter().rposition(|&(id, _)| id == here);
+        let ahead = &path[known.map_or(0, |index| index + 1)..];
+        let ahead: Vec<(Hash, Turn)> = ahead.iter().map(|&(id, turn)| (id, turn.clone())).collect();
         let mut left = vec![];
-        if let Some(index) = path.iter().position(|&(id, _)| id == here) {
-            ahead = &path[index + 1..];
-        } else if self.history.len() > start {
+        if known.is_none() && self.history.len() > start {
             // It is on another branch, so do everything again from the opening. What was only
             // written on the old branch still has to be written down somewhere.
             let entries = self.history.split_off(start);
