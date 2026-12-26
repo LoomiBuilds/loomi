@@ -7252,6 +7252,8 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
     let opening = mint.create_entries();
     let mut machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    // Nobody has to own these, and making a real key takes longer.
+    let someone = |n: i64| hash(&serialize(&n).unwrap());
     let flood = |machine: &mut Machine, junk: &[Event], now| {
         for group in junk.chunks(500) {
             assert!(machine.receive(Message::Events(group.to_vec()), now).is_empty());
