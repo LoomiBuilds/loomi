@@ -81,7 +81,7 @@ pub struct Payout {
 impl Program {
     /// The note that is filed under these two values, or zero if there is none.
     pub fn recall(&self, first: Value, second: Value) -> Value {
-        self.notebook.get(&(first, second)).cloned().unwrap_or(Value::Number(0))
+        self.belongings.notebook.get(&(first, second)).cloned().unwrap_or(Value::Number(0))
     }
 
     /// All of its notes, and the two values that each one is filed under.
