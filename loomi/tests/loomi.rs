@@ -49,6 +49,7 @@ use solana::streamer::{self, PACKET_SIZE};
 use solana::transaction::Transaction;
 use solana::turn::{Turn, TurnError, TurnRules};
 use solana::user_coin::CoinAction;
+use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::wallet::Wallet;
 use std::collections::HashMap;
