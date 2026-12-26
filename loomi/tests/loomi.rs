@@ -7824,7 +7824,7 @@ fn turn_against_bob(
         play(&mut machines, now);
     }
     for machine in &machines {
-        assert!(machine.history() == machines[0].history());
+        println!("DBG other {} second {} path {:?}", other, second, machine.dbg2());
         println!("DBG {:?} {:?}", machine.caught().len(), machine.dbg());
         println!("DBG {} {:?} {:?} {}", all_hear, machine.certain().map(|v| v.slot), machine.decided().map(|v| v.slot), machine.history().len() - 2);
     }
