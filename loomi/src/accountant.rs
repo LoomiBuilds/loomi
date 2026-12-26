@@ -363,9 +363,7 @@ impl Accountant {
         self.hidden_coins
             .add_for(&deposit.coin, deposit.note.map(|note| note.to))
             .map_err(AccountingError::HiddenCoin)?;
-        if let Some(x) = self.balances.get_mut(&deposit.from) {
-            *x -= deposit.tokens as i64;
-        }
+        self.balances.take(deposit.from, deposit.tokens as i64);
         self.hidden_total += deposit.tokens;
         Ok(())
     }
