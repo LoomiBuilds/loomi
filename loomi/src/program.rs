@@ -141,6 +141,12 @@ pub struct Call {
 pub struct Outcome {
     pub memory: Vec<Value>,
     pub payments: Vec<Payment>,
+    /// What it pays out in coins that people made.
+    pub coin_payments: Vec<CoinPayment>,
+    /// How much it holds now of every coin that came or went.
+    pub coins: HashMap<CoinId, u64>,
+    /// The notes that it wrote. The others stay as they are.
+    pub written: Notebook,
 }
 
 fn pop(stack: &mut Vec<Value>) -> Result<Value> {
