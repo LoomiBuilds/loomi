@@ -508,6 +508,11 @@ impl Machine {
         self.accountant.get_balance(owner).unwrap_or(0)
     }
 
+    /// How much public money went into hiding and hasn't come out. Nobody can see who has it.
+    pub fn hidden_total(&self) -> u64 {
+        self.accountant.hidden_total
+    }
+
     /// How many events it had to check in full, good or bad. Seeing one again doesn't count.
     pub fn checks(&self) -> usize {
         self.checked.count()
