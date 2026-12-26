@@ -592,6 +592,7 @@ impl Machine {
         let mut messages = self.add_turns(now);
         messages.extend(self.say_again(now));
         messages.extend(self.tell_on());
+        messages.extend(self.heard.drain(..).map(Message::Piece));
         let me = self.keypair.pubkey();
         // If it had nothing new to vote for, its last vote may be one that got lost.
         if let Some(vote) = self.newest_votes.get(&me).filter(|vote| vote.slot < now) {
