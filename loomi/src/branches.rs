@@ -33,11 +33,6 @@ impl Branches {
         &self.opening
     }
 
-    /// How many turns there are, on all branches together.
-    pub fn len(&self) -> usize {
-        self.turns.len()
-    }
-
     fn root(&self) -> Hash {
         self.opening[self.opening.len() - 1].id
     }
@@ -130,6 +125,16 @@ impl Branches {
     /// the earlier turn, and then the one with the lower id, so they still pick the same.
     pub fn heaviest(
         &self,
+        votes: &HashMap<PublicKey, Hash>,
+        stakes: &HashMap<PublicKey, i64>,
+    ) -> Hash {
+        self.heaviest_after(self.root(), votes, stakes)
+    }
+
+    /// The same, but only among the histories with the turn that ends with `start` in them.
+    pub fn heaviest_after(
+        &self,
+        start: Hash,
         votes: &HashMap<PublicKey, Hash>,
         stakes: &HashMap<PublicKey, i64>,
     ) -> Hash {
