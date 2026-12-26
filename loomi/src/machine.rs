@@ -264,8 +264,9 @@ impl Machine {
                 let statement = self.statement(&owner).map(Message::Statement);
                 statement.into_iter().collect()
             }
-            // These are for wallets. A machine has its own copy of the ledger.
-            Message::Found(_) | Message::Statement(_) => vec![],
+            Message::Read(end) => self.page(end).map(Message::Page).into_iter().collect(),
+            // These are for visitors. A machine has its own copy of the ledger.
+            Message::Found(_) | Message::Statement(_) | Message::Page(_) => vec![],
         }
     }
 
