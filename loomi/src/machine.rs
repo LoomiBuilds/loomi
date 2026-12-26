@@ -331,6 +331,7 @@ impl Machine {
             answered: None,
             last_written: None,
             promises: None,
+            ledger: None,
             newest_votes: HashMap::new(),
             votes: vec![],
             decided: None,
