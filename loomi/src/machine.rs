@@ -220,6 +220,8 @@ pub struct Machine {
     answered: Option<Hash>,
     /// The last turn that this machine wrote. It never writes one twice.
     last_written: Option<u64>,
+    /// Where it writes down its votes and turns before it sends them, if anywhere.
+    promises: Option<PromiseFile>,
     /// The newest vote of each voter.
     newest_votes: HashMap<PublicKey, SignedVote>,
     /// Votes for something later than what was decided.
