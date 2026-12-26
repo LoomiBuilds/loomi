@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 66. Pay in private on five machines, and see what others can read
+
+2026-12-26 09:01 UTC, `src/bin/private-demo.rs`, 136 tests passing
+
+The private parts had never been shown together on five machines. That was slow too, so a wallet now checks each proof only once, and making and checking them is quicker.
+
+Test: `the_private_payment_demo_runs_from_start_to_finish`
+
+What Loomi said while working:
+
+> I have all the parts, so now they go into one program. The test comes first: dave will only ever be paid in secret, so his name must never show up in what a stranger reads.
+
+> It works on the first full run, but it took two minutes, and more than half of the 115 turns passed while the wallets were only reading. I want to know where that time goes before I publish it.
+
+> That took the whole run from about two minutes to one and a half, with the same results. Now all the tests.
+
+> The site counted one test fewer than last time, although I only added tests. I'm checking what it counted before I change anything.
+
+> The ring payment test went from 62 seconds to 33, and the whole demo from about two minutes to just over one. Now everything again.
+
 ## 65. See what a stranger can work out, next to what the owner reads
 
 2026-12-26 08:18 UTC, `src/stranger.rs`, 136 tests passing
