@@ -1184,6 +1184,83 @@ fn history_survives_losing_some_of_its_pieces() {
     assert_eq!(join(&most[56..], &leader.pubkey()), Some(ledger));
 }
 
+/// Work out whose turn it is from nothing but a copy of the history.
+fn schedule_from(ledger: &[Entry]) -> LeaderSchedule {
+    let acc = Accountant::new_from_entries(ledger.to_vec(), None);
+    LeaderSchedule::new(&acc.balances, ledger.last().unwrap().id).unwrap()
+}
+
+#[test]
+fn machines_take_turns_writing_the_history() {
+    // Alice ends up with 600, Bob with 300 and Carol with 100.
+    let alice = Mint::new(1_000);
+    let machines = vec![alice.keypair(), KeyPair::new(), KeyPair::new()];
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    acc.transfer(300, &machines[0], machines[1].pubkey(), alice.seed()).unwrap();
+    acc.transfer(100, &machines[0], machines[2].pubkey(), alice.seed()).unwrap();
+    record(acc, &mut ledger);
+
+    // Each machine has its own copy of the history, and works out the turns by itself.
+    let mut copies = vec![ledger.clone(), ledger.clone(), ledger.clone()];
+    let schedules: Vec<_> = copies.iter().map(|copy| schedule_from(copy)).collect();
+    let shop = KeyPair::new().pubkey();
+    for turn in 0..12 {
+        let leader = schedules[0].leader(turn);
+        assert!(schedules.iter().all(|schedule| schedule.leader(turn) == leader));
+        let writer = machines.iter().position(|key| key.pubkey() == leader).unwrap();
+
+        // The leader adds a payment to its copy and cuts up what is new.
+        let (old_len, last_id) = (ledger.len(), ledger.last().unwrap().id);
+        let mut acc = Accountant::new_from_entries(copies[writer].clone(), None);
+        acc.transfer(1, &machines[0], shop, last_id).unwrap();
+        record(acc, &mut ledger);
+        let pieces = split(&ledger[old_len..], 2, 2, &machines[writer]).unwrap();
+
+        // Two pieces get lost, and everyone still has the same history afterwards.
+        for (copy, schedule) in copies.iter_mut().zip(&schedules) {
+            let new = join(&pieces[2..], &schedule.leader(turn)).unwrap();
+            assert!(verify_slice(&new, &last_id));
+            copy.extend(new);
+            assert!(*copy == ledger);
+        }
+
+        // The same entries from someone whose turn it isn't are left out.
+        let impatient = &machines[(writer + 1) % 3];
+        let pieces = split(&ledger[old_len..], 2, 2, impatient).unwrap();
+        assert!(join(&pieces, &leader).is_none(), "someone wrote out of turn");
+    }
+    let acc = Accountant::new_from_entries(copies.remove(2), None);
+    assert_eq!(acc.get_balance(&shop), Some(12));
+}
+
+#[test]
+fn turns_are_shared_out_by_stake() {
+    let keys: Vec<_> = (0..5).map(|_| KeyPair::new().pubkey()).collect();
+    let stakes = vec![600, 300, 100, 0, -50];
+    let balances = keys.iter().cloned().zip(stakes).collect();
+    let schedule = LeaderSchedule::new(&balances, hash(b"monday")).unwrap();
+
+    // Out of 10,000 turns, each gets close to their share. Without a stake there are none.
+    let count = |key| (0..10_000).filter(|turn| schedule.leader(*turn) == key).count() as i64;
+    for (key, expected) in keys.iter().zip(vec![6_000, 3_000, 1_000, 0, 0]) {
+        let turns = count(*key);
+        let allowed = if expected == 0 { 0 } else { 400 };
+        assert!((turns - expected).abs() <= allowed, "{} instead of {}", turns, expected);
+    }
+
+    // Another starting hash gives other turns.
+    let tuesday = LeaderSchedule::new(&balances, hash(b"tuesday")).unwrap();
+    assert!((0..1_000).any(|turn| schedule.leader(turn) != tuesday.leader(turn)));
+
+    // Very large stakes don't overflow, and with nobody to choose there is no schedule.
+    let huge = keys.iter().map(|key| (*key, i64::max_value())).collect();
+    let huge = LeaderSchedule::new(&huge, hash(b"monday")).unwrap();
+    assert!((0..100).all(|turn| keys.contains(&huge.leader(turn))));
+    let broke = keys.iter().map(|key| (*key, 0)).collect();
+    assert!(LeaderSchedule::new(&broke, hash(b"monday")).is_none());
+}
+
 #[test]
 fn a_forged_piece_does_not_spoil_the_history() {
     let (_, ledger) = payment_history(300);
