@@ -16,6 +16,11 @@ pub type ProgramId = Signature;
 pub enum ProgramAction {
     /// Put a program in the ledger. Nobody can change its steps after that, not even its author.
     Publish { code: Vec<Op> },
+    /// Run a program. The transaction's `tokens` go to it.
+    Call {
+        program: ProgramId,
+        input: Vec<Value>,
+    },
 }
 
 impl ProgramAction {
