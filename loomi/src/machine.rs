@@ -696,6 +696,7 @@ impl Machine {
         let events = turn.entries.iter().flat_map(|entry| &entry.events);
         let written: HashSet<Vec<u8>> = events.map(|event| event.seal()).collect();
         self.waiting.retain(|event| !written.contains(&event.seal()));
+        self.root.add(&turn.entries);
         self.history.extend(turn.entries);
     }
 
