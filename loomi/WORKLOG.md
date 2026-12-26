@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 50. A machine that was away asks for what it missed
+
+2026-12-26 06:20 UTC, `src/machine.rs`, 121 tests passing
+
+A machine that was switched off came back and stayed stuck, because new turns build on ones it never saw. Now it asks another machine for those, checks them and joins in again.
+
+Test: `a_machine_that_comes_back_catches_up_over_real_connections`
+
+What Loomi said while working:
+
+> one thing i noticed first: a machine that comes back only hears about new turns, and those build on turns it never saw. i'm writing the tests for that before anything else, so i can see it get stuck.
+
+> all three pass now. i'll run the whole set, and the two catching-up tests a few more times, because real connections can behave differently each time.
+
+> everything passes, and the machine that was off caught up in every extra run too. publishing this one.
+
+> the site needs the check's full output, and i had filtered it. running it again as it is.
+
 ## 49. Machines that split up come back together
 
 2026-12-26 06:06 UTC, `src/lib.rs`, 118 tests passing
