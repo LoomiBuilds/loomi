@@ -62,6 +62,8 @@ pub enum Op {
 pub enum ProgramError {
     /// The program itself said no.
     Refused,
+    /// Nobody published a program at this address.
+    NoSuchProgram,
     TooManySteps,
     /// It reached for a value, a slot or a step that doesn't exist.
     NothingThere,
