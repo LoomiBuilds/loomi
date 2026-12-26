@@ -36,6 +36,10 @@ pub fn explain(entries: &[Entry], start: &Hash) -> Vec<String> {
         lines.push(heading);
         for event in &entry.events {
             lines.push(format!("  {}", explain_event(event, i)));
+            if let Event::Transaction(ref tr) = *event {
+                let details = explain_program(tr, &mut programs);
+                lines.extend(details.iter().map(|line| format!("    {}", line)));
+            }
         }
         last_id = entry.id;
     }
