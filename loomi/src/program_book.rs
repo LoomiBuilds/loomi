@@ -38,6 +38,39 @@ pub enum ProgramAction {
         coins: SomeCoins,
         input: Vec<Value>,
     },
+    /// Write down some steps that go on from an earlier part, or from nothing. They can't be
+    /// called yet. A part never changes, so whoever goes on from it knows what they get.
+    /// On Solana a program doesn't fit in one transaction either. There, as far as I know, the
+    /// pieces are written into an account first, and the program is made from that.
+    Part {
+        after: Option<ProgramId>,
+        code: Vec<Op>,
+    },
+    /// Publish a program that is made of an earlier part and these steps.
+    Finish { after: ProgramId, code: Vec<Op> },
+}
+
+/// Cut a program into parts that are short enough. Put together again they are the same.
+pub fn cut(code: &[Op]) -> Vec<Vec<Op>> {
+    let mut parts: Vec<Vec<Op>> = vec![];
+    for op in code {
+        let fits = parts.last_mut().map_or(false, |part| {
+            part.push(*op);
+            let fits = is_part(part);
+            if !fits {
+                part.pop();
+            }
+            fits
+        });
+        if !fits {
+            parts.push(vec![*op]);
+        }
+    }
+    parts
+}
+
+fn is_part(code: &[Op]) -> bool {
+    !code.is_empty() && serialize(code).unwrap().len() <= MAX_PART_BYTES
 }
 
 impl ProgramAction {
