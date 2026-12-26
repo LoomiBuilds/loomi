@@ -13,7 +13,9 @@ use event::Event;
 use hash::Hash;
 use hidden_payment::HiddenPayment;
 use plan::{Condition, Payment, Plan};
-use program_book::ProgramAction;
+use program::Value;
+use program_book::{ProgramAction, ProgramBook};
+use program_text;
 use transaction::Transaction;
 use user_coin::CoinAction;
 
