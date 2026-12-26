@@ -739,7 +739,7 @@ impl Machine {
         let told = messages.len();
         let mut last = None;
         for (id, _) in &path[shared.map_or(0, |index| index + 1)..] {
-            if messages.len() >= MAX_ANSWER_PIECES {
+            if messages.len() - told >= MAX_ANSWER_PIECES {
                 break;
             }
             messages.extend(self.kept[id].iter().cloned().map(Message::Piece));
