@@ -6645,3 +6645,83 @@ fn more_payments_fit_into_one_turn() {
     assert!(bytes.len() <= 65_507);
     assert_eq!(deserialize::<Message>(&bytes).unwrap(), page);
 }
+
+#[test]
+fn only_balances_that_changed_are_worked_out_again() {
+    // Few different keys, so that accounts come and go all the time. The first byte is the same
+    // for all but one, and the lowest and the highest key are in it too.
+    let key = |byte: u8| match byte % 32 {
+        0 => PublicKey::default(),
+        31 => PublicKey::clone_from_slice(&[255; 32]),
+        n => {
+            let mut key = hash(&[n]);
+            key[0] = 7;
+            key[1] = n / 8;
+            key
+        }
+    };
+    let mut balances = HashMap::new();
+    let (mut tree, mut old) = (BalanceTree::new(&balances), vec![]);
+    for step in 0..2_000u64 {
+        let random = hash(&serialize(&step).unwrap());
+        let (owner, tokens) = (key(random[0]), i64::from(random[1] % 3) * 50);
+        balances.insert(owner, tokens);
+        tree.set(owner, Value::Number(tokens));
+        // Sometimes several change before anyone looks.
+        if random[2] % 2 == 0 {
+            assert_eq!(tree.root(), BalanceTree::new(&balances).root());
+        }
+        let asked = key(random[3]);
+        let (account, path) = tree.prove(&asked);
+        assert_eq!(account.balance_of(&asked), Some(*balances.get(&asked).unwrap_or(&0)));
+        assert_eq!(account.root(&path), tree.root());
+        if step % 100 == 0 {
+            old.push((tree.clone(), tree.root(), balances.clone()));
+        }
+    }
+    // The copies from before still say what was true then.
+    for (tree, root, balances) in old {
+        assert_eq!((tree.root(), BalanceTree::new(&balances).root()), (root, root));
+        let (account, path) = tree.prove(&key(5));
+        assert_eq!(account.balance_of(&key(5)), Some(*balances.get(&key(5)).unwrap_or(&0)));
+        assert_eq!(account.root(&path), root);
+    }
+
+    // Ten thousand people, and a full turn of payments between some of them.
+    let person = |n: u64| hash(&serialize(&n).unwrap());
+    let mut balances = Balances::default();
+    (0..10_000).for_each(|n| balances.give(person(n), 1_000));
+    balances.tree().root();
+    for n in 0..406 {
+        balances.take(person(n * 7), 5);
+        balances.give(person(n * 11 + 3), 5);
+    }
+    let start = Instant::now();
+    let slow_root = BalanceTree::new(&balances).root();
+    let slow = start.elapsed();
+    let start = Instant::now();
+    let root = balances.tree().root();
+    let quick = start.elapsed();
+    println!("a turn of 406 payments among 10000 people: {:?} the old way, {:?} now", slow, quick);
+    assert_eq!(root, slow_root);
+    assert!(quick < slow, "{:?} and {:?}", slow, quick);
+
+    // A machine votes for the same balances as someone who works them out from the start, also
+    // after somebody gave everything away.
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let (bank, bob, carol) = (mint.keypair(), KeyPair::new(), KeyPair::new());
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let mut machine = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let payments = vec![(&bank, &bob, 30), (&bob, &carol, 30), (&carol, &bank, 12)];
+    for (now, (from, to, tokens)) in (0..).zip(payments) {
+        let payment = Transaction::new(from, to.pubkey(), tokens, seed);
+        machine.submit(Event::Transaction(payment)).unwrap();
+        machine.take_turn(now);
+        let vote = SignedVote::new(&mut Tower::new(seed, 50), &bank, machine.history()).unwrap();
+        assert_eq!(machine.decided().unwrap().balances, vote.balances);
+    }
+    assert_eq!((machine.balance(&bob.pubkey()), machine.balance(&carol.pubkey())), (0, 18));
+    let statement = machine.statement(&bob.pubkey()).unwrap();
+    assert_eq!(statement.verify(&bob.pubkey(), &stakes).unwrap().0, 0);
+}
