@@ -17,6 +17,7 @@
 
 use bincode::{deserialize, serialize};
 use event::Event;
+use inbox::Inbox;
 use machine::{Machine, Message};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
