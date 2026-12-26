@@ -7473,7 +7473,7 @@ fn a_machine_stays_with_what_was_decided() {
     };
 
     // Five of seven vote for the first one, and this machine is one of them. So that is decided.
-    let (first, second) = (write(one), write(other));
+    let (first, second) = (write(one, 1), write(other, 2));
     let decided = say(&mut machine, &first, 1..5);
     assert!(machine.history() == &decided[..]);
     assert_eq!(machine.decided().unwrap().id, decided.last().unwrap().id);
