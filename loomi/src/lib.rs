@@ -28,6 +28,7 @@ pub mod inbox;
 pub mod key_file;
 pub mod leader_schedule;
 pub mod ledger;
+pub mod ledger_file;
 pub mod machine;
 pub mod members;
 pub mod meter;

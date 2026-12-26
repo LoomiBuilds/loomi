@@ -1,0 +1,207 @@
+//! The `ledger_file` crate keeps every turn that a machine has checked in a file. The others can
+//! be asked for the history too, but not when all of them were switched off at once.
+//!
+//! The file only ever gets longer. It starts with the name of the ledger, and then the turns come
+//! one after the other. Each has its length in front and a hash, so that damage shows. Solana's
+//! first ledger on disk (version 0.10, in 2018) was also a file like this, with lengths in front.
+//! That one had a second file that says where each entry starts, which this doesn't need yet.
+//!
+//! A computer can stop halfway through writing. Then the last turn in the file is cut off, and
+//! that is the only thing that ever gets thrown away. Nobody was told that it was safe, because
+//! a machine calls `sync` before it votes. Anything else that is wrong is damage. A reader that
+//! just stopped there would make a damaged ledger look like a short one, so `open` fails and
+//! says where it is. If whole turns are gone from the end, nothing in here can show that.
+//!
+//! What is in the file is what everyone on the network can read anyway: turns, with their leader's
+//! signatures. It never says who handed in a payment, from which address, or when. Payments
+//! that are still waiting for a turn aren't in here, so those get lost when a machine stops.
+
+use bincode::{deserialize, serialize};
+use hash::{hash, Hash};
+use packed::{pack, unpack};
+use promises::sync_folder;
+use signature::Signature;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
+use std::path::Path;
+use turn::Turn;
+
+/// What every file starts with. The number is for when the format changes.
+const MARK: &[u8] = b"loomi ledger 1\n";
+
+/// The length of a turn, and the start of a hash of that length. Without the hash, a damaged
+/// length could look like a turn that was cut off, and then all turns after it would be lost.
+const LENGTH_BYTES: usize = 4 + 4;
+
+const SEAL_BYTES: usize = 32;
+
+/// A turn, and what it takes to cut it into the same pieces again. Only its leader could sign
+/// those, and somebody who was away may ask for them.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct SavedTurn {
+    pub turn: Turn,
+    pub needed: u8,
+    pub cut_sig: Signature,
+}
+
+impl SavedTurn {
+    fn to_bytes(&self) -> Vec<u8> {
+        let turn = &self.turn;
+        let signed = (turn.number, turn.after, turn.sig);
+        serialize(&(signed, self.needed, self.cut_sig, pack(&turn.entries))).unwrap()
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let (signed, needed, cut_sig, entries): (_, _, _, Vec<u8>) = deserialize(bytes).ok()?;
+        let (number, after, sig) = signed;
+        let entries = unpack(&entries)?;
+        Some(SavedTurn { turn: Turn { number, after, entries, sig }, needed, cut_sig })
+    }
+}
+
+/// What was in a file when it was opened.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Contents {
+    /// In the order they were written, each with the place where it starts. Nobody has checked
+    /// yet whether they follow each other.
+    pub turns: Vec<(u64, SavedTurn)>,
+    /// How many bytes there were of a turn that was cut off. They are gone now.
+    pub unfinished: u64,
+}
+
+pub struct LedgerFile {
+    file: File,
+    /// Where the next turn goes.
+    end: u64,
+    /// Is there anything that may not be on the disk yet?
+    is_ahead: bool,
+    /// Did writing ever go wrong? See `sync`.
+    is_broken: bool,
+}
+
+impl LedgerFile {
+    /// Open the file, or make a new one if there is none. `name` says which ledger it should be
+    /// for. This never changes a file that has anything else in it, or that is damaged, and only
+    /// one machine can have it open at a time.
+    pub fn open(path: &Path, name: &Hash) -> Result<(Self, Contents)> {
+        let mut file = OpenOptions::new().read(true).write(true).create(true).open(path)?;
+        let problem = |kind, problem: &str| Err(Error::new(kind, problem));
+        if !file.metadata()?.is_file() {
+            return problem(ErrorKind::InvalidInput, "this isn't an ordinary file");
+        }
+        match file.try_lock() {
+            Err(TryLockError::WouldBlock) => {
+                return problem(ErrorKind::WouldBlock, "another machine is using this ledger");
+            }
+            Err(TryLockError::Error(err)) => return Err(err),
+            Ok(()) => {}
+        }
+
+        let mut bytes = vec![];
+        file.read_to_end(&mut bytes)?;
+        let header = [MARK, name].concat();
+        if !bytes.starts_with(&header) {
+            // It can also have stopped while it wrote the very first bytes.
+            if !header.starts_with(&bytes) {
+                let text = "this file isn't a ledger, or it is one of another network";
+                return problem(ErrorKind::InvalidInput, text);
+            }
+            file.seek(SeekFrom::Start(0))?;
+            file.write_all(&header)?;
+            file.sync_all()?;
+            sync_folder(path)?;
+            bytes = header.clone();
+        }
+
+        let (mut turns, mut end) = (vec![], header.len());
+        while let Some(len) = whole_record(&bytes[end..]).map_err(|_| damaged(end, turns.len()))? {
+            let record = &bytes[end + LENGTH_BYTES..end + len];
+            let (seal, body) = record.split_at(SEAL_BYTES);
+            let turn = SavedTurn::from_bytes(body).filter(|_| hash(body)[..] == *seal);
+            let turn = turn.ok_or_else(|| damaged(end, turns.len()))?;
+            turns.push((end as u64, turn));
+            end += len;
+        }
+        let unfinished = (bytes.len() - end) as u64;
+        if unfinished > 0 {
+            file.set_len(end as u64)?;
+            file.sync_all()?;
+        }
+        let end = end as u64;
+        file.seek(SeekFrom::Start(end))?;
+        let ledger = LedgerFile { file, end, is_ahead: false, is_broken: false };
+        Ok((ledger, Contents { turns, unfinished }))
+    }
+
+    /// Write a turn at the end. It is only safe after the next `sync`.
+    pub fn add(&mut self, turn: &SavedTurn) -> Result<()> {
+        self.check()?;
+        let body = turn.to_bytes();
+        let mut record = length_of(body.len() as u32).to_vec();
+        record.extend_from_slice(&hash(&body));
+        record.extend(body);
+        self.is_ahead = true;
+        if let Err(err) = self.file.write_all(&record) {
+            self.is_broken = true;
+            // Part of it may be in there. If this fails too, the next `open` cuts it off.
+            let _ = self.file.set_len(self.end);
+            return Err(err);
+        }
+        self.end += record.len() as u64;
+        Ok(())
+    }
+
+    /// Wait until everything in here is really on the disk. This is slow, so it does nothing when
+    /// nothing was added since the last time.
+    ///
+    /// After one failure this never succeeds again. The system may have thrown away what it
+    /// couldn't write, and then a second try can look fine although a turn is missing. That
+    /// happened to PostgreSQL, which now stops as well, as far as I know.
+    pub fn sync(&mut self) -> Result<()> {
+        self.check()?;
+        if self.is_ahead {
+            if let Err(err) = self.file.sync_data() {
+                self.is_broken = true;
+                return Err(err);
+            }
+            self.is_ahead = false;
+        }
+        Ok(())
+    }
+
+    fn check(&self) -> Result<()> {
+        if self.is_broken {
+            return Err(Error::new(ErrorKind::Other, "the ledger could not be written before"));
+        }
+        Ok(())
+    }
+}
+
+fn length_of(len: u32) -> [u8; LENGTH_BYTES] {
+    let mut bytes = [0; LENGTH_BYTES];
+    bytes[..4].copy_from_slice(&len.to_le_bytes());
+    let check = hash(&bytes[..4]);
+    bytes[4..].copy_from_slice(&check[..4]);
+    bytes
+}
+
+/// How long the first turn in here is, with everything in front of it. None if there is none, or
+/// if it was cut off. An error if the length is damaged.
+fn whole_record(bytes: &[u8]) -> ::std::result::Result<Option<usize>, ()> {
+    if bytes.len() < LENGTH_BYTES {
+        return Ok(None);
+    }
+    let mut len = [0; 4];
+    len.copy_from_slice(&bytes[..4]);
+    let len = u32::from_le_bytes(len);
+    if bytes[..LENGTH_BYTES] != length_of(len) {
+        return Err(());
+    }
+    let len = LENGTH_BYTES + SEAL_BYTES + len as usize;
+    Ok(Some(len).filter(|len| *len <= bytes.len()))
+}
+
+fn damaged(place: usize, before: usize) -> Error {
+    let problem = format!("the ledger is damaged at byte {}, after {} good turns", place, before);
+    Error::new(ErrorKind::InvalidData, problem)
+}

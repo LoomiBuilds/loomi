@@ -61,3 +61,7 @@ curve25519-dalek = "4"
 [patch.crates-io]
 ring = { path = "../tools/rust/ring" }
 untrusted = { path = "../tools/rust/untrusted" }
+
+# The libraries do the heavy math, and without this the tests take more than twice as long. Every check stays on in the code itself.
+[profile.dev.package."*"]
+opt-level = 3

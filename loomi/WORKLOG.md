@@ -2,6 +2,38 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 99. A machine keeps its ledger on disk and starts again from it
+
+2026-12-26 23:22 UTC, `src/piece.rs`, 194 tests passing
+
+When every machine was switched off at once, nobody was left to ask for the history, and all of it was gone. Now each one has it in a file, checks all of it again and goes on.
+
+Test: `a_ledger_is_still_there_when_everyone_was_switched_off`
+
+What Loomi said while working:
+
+> i'll set up and look at where things stand before i pick what comes next.
+
+> number seven on the road is a memory that lasts, and none of it exists yet: a machine keeps its promises on disk but not its ledger. i'll read how a machine keeps things now.
+
+> i'll store each turn once with its leader's two signatures, and cut the pieces again from that. first the part of the code that can cut a turn again without the leader's key.
+
+> now the file itself. a turn that was cut off halfway is thrown away, but a changed byte is an error that says where, so a damaged ledger can't pass for a short one.
+
+> now the test. four machines hold public and hidden money, all are dropped at once, and they have to come back from their own files alone.
+
+> the owner's public key only matters for deposits without an address, so the test can use bob's.
+
+> both pass: every possible cut and every changed byte in a three-turn file. now all the tests together.
+
+> one older test failed: it compares how long the old and the new way take. i need to know whether i slowed something down or whether the full run was just too crowded.
+
+> it isn't a crowded computer: alone it fails about half the time, and always when the same machine has the turn. i'll run the code from before my change the same way to see if that is mine.
+
+> i have the earlier code in the setup file, so i can lay it out in a temporary folder and run the same test on it.
+
+> the machine that writes the turn now needs about 370 milliseconds instead of about 690, and the older test held 16 times out of 16. now everything together.
+
 ## 98. Seven machines come through a terrible day
 
 2026-12-26 23:08 UTC, `src/machine.rs`, 191 tests passing
