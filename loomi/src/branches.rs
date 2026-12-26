@@ -33,6 +33,11 @@ impl Branches {
         &self.opening
     }
 
+    /// How many turns there are, on all branches together.
+    pub fn len(&self) -> usize {
+        self.turns.len()
+    }
+
     fn root(&self) -> Hash {
         self.opening[self.opening.len() - 1].id
     }
