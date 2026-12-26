@@ -63,7 +63,11 @@ pub fn tree(coins: &CoinBook, programs: &ProgramBook) -> BalanceTree {
         let notes = program.notebook().iter().map(move |(&(first, second), value)| {
             (Holding::Note { program: program_id, first, second }.key(), *value)
         });
-        Some(held).into_iter().chain(slots).chain(notes)
+        let coins = program.all_coins().iter().map(move |(coin, amount)| {
+            let holding = Holding::ProgramCoin { program: program_id, coin: *coin };
+            (holding.key(), Value::Number(*amount as i64))
+        });
+        Some(held).into_iter().chain(slots).chain(notes).chain(coins)
     });
     BalanceTree::with_values(coins.chain(programs))
 }
