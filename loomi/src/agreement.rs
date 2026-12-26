@@ -80,16 +80,13 @@ impl SignedVote {
             holdings: roots.map(|roots| roots.1),
             sig: Signature::default(),
         };
-        signed.sig = Signature::clone_from_slice(keypair.sign(&signed.get_sign_data()).as_ref());
+        signed.sign_again(keypair);
         signed
     }
 
-    /// The same vote in the name of somebody else. An honest machine works out for itself what to
-    /// vote for, so only a `Thief` needs this.
-    pub(crate) fn repeat(&self, keypair: &KeyPair) -> Self {
-        let vote = Vote { slot: self.slot, id: self.id, confirmations: 1 };
-        let roots = self.balances.and_then(|balances| Some((balances, self.holdings?)));
-        Self::sign(vote, keypair, self.root, roots)
+    /// Sign what is in it now, whether it is true or not. An honest voter has no use for this.
+    pub(crate) fn sign_again(&mut self, keypair: &KeyPair) {
+        self.sig = Signature::clone_from_slice(keypair.sign(&self.get_sign_data()).as_ref());
     }
 
     /// The label keeps this signature from being read as one for something else.
