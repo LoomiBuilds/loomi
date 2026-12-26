@@ -202,13 +202,8 @@ fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Mac
             }
         }
 
-        // An error is nearly always that nothing came in, so go and look at the clock again.
-        let (len, from) = match link.socket.recv_from(&mut buffer) {
-            Ok(received) => received,
-            Err(_) => continue,
-        };
-        // Anyone can send anything here. What doesn't make sense is skipped.
-        if let Ok(message) = deserialize(&buffer[..len]) {
+        // Handle one message, or none, and then look at the clock again.
+        if let Some((message, from)) = inbox.take(PAUSE) {
             let is_private = is_private(&message);
             let is_for_anyone = match message {
                 Message::Find(_) | Message::Balance(_) => true,
