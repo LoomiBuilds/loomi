@@ -102,9 +102,11 @@ fn wait_for<T, F: FnMut() -> Option<T>>(what: &str, mut look: F) -> T {
 fn list<'a, I: IntoIterator<Item = &'a usize>>(machines: I) -> String {
     let mut numbers: Vec<String> = machines.into_iter().map(|i| (i + 1).to_string()).collect();
     match numbers.pop() {
-        Some(ref last) if !numbers.is_empty() => format!("{} and {}", numbers.join(", "), last),
-        Some(last) => last,
-        None => "none".to_string(),
+        Some(ref last) if !numbers.is_empty() => {
+            format!("machines {} and {}", numbers.join(", "), last)
+        }
+        Some(last) => format!("machine {}", last),
+        None => "nobody".to_string(),
     }
 }
 
