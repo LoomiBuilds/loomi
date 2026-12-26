@@ -42,7 +42,9 @@ impl Account {
     /// The same for something that can also be a person.
     pub fn value_of(&self, owner: &PublicKey) -> Option<Value> {
         if self.owner == *owner {
-            return Some(self.person.map_or(Value::Number(self.tokens), Value::Person));
+            let person = self.person.map(Value::Person);
+            let other = person.or_else(|| self.coin.map(Value::Coin));
+            return Some(other.unwrap_or(Value::Number(self.tokens)));
         }
         let is_before = self.next.map_or(true, |next| owner.as_slice() < next.as_slice());
         if self.owner.as_slice() < owner.as_slice() && is_before {
