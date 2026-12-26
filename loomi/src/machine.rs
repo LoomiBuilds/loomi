@@ -369,7 +369,9 @@ impl Machine {
     /// From now on, write down every vote and every turn in this file before anyone hears of it.
     /// If there is something in it already, keep to that. So a machine that stopped can start
     /// again with the same key. It can ask the others for the ledger, as long as one of them is
-    /// on, or have its own from `keep_ledger`. This is for a machine that hasn't said anything yet.
+    /// on, or have its own from `keep_ledger`. This is for a machine that hasn't said anything yet. If it
+    /// has a ledger, open that one first. The votes and turns in there can show that this file is
+    /// missing.
     pub fn keep_promises(&mut self, path: &Path) -> io::Result<()> {
         let wrong = |problem| Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
         let me = self.keypair.pubkey();
