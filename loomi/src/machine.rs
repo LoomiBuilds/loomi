@@ -587,8 +587,12 @@ impl Machine {
         if self.trees.len() >= MAX_TREES {
             self.trees.remove(0);
         }
-        self.trees.push((id, tree));
-        root
+        self.trees.push(Trees {
+            id,
+            balances,
+            holdings,
+        });
+        roots
     }
 
     /// Did more than two thirds of the stake go along with the vote this many votes back?
