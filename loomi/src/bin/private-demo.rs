@@ -189,7 +189,8 @@ fn main() {
         }
         sleep(Duration::from_millis(100));
     }
-    println!("\nall five machines have the same history, up to turn {}.", end - opening.len() - 1);
+    let last_turn = end - opening.len() - 1;
+    println!("\nall five machines have the same history, up to turn {}.", last_turn);
     let acc = Accountant::replay(&history, &seed, None).expect("the ledger doesn't add up");
     let public = acc.balances.values().sum::<i64>();
     let total = public + acc.hidden_total as i64;
