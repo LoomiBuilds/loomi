@@ -8301,7 +8301,7 @@ fn a_ledger_is_still_there_when_everyone_was_switched_off() {
     machines[2].submit(waiting.clone()).unwrap();
     let history = machines[0].history().to_vec();
     let purse = |i: usize, history: &[Entry]| {
-        Purse::new(history, &owners[i].address().spend_key(), &owners[i]).total()
+        Purse::new(history, &bob, &owners[i]).total()
     };
     assert_eq!((purse(0, &history), purse(1, &history)), (10, 50));
     drop(machines);
