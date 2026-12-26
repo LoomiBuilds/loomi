@@ -7690,7 +7690,11 @@ fn a_machine_that_stops_halfway_keeps_its_promises() {
         stopped.submit(pay(bob, 5)).unwrap();
         let mut said = stopped.take_turn(own);
         assert!(said.iter().any(|message| matches!(message, Message::Vote(_))));
-        said.retain(&is_piece);
+        // It may also pass on a piece of somebody else's turn. This is about its own.
+        said.retain(|message| match *message {
+            Message::Piece(ref piece) => piece.number == own,
+            _ => false,
+        });
         assert!(!said.is_empty());
         deliver(&mut machines, said[1..2].to_vec(), own);
         drop(stopped);
