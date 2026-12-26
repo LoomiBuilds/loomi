@@ -42,6 +42,7 @@ pub mod plan;
 pub mod program;
 pub mod program_book;
 pub mod program_text;
+pub mod promises;
 pub mod proof;
 pub mod purse;
 pub mod range_proof;
