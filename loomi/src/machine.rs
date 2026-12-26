@@ -1076,6 +1076,23 @@ impl Machine {
         support * 3 > self.total_stake() * 2
     }
 
+    /// May it vote for this history, if its last vote was for another one? Only when more than a
+    /// third of the stake went some other way than that vote. Before that, enough of the others
+    /// may have voted the same, and then somebody may count on it already.
+    fn may_switch(&self) -> bool {
+        let last = match self.tower.votes().last() {
+            Some(vote) => vote.id,
+            None => return true,
+        };
+        if self.history.iter().any(|entry| entry.id == last) {
+            return true;
+        }
+        let votes = self.vote_ids();
+        let others = votes.iter().filter(|(_, id)| self.branches.leads_to(&last, id) == Some(false));
+        let others: u128 = others.map(|(voter, _)| self.stakes[voter] as u128).sum();
+        others * 3 > self.total_stake()
+    }
+
     fn total_stake(&self) -> u128 {
         self.stakes.values().map(|stake| (*stake).max(0) as u128).sum()
     }
