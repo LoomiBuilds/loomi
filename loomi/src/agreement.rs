@@ -36,6 +36,20 @@ impl SignedVote {
     /// Vote for a history and sign it, if the voter's `tower` allows that.
     pub fn new(tower: &mut Tower, keypair: &KeyPair, history: &[Entry]) -> Result<Self, VoteError> {
         let vote = tower.vote(history)?;
+        Ok(Self::sign(vote, keypair, history))
+    }
+
+    /// The same for a history whose `verify_slice` already returned true.
+    pub(crate) fn new_for_checked(
+        tower: &mut Tower,
+        keypair: &KeyPair,
+        history: &[Entry],
+    ) -> Result<Self, VoteError> {
+        let vote = tower.vote_for_checked(history)?;
+        Ok(Self::sign(vote, keypair, history))
+    }
+
+    fn sign(vote: Vote, keypair: &KeyPair, history: &[Entry]) -> Self {
         let mut signed = SignedVote {
             voter: keypair.pubkey(),
             slot: vote.slot,
