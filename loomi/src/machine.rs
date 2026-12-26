@@ -449,6 +449,18 @@ impl Machine {
         }).collect()
     }
 
+    /// What the others voted for last, as far as this machine heard. Only the one that has the
+    /// turn says so, because it is the same news from everyone.
+    fn pass_on_votes(&self, now: u64) -> Vec<Message> {
+        let me = self.keypair.pubkey();
+        if self.leader(now) != me {
+            return vec![];
+        }
+        let votes = self.newest_votes.values();
+        let votes = votes.filter(|vote| vote.voter != me && vote.slot + RECENT_TURNS >= now);
+        votes.cloned().map(Message::Vote).collect()
+    }
+
     /// Hand in a payment or anything else to be written down. The others need it too, since
     /// any of them may have the next turn. None if it isn't valid or there is no room.
     pub fn submit(&mut self, event: Event) -> Option<Message> {
