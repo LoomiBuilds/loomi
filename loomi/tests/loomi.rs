@@ -7853,7 +7853,9 @@ impl Storm {
 
 #[test]
 fn no_money_goes_missing_when_everything_goes_wrong() {
-    let trouble = Trouble { lost: 20, late: 30, repeated: 20, longest: 2 * STEPS };
+    let env = std::env::var("TROUBLE").unwrap_or("20,30,20,16,0".to_string());
+    let env: Vec<u64> = env.split(',').map(|n| n.parse().unwrap()).collect();
+    let trouble = Trouble { lost: env[0], late: env[1], repeated: env[2], longest: env[3] };
     let mut storm = Storm::new(trouble);
     let (seed, bank) = (storm.mint.seed(), storm.mint.keypair());
     let people: Vec<KeyPair> = (0..6).map(|_| KeyPair::new()).collect();
