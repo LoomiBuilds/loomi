@@ -192,6 +192,7 @@ fn write_op(op: &Op) -> String {
         Op::Push(Value::Person(ref person)) => return write_hex(person),
         Op::Push(Value::Coin(ref coin)) => return write_hex(coin),
         Op::Input(index) => return format!("input {}", index),
+        Op::Call(count) => return format!("call {}", count),
         Op::Load(slot) => return format!("load {}", slot),
         Op::Store(slot) => return format!("store {}", slot),
         Op::Jump(step) => return format!("jump step-{}", step),
