@@ -6381,5 +6381,15 @@ fn a_long_ledger_does_not_slow_a_machine_down() {
         times.push(start.elapsed());
     }
     println!("{:?}", times);
+    let entries = &writer.history()[41..];
+    let t = Instant::now(); let len = serialize(entries).unwrap().len(); println!("serialize {} {:?}", len, t.elapsed());
+    let t = Instant::now(); let pieces = split(entries, 29, 0, &bank).unwrap(); println!("split real {:?}", t.elapsed());
+    let t = Instant::now(); let more = split(entries, 29, 31, &bank).unwrap(); println!("split all {:?}", t.elapsed());
+    let t = Instant::now(); for p in &pieces { assert!(p.verify(&bank.pubkey())); } println!("verify 29 {:?}", t.elapsed());
+    let t = Instant::now(); assert!(join(&more[..29], &bank.pubkey()).is_some()); println!("join real {:?}", t.elapsed());
+    let t = Instant::now(); assert!(join(&more[29..], &bank.pubkey()).is_some()); println!("join spare {:?}", t.elapsed());
+    let t = Instant::now(); for _ in 0..29 { serialize(&pieces[0]).unwrap(); } println!("serialize piece x29 {:?}", t.elapsed());
+    let t = Instant::now(); for _ in 0..29 { bank.sign(&[0; 1000]); } println!("sign x29 {:?}", t.elapsed());
+    let t = Instant::now(); for e in &entries[0].events { assert!(e.verify()); } println!("verify events x100 {:?}", t.elapsed());
     panic!();
 }
