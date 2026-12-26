@@ -725,7 +725,7 @@ impl Machine {
         })
     }
 
-    /// Some turns of the history that was decided, up to the entry `end`, or up to the newest
+    /// Some turns of the history that is certain, up to the entry `end`, or up to the newest
     /// one. None if that isn't here, or if there are no turns before it.
     pub fn page(&self, end: Option<Hash>) -> Option<Page> {
         let decided = self.decided.as_ref()?;
