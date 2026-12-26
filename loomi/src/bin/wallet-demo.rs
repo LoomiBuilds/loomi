@@ -279,8 +279,7 @@ fn main() {
         0  store 0                      # start again\n\
         done:";
     text.lines().for_each(|line| println!("    {}", line));
-    let whole_key: String = c.iter().map(|byte| format!("{:02x}", byte)).collect();
-    let code = program_text::parse(&text.replace("{carol}", &whole_key)).unwrap();
+    let code = program_text::parse(&text.replace("{carol}", &whole(&c))).unwrap();
     let publish = bob.publish(code);
     let fund = publish.get_signature().unwrap();
     demo.names.push((whole(&fund), "fund".to_string()));
