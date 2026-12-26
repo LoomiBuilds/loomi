@@ -32,6 +32,7 @@ use leader_schedule::LeaderSchedule;
 use meter::{Meter, Work};
 use packed::{self, Packed};
 use page::Page;
+use promises::{PromiseFile, Promises};
 use proof::{Proof, Statement};
 use receipt::{history_root, Receipt, RunningRoot};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
