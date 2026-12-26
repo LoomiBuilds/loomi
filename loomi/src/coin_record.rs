@@ -32,6 +32,7 @@ use ring_signature::KeyImage;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::result;
+use waiting::Backing;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CoinError {
