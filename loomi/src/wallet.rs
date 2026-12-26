@@ -5,7 +5,9 @@
 //! after another for a `Proof`. It has to be told the machines and their stakes by somebody
 //! it trusts.
 
+use addressed_payment::AddressedPayment;
 use commitment::Blinding;
+use entry::Entry;
 use event::Event;
 use hash::{extend_and_hash, Hash};
 use holding::Holding;
