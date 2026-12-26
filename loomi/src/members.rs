@@ -18,7 +18,7 @@ use signature::PublicKey;
 use user_coin::CoinId;
 
 /// What the first input says to do.
-const PROPOSE: i64 = 1;
+pub(crate) const PROPOSE: i64 = 1;
 const YES: i64 = 2;
 const LEAVE: i64 = 3;
 
