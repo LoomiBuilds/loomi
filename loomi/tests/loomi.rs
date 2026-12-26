@@ -7321,8 +7321,8 @@ fn a_machine_that_was_away_hears_who_lied() {
     assert_eq!(told, vec![0, 1, 2, 3, 4, 8, 16, 32, 64]);
 
     // Then it comes back and asks what it missed.
-    let answers = machines[0].receive(Message::Ask(vec![]), turn + 31);
-    answers.into_iter().for_each(|answer| drop(late.receive(answer, turn + 31)));
+    let answers = machines[0].receive(Message::Ask(vec![]), turn + 71);
+    answers.into_iter().for_each(|answer| drop(late.receive(answer, turn + 71)));
     assert_eq!(late.caught().len(), 1, "it was never told who lied");
     assert_eq!(late.caught()[0].liar(), thief.pubkey());
 }
