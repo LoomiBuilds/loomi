@@ -107,7 +107,7 @@ impl Statement {
     where
         F: Fn(&SignedVote) -> Option<Hash>,
     {
-        let decision = agreed(&self.votes, stakes)?;
+        let decision = certain(&self.votes, stakes)?;
         if self.account.root(&self.path) == root_of(decision)? {
             Some(decision)
         } else {
