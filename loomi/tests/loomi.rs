@@ -7297,10 +7297,13 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     let early = vec![pay(&bank, carol.pubkey(), 9), pay(&carol, dave, 9), private(0)];
     assert_eq!(machine.submit_all(early.clone()).len(), 3);
 
-    // The one with 5 promises them to ten thousand people, more than there is room for. All of
-    // that is signed, and any one of the promises alone would be fine.
-    let promises = sign_many(|n| pay(&spender, someone(n), 5));
+    // The one with 5 promises them to six thousand people. All of that is signed, and any one of
+    // the promises alone would be fine. And then comes a crowd where nobody has anything, and
+    // everyone sends a single payment. Together that is more than there is room for.
+    let promises = sign_many(6_300, |n| pay(&spender, someone(n), 5));
+    let crowd = sign_many(4_200, |_| pay(&KeyPair::new(), dave, 1));
     flood(&mut machine, &promises, 1);
+    flood(&mut machine, &crowd, 1);
     let late = vec![pay(&bank, bob, 100), private(3)];
     assert_eq!(machine.submit_all(late.clone()).len(), 2, "a real payment was turned away");
     machine.take_turn(1);
