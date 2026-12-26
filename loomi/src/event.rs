@@ -6,6 +6,7 @@ use chrono::prelude::*;
 use hash::{hash, Hash};
 use hidden_deposit::HiddenDeposit;
 use hidden_payment::{Coin, HiddenPayment};
+use hidden_withdrawal::HiddenWithdrawal;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use transaction::Transaction;
 
