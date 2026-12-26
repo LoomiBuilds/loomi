@@ -414,6 +414,7 @@ impl Accountant {
         self.accept_and_record(Event::RingPayment { payment, last_id })
     }
 
+    /// The payment's `verify` has to have returned true. That takes long, so it isn't done again.
     fn record_ring_payment(&mut self, payment: &RingPayment, last_id: &Hash) -> Result<()> {
         // The same limit as for a withdrawal that names its coins.
         let tokens = payment.payout.as_ref().map_or(0, |payout| payout.tokens);
