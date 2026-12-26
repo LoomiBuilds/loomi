@@ -464,8 +464,11 @@ impl Machine {
         }
         let vote = &votes[votes.len() - 1 - MAX_VOTES_ALONE];
         let support = self.branches.support(&vote.id, &self.vote_ids(), &self.stakes);
-        let total: u128 = self.stakes.values().map(|stake| (*stake).max(0) as u128).sum();
-        support * 3 > total * 2
+        support * 3 > self.total_stake() * 2
+    }
+
+    fn total_stake(&self) -> u128 {
+        self.stakes.values().map(|stake| (*stake).max(0) as u128).sum()
     }
 
     /// What each voter voted for last.
