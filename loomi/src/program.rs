@@ -75,7 +75,7 @@ pub struct Belongings {
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Op {
     Push(Value),
-    /// Who is calling the program.
+    /// Who is calling the program. This can also be another program.
     Caller,
     /// How much money came with this call.
     Paid,
