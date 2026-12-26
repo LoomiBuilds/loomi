@@ -18,6 +18,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 use transaction::Transaction;
+use user_coin::CoinId;
 use visitor::Visitor;
 
 pub struct Wallet {
