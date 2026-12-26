@@ -8,8 +8,14 @@
 //! When there is more than one history, a machine follows the one with the most votes behind it.
 //! Its `Tower` makes it wait before it may vote for a different one than before.
 //!
-//! Solana calls this a validator. What is missing here: a machine that lost a turn has no way
-//! to ask for it, and can't follow a history that has it.
+//! A machine that was away, or lost a turn, sees votes for a history it doesn't have. Then it
+//! says which turns it knows, and whoever it asks sends what comes after those. Solana calls
+//! this repair. The way to describe what you know, a few turns that lie further and further
+//! back, is how Bitcoin's block locator does it.
+//!
+//! Solana calls this a validator. What is missing here: answers have a limit, so when all turns
+//! are full, catching up takes long. A machine that lost its votes too shouldn't use the same
+//! key again, because nothing keeps it from voting against what it voted for before.
 //! And it keeps every turn it ever checked, also from branches that nobody follows any more.
 
 use accountant::{Accountant, Result};
