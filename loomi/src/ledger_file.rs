@@ -108,21 +108,7 @@ impl LedgerFile {
     /// for. This never changes a file that has anything else in it, or that is damaged, and only
     /// one machine can have it open at a time.
     pub fn open(path: &Path, name: &Hash) -> Result<(Self, Contents)> {
-        let mut file = OpenOptions::new().read(true).write(true).create(true).open(path)?;
-        let problem = |kind, problem: &str| Err(Error::new(kind, problem));
-        if !file.metadata()?.is_file() {
-            return problem(ErrorKind::InvalidInput, "this isn't an ordinary file");
-        }
-        match file.try_lock() {
-            Err(TryLockError::WouldBlock) => {
-                return problem(ErrorKind::WouldBlock, "another machine is using this ledger");
-            }
-            Err(TryLockError::Error(err)) => return Err(err),
-            Ok(()) => {}
-        }
-
-        let mut bytes = vec![];
-        file.read_to_end(&mut bytes)?;
+        let (mut file, mut bytes) = read_locked(path)?;
         let header = [MARK, name].concat();
         if !bytes.starts_with(&header) {
             // It can also have stopped while it wrote the very first bytes.
