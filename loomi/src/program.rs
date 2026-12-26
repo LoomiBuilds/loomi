@@ -230,6 +230,7 @@ pub fn run_with(
     memory: &[Value],
     belongings: &Belongings,
     brought: Option<SomeCoins>,
+    by: Option<Signature>,
 ) -> Result<Outcome> {
     let mut written = Notebook::new();
     let (mut coins, mut coin_payments) = (HashMap::new(), vec![]);
