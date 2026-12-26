@@ -26,6 +26,7 @@ use solana::ledger::{next_ticks, verify_slice};
 use solana::mint::Mint;
 use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, ReceiverKeys};
 use solana::piece::{join, split, Piece};
+use solana::plan::Plan;
 use solana::range_proof::RangeProof;
 use solana::recorder::Signal;
 use solana::ring_signature::RingSignature;
