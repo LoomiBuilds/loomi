@@ -1,5 +1,5 @@
 //! Five machines keep one ledger together, also while one of them is off. Run it with
-//! `cargo run --bin network-demo`. It takes about a minute and makes new keys every time.
+//! `cargo run --bin network-demo`. It takes about half a minute and makes new keys every time.
 //!
 //! Each machine has its own thread, socket and copy of the ledger. They only talk over UDP, on
 //! this computer's own local connection.
