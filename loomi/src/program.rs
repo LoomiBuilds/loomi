@@ -8,6 +8,7 @@ use plan::Payment;
 use signature::PublicKey;
 use std::collections::HashMap;
 use std::result;
+use user_coin::CoinId;
 
 /// How many values a program can remember.
 pub const MEMORY_SLOTS: usize = 8;
