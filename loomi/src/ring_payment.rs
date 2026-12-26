@@ -123,7 +123,7 @@ impl RingPayment {
     /// Every ring proof covers the whole payment and all the rings.
     fn get_sign_data(&self, message: &[u8]) -> Vec<u8> {
         let hidden = self.hidden.get_sign_data(message);
-        serialize(&("loomi ring payment", hidden, &self.rings)).unwrap()
+        serialize(&("loomi ring payment", hidden, &self.rings, &self.payout)).unwrap()
     }
 }
 
