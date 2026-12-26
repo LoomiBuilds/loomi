@@ -264,8 +264,7 @@ fn fold(
                     numbers[BITS + i] = number * right_shares[i];
                 } else {
                     let number = if lower_left { l[place] } else { l[place + half] };
-                    numbers.push(number * left_shares[i]);
-                    points.push(bases().left[i]);
+                    numbers[i] = number * left_shares[i];
                 }
             }
             let product = if lower_left {
