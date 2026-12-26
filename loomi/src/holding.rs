@@ -15,6 +15,7 @@
 use balance_tree::BalanceTree;
 use bincode::serialize;
 use hash::{hash, Hash};
+use program::Value;
 use program_book::{ProgramBook, ProgramId};
 use signature::PublicKey;
 use user_coin::{CoinBook, CoinId};
