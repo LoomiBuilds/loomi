@@ -211,7 +211,7 @@ impl LedgerFile {
             }
             self.is_ahead = false;
         }
-        Ok(())
+        Ok(has_to_wait)
     }
 
     fn check(&self) -> Result<()> {
