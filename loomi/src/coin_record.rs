@@ -134,12 +134,50 @@ impl CoinRecord {
         }
 
         for input in &payment.inputs {
-            self.coins.insert(input.0, State::Spent);
+            self.coins.get_mut(&input.0).expect("it was looked up before").is_spent = true;
         }
         for coin in &created {
-            self.coins.insert(coin.0, State::Unspent(None));
+            self.coins.insert(coin.0, State::new(None));
         }
         Ok(())
+    }
+
+    /// A coin that was ever here can't be created again, even after it was spent. Otherwise the
+    /// old payment that spent it would work a second time.
+    fn new_coins(&self, payment: &HiddenPayment) -> Result<Vec<Commitment>> {
+        let created: Vec<_> = payment.outputs.iter().map(|output| output.amount).collect();
+        if !all_different(&created) || created.iter().any(|coin| self.coins.contains_key(&coin.0)) {
+            return Err(CoinError::AlreadyCreated);
+        }
+        Ok(created)
+    }
+
+    /// Check a payment that doesn't say which coins it uses, then remember their marks and add
+    /// the new coins. As before, the slow parts come last, and a refused one leaves no trace.
+    pub fn process_ring_payment(&mut self, payment: &RingPayment, message: &[u8]) -> Result<()> {
+        let members: Option<Vec<_>> =
+            payment.rings.iter().map(|ring| self.members(ring)).collect();
+        let members = members.ok_or(CoinError::UnknownCoin)?;
+        if payment.images().any(|image| self.images.contains(&image)) {
+            return Err(CoinError::AlreadySpent);
+        }
+        self.new_coins(&payment.hidden.payment)?;
+        if !payment.verify(message) {
+            return Err(CoinError::InvalidPayment);
+        }
+        if !payment.verify_rings(&members, message) {
+            return Err(CoinError::NotSignedByOwner);
+        }
+
+        self.images.extend(payment.images());
+        self.add_with_owners(&payment.hidden);
+        Ok(())
+    }
+
+    fn add_with_owners(&mut self, addressed: &AddressedPayment) {
+        for (output, note) in addressed.payment.outputs.iter().zip(&addressed.notes) {
+            self.coins.insert(output.amount.0, State::new(Some(note.to)));
+        }
     }
 
     /// Do the same for a payment with notes. They have to be the ones the sender wrote, and
