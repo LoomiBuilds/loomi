@@ -1,5 +1,6 @@
 //! The `node` crate puts a `Machine` on a network. It gives it a socket, a clock and a thread of
-//! its own, and passes on what the machine has to say.
+//! its own, and passes on what the machine has to say. A second thread takes in what others send
+//! while the machine is busy, and puts it in an `Inbox`.
 //!
 //! Messages go over UDP, one in each packet, straight to every other machine. Payments that go out
 //! at the same time share a packet, so that the others can check them together. Solana sends its
