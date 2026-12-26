@@ -20,8 +20,11 @@ use std::collections::HashSet;
 
 /// The hidden coins that somebody could still spend at the end of a history.
 pub struct Purse {
-    /// Oldest first.
-    coins: Vec<Coin>,
+    /// Oldest first, and with the mark that each will leave. A deposit has no address, and
+    /// leaves none.
+    coins: Vec<(Option<KeyImage>, Coin)>,
+    /// The marks of all coins that were ever in here.
+    seen: HashSet<KeyImage>,
 }
 
 impl Purse {
