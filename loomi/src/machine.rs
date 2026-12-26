@@ -405,7 +405,10 @@ impl Machine {
                     return wrong("these promises are from another machine or for another ledger");
                 }
                 self.tower = old.tower;
-                self.last_written = old.last_written;
+                // It may have stopped after a turn went into the ledger, and before this file knew.
+                let own = self.last_own_turn();
+                let is_behind = own > old.last_written;
+                self.last_written = own.max(old.last_written);
                 self.left = old.left;
                 self.pledge = old.pledge.clone();
                 old.pledge.into_iter().for_each(|pledge| self.add_pledge(pledge));
