@@ -111,6 +111,22 @@ fn sign_data(number: u64, after: &Hash, entries: &Hash) -> Vec<u8> {
     serialize(&("loomi turn", number, after, entries)).unwrap()
 }
 
+/// What a leader puts its name under: this number, after this entry, with a hash of what is in it.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct SignedTurn {
+    pub number: u64,
+    pub after: Hash,
+    pub batch: Hash,
+    pub sig: Signature,
+}
+
+impl SignedTurn {
+    pub fn verify_with(&self, leader: &PublicKey, signatures: &mut Signatures) -> bool {
+        let signed = sign_data(self.number, &self.after, &self.batch);
+        signatures.verify(leader, &signed, &self.sig)
+    }
+}
+
 /// A piece of a turn, with enough beside it to know where it goes.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct TurnPiece {
