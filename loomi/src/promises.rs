@@ -17,7 +17,7 @@
 
 use agreement::SignedVote;
 use bincode::{deserialize, serialize};
-use hash::{hash, Hash};
+use hash::hash;
 use signature::PublicKey;
 use std::fs::{read, rename, File};
 use std::io::{Error, ErrorKind, Result, Write};
