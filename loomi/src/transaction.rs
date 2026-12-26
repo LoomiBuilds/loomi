@@ -96,7 +96,7 @@ impl Transaction {
 
     /// Make a coin of your own. The signature of this transaction becomes its name.
     pub fn new_coin(from_keypair: &KeyPair, supply: u64, last_id: Hash) -> Self {
-        Self::new_coin_action(from_keypair, CoinAction::Create { supply }, last_id)
+        Self::new_coin_action(from_keypair, CoinAction::Create { supply }, 0, last_id)
     }
 
     /// Send some of a coin that somebody made.
