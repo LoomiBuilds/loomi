@@ -248,6 +248,11 @@ impl Machine {
         self.accountant.hidden_coins.ring_checks()
     }
 
+    /// How many signatures on pieces of turns it had to check in full, good or bad.
+    pub fn piece_checks(&self) -> usize {
+        self.signatures.count()
+    }
+
     /// How long it was busy with each kind of work since it was made.
     pub fn meter(&self) -> &Meter {
         &self.meter
