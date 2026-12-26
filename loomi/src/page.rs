@@ -26,9 +26,20 @@ impl Page {
     /// The same hashes can be divided over more entries or fewer, and then the turns would get
     /// the wrong numbers. So each entry has to be as long as a turn is.
     pub fn leads_to(&self, end: &Hash, hashes_per_turn: u64) -> bool {
+        self.leads_to_with(end, hashes_per_turn, |event| event.verify())
+    }
+
+    /// The same, for someone who may have checked some of the events before. `is_good` has to
+    /// say what `Event::verify` would. The hashes come first, so that a made-up page doesn't
+    /// cost more than that.
+    pub fn leads_to_with<F>(&self, end: &Hash, hashes_per_turn: u64, is_good: F) -> bool
+    where
+        F: FnMut(&Event) -> bool,
+    {
         self.entries.last().map(|entry| entry.id) == Some(*end)
             && self.entries.iter().all(|entry| entry.num_hashes == hashes_per_turn)
-            && verify_slice(&self.entries, &self.after)
+            && verify_hashes(&self.entries, &self.after)
+            && self.entries.iter().flat_map(|entry| &entry.events).all(is_good)
     }
 }
 
