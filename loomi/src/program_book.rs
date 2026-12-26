@@ -143,7 +143,14 @@ impl ProgramBook {
         // `run` made sure that the payments don't add up to more than `held`.
         let paid_out: i64 = outcome.payments.iter().map(|payment| payment.tokens).sum();
         program.held = held - paid_out;
-        program.memory = outcome.memory;
-        Ok(outcome.payments)
+        program.memory = outcome.memory.clone();
+        for (coin, left) in &outcome.coins {
+            if *left == 0 {
+                program.coins.remove(coin);
+            } else {
+                program.coins.insert(*coin, *left);
+            }
+        }
+        Ok(outcome)
     }
 }
