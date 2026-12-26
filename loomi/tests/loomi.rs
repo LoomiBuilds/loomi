@@ -12,6 +12,7 @@ use curve25519_dalek::ristretto::CompressedRistretto;
 use curve25519_dalek::scalar::Scalar;
 use solana::accountant::{Accountant, AccountingError};
 use solana::accountant_skel::{AccountantSkel, Request, Response};
+use solana::accountant_stub::AccountantStub;
 use solana::addressed_payment::AddressedPayment;
 use solana::balance_proof::BalanceProof;
 use solana::coin_note::CoinNote;
@@ -36,11 +37,11 @@ use solana::transaction::Transaction;
 use solana::user_coin::CoinAction;
 use solana::vote_tower::{Tower, VoteError};
 use std::io::sink;
-use std::net::UdpSocket;
+use std::net::{TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
-use std::thread::sleep;
+use std::thread::{sleep, spawn};
 use std::time::Duration;
 
 #[test]
@@ -1421,4 +1422,60 @@ fn a_batch_gives_the_same_answers_as_one_at_a_time() {
     let written = events(batched);
     assert_eq!(written.len(), 202);
     assert_eq!(written, events(single));
+}
+
+/// A connection that loses about a third of all messages, in both directions. Returns its
+/// address. The losses follow no rhythm, or the same answer could get lost every time.
+fn lossy_connection(client: &UdpSocket, server: &'static str) -> String {
+    let middle = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addr = middle.local_addr().unwrap().to_string();
+    let client = client.local_addr().unwrap();
+    spawn(move || {
+        let mut buf = [0u8; 2048];
+        let mut dice = Hash::default();
+        while let Ok((n, from)) = middle.recv_from(&mut buf) {
+            dice = hash(&dice);
+            if dice[0] % 3 == 0 {
+                continue;
+            }
+            if from == client {
+                middle.send_to(&buf[..n], server).unwrap();
+            } else {
+                middle.send_to(&buf[..n], client).unwrap();
+            }
+        }
+    });
+    addr
+}
+
+#[test]
+fn lost_payments_are_sent_again() {
+    let (alice, addr) = (Mint::new(1_000), "127.0.0.1:9102");
+    let (client, exit) = serve(&alice, addr);
+    let bob = KeyPair::new();
+    let mut last_id = alice.seed();
+    let mut payments = vec![];
+    for _ in 0..200 {
+        last_id = hash(&last_id);
+        payments.push(Transaction::new(&alice.keypair(), bob.pubkey(), 1, last_id));
+    }
+    // One that can never go through. Bob doesn't have that much.
+    let refused = Transaction::new(&bob, alice.pubkey(), 5_000, last_id);
+    payments.insert(100, refused.clone());
+
+    let timeout = client.read_timeout().unwrap();
+    let connection = lossy_connection(&client, addr);
+    let stream = TcpStream::connect(addr).unwrap();
+    let mut stub = AccountantStub::new(&connection, client, stream);
+    let not_accepted = stub.transfer_all(&payments).unwrap();
+    assert!(not_accepted == vec![refused.sig], "gave up on {}", not_accepted.len());
+    assert_eq!(stub.socket.read_timeout().unwrap(), timeout);
+
+    // Ask over a good connection. Each payment counted, and none of them counted twice.
+    stub.addr = addr.to_string();
+    stub.socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    stub.socket.set_read_timeout(timeout).unwrap();
+    assert_eq!(stub.get_balance(&bob.pubkey()).unwrap(), Some(200));
+    assert_eq!(stub.get_balance(&alice.pubkey()).unwrap(), Some(800));
+    exit.store(true, Ordering::Relaxed);
 }

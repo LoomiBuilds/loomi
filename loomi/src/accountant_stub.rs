@@ -7,9 +7,26 @@ use bincode::{deserialize, serialize, serialized_size};
 use entry::Entry;
 use hash::Hash;
 use signature::{KeyPair, PublicKey, Signature};
-use std::io::{self, Read};
+use std::collections::HashSet;
+use std::io::{self, ErrorKind, Read};
 use std::net::{TcpStream, UdpSocket};
+use std::time::Duration;
+use streamer::PACKET_SIZE;
 use transaction::Transaction;
+
+/// How many payments to send before asking what happened to them. Sending more at once
+/// fills the server's inbox faster than it is emptied, and the rest is dropped.
+const WINDOW: usize = 64;
+
+/// How many signatures fit in one question. Each takes 72 bytes, 64 of its own and 8 for its
+/// length, and a packet holds 512.
+const SIGS_PER_QUESTION: usize = 6;
+
+/// How often to send a payment before giving up on it.
+const TRIES: usize = 20;
+
+/// How long to wait for an answer before treating it as lost.
+const ANSWER_TIMEOUT_MS: u64 = 300;
 
 pub struct AccountantStub {
     pub addr: String,
@@ -30,6 +47,75 @@ impl AccountantStub {
         let req = Request::Transaction(tr);
         let data = serialize(&req).unwrap();
         self.socket.send_to(&data, &self.addr)
+    }
+
+    /// Send many payments over a connection that may lose some. After each window of them, ask
+    /// which were accepted and send the others again. A repeat is harmless, because the
+    /// accountant takes each signature only once. Returns the signatures it gave up on.
+    ///
+    /// Stopping to hear back before sending more is the sliding window idea from TCP, in its
+    /// simplest form.
+    pub fn transfer_all(&self, trs: &[Transaction]) -> io::Result<Vec<Signature>> {
+        let timeout = self.socket.read_timeout()?;
+        self.socket.set_read_timeout(Some(Duration::from_millis(ANSWER_TIMEOUT_MS)))?;
+        let result = self.send_windows(trs);
+        self.socket.set_read_timeout(timeout)?;
+        result
+    }
+
+    fn send_windows(&self, trs: &[Transaction]) -> io::Result<Vec<Signature>> {
+        let mut gave_up = vec![];
+        for window in trs.chunks(WINDOW) {
+            let mut waiting: Vec<&Transaction> = window.iter().collect();
+            for _ in 0..TRIES {
+                for tr in &waiting {
+                    self.transfer_signed((*tr).clone())?;
+                }
+                let sigs: Vec<Signature> = waiting.iter().map(|tr| tr.sig).collect();
+                let accepted = self.get_accepted(&sigs)?;
+                waiting.retain(|tr| !accepted.contains(&tr.sig));
+                if waiting.is_empty() {
+                    break;
+                }
+            }
+            gave_up.extend(waiting.iter().map(|tr| tr.sig));
+        }
+        Ok(gave_up)
+    }
+
+    /// Ask which transactions were accepted. A lost question or answer counts as a no.
+    fn get_accepted(&self, sigs: &[Signature]) -> io::Result<HashSet<Signature>> {
+        let questions = sigs.chunks(SIGS_PER_QUESTION);
+        let mut unanswered = questions.len();
+        for sigs in questions {
+            let req = Request::GetAccepted {
+                sigs: sigs.to_vec(),
+            };
+            let data = serialize(&req).expect("serialize GetAccepted");
+            debug_assert!(data.len() <= PACKET_SIZE, "the question would be cut off");
+            self.socket.send_to(&data, &self.addr)?;
+        }
+
+        let mut accepted = HashSet::new();
+        let mut buf = vec![0u8; 1024];
+        while unanswered > 0 {
+            let size = match self.socket.recv_from(&mut buf) {
+                Ok((size, _)) => size,
+                // Nothing came for a while, so the rest must be lost.
+                Err(ref err)
+                    if err.kind() == ErrorKind::WouldBlock || err.kind() == ErrorKind::TimedOut =>
+                {
+                    break
+                }
+                Err(err) => return Err(err),
+            };
+            // An answer names its signatures, so a late one from before does no harm.
+            if let Ok(Response::Accepted { sigs }) = deserialize(&buf[..size]) {
+                accepted.extend(sigs);
+                unanswered -= 1;
+            }
+        }
+        Ok(accepted)
     }
 
     pub fn transfer(

@@ -5,7 +5,7 @@ use hash::Hash;
 use rayon::prelude::*;
 use result::Result;
 use serde_json;
-use signature::PublicKey;
+use signature::{PublicKey, Signature};
 use std::default::Default;
 use std::io::{ErrorKind, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
@@ -30,6 +30,8 @@ pub enum Request {
     Transaction(Transaction),
     GetBalance { key: PublicKey },
     GetId { is_last: bool },
+    /// Which of these transactions have been accepted?
+    GetAccepted { sigs: Vec<Signature> },
 }
 
 impl Request {
@@ -37,7 +39,9 @@ impl Request {
     fn verify(&self) -> bool {
         match *self {
             Request::Transaction(ref tr) => tr.verify(),
-            Request::GetBalance { .. } | Request::GetId { .. } => true,
+            Request::GetBalance { .. }
+            | Request::GetId { .. }
+            | Request::GetAccepted { .. } => true,
         }
     }
 }
@@ -47,6 +51,8 @@ pub enum Response {
     Balance { key: PublicKey, val: Option<i64> },
     Entries { entries: Vec<Entry> },
     Id { id: Hash, is_last: bool },
+    /// The ones that were accepted. The rest never arrived, or were refused.
+    Accepted { sigs: Vec<Signature> },
 }
 
 impl<W: Write + Send + 'static> AccountantSkel<W> {
@@ -120,6 +126,10 @@ impl<W: Write + Send + 'static> AccountantSkel<W> {
                 },
                 is_last,
             }),
+            Request::GetAccepted { mut sigs } => {
+                sigs.retain(|sig| self.acc.historian.signatures.contains(sig));
+                Some(Response::Accepted { sigs })
+            }
         }
     }
 
