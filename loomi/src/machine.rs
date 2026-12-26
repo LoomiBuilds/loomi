@@ -696,12 +696,12 @@ impl Machine {
         let event = events.find(|event| event.seal() == seal)?;
         Some(Proof {
             receipt: Receipt::new(entries, event)?,
-            votes: self.deciding_votes.clone(),
+            votes: self.proving.clone(),
         })
     }
 
-    /// Proof of what someone had at the end of the history that was decided. None if this
-    /// machine went past that point without stopping. The next decision isn't far away.
+    /// Proof of what someone had at the end of the history that is certain. None if this
+    /// machine went past that point without stopping. The next one isn't far away.
     pub fn statement(&self, owner: &PublicKey) -> Option<Statement> {
         self.prove_in(&self.decided_trees()?.balances, owner)
     }
