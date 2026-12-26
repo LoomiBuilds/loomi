@@ -47,11 +47,6 @@ impl Piece {
         hash(&data)
     }
 
-    /// The root that whoever cut it has signed. It is the same for all that were cut together.
-    pub fn root(&self) -> Hash {
-        top(self.leaf(), &self.path)
-    }
-
     /// Sign this one alone, as a tree with nothing else in it.
     pub fn sign(&mut self, leader: &KeyPair) {
         self.path = vec![];
@@ -66,7 +61,7 @@ impl Piece {
     pub fn verify_with(&self, leader: &PublicKey, signatures: &mut Signatures) -> bool {
         self.needed > 0
             && self.bytes.len() as u64 == piece_size(self.len, self.needed)
-            && signatures.verify(leader, &sign_data(&self.root()), &self.sig)
+            && signatures.verify(leader, &sign_data(&top(self.leaf(), &self.path)), &self.sig)
     }
 }
 
@@ -93,30 +88,11 @@ pub fn split(entries: &[Entry], needed: u8, extra: u8, leader: &KeyPair) -> Opti
 
 /// The same for anything that was turned into bytes already.
 pub fn split_bytes(
-    data: Vec<u8>,
+    mut data: Vec<u8>,
     needed: u8,
     extra: u8,
     leader: &KeyPair,
 ) -> Option<Vec<Piece>> {
-    let (root, mut pieces) = cut(data, needed, extra)?;
-    let sig = sign_root(&root, leader);
-    for piece in &mut pieces {
-        piece.sig = sig;
-    }
-    Some(pieces)
-}
-
-/// The `Piece::root` that these bytes have when they are cut honestly. A leader can also sign
-/// good and broken pieces together. Then it depends on which ones arrive whether they can be put
-/// together, and everyone would believe something else. So whoever has put them together should
-/// cut them again and compare. Then either all pieces of a cut are good, or nobody takes it.
-/// HoneyBadger BFT (Miller and others, 2016) checks it like this.
-pub(crate) fn root_of(data: Vec<u8>, needed: u8, extra: u8) -> Option<Hash> {
-    cut(data, needed, extra).map(|(root, _)| root)
-}
-
-/// Everything about cutting but the signature.
-fn cut(mut data: Vec<u8>, needed: u8, extra: u8) -> Option<(Hash, Vec<Piece>)> {
     let total = u16::from(needed) + u16::from(extra);
     if needed == 0 || total > 256 {
         return None;
@@ -142,10 +118,12 @@ fn cut(mut data: Vec<u8>, needed: u8, extra: u8) -> Option<(Hash, Vec<Piece>)> {
         .collect();
 
     let (root, paths) = climb_all(pieces.iter().map(Piece::leaf).collect())?;
+    let sig = sign_root(&root, leader);
     for (piece, path) in pieces.iter_mut().zip(paths) {
         piece.path = path;
+        piece.sig = sig;
     }
-    Some((root, pieces))
+    Some(pieces)
 }
 
 /// Rebuild the history from any `needed` different pieces that `leader` signed. The first good
