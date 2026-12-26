@@ -113,6 +113,8 @@ pub struct Machine {
     /// Votes for something later than what was decided.
     votes: Vec<SignedVote>,
     decided: Option<SignedVote>,
+    /// The votes that `decided` comes from, to show to someone who has no copy of the ledger.
+    deciding_votes: Vec<SignedVote>,
 }
 
 impl Machine {
