@@ -27,6 +27,14 @@ pub enum Holding {
     Coin { coin: CoinId, owner: PublicKey },
     /// How much money a program holds.
     Program(ProgramId),
+    /// What a program keeps in one of its memory slots.
+    Slot { program: ProgramId, slot: u8 },
+    /// The note that a program filed under these two values.
+    Note {
+        program: ProgramId,
+        first: Value,
+        second: Value,
+    },
 }
 
 impl Holding {
