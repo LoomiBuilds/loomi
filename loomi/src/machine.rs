@@ -59,6 +59,7 @@ use receipt::{history_root, Receipt, RunningRoot};
 use settled::{with_end, Settled, SettledFile};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::fs::remove_file;
 use std::io;
 use std::mem;
 use std::path::{Path, PathBuf};
