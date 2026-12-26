@@ -90,6 +90,9 @@ pub enum ProgramError {
     /// The result doesn't fit in a number.
     TooBig,
     NotEnoughMoney,
+    NotEnoughCoins,
+    /// It can't send coins to anyone, so they would never come out again.
+    NoUseForCoins,
 }
 
 pub type Result<T> = result::Result<T, ProgramError>;
