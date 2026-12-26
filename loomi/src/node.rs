@@ -89,9 +89,15 @@ impl Node {
 
     /// Hand in something to be written down. False if it isn't valid or there is no room.
     pub fn submit(&self, event: Event) -> bool {
-        let message = self.machine.lock().unwrap().submit(event);
-        self.link.send(message.iter());
-        message.is_some()
+        self.submit_all(vec![event]) == 1
+    }
+
+    /// The same for many at once, which is faster. Returns how many of them were valid.
+    pub fn submit_all(&self, events: Vec<Event>) -> usize {
+        let messages = self.machine.lock().unwrap().submit_all(events);
+        let count = messages.len();
+        self.link.send(messages);
+        count
     }
 
     /// Look at the machine while it runs. It waits in the meantime, so be quick.
