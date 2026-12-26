@@ -51,6 +51,47 @@ pub fn history_root(entries: &[Entry]) -> Option<Hash> {
     climb(leaves(entries), 0).map(|(root, _)| root)
 }
 
+/// The same root for a history that keeps growing. New events are added to what is here, so
+/// nobody has to hash the old ones again.
+///
+/// It only remembers the tops of the full trees so far. For 13 events those are trees of 8, 4
+/// and 1. This is known as a Merkle mountain range (Peter Todd).
+#[derive(Default)]
+pub struct RunningRoot {
+    count: usize,
+    /// The biggest tree first.
+    tops: Vec<Hash>,
+}
+
+impl RunningRoot {
+    pub fn new(entries: &[Entry]) -> Self {
+        let mut running = RunningRoot::default();
+        running.add(entries);
+        running
+    }
+
+    pub fn add(&mut self, entries: &[Entry]) {
+        for mut top in leaves(entries) {
+            // Two trees of the same size become one. The bits of the count say which there are.
+            let mut trees = self.count;
+            while trees % 2 == 1 {
+                let left = self.tops.pop().expect("there is a tree for every bit");
+                top = pair(&left, &top);
+                trees /= 2;
+            }
+            self.tops.push(top);
+            self.count += 1;
+        }
+    }
+
+    /// The `history_root` of everything that was added.
+    pub fn root(&self) -> Option<Hash> {
+        let mut tops = self.tops.iter().rev();
+        let last = *tops.next()?;
+        Some(tops.fold(last, |right, left| pair(left, &right)))
+    }
+}
+
 /// Go up from a leaf with what it was paired with, and return the root that this leads to.
 pub(crate) fn top(leaf: Hash, path: &[Step]) -> Hash {
     path.iter().fold(leaf, |id, step| match *step {
