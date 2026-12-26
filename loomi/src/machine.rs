@@ -816,7 +816,7 @@ impl Machine {
             return None;
         }
         let mut tower = self.tower.clone();
-        let root = self.root.root();
+        let root = if self.old_way { history_root(&self.history) } else { self.root.root() };
         let vote =
             SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, root, roots);
         let vote = vote.ok()?;
