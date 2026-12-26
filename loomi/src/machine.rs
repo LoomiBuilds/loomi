@@ -443,7 +443,34 @@ impl Machine {
         self.keep_balances();
         // That is about turns from before, and says nothing about what gets lost now.
         self.had_room = None;
-        Ok(Reopened { turns, unfinished: contents.unfinished })
+        // A turn's own vote has a slot that is one higher.
+        let settled = self.certain.as_ref().map(|vote| vote.slot - 1);
+        Ok(Reopened { turns, unfinished: contents.unfinished, settled })
+    }
+
+    /// Is there anything from this machine in the ledger or in the votes that it kept?
+    fn has_spoken(&self) -> bool {
+        let me = self.keypair.pubkey();
+        let mut numbers = self.kept.values().flat_map(|pieces| pieces.first());
+        self.newest_votes.contains_key(&me) || numbers.any(|piece| self.leader(piece.number) == me)
+    }
+
+    /// Write down what settled the history, and who was caught. If that goes wrong, no promise is
+    /// broken. It only has to ask again after a restart.
+    fn save_settled(&self) {
+        let file = match self.settled {
+            Some(ref file) => file,
+            None => return,
+        };
+        let settled = Settled {
+            ledger: self.ledger_name(),
+            deciding: self.deciding_votes.clone(),
+            proving: self.proving.clone(),
+            caught: self.caught.values().map(|(stories, _)| stories.clone()).collect(),
+        };
+        if let Err(err) = file.write(&settled) {
+            warn!("could not write down the votes that settled the history: {}", err);
+        }
     }
 
     /// Stands for everything that has to be the same on all machines.
