@@ -110,7 +110,8 @@ impl Network {
 
     fn money<F: Fn(&PublicKey) -> i64>(&self, index: usize, balance: F) -> String {
         let people = NAMES.iter().zip(&self.people);
-        let money: Vec<_> = people.map(|(name, key)| format!("{} {}", name, balance(key))).collect();
+        let money = people.map(|(name, key)| format!("{} {}", name, balance(key)));
+        let money: Vec<_> = money.collect();
         format!("machine {} says: {}", index + 1, money.join(", "))
     }
 }
