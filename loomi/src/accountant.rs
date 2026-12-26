@@ -416,9 +416,18 @@ impl Accountant {
     }
 
     fn record_ring_payment(&mut self, payment: &RingPayment, last_id: &Hash) -> Result<()> {
+        // The same limit as for a withdrawal that names its coins.
+        let tokens = payment.payout.as_ref().map_or(0, |payout| payout.tokens);
+        if tokens > self.hidden_total {
+            return Err(AccountingError::MoreThanWasHidden);
+        }
         self.hidden_coins
             .process_ring_payment(payment, last_id)
-            .map_err(AccountingError::HiddenCoin)
+            .map_err(AccountingError::HiddenCoin)?;
+        if let Some(ref payout) = payment.payout {
+            self.pay_out(&payout.to, payout.tokens);
+        }
+        Ok(())
     }
 
     /// Take a signature that a waiting payment asked for, and write it down.
