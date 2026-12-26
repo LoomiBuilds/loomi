@@ -8469,7 +8469,7 @@ fn a_damaged_ledger_does_not_look_like_a_short_one() {
     let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
     let odd = rules.write(&opening, &bank, 0, vec![]).unwrap();
     let id = odd.entries[0].id;
-    let pieces = split_bytes(pack(&odd.entries), 9, 2, &bank).unwrap();
+    let pieces = split_bytes(pack(&odd.entries), 9, 11, &bank).unwrap();
     fs::remove_file(&path).unwrap();
     let mut reader = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
     reader.keep_ledger(&path).unwrap();
