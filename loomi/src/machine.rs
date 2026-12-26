@@ -17,6 +17,9 @@
 //! this repair. The way to describe what you know, a few turns that lie further and further
 //! back, is how Bitcoin's block locator does it.
 //!
+//! A leader can also tell half of the machines one turn and the rest another. So each machine
+//! passes on one piece of every new turn it hears of, and then somebody sees both.
+//!
 //! A thief can tell each machine a different vote, and so keep each on another side. So whoever
 //! has the turn passes on the newest votes it heard, and two that can't both be true are proof,
 //! see `two_stories`. From then on nobody asks the thief which history to follow. Ethereum leaves
