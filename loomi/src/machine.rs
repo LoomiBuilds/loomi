@@ -928,6 +928,7 @@ impl Machine {
     fn add_vote(&mut self, vote: SignedVote) {
         let known = self.votes.iter().chain(&self.deciding_votes).chain(self.newest_votes.values());
         let same = known.filter(|other| other.voter == vote.voter && other.slot == vote.slot);
+        let same = same.filter(|other| !self.caught.contains_key(&other.voter));
         let stories = same.filter_map(|other| TwoStories::from_votes(other, &vote)).next();
         if let Some(stories) = stories {
             self.catch(stories);
