@@ -175,9 +175,7 @@ impl CoinRecord {
         payment: &RingPayment,
         message: &[u8],
     ) -> Result<()> {
-        let members: Option<Vec<_>> =
-            payment.rings.iter().map(|ring| self.members(ring)).collect();
-        let members = members.ok_or(CoinError::UnknownCoin)?;
+        let members = self.ring_members(payment).ok_or(CoinError::UnknownCoin)?;
         if payment.images().any(|image| self.images.contains(&image)) {
             return Err(CoinError::AlreadySpent);
         }
