@@ -6804,7 +6804,7 @@ fn payments_without_money_do_not_hold_up_the_rest() {
     assert_eq!(machine.balance(&bob), 15);
     let written: Vec<Event> =
         machine.history()[2..].iter().flat_map(|entry| entry.events.clone()).collect();
-    assert_eq!(written, vec![pay(&bank, 5)]);
+    assert_eq!(written, good);
 }
 
 #[test]
