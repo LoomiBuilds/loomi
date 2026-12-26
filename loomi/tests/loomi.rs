@@ -19,6 +19,7 @@ use solana::auction;
 use solana::balance_proof::BalanceProof;
 use solana::balance_tree::BalanceTree;
 use solana::branches::Branches;
+use solana::checked::Checked;
 use solana::coin_note::CoinNote;
 use solana::coin_record::{CoinError, CoinRecord};
 use solana::coin_ring::CoinRing;
@@ -34,7 +35,7 @@ use solana::hidden_withdrawal::HiddenWithdrawal;
 use solana::holding::{self, Holding};
 use solana::key_file;
 use solana::leader_schedule::LeaderSchedule;
-use solana::ledger::{next_ticks, verify_slice};
+use solana::ledger::{next_ticks, verify_hashes, verify_slice};
 use solana::machine::{Machine, Message};
 use solana::mint::Mint;
 use solana::node::{Clock, Node};
@@ -4825,6 +4826,95 @@ fn a_wallet_can_say_which_machine_lied() {
     for node in nodes {
         node.stop();
     }
+}
+
+#[test]
+fn a_reader_checks_the_same_event_only_once() {
+    let (mint, key, bob) = (Mint::new(1_000), Mint::new(10), KeyPair::new().pubkey());
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
+    let mut machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    for tokens in 1..4 {
+        let payment = Transaction::new(&mint.keypair(), bob, tokens, seed);
+        machine.submit(Event::Transaction(payment)).unwrap();
+    }
+    machine.take_turn(0);
+    let page = machine.page(None).unwrap();
+    let end = machine.history().last().unwrap().id;
+
+    // Somebody who reads it all three times still has only three payments to check.
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addrs = vec![socket.local_addr().unwrap()];
+    let stop = Arc::new(AtomicBool::new(false));
+    answer_from_the_past(machine, socket, stop.clone(), |answer| vec![answer]);
+    let visitor = Visitor::new(stakes, &addrs).unwrap();
+    for _ in 0..3 {
+        let history = visitor.whole_history(&opening, 50, Duration::from_secs(60)).unwrap();
+        assert_eq!(history[2..], page.entries[..]);
+        assert_eq!(visitor.checks(), 3);
+    }
+    stop.store(true, Ordering::Relaxed);
+
+    // The hashes only cover the signature of a payment. So one with a different amount under a
+    // signature that was seen before has to be looked at again.
+    let mut checked = Checked::default();
+    assert!(page.leads_to_with(&end, 50, |event| checked.verify(event)));
+    let mut changed = page.clone();
+    match changed.entries[0].events[0] {
+        Event::Transaction(ref mut tr) => {
+            tr.tokens = 900;
+            tr.plan = Plan::new_payment(900, bob);
+        }
+        _ => panic!("that was no payment"),
+    }
+    assert!(verify_hashes(&changed.entries, &changed.after));
+    assert!(!changed.leads_to_with(&end, 50, |event| checked.verify(event)));
+}
+
+#[test]
+fn the_private_payment_demo_runs_from_start_to_finish() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_private-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+
+    // These have to come in this order. The amounts come from the wallets and the machines.
+    let mut rest = &text[..];
+    for line in &[
+        "alice hides 40",
+        "alice pays dave 35 in secret. all five machines checked it",
+        "dave's wallet finds 35",
+        "dave pays bob 12 in secret. all five machines checked it",
+        "bob's wallet finds 57",
+        "bob pays carol 20 in secret. all five machines checked it",
+        "dave uses the coin with 35 in it again. nobody could prove it",
+        "carol takes out 25 in public. all five machines checked it",
+        "the real one: 5 of 5 machines say it is valid",
+        "with 900 instead of 25: 0 of 5 machines say it is valid",
+        "a stranger: someone pays someone in secret. it comes from one of 8 coins",
+        "alice: you use 40. 35 goes to someone in secret, and 5 comes back to you",
+        "dave: someone sends you 35 in secret",
+        "a stranger: carol gets 25 out of hiding",
+        "dave isn't in there",
+        "alice 35, bob 37, carol 40, dave 23",
+        "what can still be seen",
+        "one of these hid the coin: alice, bob, carol",
+        "laid side by side",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
+    let same = "alice 30, bob 55, carol 80, dave 0, the bank 700, and 135 is hidden";
+    let says = rest.lines().filter_map(|line| line.split(" says: ").nth(1));
+    assert_eq!(says.collect::<Vec<_>>(), vec![same; 5], "{}", text);
+
+    // A stranger reads three secret payments, and nothing about dave or the amounts in them.
+    let seen: Vec<_> = text.lines().filter(|line| line.contains("a stranger: ")).collect();
+    let secret = seen.iter().filter(|line| line.contains("someone pays someone in secret"));
+    assert_eq!(secret.count(), 3, "{}", text);
+    assert!(seen.iter().all(|line| !line.contains("dave")), "{}", text);
+    assert!(!text.contains("add up)"), "{}", text);
 }
 
 #[test]

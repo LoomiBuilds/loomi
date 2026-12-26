@@ -18,9 +18,9 @@
 
 use commitment::{blinding_base, Blinding, Commitment};
 use curve25519_dalek::constants::RISTRETTO_BASEPOINT_POINT;
-use curve25519_dalek::ristretto::RistrettoPoint;
+use curve25519_dalek::ristretto::{RistrettoPoint, VartimeRistrettoPrecomputation};
 use curve25519_dalek::scalar::Scalar;
-use curve25519_dalek::traits::{Identity, MultiscalarMul, VartimeMultiscalarMul};
+use curve25519_dalek::traits::{Identity, MultiscalarMul, VartimePrecomputedMultiscalarMul};
 use one_time_address::point;
 use sha2::{Digest, Sha512};
 use std::iter::once;
@@ -56,6 +56,10 @@ pub struct RangeProof {
 struct Bases {
     left: Vec<RistrettoPoint>,
     right: Vec<RistrettoPoint>,
+    /// Multiples of all of them, first left and then right, worked out ahead of time. Every
+    /// proof uses the same bases, so this saves doing it again for each. Only for numbers that
+    /// don't have to stay secret, because the time it takes depends on them.
+    table: VartimeRistrettoPrecomputation,
 }
 
 /// Making them is slow, and they are always the same.
@@ -73,10 +77,10 @@ fn bases() -> &'static Bases {
             };
             (0..BITS).map(base).collect()
         };
-        Bases {
-            left: make(b"loomi range proof left base"),
-            right: make(b"loomi range proof right base"),
-        }
+        let left: Vec<_> = make(b"loomi range proof left base");
+        let right: Vec<_> = make(b"loomi range proof right base");
+        let table = VartimeRistrettoPrecomputation::new(left.iter().chain(&right));
+        Bases { left, right, table }
     })
 }
 
@@ -223,12 +227,11 @@ impl RangeProof {
             numbers.extend(&[u * u, inverse * inverse]);
             points.extend(&[point(&fold.0)?, point(&fold.1)?]);
         }
-        numbers.extend((0..BITS).map(|i| -z - a * shares[i]));
-        numbers.extend((0..BITS).map(|i| {
-            z + inverse_powers[i] * (z * z * twos[i] - b * shares[BITS - 1 - i])
-        }));
-        points.extend(bases().left.iter().chain(&bases().right));
-        let total = RistrettoPoint::vartime_multiscalar_mul(&numbers, &points);
+        let for_left = (0..BITS).map(|i| -z - a * shares[i]);
+        let for_right = (0..BITS)
+            .map(|i| z + inverse_powers[i] * (z * z * twos[i] - b * shares[BITS - 1 - i]));
+        let for_bases: Vec<Scalar> = for_left.chain(for_right).collect();
+        let total = bases().table.vartime_mixed_multiscalar_mul(&for_bases, &numbers, &points);
         Some(total == RistrettoPoint::identity())
     }
 }
@@ -251,18 +254,17 @@ fn fold(
         let (size, half) = (l.len(), l.len() / 2);
         // The lower half of one list goes with the upper half of the other.
         let cross = |lower_left: bool| {
-            let (mut numbers, mut points) = (vec![], vec![]);
+            // One for each base, first left and then right. Half of them aren't needed.
+            let mut numbers = vec![Scalar::ZERO; 2 * BITS];
             for i in 0..BITS {
                 let (place, is_lower) = (i % half, i % size < half);
                 if is_lower == lower_left {
                     let number = if lower_left { r[place + half] } else { r[place] };
                     // The base on the right is in the lower half when r is in the upper one.
-                    numbers.push(number * right_shares[i]);
-                    points.push(bases().right[i]);
+                    numbers[BITS + i] = number * right_shares[i];
                 } else {
                     let number = if lower_left { l[place] } else { l[place + half] };
-                    numbers.push(number * left_shares[i]);
-                    points.push(bases().left[i]);
+                    numbers[i] = number * left_shares[i];
                 }
             }
             let product = if lower_left {
@@ -270,9 +272,9 @@ fn fold(
             } else {
                 inner(&l[half..], &r[..half])
             };
-            numbers.push(product * w);
-            points.push(RISTRETTO_BASEPOINT_POINT);
-            encode(RistrettoPoint::vartime_multiscalar_mul(&numbers, &points))
+            let table = &bases().table;
+            let (number, point) = ([product * w], [RISTRETTO_BASEPOINT_POINT]);
+            encode(table.vartime_mixed_multiscalar_mul(&numbers, &number, &point))
         };
         let parts = (cross(true), cross(false));
         let u = transcript.challenge(&[&parts.0, &parts.1]);

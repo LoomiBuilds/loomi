@@ -6,6 +6,7 @@
 
 use agreement::agreed;
 use bincode::{deserialize, serialize};
+use checked::Checked;
 use entry::Entry;
 use hash::Hash;
 use holding::Holding;
@@ -43,6 +44,9 @@ pub struct Visitor {
     newest: Cell<u64>,
     /// How often each machine sent something that was made up.
     lies: RefCell<HashMap<SocketAddr, usize>>,
+    /// The events it has checked. Every machine shows the same ones, and the proofs of a hidden
+    /// payment take long.
+    checked: RefCell<Checked>,
 }
 
 impl Visitor {
@@ -55,6 +59,7 @@ impl Visitor {
             socket,
             newest: Cell::new(0),
             lies: RefCell::new(HashMap::new()),
+            checked: RefCell::new(Checked::default()),
         })
     }
 
@@ -65,6 +70,16 @@ impl Visitor {
     /// so it doesn't show anyone else that the machine did it.
     pub fn lies(&self, machine: &SocketAddr) -> usize {
         self.lies.borrow().get(machine).cloned().unwrap_or(0)
+    }
+
+    /// How many events on the pages it read had to be checked in full, good or bad.
+    pub fn checks(&self) -> usize {
+        self.checked.borrow().count()
+    }
+
+    fn is_sound(&self, page: &Page, end: &Hash, hashes_per_turn: u64) -> bool {
+        let mut checked = self.checked.borrow_mut();
+        page.leads_to_with(end, hashes_per_turn, |event| checked.verify(event))
     }
 
     fn count_lie(&self, from: SocketAddr) {
@@ -143,7 +158,7 @@ impl Visitor {
                 Message::Page(ref page) if page.votes.is_empty() => Answer::Other,
                 Message::Page(page) => {
                     match agreed(&page.votes, &self.stakes).map(|vote| (vote.slot, vote.id)) {
-                        Some((slot, end)) if page.leads_to(&end, hashes_per_turn) => {
+                        Some((slot, end)) if self.is_sound(&page, &end, hashes_per_turn) => {
                             Answer::Good(slot, (slot, page))
                         }
                         _ => Answer::Lie,
@@ -210,7 +225,7 @@ impl Visitor {
         let start = Instant::now();
         while let Some((message, _)) = self.receive(start) {
             if let Message::Page(page) = message {
-                if page.leads_to(end, hashes_per_turn) {
+                if self.is_sound(&page, end, hashes_per_turn) {
                     return Some(page);
                 }
             }

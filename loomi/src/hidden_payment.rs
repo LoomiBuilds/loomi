@@ -13,6 +13,7 @@ use curve25519_dalek::scalar::Scalar;
 use hidden_deposit::in_public;
 use one_time_address::OneTimeKey;
 use range_proof::RangeProof;
+use rayon::prelude::*;
 use std::collections::HashSet;
 
 /// What the owner of a hidden coin knows about it. Like Blinding, it can't be printed
@@ -79,7 +80,7 @@ impl HiddenPayment {
         let secret = blinding_sum(spent).minus(&blinding_sum(created));
         let balance = BalanceProof::new(&inputs, &and_public(&amounts, public), &secret, message);
         let outputs = created
-            .iter()
+            .par_iter()
             .zip(amounts)
             .map(|(coin, amount)| HiddenOutput {
                 amount,
@@ -105,7 +106,7 @@ impl HiddenPayment {
         all_different(&self.inputs)
             && self.balance.verify(&self.inputs, &and_public(&amounts, public), message)
             && self.outputs
-                .iter()
+                .par_iter()
                 .all(|output| output.range.verify(&output.amount))
     }
 }
