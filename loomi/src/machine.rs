@@ -687,7 +687,7 @@ impl Machine {
         let (checked, meter, old_way) = (&mut self.checked, &mut self.meter, self.old_way);
         let are_good = |events: &[&Event]| {
             let before = meter.switch(Some(Work::Checking));
-            let answers = checked.verify_all(events);
+            let answers = Self::are_good(old_way, checked, events);
             meter.switch(before);
             answers.iter().all(|is_good| *is_good)
         };
