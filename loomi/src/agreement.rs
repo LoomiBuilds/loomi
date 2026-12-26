@@ -65,7 +65,12 @@ impl SignedVote {
         Ok(Self::sign(vote, keypair, root, Some(roots)))
     }
 
-    fn sign(vote: Vote, keypair: &KeyPair, history: &[Entry], roots: Option<(Hash, Hash)>) -> Self {
+    fn sign(
+        vote: Vote,
+        keypair: &KeyPair,
+        root: Option<Hash>,
+        roots: Option<(Hash, Hash)>,
+    ) -> Self {
         let mut signed = SignedVote {
             voter: keypair.pubkey(),
             slot: vote.slot,
