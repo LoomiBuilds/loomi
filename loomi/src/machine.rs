@@ -80,7 +80,9 @@ const MAX_REPEATS: usize = 5;
 /// How many votes to remember from one voter while nothing is decided.
 const MAX_VOTES_EACH: usize = 32;
 
-/// How many versions of the same turn to look at. An honest leader only writes one.
+/// How many versions of the same turn to look at. An honest leader only writes one. If others
+/// voted for something that isn't here, it may be yet another version, so then look at more, but
+/// collect the pieces of only this many at a time.
 const MAX_VERSIONS: usize = 4;
 
 /// Someone who hears nobody else shouldn't stack up votes, since the wait doubles each time.
