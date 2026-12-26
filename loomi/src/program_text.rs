@@ -3,10 +3,12 @@
 //! The words come in the order they are carried out, so `2 3 add` leaves five. Forth is written
 //! this way, and so is Bitcoin's Script. A jump goes to a place with a name, as in an assembler:
 //!
-//!     load 0  paid  less  require   # everything after this sign is a comment
-//!     paid  jump-if done
-//!     caller  5  pay
-//!     done:
+//! ```text
+//! load 0  paid  less  require   # everything after this sign is a comment
+//! load 1  jump-if done
+//! caller  5  pay
+//! done:
+//! ```
 //!
 //! A person is written as the 64 hex digits of their public key.
 
