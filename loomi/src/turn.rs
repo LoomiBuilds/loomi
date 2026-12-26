@@ -11,6 +11,7 @@
 //! A leader can still sign two different turns with the same number. Nothing here notices that.
 
 use bincode::serialize;
+use checked::Signatures;
 use entry::{next_hash, Entry};
 use event::Event;
 use hash::{hash, Hash};
