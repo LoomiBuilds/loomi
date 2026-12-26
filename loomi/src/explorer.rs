@@ -216,7 +216,15 @@ fn explain_program(
         }
         Plan::Program(ref action) => {
             let (program, brought, input) = action.as_call().expect("the rest are calls");
-            let needs_clock = programs.get(program).map(|program| program.code.contains(&Op::Now));
+            let has_clock = |program: &Program| program.code.contains(&Op::Now);
+            // It may call another one that needs the clock. Which one can depend on the call.
+            let needs_clock = programs.get(program).map(|program| {
+                let calls = program.code.iter().any(|op| match *op {
+                    Op::Call(_) => true,
+                    _ => false,
+                });
+                has_clock(program) || (calls && programs.iter().any(|(_, other)| has_clock(other)))
+            });
             let missing = match needs_clock {
                 None => Some("the program isn't in these entries, so its work isn't shown"),
                 Some(true) if clock.source.is_none() => {
