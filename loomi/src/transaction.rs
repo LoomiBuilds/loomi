@@ -5,6 +5,7 @@ use chrono::prelude::*;
 use hash::Hash;
 use plan::{Condition, Payment, Plan};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
+use user_coin::{CoinAction, CoinId};
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Transaction {
@@ -65,6 +66,34 @@ impl Transaction {
             from,
             plan: Plan::new_purchase(from, tokens, to),
             tokens,
+            last_id,
+            sig: Signature::default(),
+        };
+        tr.sign(from_keypair);
+        tr
+    }
+
+    /// Make a coin of your own. The signature of this transaction becomes its name.
+    pub fn new_coin(from_keypair: &KeyPair, supply: u64, last_id: Hash) -> Self {
+        Self::new_coin_action(from_keypair, CoinAction::Create { supply }, last_id)
+    }
+
+    /// Send some of a coin that somebody made.
+    pub fn new_coin_payment(
+        from_keypair: &KeyPair,
+        coin: CoinId,
+        to: PublicKey,
+        amount: u64,
+        last_id: Hash,
+    ) -> Self {
+        Self::new_coin_action(from_keypair, CoinAction::Send { coin, amount, to }, last_id)
+    }
+
+    fn new_coin_action(from_keypair: &KeyPair, action: CoinAction, last_id: Hash) -> Self {
+        let mut tr = Transaction {
+            from: from_keypair.pubkey(),
+            plan: Plan::Coin(action),
+            tokens: 0,
             last_id,
             sig: Signature::default(),
         };

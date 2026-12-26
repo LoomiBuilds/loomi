@@ -25,6 +25,7 @@ pub mod ring_signature;
 pub mod signature;
 pub mod streamer;
 pub mod transaction;
+pub mod user_coin;
 pub mod vote_tower;
 extern crate bincode;
 extern crate chrono;

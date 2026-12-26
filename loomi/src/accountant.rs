@@ -20,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 use std::result;
 use std::sync::mpsc::SendError;
 use transaction::Transaction;
+use user_coin::CoinBook;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AccountingError {
@@ -46,6 +47,8 @@ pub struct Accountant {
     pub balances: HashMap<PublicKey, i64>,
     pub first_id: Hash,
     pub hidden_coins: CoinRecord,
+    /// The coins that people made themselves.
+    pub coins: CoinBook,
     pending: HashMap<Signature, Plan>,
     time_sources: HashSet<PublicKey>,
     last_time: DateTime<Utc>,
@@ -71,6 +74,7 @@ impl Accountant {
             balances: HashMap::new(),
             first_id: start_hash,
             hidden_coins: CoinRecord::new(&[]),
+            coins: CoinBook::default(),
             pending: HashMap::new(),
             time_sources: HashSet::new(),
             last_time: Utc.timestamp(0, 0),
@@ -129,6 +133,16 @@ impl Accountant {
     ) -> Result<()> {
         if !self.historian.reserve_signature(&tr.sig) {
             return Err(AccountingError::InvalidTransferSignature);
+        }
+
+        // Someone's own coin has its own balances, and nothing to wait for.
+        if let Plan::Coin(ref action) = tr.plan {
+            if !self.coins.apply(&tr.from, &tr.sig, action) {
+                // Nothing happened, so the same transaction may be tried again.
+                self.historian.signatures.remove(&tr.sig);
+                return Err(AccountingError::InsufficientFunds);
+            }
+            return Ok(());
         }
 
         if !Self::is_deposit(allow_deposits, &tr.from, &tr.plan) {

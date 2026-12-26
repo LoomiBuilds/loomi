@@ -6,6 +6,7 @@
 use chrono::prelude::*;
 use signature::PublicKey;
 use std::mem;
+use user_coin::CoinAction;
 
 pub enum Witness {
     Timestamp(DateTime<Utc>),
@@ -39,6 +40,8 @@ pub enum Plan {
     Pay(Payment),
     After(Condition, Payment),
     Race((Condition, Payment), (Condition, Payment)),
+    /// Make or send a coin of someone's own. No ordinary tokens move.
+    Coin(CoinAction),
 }
 
 impl Plan {
@@ -78,7 +81,7 @@ impl Plan {
 
     pub fn is_complete(&self) -> bool {
         match *self {
-            Plan::Pay(_) => true,
+            Plan::Pay(_) | Plan::Coin(_) => true,
             _ => false,
         }
     }
@@ -91,6 +94,7 @@ impl Plan {
             Plan::Race(ref a, ref b) => {
                 a.1.tokens == spendable_tokens && b.1.tokens == spendable_tokens
             }
+            Plan::Coin(ref action) => spendable_tokens == 0 && action.verify(),
         }
     }
 
