@@ -174,9 +174,19 @@ fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Mac
         };
         // Anyone can send anything here. What doesn't make sense is skipped.
         if let Ok(message) = deserialize(&buffer[..len]) {
+            let is_private = is_private(&message);
+            if is_private && !link.others.contains(&from) {
+                continue;
+            }
             let now = clock.turn().unwrap_or(0);
             let messages = machine.lock().unwrap().receive(message, now);
-            link.send(&messages);
+            if is_private {
+                for message in &messages {
+                    link.send_to(message, &[from]);
+                }
+            } else {
+                link.send(&messages);
+            }
         }
     }
     machine
