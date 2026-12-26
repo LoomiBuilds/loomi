@@ -103,6 +103,13 @@ pub enum Message {
 /// after, and the hash of what is in it.
 type TurnKey = (u64, Hash, Hash);
 
+/// All amounts at the end of the history whose last entry is `id`.
+struct Trees {
+    id: Hash,
+    balances: BalanceTree,
+    holdings: BalanceTree,
+}
+
 pub struct Machine {
     keypair: KeyPair,
     rules: TurnRules,
