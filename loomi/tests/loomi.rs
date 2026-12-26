@@ -5767,7 +5767,7 @@ fn the_shop_demo_runs_from_start_to_finish() {
     for line in &[
         "this is a shop that the keeper looks after",
         "the keeper makes a new coin, shares, and has all 100 of it",
-        "this is the members' vote of the shop the shop. it takes more than half of 100 shares",
+        "this is the members' vote of the shop. it takes more than half of 100 shares",
         "ann orders bread for 5",
         "the shop holds 5. 0 of it is earned, and 5 is set aside",
         "ann says that her bread came",
