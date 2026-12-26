@@ -109,7 +109,7 @@ pub fn explain_person(entries: &[Entry], start: &Hash, person: &PublicKey) -> Ve
         for event in &entry.events {
             // Tell all of it, because a program remembers what others did.
             let (told, receivers) = story.tell(event, i);
-            if follower.is_about(event, &paid) {
+            if follower.is_about(event, &receivers) {
                 found.extend(told);
             }
         }
