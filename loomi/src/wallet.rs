@@ -104,4 +104,20 @@ impl Wallet {
     pub fn balance_of(&self, owner: &PublicKey, patience: Duration) -> Option<i64> {
         self.visitor.balance_of(owner, patience)
     }
+
+    /// How much of a coin does this person have? Coins they set aside in an offer don't count.
+    pub fn coin_balance(
+        &self,
+        coin: &CoinId,
+        owner: &PublicKey,
+        patience: Duration,
+    ) -> Option<u64> {
+        let (coin, owner) = (*coin, *owner);
+        self.visitor.amount_of(&Holding::Coin { coin, owner }, patience)
+    }
+
+    /// How much money does this program hold?
+    pub fn held_by(&self, program: &ProgramId, patience: Duration) -> Option<u64> {
+        self.visitor.amount_of(&Holding::Program(*program), patience)
+    }
 }
