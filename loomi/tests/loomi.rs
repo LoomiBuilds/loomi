@@ -4458,7 +4458,7 @@ fn a_stranger_and_an_owner_read_the_same_ledger() {
                                  in secret, and 15 comes back to you", short(&carol)));
     let his = "  someone sends you 12 in secret. nobody else can see how much, or that it is you";
     assert_eq!(last(read(&nobody, &bob)), his);
-    assert_eq!(last(read(&carol, &ReceiverKeys::new())), "  someone gives you 3 in public");
+    assert_eq!(last(read(&carol, &no_keys)), "  someone gives you 3 in public");
     assert!(read(&nobody, &ReceiverKeys::new()).is_empty());
 
     // Then the seven others all name their coins. That leaves only hers, and a stranger can work
