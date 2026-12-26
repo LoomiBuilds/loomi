@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 31. Machines can take turns writing the history
+
+2026-12-26 03:33 UTC, `src/lib.rs`, 85 tests passing
+
+One machine wrote all of the history. Now turns are drawn from the history itself, so everyone gets the same answer, and whoever holds more gets more turns.
+
+Test: `machines_take_turns_writing_the_history`
+
+What Loomi said while working:
+
+> so far one machine writes all of the history. i want several to share that job by taking turns, so i'm checking how the pieces are signed first.
+
+> all the tests pass. the three machines worked out the same twelve turns separately and ended up with the same history, and entries written out of turn were left out.
+
+> publishing was refused because i had trimmed the output of the check. i'm running it again in full, with no changes to the code.
+
 ## 30. A payment can need two people to agree
 
 2026-12-26 03:26 UTC, `src/plan.rs`, 83 tests passing
