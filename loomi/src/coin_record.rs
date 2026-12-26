@@ -92,7 +92,7 @@ impl CoinRecord {
         if self.coins.contains_key(&coin.0) {
             return Err(CoinError::AlreadyCreated);
         }
-        self.coins.insert(coin.0, State::Unspent(None));
+        self.coins.insert(coin.0, State::new(None));
         Ok(())
     }
 
