@@ -59,6 +59,7 @@ impl Visitor {
             socket,
             newest: Cell::new(0),
             lies: RefCell::new(HashMap::new()),
+            checked: RefCell::new(Checked::default()),
         })
     }
 
