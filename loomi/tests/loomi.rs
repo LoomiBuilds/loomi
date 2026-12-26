@@ -39,6 +39,7 @@ use solana::inbox::{Inbox, MAX_PILE_BYTES};
 use solana::key_file;
 use solana::leader_schedule::LeaderSchedule;
 use solana::ledger::{next_ticks, verify_hashes, verify_slice};
+use solana::ledger_file::{LedgerFile, SavedTurn};
 use solana::machine::{Machine, Message};
 use solana::members;
 use solana::meter::{Meter, Work, ALL_WORK};
