@@ -634,6 +634,17 @@ impl Accountant {
     pub fn get_balance(self: &Self, pubkey: &PublicKey) -> Option<i64> {
         self.balances.get(pubkey).cloned()
     }
+
+    /// Where all the money is now.
+    pub fn tally(&self) -> Tally {
+        Tally {
+            balances: self.balances.values().map(|tokens| i128::from(*tokens)).sum(),
+            hidden: i128::from(self.hidden_total),
+            waiting: self.pending.values().map(|plan| i128::from(plan.held())).sum(),
+            programs: self.programs.iter().map(|(_, program)| i128::from(program.held)).sum(),
+            overdrawn: self.balances.values().filter(|tokens| **tokens < 0).count(),
+        }
+    }
 }
 
 #[cfg(test)]
