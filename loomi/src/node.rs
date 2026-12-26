@@ -10,10 +10,12 @@
 //! Each time it asks the next one, since any of them may be switched off. A payment is sent again
 //! by the machine that it was handed to, when that sees that somebody else doesn't have it.
 //!
-//! Nothing here limits how much a stranger can send. A stranger who asks for turns gets no
-//! answer, but the address on a packet can be made up. Anyone may ask for a `Proof`
-//! , a `Statement` or a `Page`. That is one packet for one packet, but a much bigger one, and a
-//! `Proof` takes a pass through the whole ledger.
+//! A stranger can send as much as they like, but not take the room or the turn of somebody else.
+//! The `Inbox` sees to that. A stranger who asks for turns gets no answer. Anyone may ask for a
+//! `Proof`, a `Statement` or a `Page`. That is one packet for one packet, but a much bigger one,
+//! and a `Proof` takes a pass through the whole ledger. The address on a packet can be made up,
+//! so the answer may go to someone who never asked. And if packets come in faster than this
+//! computer can read them, some get lost before anyone here can see who they are from.
 
 use bincode::{deserialize, serialize};
 use event::Event;
