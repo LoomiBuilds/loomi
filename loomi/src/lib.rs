@@ -41,6 +41,7 @@ pub mod range_proof;
 pub mod receipt;
 pub mod recorder;
 pub mod result;
+pub mod ring_payment;
 pub mod ring_signature;
 pub mod signature;
 pub mod streamer;
