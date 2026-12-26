@@ -7,7 +7,7 @@ use bincode::{deserialize, serialize, serialized_size};
 use entry::Entry;
 use hash::Hash;
 use signature::{KeyPair, PublicKey, Signature};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, ErrorKind, Read};
 use std::net::{TcpStream, UdpSocket};
 use std::time::Duration;
