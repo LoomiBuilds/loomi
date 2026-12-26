@@ -1,9 +1,9 @@
 //! People pay each other in private on a network of five machines. Then the same ledger is read
-//! by a stranger, and by each of them. Run it with `cargo run --bin private-demo`. It makes new
-//! keys every time.
+//! by a stranger, and by each of them. Run it with `cargo run --bin private-demo`. It takes a
+//! minute or two, and makes new keys every time.
 //!
-//! The machines check that no money is made up and no coin is spent twice, and see neither the
-//! amounts nor who is in a payment. That is done with Pedersen commitments, range proofs,
+//! The machines check that no money is made up and no coin is spent twice. In a secret payment
+//! they see neither the amounts nor who is in it. That is done with Pedersen commitments, range proofs,
 //! one-time addresses and ring signatures, as in Monero. No expert has reviewed any of it.
 
 extern crate bincode;
