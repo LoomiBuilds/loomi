@@ -1180,7 +1180,6 @@ impl Machine {
         Some(Message::Pledge(pledge))
     }
 
-    /// Count a pledge whose signature was checked.
     fn add_pledge(&mut self, pledge: SignedVote) {
         let is_old = self.certain.as_ref().map_or(false, |certain| pledge.slot <= certain.slot);
         let has_stake = self.stakes.get(&pledge.voter).map_or(false, |stake| *stake > 0);
