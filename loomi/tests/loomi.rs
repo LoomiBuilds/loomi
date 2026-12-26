@@ -5393,6 +5393,170 @@ impl TestShop {
         let (first, second) = shop::left_of(item);
         (program.held, program.memory[shop::EARNED as usize], program.recall(first, second))
     }
+
+    fn has(&self, who: &KeyPair) -> i64 {
+        self.acc.get_balance(&who.pubkey()).unwrap_or(0)
+    }
+
+    /// The number of somebody's newest order.
+    fn newest_order(&self, who: &KeyPair) -> i64 {
+        let (first, second) = shop::newest_order_of(who.pubkey());
+        match self.acc.programs.get(&self.shop).unwrap().recall(first, second) {
+            Value::Number(order) => order,
+            other => panic!("{:?} is no order", other),
+        }
+    }
+}
+
+#[test]
+fn a_shop_keeps_the_money_aside_until_the_goods_arrive() {
+    let (ann, ben) = (KeyPair::new(), KeyPair::new());
+    let mut shop = TestShop::open(&[&ann, &ben]);
+    let number = Value::Number;
+
+    // Ann buys bread. The shop holds her money, but hasn't earned it.
+    shop.call(&ann, 5, shop::order(BREAD)).unwrap();
+    assert_eq!(shop.state(BREAD), (5, number(0), number(1)));
+    let bread = shop.newest_order(&ann);
+    shop.call(&ann, 0, shop::arrived(bread)).unwrap();
+    assert_eq!(shop.state(BREAD), (5, number(5), number(1)));
+
+    // Ben buys the only honey, and it never comes. He can have his money back, but not at once.
+    shop.call(&ben, 30, shop::order(HONEY)).unwrap();
+    let honey = shop.newest_order(&ben);
+    assert_eq!(shop.call(&ann, 30, shop::order(HONEY)), Err(ProgramError::Refused), "sold out");
+    shop.pass(59);
+    assert_eq!(shop.call(&ben, 0, shop::money_back(honey)), Err(ProgramError::Refused));
+    shop.pass(1);
+    assert_eq!(shop.call(&ann, 0, shop::money_back(honey)), Err(ProgramError::Refused));
+    shop.call(&ben, 0, shop::money_back(honey)).unwrap();
+    assert_eq!((shop.has(&ann), shop.has(&ben)), (95, 100));
+    // The order is closed, so he can't get it twice. The honey is still gone.
+    assert_eq!(shop.call(&ben, 0, shop::money_back(honey)), Err(ProgramError::Refused));
+    assert_eq!(shop.state(HONEY), (5, number(5), number(0)));
+
+    // Somebody who only has the ledger comes to the same shop.
+    let mut ledger = shop.mint.create_entries();
+    let (id, seed) = (shop.shop, shop.mint.seed());
+    record(shop.acc, &mut ledger);
+    let acc = Accountant::replay(&ledger, &seed, None).unwrap();
+    assert_eq!(acc.programs.get(&id).unwrap().held, 5);
+    // All that is left of two closed orders is the number of each buyer's newest one.
+    let program = acc.programs.get(&id).unwrap();
+    let (first, second) = shop::buyer_of(honey);
+    assert_eq!(program.recall(first, second), number(0));
+    // Two prices, the bread that is left, and those two numbers.
+    assert_eq!(program.notes(), 5);
+}
+
+#[test]
+fn a_forgotten_order_does_not_stay_open_forever() {
+    let ann = KeyPair::new();
+    let mut shop = TestShop::open(&[&ann]);
+    shop.call(&ann, 5, shop::order(BREAD)).unwrap();
+    let first = shop.newest_order(&ann);
+    // Ann says nothing. The keeper can't take the money while she can still ask for it only.
+    shop.pass(119);
+    assert_eq!(shop.keep(shop::arrived(first)), Err(ProgramError::Refused));
+    shop.pass(1);
+    shop.keep(shop::arrived(first)).unwrap();
+    assert_eq!(shop.state(BREAD), (5, Value::Number(5), Value::Number(1)));
+    assert_eq!(shop.call(&ann, 0, shop::money_back(first)), Err(ProgramError::Refused));
+
+    // The keeper can give money back without waiting. It goes to the buyer, whoever asks.
+    shop.call(&ann, 5, shop::order(BREAD)).unwrap();
+    let second = shop.newest_order(&ann);
+    assert!(second != first);
+    shop.keep(shop::money_back(second)).unwrap();
+    assert_eq!(shop.has(&ann), 95);
+    assert_eq!(shop.has(&shop.keeper.keypair()), 0);
+}
+
+#[test]
+fn a_shop_refuses_what_is_against_its_rules() {
+    let (ann, ben) = (KeyPair::new(), KeyPair::new());
+    let mut shop = TestShop::open(&[&ann, &ben]);
+    let refused = Err(ProgramError::Refused);
+
+    // The wrong price, something that was never sold, and money for no reason.
+    assert_eq!(shop.call(&ann, 4, shop::order(BREAD)), refused);
+    assert_eq!(shop.call(&ann, 6, shop::order(BREAD)), refused);
+    assert_eq!(shop.call(&ann, 0, shop::order(BREAD)), refused);
+    assert_eq!(shop.call(&ann, 0, shop::order(77)), refused);
+    assert_eq!(shop.call(&ann, 5, shop::arrived(1)), refused);
+    // Only the keeper fills the shelves, and nothing is free or less than nothing.
+    assert_eq!(shop.call(&ann, 0, shop::stock(BREAD, 1, 100)), refused);
+    assert_eq!(shop.keep(shop::stock(BREAD, 0, 1)), refused);
+    assert_eq!(shop.keep(shop::stock(BREAD, 5, -1)), refused);
+    // Orders that don't exist, or belong to somebody else.
+    assert_eq!(shop.call(&ann, 0, shop::arrived(1)), refused);
+    assert_eq!(shop.keep(shop::money_back(0)), refused);
+    shop.call(&ann, 5, shop::order(BREAD)).unwrap();
+    assert_eq!(shop.call(&ben, 0, shop::arrived(1)), refused);
+    // It doesn't know what this means.
+    assert_eq!(shop.keep(vec![Value::Number(9)]), refused);
+    assert_eq!((shop.has(&ann), shop.has(&ben)), (95, 100));
+
+    // Before anyone told the time, nobody could say when an order is late.
+    let mint = Mint::new(1_000);
+    let mut acc = Accountant::new(&mint, None);
+    let code = program_text::parse_long(&shop::text(&mint.pubkey(), 60)).unwrap();
+    let parts = Transaction::new_long_program(&mint.keypair(), &code, mint.seed());
+    let id = parts.last().unwrap().sig;
+    for tr in parts {
+        acc.process_transaction(tr).unwrap();
+    }
+    let call = |tokens, input| {
+        Transaction::new_program_call(&mint.keypair(), id, tokens, input, mint.seed())
+    };
+    acc.process_transaction(call(0, shop::stock(BREAD, 5, 1))).unwrap();
+    let too_early = acc.process_transaction(call(5, shop::order(BREAD)));
+    assert_eq!(too_early, Err(AccountingError::Program(ProgramError::Refused)));
+}
+
+#[test]
+fn only_the_owner_of_a_shop_can_spend_what_it_earned() {
+    let (ann, baker) = (KeyPair::new(), KeyPair::new());
+    let mut shop = TestShop::open(&[&ann]);
+    let refused = Err(ProgramError::Refused);
+    // The owner is a program. This one passes on whatever it is told, so it isn't a good one.
+    let keeper = shop.keeper.keypair();
+    let hex: String = shop.shop.iter().map(|byte| format!("{:02x}", byte)).collect();
+    let text = format!("{}  0  6  input 0  input 1  call 3", hex);
+    let owner = Transaction::new_program(&ann, program_text::parse(&text).unwrap(), shop.id);
+    let owner_id = owner.sig;
+    shop.acc.process_transaction(owner).unwrap();
+    assert_eq!(shop.call(&ann, 0, shop::belong_to(owner_id)), refused);
+    shop.keep(shop::belong_to(owner_id)).unwrap();
+    // The keeper can't change that later.
+    assert_eq!(shop.keep(shop::belong_to(shop.shop)), refused);
+
+    // One order is done and one is open, so only five of the ten can be spent.
+    for _ in 0..2 {
+        shop.call(&ann, 5, shop::order(BREAD)).unwrap();
+    }
+    shop.call(&ann, 0, shop::arrived(1)).unwrap();
+    assert_eq!(shop.state(BREAD).0, 10);
+    let mut spend = |shop: &mut TestShop, tokens| {
+        shop.id = hash(&shop.id);
+        let input = vec![Value::Person(baker.pubkey()), Value::Number(tokens)];
+        let tr = Transaction::new_program_call(&ann, owner_id, 0, input, shop.id);
+        shop.acc.process_transaction(tr)
+    };
+    let too_much = Err(AccountingError::Program(ProgramError::Refused));
+    assert_eq!(spend(&mut shop, 6), too_much);
+    assert!(spend(&mut shop, -1).is_err());
+    spend(&mut shop, 5).unwrap();
+    assert_eq!(spend(&mut shop, 1), too_much);
+    assert_eq!(shop.has(&baker), 5);
+    // Neither the keeper nor a buyer can do it without the owner.
+    assert_eq!(shop.call(&keeper, 0, shop::spend(keeper.pubkey(), 0)), refused);
+    assert_eq!(shop.call(&ann, 0, shop::spend(ann.pubkey(), 0)), refused);
+
+    // The money for the open order is still there for Ann.
+    shop.pass(60);
+    shop.call(&ann, 0, shop::money_back(2)).unwrap();
+    assert_eq!((shop.has(&ann), shop.state(BREAD).0), (95, 0));
 }
 
 #[test]
