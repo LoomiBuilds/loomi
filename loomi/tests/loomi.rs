@@ -341,20 +341,21 @@ fn a_changed_range_proof_is_refused() {
     assert!(proof.verify(&hidden));
     assert!(!proof.verify(&Commitment::new(700, &Blinding::random())), "moved to another amount");
 
-    // The shared challenge, a count, then four 32-byte parts for each bit. Touch one of each.
-    for position in &[0, 40, 72, 104, 136] {
+    // Nine parts of 32 bytes, a count, then two parts for each of six folds. Touch all of them.
+    assert_eq!(data.len(), 9 * 32 + 8 + 6 * 64);
+    for position in (0..9).map(|i| i * 32).chain((0..12).map(|i| 296 + i * 32)) {
         let mut changed = data.clone();
-        changed[*position] ^= 1;
+        changed[position + 1] ^= 1;
         let proof: RangeProof = deserialize(&changed).unwrap();
-        assert!(!proof.verify(&hidden), "byte {} was not checked", position);
+        assert!(!proof.verify(&hidden), "byte {} was not checked", position + 1);
     }
 
-    // Leave out the last bit.
+    // Leave out the last fold.
     let mut short = data.clone();
-    short[32] = 63;
-    short.truncate(data.len() - 128);
+    short[288] = 5;
+    short.truncate(data.len() - 64);
     let proof: RangeProof = deserialize(&short).unwrap();
-    assert!(!proof.verify(&hidden), "a bit was dropped");
+    assert!(!proof.verify(&hidden), "a fold was dropped");
 }
 
 #[test]
