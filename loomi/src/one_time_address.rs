@@ -40,7 +40,7 @@ pub struct Address {
 /// Where a single payment goes, as everyone sees it.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
 pub struct OneTimeAddress {
-    key: [u8; 32],
+    pub(crate) key: [u8; 32],
     hint: [u8; 32],
 }
 
@@ -51,7 +51,7 @@ const ADDRESS_LABEL: &[u8] = b"loomi one-time address";
 
 /// The secret behind a single one-time address.
 #[derive(Clone)]
-pub struct OneTimeKey(Scalar);
+pub struct OneTimeKey(pub(crate) Scalar);
 
 /// Shows that whoever signed knows the secret behind a one-time address.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
@@ -147,7 +147,7 @@ fn public(secret: &Scalar) -> [u8; 32] {
     (RISTRETTO_BASEPOINT_POINT * secret).compress().to_bytes()
 }
 
-fn point(bytes: &[u8; 32]) -> Option<RistrettoPoint> {
+pub(crate) fn point(bytes: &[u8; 32]) -> Option<RistrettoPoint> {
     CompressedRistretto(*bytes).decompress()
 }
 

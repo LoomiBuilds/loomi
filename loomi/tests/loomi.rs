@@ -27,6 +27,7 @@ use solana::mint::Mint;
 use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, ReceiverKeys};
 use solana::range_proof::RangeProof;
 use solana::recorder::Signal;
+use solana::ring_signature::RingSignature;
 use solana::signature::{KeyPair, KeyPairUtil, Signature};
 use solana::streamer::{self, PACKET_SIZE};
 use solana::transaction::Transaction;
@@ -909,4 +910,107 @@ fn a_spending_signature_covers_the_whole_payment() {
     assert!(verify_slice(&ledger, &seed));
     let acc = Accountant::new_from_entries(ledger, None);
     assert!(acc.hidden_coins.is_unspent(&good.payment.outputs[0].amount));
+}
+
+/// Make some receivers with a one-time address each.
+fn group(size: usize) -> (Vec<ReceiverKeys>, Vec<OneTimeAddress>) {
+    let keys: Vec<_> = (0..size).map(|_| ReceiverKeys::new()).collect();
+    let ring = keys.iter().map(|keys| OneTimeAddress::new(&keys.address()).unwrap()).collect();
+    (keys, ring)
+}
+
+#[test]
+fn one_of_a_group_can_sign_without_saying_who() {
+    let (keys, ring) = group(4);
+    for (keys, to) in keys.iter().zip(&ring) {
+        // Whoever signs, the same check passes, and it isn't told who it was.
+        let key = keys.key_for(to).unwrap();
+        let data = serialize(&RingSignature::new(&key, &ring, b"rent").unwrap()).unwrap();
+        let sig: RingSignature = deserialize(&data).unwrap();
+        assert!(sig.verify(&ring, b"rent"));
+
+        // The signer's address isn't in there.
+        let address = serialize(to).unwrap();
+        assert!(address.chunks(32).all(|part| data.windows(32).all(|seen| seen != part)));
+    }
+
+    // Someone outside the group can't sign for it, and nobody can sign for an empty one.
+    let (others, theirs) = group(1);
+    let outsider = others[0].key_for(&theirs[0]).unwrap();
+    assert!(RingSignature::new(&outsider, &ring, b"rent").is_none());
+    assert!(RingSignature::new(&outsider, &[], b"rent").is_none());
+
+    // A group of one works too, though it hides nothing.
+    let alone = RingSignature::new(&outsider, &theirs, b"rent").unwrap();
+    assert!(alone.verify(&theirs, b"rent"));
+}
+
+#[test]
+fn signing_twice_from_a_group_shows() {
+    let (keys, ring) = group(3);
+    let bob = keys[0].key_for(&ring[0]).unwrap();
+    let carol = keys[1].key_for(&ring[1]).unwrap();
+    let first = RingSignature::new(&bob, &ring, b"rent").unwrap();
+
+    // Another message and another group, but the same key, so the same image.
+    let (_, mut other_ring) = group(2);
+    other_ring.push(ring[0]);
+    let second = RingSignature::new(&bob, &other_ring, b"food").unwrap();
+    assert!(second.verify(&other_ring, b"food"));
+    assert_eq!(first.image, second.image);
+
+    // Someone else in the group has another image, and bob can't sign with it.
+    let other = RingSignature::new(&carol, &ring, b"rent").unwrap();
+    assert!(first.image != other.image);
+    let mut swapped = first.clone();
+    swapped.image = other.image;
+    assert!(!swapped.verify(&ring, b"rent"), "the image was not checked");
+}
+
+#[test]
+fn a_changed_ring_signature_is_refused() {
+    let (keys, ring) = group(3);
+    let key = keys[1].key_for(&ring[1]).unwrap();
+    let sig = RingSignature::new(&key, &ring, b"rent").unwrap();
+    assert!(sig.verify(&ring, b"rent"));
+
+    // It is good for this message and this group only.
+    assert!(!sig.verify(&ring, b"food"), "moved to another message");
+    let mut changed = ring.clone();
+    changed.swap(0, 2);
+    assert!(!sig.verify(&changed, b"rent"), "the group was reordered");
+    changed = ring.clone();
+    changed[2] = group(1).1[0];
+    assert!(!sig.verify(&changed, b"rent"), "someone in the group was replaced");
+    assert!(!sig.verify(&ring[..2], b"rent"), "someone was left out");
+    assert!(!sig.verify(&[], b"rent"));
+
+    // The bytes are the image, the challenge, the number of responses and the responses.
+    let data = serialize(&sig).unwrap();
+    assert_eq!(data.len(), 32 + 32 + 8 + 3 * 32);
+    for position in &[0, 32, 72, 104, 136] {
+        let mut changed = data.clone();
+        changed[*position] ^= 1;
+        let changed: RingSignature = deserialize(&changed).unwrap();
+        assert!(!changed.verify(&ring, b"rent"), "byte {} was not checked", position);
+
+        // Bytes that aren't a point or a number are refused without a panic.
+        let mut junk = data.clone();
+        for byte in &mut junk[*position..*position + 32] {
+            *byte = 255;
+        }
+        let junk: RingSignature = deserialize(&junk).unwrap();
+        assert!(!junk.verify(&ring, b"rent"));
+    }
+
+    // Without any responses there is nothing to check, and that must not count as a yes.
+    let empty: RingSignature = deserialize(&[&data[..64], &[0u8; 8][..]].concat()).unwrap();
+    assert!(!empty.verify(&[], b"rent"), "an empty group signed");
+    assert!(!empty.verify(&ring, b"rent"));
+
+    // An address that isn't a point can't be in a group.
+    changed = ring.clone();
+    changed[0] = deserialize(&[255u8; 64]).unwrap();
+    assert!(RingSignature::new(&key, &changed, b"rent").is_none());
+    assert!(!sig.verify(&changed, b"rent"));
 }

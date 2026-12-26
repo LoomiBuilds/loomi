@@ -20,6 +20,7 @@ pub mod plan;
 pub mod range_proof;
 pub mod recorder;
 pub mod result;
+pub mod ring_signature;
 pub mod signature;
 pub mod streamer;
 pub mod transaction;
