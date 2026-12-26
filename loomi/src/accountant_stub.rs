@@ -7,8 +7,10 @@ use bincode::{deserialize, serialize, serialized_size};
 use entry::Entry;
 use hash::Hash;
 use signature::{KeyPair, PublicKey, Signature};
-use std::io::{self, Read};
+use std::collections::HashSet;
+use std::io::{self, ErrorKind, Read};
 use std::net::{TcpStream, UdpSocket};
+use std::time::Duration;
 use transaction::Transaction;
 
 pub struct AccountantStub {
