@@ -23,7 +23,9 @@ use commitment::Commitment;
 use hidden_payment::{all_different, HiddenPayment};
 use hidden_withdrawal::HiddenWithdrawal;
 use one_time_address::OneTimeAddress;
-use std::collections::HashMap;
+use ring_payment::RingPayment;
+use ring_signature::KeyImage;
+use std::collections::{HashMap, HashSet};
 use std::result;
 
 #[derive(Debug, PartialEq, Eq)]
