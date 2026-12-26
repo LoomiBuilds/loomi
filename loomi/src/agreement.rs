@@ -135,7 +135,26 @@ pub fn agreed<'a>(
     count(votes.iter().filter(|vote| vote.verify()), stakes)
 }
 
-/// The same for votes whose `verify` already returned true.
+/// Find what more than two thirds of the stake pledged, in the same way. This can't be undone, so
+/// it is what someone without a copy of the ledger should go by.
+pub fn certain<'a>(
+    votes: &'a [SignedVote],
+    stakes: &HashMap<PublicKey, i64>,
+) -> Option<&'a SignedVote> {
+    let counts = |vote: &&SignedVote| {
+        vote.is_pledge() || (is_enough_alone(&vote.voter, stakes) && vote.verify())
+    };
+    count(votes.iter().filter(counts), stakes)
+}
+
+/// Someone with more than two thirds of the stake has seen enough votes as soon as it votes
+/// itself. So its vote is also its pledge.
+pub(crate) fn is_enough_alone(voter: &PublicKey, stakes: &HashMap<PublicKey, i64>) -> bool {
+    let total: u128 = stakes.values().map(|stake| (*stake).max(0) as u128).sum();
+    stakes.get(voter).map_or(false, |stake| (*stake).max(0) as u128 * 3 > total * 2)
+}
+
+/// The same as `agreed` for votes, or pledges, whose signatures were checked before.
 pub(crate) fn agreed_by_checked<'a>(
     votes: &'a [SignedVote],
     stakes: &HashMap<PublicKey, i64>,
