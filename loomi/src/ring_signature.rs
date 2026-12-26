@@ -162,7 +162,7 @@ pub(crate) fn hash_to_point(key: &[u8; 32]) -> RistrettoPoint {
     RistrettoPoint::from_uniform_bytes(&finish(hasher))
 }
 
-fn finish(hasher: Sha512) -> [u8; 64] {
+pub(crate) fn finish(hasher: Sha512) -> [u8; 64] {
     let mut bytes = [0u8; 64];
     bytes.copy_from_slice(&hasher.result());
     bytes
