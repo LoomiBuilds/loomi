@@ -97,7 +97,7 @@ fn main() {
         purse.unwrap_or_else(|| give_up("nobody showed the whole ledger"))
     };
 
-    println!("\nthe bank pays eight people, and each of them hides some of it. everyone sees that.");
+    println!("\nthe bank pays eight people, and each of them hides some of it. everyone sees this.");
     let paid: Vec<Event> = people.iter().map(|who| bank.pay(who.pubkey(), 60)).collect();
     paid.iter().for_each(|event| prove(&[&bank], event, "the bank pays 60"));
     for ((who, tokens), name) in people.iter().zip(&HIDDEN).zip(&names) {
