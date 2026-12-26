@@ -113,8 +113,7 @@ impl LedgerFile {
         if !bytes.starts_with(&header) {
             // It can also have stopped while it wrote the very first bytes.
             if !header.starts_with(&bytes) {
-                let text = "this file isn't a ledger, or it is one of another network";
-                return problem(ErrorKind::InvalidInput, text);
+                return Err(not_a_ledger());
             }
             file.seek(SeekFrom::Start(0))?;
             file.write_all(&header)?;
