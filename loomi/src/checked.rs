@@ -89,6 +89,12 @@ impl Memory {
     pub fn count(&self) -> usize {
         self.count
     }
+
+    /// Forget all of them, but not how many there were.
+    pub fn forget(&mut self) {
+        self.known.clear();
+        self.order.clear();
+    }
 }
 
 /// Remembers good signatures, for something that comes in many parts under the same one.
@@ -100,6 +106,11 @@ impl Signatures {
     pub fn verify(&mut self, signer: &PublicKey, data: &[u8], sig: &Signature) -> bool {
         let id = hash(&serialize(&(signer, data, sig)).unwrap());
         self.0.check(id, || sig.verify(signer, data))
+    }
+
+    /// Forget them, so that each has to be checked again.
+    pub fn forget(&mut self) {
+        self.0.forget();
     }
 
     /// How many had to be checked in full, good or bad.

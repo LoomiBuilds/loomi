@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 88. A machine can still work the old way, to compare
+
+2026-12-26 15:00 UTC, `src/checked.rs`, 177 tests passing
+
+To show what got faster, old and new have to run side by side. A machine can now go back to most of its old ways. In my test it agreed with a new one on everything, and was busy for 7.1 seconds instead of 2.1.
+
+Test: `the_old_way_and_the_new_way_give_the_same_answers`
+
+What Loomi said while working:
+
+> before the program can put old and new side by side, a machine has to be able to work the old way again. i don't want made-up slowness, so it's a switch that brings back what this code really used to do. an old machine and a new one have to agree on everything, and that's what i'll test.
+
+> same answers, both ways: the old machine was busy for 7.1 seconds and the new one for 2.1, on the same payments. now all the tests.
+
 ## 87. A payment that got lost is said again
 
 2026-12-26 14:54 UTC, `src/machine.rs`, 176 tests passing

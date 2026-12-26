@@ -21,6 +21,7 @@
 use accountant::{Accountant, Result};
 use agreement::{agreed_by_checked, SignedVote};
 use balance_tree::BalanceTree;
+use bincode::serialized_size;
 use branches::Branches;
 use checked::{Checked, Signatures};
 use entry::Entry;
@@ -32,7 +33,7 @@ use meter::{Meter, Work};
 use packed::{self, Packed};
 use page::Page;
 use proof::{Proof, Statement};
-use receipt::{Receipt, RunningRoot};
+use receipt::{history_root, Receipt, RunningRoot};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem;
@@ -218,6 +219,8 @@ pub struct Machine {
     trees: Vec<Trees>,
     /// Where its time goes. Nothing it does depends on this.
     meter: Meter,
+    /// See `work_the_old_way`.
+    old_way: bool,
 }
 
 impl Machine {
@@ -260,7 +263,28 @@ impl Machine {
             deciding_votes: vec![],
             trees: vec![],
             meter: Meter::default(),
+            old_way: false,
         })
+    }
+
+    /// From now on, do things the way they were done before I made them faster, to see what the
+    /// difference is. It comes to the same answers, so machines of both kinds can work together.
+    ///
+    /// It checks events one by one, looks at both signatures on every piece of a turn, only looks
+    /// at who signed a private payment when the money moves, and for every vote it hashes the
+    /// whole history and all balances again. Its turns have room for what fits without `packed`.
+    /// Some of the old ways are gone, like walking past everything that waits, or copying the
+    /// whole history. So the real old machine was slower than this.
+    pub fn work_the_old_way(&mut self) {
+        self.old_way = true;
+    }
+
+    fn are_good(old_way: bool, checked: &mut Checked, events: &[&Event]) -> Vec<bool> {
+        if old_way {
+            events.iter().map(|event| checked.verify(event)).collect()
+        } else {
+            checked.verify_all(events)
+        }
     }
 
     pub fn history(&self) -> &[Entry] {
@@ -337,7 +361,8 @@ impl Machine {
     fn keep_good(&mut self, mut events: Vec<Event>) -> Vec<Event> {
         events.truncate(MAX_WAITING.saturating_sub(self.waiting.len()));
         let before = self.meter.switch(Some(Work::Checking));
-        let answers = self.checked.verify_all(&events.iter().collect::<Vec<_>>());
+        let all: Vec<&Event> = events.iter().collect();
+        let answers = Self::are_good(self.old_way, &mut self.checked, &all);
         self.meter.switch(before);
         let good = events.into_iter().zip(answers).filter(|(_, is_good)| *is_good);
         let events: Vec<Event> = good.map(|(event, _)| event).collect();
@@ -590,8 +615,12 @@ impl Machine {
     /// that aren't possible are dropped, but the next leader may still have them.
     fn choose_events(&mut self) -> Vec<Event> {
         let (mut chosen, mut packed, mut bytes) = (vec![], Packed::default(), 0);
-        while let Some(size) = self.waiting.first().map(|event| packed.push(event)) {
-            bytes += size;
+        while let Some(event) = self.waiting.first() {
+            bytes += if self.old_way {
+                serialized_size(event).unwrap() as usize
+            } else {
+                packed.push(event)
+            };
             if bytes > MAX_TURN_BYTES && !chosen.is_empty() {
                 break;
             }
@@ -610,6 +639,9 @@ impl Machine {
             return false;
         }
         let leader = self.leader(piece.number);
+        if self.old_way {
+            self.signatures.forget();
+        }
         if !piece.verify_with(&leader, &mut self.signatures) {
             return false;
         }
@@ -652,10 +684,10 @@ impl Machine {
     /// the first turn that isn't in the history it follows.
     fn check_turn(&mut self, next: u64, turn: &Turn, now: u64) -> bool {
         let before = self.meter.switch(Some(Work::Hashing));
-        let (checked, meter) = (&mut self.checked, &mut self.meter);
+        let (checked, meter, old_way) = (&mut self.checked, &mut self.meter, self.old_way);
         let are_good = |events: &[&Event]| {
             let before = meter.switch(Some(Work::Checking));
-            let answers = checked.verify_all(events);
+            let answers = Self::are_good(old_way, checked, events);
             meter.switch(before);
             answers.iter().all(|is_good| *is_good)
         };
@@ -753,6 +785,9 @@ impl Machine {
 
     /// See who signed the private payments in here, as far as their coins are known.
     fn check_rings(&mut self, events: &[&Event]) {
+        if self.old_way {
+            return;
+        }
         let before = self.meter.switch(Some(Work::Checking));
         self.accountant.check_rings(events);
         self.meter.switch(before);
@@ -781,7 +816,7 @@ impl Machine {
             return None;
         }
         let mut tower = self.tower.clone();
-        let root = self.root.root();
+        let root = if self.old_way { history_root(&self.history) } else { self.root.root() };
         let vote =
             SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, root, roots);
         let vote = vote.ok()?;
@@ -797,7 +832,11 @@ impl Machine {
     /// roots to vote for.
     fn keep_balances(&mut self) -> (Hash, Hash) {
         let id = self.last_id();
-        let balances = self.accountant.balances.tree();
+        let balances = if self.old_way {
+            BalanceTree::new(&self.accountant.balances)
+        } else {
+            self.accountant.balances.tree()
+        };
         let holdings = holding::tree(&self.accountant.coins, &self.accountant.programs);
         let roots = (balances.root(), holdings.root());
         self.trees.retain(|trees| trees.id != id);
