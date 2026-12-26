@@ -838,10 +838,23 @@ impl Machine {
             if self.accountant.accept_event(&event).is_ok() {
                 bytes += size;
                 chosen.push(event);
-            } else if !self.old_way {
+                continue;
+            }
+            refused.insert(event.seal());
+            if !self.old_way {
                 packed.undo();
             }
         }
+        // A machine that just came back may not know yet where the money is from. So what somebody
+        // handed to it gets a few more chances, because maybe nobody else has it.
+        let mut again = vec![];
+        for handed in &mut self.handed {
+            if handed.repeats < MAX_REPEATS && refused.contains(&handed.event.seal()) {
+                handed.repeats += 1;
+                again.push(handed.event.clone());
+            }
+        }
+        again.into_iter().for_each(|event| self.waiting.push(event));
         chosen
     }
 
