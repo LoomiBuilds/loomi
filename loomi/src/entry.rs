@@ -27,6 +27,11 @@ impl Entry {
                 return false;
             }
         }
+        self.follows(start_hash)
+    }
+
+    /// Only check the hash, when the events are checked somewhere else.
+    pub fn follows(&self, start_hash: &Hash) -> bool {
         self.id == next_hash(start_hash, self.num_hashes, &self.events)
     }
 }
