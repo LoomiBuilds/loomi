@@ -12,6 +12,7 @@ use entry::Entry;
 use event::Event;
 use hash::Hash;
 use hidden_payment::HiddenPayment;
+use page::Chapter;
 use plan::{Condition, Payment, Plan};
 use program::{Op, Value};
 use program_book::{ProgramAction, ProgramBook};
