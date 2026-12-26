@@ -97,11 +97,9 @@ impl Branches {
 
     /// The turn before `end`, or `end` itself, that has this entry in it. That isn't always the last
     /// entry of the turn. When a turn with nothing in it gets lost, the next leader makes up for it
-    /// with the same hashes, so then the same entry comes back inside a bigger turn.
+    /// with the same hashes, so then the same entry comes back inside a bigger turn. The lost one
+    /// may still be known here, but on a branch of its own that nobody follows.
     pub fn turn_with(&self, entry: &Hash, end: &Hash) -> Option<Hash> {
-        if self.turns.contains_key(entry) {
-            return Some(*entry);
-        }
         let path = self.path(end)?;
         let mut turns = path.into_iter().rev();
         turns.find(|(_, turn)| turn.entries.iter().any(|other| other.id == *entry)).map(|(id, _)| id)
