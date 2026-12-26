@@ -46,6 +46,7 @@ impl Wallet {
         machines: &[SocketAddr],
     ) -> io::Result<Self> {
         Ok(Wallet {
+            hidden_keys: ReceiverKeys::from_keypair(&keypair),
             keypair,
             seed,
             visitor: Visitor::new(stakes, machines)?,
