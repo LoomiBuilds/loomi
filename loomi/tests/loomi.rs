@@ -5118,6 +5118,138 @@ fn a_program_can_hold_and_pay_out_coins_that_people_made() {
 }
 
 #[test]
+fn a_program_can_call_another_one() {
+    let mint = Mint::new(1_000);
+    let (seed, founder) = (mint.seed(), mint.keypair());
+    let (bob, carol) = (KeyPair::new(), KeyPair::new());
+    let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{:02x}", b)).collect() };
+    let publish = |text: &str| {
+        let code = program_text::parse(text).unwrap();
+        assert_eq!(program_text::parse(&program_text::write(&code)).unwrap(), code);
+        Transaction::new_program(&founder, code, seed)
+    };
+
+    // A till that anyone can put money in. Only the program it belongs to can take some out.
+    let till = publish(&format!("
+        paid  jump-if done
+        load 0  0  equal  jump-if setup
+        caller  load 0  equal  require
+        input 0  input 1  pay
+        jump done
+        setup:
+        caller  {}  equal  require
+        input 0  store 0
+        done:
+    ", hex(&mint.pubkey())));
+    // That is this one. Every second time it is asked, it tells the till to pay.
+    let boss = publish(&format!("
+        load 0  1  add  store 0
+        load 0  2  less  jump-if done
+        0  store 0
+        {}  0  input 0  input 1  call 2
+        done:
+    ", hex(&till.sig)));
+    // And one that hands on the money that it gets.
+    let tip = publish(&format!("{}  paid  call 0", hex(&till.sig)));
+    // This one never stops calling itself.
+    let echo = publish("input 0  0  input 0  call 1");
+    let (t, b) = (till.sig, boss.sig);
+    let echo_call = (echo.sig, vec![Value::Coin(echo.sig)]);
+    let ids = [t, b, tip.sig];
+
+    let mut acc = Accountant::new(&mint, None);
+    let mut ledger = mint.create_entries();
+    let mut call = |acc: &mut Accountant, who: &KeyPair, program, tokens, input| {
+        // The same call can be made again, so each needs another id.
+        ledger.push(next_tick(&ledger.last().unwrap().clone(), 1));
+        let id = ledger.last().unwrap().id;
+        acc.process_transaction(Transaction::new_program_call(who, program, tokens, input, id))
+    };
+    for tr in vec![till, boss, tip, echo] {
+        acc.process_transaction(tr).unwrap();
+    }
+    call(&mut acc, &founder, t, 0, vec![Value::Coin(b)]).unwrap();
+    call(&mut acc, &founder, ids[2], 60, vec![]).unwrap();
+    let held = |acc: &Accountant| -> Vec<i64> {
+        ids.iter().map(|id| acc.programs.get(id).unwrap().held).collect()
+    };
+    assert_eq!(held(&acc), [60, 0, 0]);
+
+    // Nobody can go around the boss. Two people have to ask it.
+    let pay = |tokens| vec![Value::Person(carol.pubkey()), Value::Number(tokens)];
+    let refused = |error| Err(AccountingError::Program(error));
+    assert_eq!(call(&mut acc, &bob, t, 0, pay(20)), refused(ProgramError::Refused));
+    call(&mut acc, &bob, b, 0, pay(20)).unwrap();
+    assert_eq!(acc.get_balance(&carol.pubkey()), None);
+    call(&mut acc, &carol, b, 0, pay(20)).unwrap();
+    assert_eq!(acc.get_balance(&carol.pubkey()), Some(20));
+    assert_eq!(held(&acc), [40, 0, 0]);
+
+    // The boss had finished when the till said no. It still has to forget that it was asked.
+    call(&mut acc, &bob, b, 0, pay(41)).unwrap();
+    let too_much = refused(ProgramError::NotEnoughMoney);
+    assert_eq!(call(&mut acc, &carol, b, 0, pay(41)), too_much);
+    assert_eq!(acc.programs.get(&b).unwrap().memory[0], Value::Number(1));
+    call(&mut acc, &carol, b, 0, pay(40)).unwrap();
+    assert_eq!(held(&acc), [0, 0, 0]);
+    assert_eq!(acc.get_balance(&carol.pubkey()), Some(60));
+
+    // A call that would go on forever is stopped, and one to nowhere fails.
+    let endless = call(&mut acc, &bob, echo_call.0, 0, echo_call.1);
+    assert_eq!(endless, refused(ProgramError::TooManyCalls));
+    let nowhere = call(&mut acc, &bob, echo_call.0, 0, vec![Value::Coin(Signature::default())]);
+    assert_eq!(nowhere, refused(ProgramError::NoSuchProgram));
+
+    // Someone who only has the ledger gets the same, and can read what each program did.
+    let mut ledger = mint.create_entries();
+    record(acc, &mut ledger);
+    let acc = Accountant::replay(&ledger, &seed, None).unwrap();
+    assert_eq!(held(&acc), [0, 0, 0]);
+    assert_eq!(acc.balances.values().sum::<i64>(), 1_000);
+    let told = explain_person(&ledger, &seed, &carol.pubkey()).join("\n");
+    let carol = short(&carol.pubkey());
+    let mut rest = &told[..];
+    for line in &[
+        format!("it calls the program {} with 0 and says {}, 20", short(&t), carol),
+        "it holds 0 now".to_string(),
+        format!("the program {} pays {} 20", short(&t), carol),
+        format!("the program {} holds 40 now", short(&t)),
+    ] {
+        let place = rest.find(&line[..]);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, told));
+        rest = &rest[place + line.len()..];
+    }
+}
+
+#[test]
+fn a_call_that_fails_halfway_leaves_no_notes_behind() {
+    let (first, second) = (Signature::default(), hash(&[1]));
+    let second = Signature::clone_from_slice(&[second, second].concat());
+    let caller = KeyPair::new().pubkey();
+    let mut book = ProgramBook::default();
+    // It writes over one note, forgets another, makes a new one, and then calls the other one.
+    let text = "input 0  jump-if again  1 1 5 remember  1 2 6 remember  jump done
+        again:  1 1 7 remember  1 2 0 remember  1 3 8 remember
+        input 1  0  call 0
+        done:";
+    book.publish(first, program_text::parse(text).unwrap());
+    book.publish(second, program_text::parse("paid require").unwrap());
+    let notes = |book: &ProgramBook| -> Vec<Value> {
+        let program = book.get(&first).unwrap();
+        (1..4).map(|n| program.recall(Value::Number(1), Value::Number(n))).collect()
+    };
+    let start = [Value::Number(0), Value::Number(0)];
+    assert_eq!(book.call(&first, caller, 9, 0, &start), Ok(vec![]));
+    let before = notes(&book);
+    assert_eq!(before, [Value::Number(5), Value::Number(6), Value::Number(0)]);
+
+    let again = [Value::Number(1), Value::Coin(second)];
+    assert_eq!(book.call(&first, caller, 3, 0, &again), Err(ProgramError::Refused));
+    assert_eq!(notes(&book), before);
+    assert_eq!((book.get(&first).unwrap().held, book.get(&first).unwrap().notes()), (9, 2));
+}
+
+#[test]
 fn a_program_can_remember_a_coin_it_was_given() {
     // It keeps whatever comes first in a slot, and gives it back when it is called without.
     let text = "
