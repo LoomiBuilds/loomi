@@ -217,7 +217,7 @@ pub fn check(code: &[Op]) -> bool {
 /// Run a program from its first step. The same call on the same memory always ends the same way,
 /// so everyone who replays the ledger gets the same answer.
 pub fn run(code: &[Op], call: &Call, memory: &[Value]) -> Result<Outcome> {
-    run_with(code, call, memory, &Belongings::default(), None)
+    run_with(code, call, memory, &Belongings::default(), None, None)
 }
 
 /// The same for a program that has `belongings`, and a call that may bring coins. The outcome
