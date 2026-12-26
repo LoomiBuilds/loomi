@@ -37,7 +37,7 @@ use solana::transaction::Transaction;
 use solana::user_coin::CoinAction;
 use solana::vote_tower::{Tower, VoteError};
 use std::io::sink;
-use std::net::UdpSocket;
+use std::net::{TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
