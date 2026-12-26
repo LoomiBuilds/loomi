@@ -274,6 +274,19 @@ impl Machine {
         })
     }
 
+    /// Proof of what someone had at the end of the history that was decided. None if this
+    /// machine went past that point without stopping. The next decision isn't far away.
+    pub fn statement(&self, owner: &PublicKey) -> Option<Statement> {
+        let decided = self.decided.as_ref()?;
+        let &(_, ref tree) = self.trees.iter().find(|tree| tree.0 == decided.id)?;
+        let (account, path) = tree.prove(owner);
+        Some(Statement {
+            account,
+            path,
+            votes: self.deciding_votes.clone(),
+        })
+    }
+
     /// The votes for turns that are over, but that never came in here.
     fn missed_votes(&self, now: u64) -> impl Iterator<Item = &SignedVote> {
         // A vote's slot is one more than the number of the turn it is for.
