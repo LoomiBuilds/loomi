@@ -33,7 +33,8 @@ impl Branches {
         &self.opening
     }
 
-    fn root(&self) -> Hash {
+    /// The end of the opening.
+    pub fn root(&self) -> Hash {
         self.opening[self.opening.len() - 1].id
     }
 
