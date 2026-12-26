@@ -221,7 +221,13 @@ impl Machine {
     /// Hand in a payment or anything else to be written down. The others need it too, since
     /// any of them may have the next turn. None if it isn't valid or there is no room.
     pub fn submit(&mut self, event: Event) -> Option<Message> {
-        if self.waiting.len() >= MAX_WAITING || !self.checked.verify(&event) {
+        if self.waiting.len() >= MAX_WAITING {
+            return None;
+        }
+        let before = self.meter.switch(Some(Work::Checking));
+        let is_good = self.checked.verify(&event);
+        self.meter.switch(before);
+        if !is_good {
             return None;
         }
         if !self.waiting.contains(&event) {
