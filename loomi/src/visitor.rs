@@ -41,6 +41,8 @@ pub struct Visitor {
     socket: UdpSocket,
     /// The slot of the newest history that anything was proven for. It never goes back.
     newest: Cell<u64>,
+    /// How often each machine sent something that was made up.
+    lies: RefCell<HashMap<SocketAddr, usize>>,
 }
 
 impl Visitor {
