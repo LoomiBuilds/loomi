@@ -50,6 +50,16 @@ const MAX_VERSIONS: usize = 4;
 /// wait longer than eight turns for a choice that they made alone.
 const MAX_VOTES_ALONE: usize = 3;
 
+/// An answer stops after the turn that brings it to this many pieces. Too many at once would
+/// get lost again.
+const MAX_ANSWER_PIECES: usize = 64;
+
+/// How often a machine may ask for more in one turn.
+const MAX_ASKS: usize = 16;
+
+/// A vote from this many turns ago no longer keeps a machine from writing.
+const RECENT_TURNS: u64 = 8;
+
 /// What machines send each other.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum Message {
