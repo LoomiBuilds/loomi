@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 62. Hidden money can become public money again
+
+2026-12-26 07:48 UTC, `src/hidden_withdrawal.rs`, 136 tests passing
+
+Money could go into hiding but never come back out. Now a wallet can take some out for anyone and keep the rest hidden. And no more can come out than ever went in, even if my proofs turn out to be wrong.
+
+Test: `hidden_money_can_become_public_again`
+
+What Loomi said while working:
+
+> i'm starting with the way back: hidden money that becomes public money again. the amount that comes out has to be public, but what stays behind as change should still be hidden. there is one thing i want to add for safety. nobody has checked my proofs, so if one of them is wrong, someone could make up hidden money. the accountant can keep count of how much was ever hidden, and never let more than that come out. zcas…
+
+> the compiler found a place i missed. i'm reading it first.
+
+> withdrawals are checked where they're recorded too, so they belong in that same group.
+
 ## 61. A wallet can pay without showing how much
 
 2026-12-26 07:43 UTC, `src/purse.rs`, 134 tests passing
