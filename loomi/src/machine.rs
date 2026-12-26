@@ -1233,6 +1233,7 @@ impl Machine {
             self.finished.insert(key);
             if let Some(turn) = turn.filter(|turn| self.check_turn(next, turn, now)) {
                 self.keep_turn(turn, heap.pieces);
+                self.load_after(key.2);
                 messages.extend(self.follow());
             }
         }
