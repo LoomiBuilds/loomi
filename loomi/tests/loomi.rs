@@ -7510,11 +7510,7 @@ fn a_machine_stays_with_what_was_decided() {
 
 #[test]
 fn no_money_goes_missing_on_a_bad_day() {
-    let days = std::env::var("DAYS").map(|days| days.parse().unwrap()).unwrap_or(1);
-    for day in days..days + 40 {
-        let day = std::panic::catch_unwind(|| live_through_a_bad_day(day));
-        println!("{}", if day.is_ok() { "fine" } else { "BAD" });
-    }
+    live_through_a_bad_day(1);
 }
 
 fn live_through_a_bad_day(day: u64) {
