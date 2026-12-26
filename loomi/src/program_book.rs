@@ -10,6 +10,10 @@ use program::{check, run_with, Belongings, Call, CoinPayment, Notebook, Op, Prog
               SomeCoins, Value, MAX_INPUTS, MEMORY_SLOTS};
 use signature::{PublicKey, Signature};
 use std::collections::HashMap;
+use user_coin::CoinId;
+
+/// How long a call may be. The transaction around it has to fit in one packet.
+const MAX_CALL_BYTES: usize = 310;
 
 /// The signature of the transaction that published the program.
 pub type ProgramId = Signature;
