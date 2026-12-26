@@ -146,7 +146,13 @@ impl Machine {
     pub fn take_turn(&mut self, now: u64) -> Vec<Message> {
         // Something may have come in before its time, by this machine's clock.
         let mut messages = self.add_turns(now);
-        if self.next_turn() > now || self.leader(now) != self.keypair.pubkey() {
+        let me = self.keypair.pubkey();
+        // If it had nothing new to vote for, its last vote may be one that got lost.
+        if let Some(vote) = self.newest_votes.get(&me).filter(|vote| vote.slot < now) {
+            messages.push(Message::Vote(vote.clone()));
+        }
+        let is_written = self.last_written.map_or(false, |turn| now <= turn);
+        if is_written || self.next_turn() > now || self.leader(now) != me {
             return messages;
         }
 
