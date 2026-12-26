@@ -7879,7 +7879,8 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
         // Someone pays someone else.
         if is_new_turn && post.is_stormy {
             let (from, to) = (post.dice.roll(4) as usize, post.dice.roll(4) as usize);
-            let tokens = 1 + post.dice.roll(20) as i64;
+            // The amounts are all different. The same payment twice would only count once.
+            let tokens = now as i64;
             let event = pay(&people[from], people[to].pubkey(), tokens);
             expected[from] -= tokens;
             expected[to] += tokens;
