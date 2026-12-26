@@ -1101,6 +1101,7 @@ impl Machine {
         let id = turn.entries.last().expect("a checked turn has an entry").id;
         let is_new = !self.branches.contains(&id);
         if let Some(ledger) = self.ledger.as_mut().filter(|_| is_new) {
+            let before = self.meter.switch(Some(Work::Saving));
             let cut = &pieces[0].piece;
             let saved = SavedTurn { turn: turn.clone(), needed: cut.needed, cut_sig: cut.sig };
             // From then on, `is_saved` is false.
