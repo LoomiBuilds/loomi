@@ -1478,6 +1478,7 @@ impl Machine {
             self.deciding_votes = old;
             self.deciding_votes.retain(|vote| vote.choice() == decision.choice());
             self.decided = Some(decision);
+            self.save_settled();
         }
     }
 }
