@@ -149,7 +149,7 @@ impl Story {
             Event::Timestamp { ref from, dt, .. } => self.clock.hear(from, dt.timestamp()),
             _ => {}
         }
-        (lines, paid)
+        (lines, receivers)
     }
 }
 
