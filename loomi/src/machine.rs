@@ -220,7 +220,77 @@ impl Machine {
                     vec![]
                 }
             }
+            Message::Ask(known) => self.answer(&known),
+            Message::Answered(last) => {
+                self.answered = Some(last);
+                // If a part of the answer got lost, wait for the next turn to ask again.
+                if self.branches.contains(&last) {
+                    self.ask(now).into_iter().collect()
+                } else {
+                    vec![]
+                }
+            }
         }
+    }
+
+    /// The votes for turns that are over, but that never came in here.
+    fn missed_votes(&self, now: u64) -> impl Iterator<Item = &SignedVote> {
+        // A vote's slot is one more than the number of the turn it is for.
+        let votes = self.newest_votes.values().filter(move |vote| vote.slot <= now);
+        votes.filter(move |vote| !self.branches.contains(&vote.id))
+    }
+
+    /// Has more than a third of the stake voted for something that isn't here? Then at least
+    /// one honest machine has it, and a turn written now would leave it out. Old votes don't
+    /// count, or everyone could wait forever for a turn that is gone.
+    fn is_behind(&self, now: u64) -> bool {
+        let recent = self.missed_votes(now).filter(|vote| vote.slot + RECENT_TURNS >= now);
+        let missed: u128 = recent.map(|vote| self.stakes[&vote.voter] as u128).sum();
+        missed * 3 > self.total_stake()
+    }
+
+    /// If something is missing, say what is here. That is where the last answer ended, and
+    /// then turns of this history, each time twice as far back.
+    fn ask(&mut self, now: u64) -> Option<Message> {
+        if self.asks >= MAX_ASKS || self.missed_votes(now).next().is_none() {
+            return None;
+        }
+        self.asks += 1;
+        let path = self.branches.path(&self.last_id()).expect("its own history is known");
+        let answered = self.answered.filter(|id| self.branches.contains(id));
+        let mut known: Vec<Hash> = answered.into_iter().collect();
+        let mut back = 1;
+        while back <= path.len() {
+            known.push(path[path.len() - back].0);
+            back *= 2;
+        }
+        Some(Message::Ask(known))
+    }
+
+    /// The turns of this machine's history that follow the last one that both have. If they
+    /// have none in common, start after the opening. The one who asked checks it all again.
+    fn answer(&self, known: &[Hash]) -> Vec<Message> {
+        let known: HashSet<&Hash> = known.iter().collect();
+        let path = self.branches.path(&self.last_id()).expect("its own history is known");
+        let shared = path.iter().rposition(|(id, _)| known.contains(id));
+        let mut messages = vec![];
+        let mut last = None;
+        for (id, _) in &path[shared.map_or(0, |index| index + 1)..] {
+            if messages.len() >= MAX_ANSWER_PIECES {
+                break;
+            }
+            messages.extend(self.kept[id].iter().cloned().map(Message::Piece));
+            last = Some(*id);
+        }
+        messages.extend(last.map(Message::Answered));
+        messages
+    }
+
+    /// Keep a turn that was checked, and its pieces for anyone who asks.
+    fn keep_turn(&mut self, turn: Turn, pieces: Vec<TurnPiece>) {
+        let id = turn.entries.last().expect("a checked turn has an entry").id;
+        self.kept.insert(id, pieces);
+        self.branches.add(turn);
     }
 
     fn next_turn(&self) -> u64 {
