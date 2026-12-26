@@ -13,6 +13,14 @@
 //! this repair. The way to describe what you know, a few turns that lie further and further
 //! back, is how Bitcoin's block locator does it.
 //!
+//! A thief can tell each machine a different vote, and so keep each on another side. So whoever
+//! has the turn passes on the newest votes it heard, and two that can't both be true are proof,
+//! see `two_stories`. From then on nobody asks the thief which history to follow. Ethereum leaves
+//! such voters out in the same way, as far as I know. A thief that names another slot each time
+//! isn't caught by this, but the votes that are passed on still bring everyone to the same one.
+//! The proof counts against the key, so an honest machine that broke its word by accident is left
+//! out as well. If that happens to a third of the stake, nothing gets decided any more.
+//!
 //! Solana calls this a validator. What is missing here: answers have a limit, so when all turns
 //! are full, catching up takes long. A machine that starts again without the file from
 //! `keep_promises` shouldn't use the same key, because nothing keeps it from voting against what
