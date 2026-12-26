@@ -17,7 +17,7 @@ use hash::Hash;
 use receipt::history_root;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::{HashMap, HashSet};
-use vote_tower::{Tower, VoteError};
+use vote_tower::{Tower, Vote, VoteError};
 
 /// A vote that can be sent to others.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
@@ -36,6 +36,20 @@ impl SignedVote {
     /// Vote for a history and sign it, if the voter's `tower` allows that.
     pub fn new(tower: &mut Tower, keypair: &KeyPair, history: &[Entry]) -> Result<Self, VoteError> {
         let vote = tower.vote(history)?;
+        Ok(Self::sign(vote, keypair, history))
+    }
+
+    /// The same for a history whose `verify_slice` already returned true.
+    pub(crate) fn new_for_checked(
+        tower: &mut Tower,
+        keypair: &KeyPair,
+        history: &[Entry],
+    ) -> Result<Self, VoteError> {
+        let vote = tower.vote_for_checked(history)?;
+        Ok(Self::sign(vote, keypair, history))
+    }
+
+    fn sign(vote: Vote, keypair: &KeyPair, history: &[Entry]) -> Self {
         let mut signed = SignedVote {
             voter: keypair.pubkey(),
             slot: vote.slot,
@@ -44,7 +58,7 @@ impl SignedVote {
             sig: Signature::default(),
         };
         signed.sig = Signature::clone_from_slice(keypair.sign(&signed.get_sign_data()).as_ref());
-        Ok(signed)
+        signed
     }
 
     /// The label keeps this signature from being read as one for something else.
@@ -64,6 +78,22 @@ pub fn agreed<'a>(
     votes: &'a [SignedVote],
     stakes: &HashMap<PublicKey, i64>,
 ) -> Option<&'a SignedVote> {
+    // Only a good vote may be counted. A forged one would block the real one otherwise.
+    count(votes.iter().filter(|vote| vote.verify()), stakes)
+}
+
+/// The same for votes whose `verify` already returned true.
+pub(crate) fn agreed_by_checked<'a>(
+    votes: &'a [SignedVote],
+    stakes: &HashMap<PublicKey, i64>,
+) -> Option<&'a SignedVote> {
+    count(votes.iter(), stakes)
+}
+
+fn count<'a, I>(votes: I, stakes: &HashMap<PublicKey, i64>) -> Option<&'a SignedVote>
+where
+    I: Iterator<Item = &'a SignedVote>,
+{
     // Balances fit in an i64, but a sum of many might not.
     let stake_of = |voter| stakes.get(voter).map_or(0, |stake| (*stake).max(0) as u128);
     let total: u128 = stakes.keys().map(&stake_of).sum();
@@ -72,8 +102,7 @@ pub fn agreed<'a>(
     let mut tally = HashMap::new();
     for vote in votes {
         let history = (vote.slot, vote.id, vote.root);
-        // Only a good vote may count as seen. A forged one would block the real one otherwise.
-        if stake_of(&vote.voter) > 0 && vote.verify() && seen.insert((vote.voter, history)) {
+        if stake_of(&vote.voter) > 0 && seen.insert((vote.voter, history)) {
             let count = tally.entry(history).or_insert((0, vote));
             count.0 += stake_of(&vote.voter);
         }

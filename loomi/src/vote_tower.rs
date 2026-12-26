@@ -78,10 +78,16 @@ impl Tower {
     /// If the vote is refused, the tower stays as it was.
     pub fn vote(&mut self, history: &[Entry]) -> Result<Vote, VoteError> {
         // Redo the hashes first. The slot is only worth something if the work was really done.
-        let last = history.last().ok_or(VoteError::BadHistory)?;
         if !verify_slice(history, &self.start_hash) {
             return Err(VoteError::BadHistory);
         }
+        self.vote_for_checked(history)
+    }
+
+    /// The same for a history whose `verify_slice` already returned true. A machine checks each
+    /// turn when it comes in, and all of them again for every vote would take too long.
+    pub(crate) fn vote_for_checked(&mut self, history: &[Entry]) -> Result<Vote, VoteError> {
+        let last = history.last().ok_or(VoteError::BadHistory)?;
         let hashes = history
             .iter()
             .fold(0u64, |sum, entry| sum.saturating_add(entry.num_hashes));
