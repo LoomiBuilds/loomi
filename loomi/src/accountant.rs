@@ -39,6 +39,8 @@ pub enum AccountingError {
     /// The offer is gone, has another price, or isn't yours to take back.
     NoSuchOffer,
     HiddenCoin(CoinError),
+    /// Hidden coins can't bring back more public money than was turned into them.
+    MoreThanWasHidden,
     /// The program that was called failed, so the call didn't happen.
     Program(ProgramError),
     /// The hashes or signatures of the history are wrong, or it doesn't start the way it should.
