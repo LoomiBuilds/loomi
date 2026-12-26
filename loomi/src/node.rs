@@ -1,7 +1,8 @@
 //! The `node` crate puts a `Machine` on a network. It gives it a socket, a clock and a thread of
 //! its own, and passes on what the machine has to say.
 //!
-//! Messages go over UDP, one in each packet, straight to every other machine. Solana sends its
+//! Messages go over UDP, one in each packet, straight to every other machine. Payments that go out
+//! at the same time share a packet, so that the others can check them together. Solana sends its
 //! blocks over UDP too, but through a tree of machines (Turbine), so that the leader doesn't
 //! have to reach everyone itself. UDP doesn't promise that anything arrives. The spare pieces
 //! make up for some of that, and a machine that still misses a turn asks another one for it.
