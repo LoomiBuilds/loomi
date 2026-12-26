@@ -198,9 +198,12 @@ struct Heap {
     touched: u64,
 }
 
-/// An event that somebody handed to this machine, so it has to make sure that others get it.
+/// An event that this machine has to look after. Either somebody handed it in here, or it was
+/// written in a turn that this machine left behind.
 struct Handed {
     event: Event,
+    /// The turn in which that happened.
+    since: u64,
     /// The turn in which it was last said.
     said: u64,
     repeats: usize,
