@@ -148,6 +148,11 @@ pub fn shares_of(member: PublicKey) -> (Value, Value) {
     (Value::Number(20), Value::Person(member))
 }
 
+/// Where it keeps how many of somebody's shares were already counted for a proposal.
+pub fn counted_for(proposal: i64, member: PublicKey) -> (Value, Value) {
+    (Value::Number(1000_i64.wrapping_add(proposal)), Value::Person(member))
+}
+
 /// Where it keeps the number of the last thing that somebody proposed.
 pub fn newest_proposal_of(member: PublicKey) -> (Value, Value) {
     (Value::Number(22), Value::Person(member))
