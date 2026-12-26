@@ -6350,7 +6350,7 @@ fn who_signed_a_private_payment_is_checked_once() {
 
 #[test]
 fn a_long_ledger_does_not_slow_a_machine_down() {
-    let mint = Mint::new(1_000_000);
+    let mint = Mint::new(1_000_000_000);
     let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
     let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
     let mut writer = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
