@@ -53,7 +53,7 @@ impl SignedVote {
     }
 
     /// The same for a history whose `verify_slice` already returned true, and that leads to
-    /// these `balances`.
+    /// these roots, of the balances and of the holdings.
     pub(crate) fn new_for_checked(
         tower: &mut Tower,
         keypair: &KeyPair,
