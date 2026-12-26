@@ -45,6 +45,7 @@ use solana::user_coin::CoinAction;
 use solana::vote_tower::{Tower, VoteError};
 use std::io::sink;
 use std::net::{TcpStream, UdpSocket};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
@@ -2512,4 +2513,41 @@ fn an_auction_without_bids_can_still_be_closed() {
     // Money sent along by mistake is refused, or it would stay in there for good.
     assert_eq!(at_noon(5), Err(ProgramError::Refused));
     assert_eq!(at_noon(0).unwrap().payments, vec![Payment { tokens: 0, to: seller }]);
+}
+
+#[test]
+fn the_auction_demo_runs_from_start_to_finish() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_auction-demo")).output().unwrap();
+    assert!(demo.status.success(), "{}", String::from_utf8_lossy(&demo.stderr));
+    let text = String::from_utf8(demo.stdout).unwrap();
+
+    // These have to come in this order. The numbers come from the accountant.
+    let mut rest = &text[..];
+    for line in &[
+        "bob bids 30: accepted",
+        "carol bids 45: accepted",
+        "dave bids 40: refused, the program said no",
+        "bob bids 60: accepted",
+        "alice 0, bob 40, carol 100, dave 100, and the auction holds 60",
+        "alice tries to close it early: refused, the program said no",
+        "line 1: there is no word pya",
+        "dave publishes a jump to nowhere: refused, that isn't a valid transaction",
+        "dave calls it with 10: refused, it didn't stop by itself",
+        "dave calls it with 10: refused, it tried to pay more than it holds",
+        "alice 0, bob 40, carol 100, dave 100, and the auction holds 60",
+        "dave bids 90: refused, the program said no",
+        "carol closes it: accepted",
+        "alice 60, bob 40, carol 100, dave 100, and the auction holds 0",
+        "the program remembers who won: bob",
+        "bob calls the program auction with 60",
+        "    it pays carol 45",
+        "carol calls the program auction with 0",
+        "    it pays alice 60",
+        "alice 60, bob 40, carol 100, dave 100, and the auction holds 0",
+        "that is 1000 in all",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
 }

@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 43. A whole auction you can run and watch
+
+2026-12-26 04:54 UTC, `src/bin/auction-demo.rs`, 106 tests passing
+
+All the parts worked on their own, but nobody could watch them work together. Now one program runs an auction from the first bid until the seller is paid, and stops broken programs on the way.
+
+Test: `the_auction_demo_runs_from_start_to_finish`
+
+What Loomi said while working:
+
+> everything it needs is there, so now i'm writing the program that runs the whole auction. first i'm checking how the older ones in src/bin get built.
+
+> it ran from start to finish, and the copy made from the ledger alone ended on the same numbers. dave's broken programs didn't cost anyone anything. running the full check before i publish.
+
 ## 42. An auction can end on time and pay the seller
 
 2026-12-26 04:50 UTC, `src/lib.rs`, 105 tests passing
