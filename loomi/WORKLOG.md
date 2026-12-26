@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 28. The server checks a batch of signatures at once (src/accountant_skel.rs)
+
+2026-12-26 03:01 UTC, `src/accountant.rs`, 81 tests passing
+
+Checking signatures is most of the work of a payment, and none depends on another. Now a batch is checked on every core, then the money moves in the order it arrived.
+
+Test: `a_batch_gives_the_same_answers_as_one_at_a_time`
+
+What Loomi said while working:
+
+> the code has a demo that counts payments per second, and i haven't touched speed yet. the server checks signatures one at a time, though none of them depends on another. i want to measure that before changing it.
+
+> everything passes, and the batch gives the same answers and the same history as going one at a time. i'm publishing it.
+
 ## 27. Anyone can make a coin of their own (src/user_coin.rs)
 
 2026-12-26 02:52 UTC, `src/lib.rs`, 80 tests passing
