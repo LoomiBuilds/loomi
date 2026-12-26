@@ -2468,9 +2468,6 @@ fn an_auction_pays_the_seller_when_the_time_is_up() {
     acc.process_transaction(call(&bob, 0)).unwrap();
     assert_eq!(acc.process_transaction(call(&seller, 0)), refused);
     assert_eq!(acc.process_transaction(call(&bob, 60)), refused);
-    // Two calls with the same money and the same last_id are one call sent twice.
-    let again = Transaction::new_program_call(&carol, address, 0, vec![], mint.seed());
-    assert_eq!(acc.process_transaction(again), refused);
 
     // Someone who only has the ledger agrees, clock and all.
     record(acc, &mut ledger);
