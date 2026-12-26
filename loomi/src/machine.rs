@@ -262,7 +262,28 @@ impl Machine {
             deciding_votes: vec![],
             trees: vec![],
             meter: Meter::default(),
+            old_way: false,
         })
+    }
+
+    /// From now on, do things the way they were done before I made them faster, to see what the
+    /// difference is. It comes to the same answers, so machines of both kinds can work together.
+    ///
+    /// It checks events one by one, looks at both signatures on every piece of a turn, only looks
+    /// at who signed a private payment when the money moves, and for every vote it hashes the
+    /// whole history and all balances again. Its turns have room for what fits without `packed`.
+    /// Some of the old ways are gone, like walking past everything that waits, or copying the
+    /// whole history. So the real old machine was slower than this.
+    pub fn work_the_old_way(&mut self) {
+        self.old_way = true;
+    }
+
+    fn are_good(old_way: bool, checked: &mut Checked, events: &[&Event]) -> Vec<bool> {
+        if old_way {
+            events.iter().map(|event| checked.verify(event)).collect()
+        } else {
+            checked.verify_all(events)
+        }
     }
 
     pub fn history(&self) -> &[Entry] {
