@@ -646,8 +646,9 @@ impl Machine {
 
     /// Do what is in someone else's turn. If any of it isn't allowed, none of it happened.
     fn carry_out(&mut self, turn: &Turn) -> bool {
-        let mut events = turn.entries.iter().flat_map(|entry| &entry.events);
-        if events.all(|event| self.accountant.accept_event(event).is_ok()) {
+        let events: Vec<&Event> = turn.entries.iter().flat_map(|entry| &entry.events).collect();
+        self.check_rings(&events);
+        if events.iter().all(|event| self.accountant.accept_event(event).is_ok()) {
             return true;
         }
         // Part of it may have been carried out, so work out the balances again without it.
