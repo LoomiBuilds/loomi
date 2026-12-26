@@ -714,6 +714,7 @@ impl Machine {
             return None;
         }
         self.asks += 1;
+        self.known = self.branches.len();
         let path = self.branches.path(&self.last_id()).expect("its own history is known");
         let answered = self.answered.filter(|id| self.branches.contains(id));
         let mut known: Vec<Hash> = answered.into_iter().collect();
