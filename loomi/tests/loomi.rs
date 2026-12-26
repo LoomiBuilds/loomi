@@ -5326,6 +5326,75 @@ fn parts_that_make_no_program_are_refused() {
     assert_eq!(program_text::parse_long(&text).unwrap_err().problem, "the program is too long");
 }
 
+/// A shop that sells bread for 5 and honey for 30, and people with 100 each who shop there.
+struct TestShop {
+    mint: Mint,
+    keeper: KeyPair,
+    acc: Accountant,
+    shop: Signature,
+    id: Hash,
+    seconds: i64,
+}
+
+const BREAD: i64 = 1;
+const HONEY: i64 = 2;
+
+impl TestShop {
+    fn open(people: &[&KeyPair]) -> Self {
+        let (mint, keeper) = (Mint::new(1_000), KeyPair::new());
+        let mut acc = Accountant::new(&mint, None);
+        let code = program_text::parse_long(&shop::text(&keeper.pubkey(), 60)).unwrap();
+        assert_eq!(program_text::parse_long(&program_text::write(&code)).unwrap(), code);
+        let parts = Transaction::new_long_program(&keeper, &code, mint.seed());
+        let shop = parts.last().unwrap().sig;
+        for tr in parts {
+            acc.process_transaction(tr).unwrap();
+        }
+        for person in people {
+            acc.transfer(100, &mint.keypair(), person.pubkey(), mint.seed()).unwrap();
+        }
+        let id = mint.seed();
+        let mut shop = TestShop { mint, keeper, acc, shop, id, seconds: 1_000_000 };
+        shop.pass(0);
+        shop.keep(shop::stock(BREAD, 5, 2)).unwrap();
+        shop.keep(shop::stock(HONEY, 30, 1)).unwrap();
+        shop
+    }
+
+    /// Let the ledger's clock go on.
+    fn pass(&mut self, seconds: i64) {
+        self.seconds += seconds;
+        let time = Utc.timestamp(self.seconds, 0);
+        match Event::new_timestamp(&self.mint.keypair(), time) {
+            Event::Timestamp { from, dt, sig } => {
+                self.acc.process_timestamp(from, dt, sig).unwrap()
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn call(&mut self, who: &KeyPair, tokens: i64, input: Vec<Value>) -> Result<(), ProgramError> {
+        self.id = hash(&self.id);
+        let tr = Transaction::new_program_call(who, self.shop, tokens, input, self.id);
+        self.acc.process_transaction(tr).map_err(|error| match error {
+            AccountingError::Program(error) => error,
+            other => panic!("{:?}", other),
+        })
+    }
+
+    fn keep(&mut self, input: Vec<Value>) -> Result<(), ProgramError> {
+        let keeper = KeyPair::from_pkcs8(&self.keeper);
+        self.call(&keeper, 0, input)
+    }
+
+    /// The money the shop holds, how much of that is earned, and what is left of an item.
+    fn state(&self, item: i64) -> (i64, Value, Value) {
+        let program = self.acc.programs.get(&self.shop).unwrap();
+        let (first, second) = shop::left_of(item);
+        (program.held, program.memory[shop::EARNED as usize], program.recall(first, second))
+    }
+}
+
 #[test]
 fn a_call_that_fails_halfway_leaves_no_notes_behind() {
     let (first, second) = (Signature::default(), hash(&[1]));
