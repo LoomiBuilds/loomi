@@ -1,0 +1,124 @@
+//! The `explorer` crate tells the history in plain words, one line for each thing that happened.
+//! Every blockchain has some kind of explorer, and what one can show is what everyone can see.
+//!
+//! It checks that each entry follows from the one before. It doesn't keep track of balances,
+//! so it can't tell whether anyone had the money. That is the accountant's job.
+
+use commitment::Commitment;
+use entry::Entry;
+use event::Event;
+use hash::Hash;
+use hidden_payment::HiddenPayment;
+use plan::{Condition, Payment, Plan};
+use transaction::Transaction;
+use user_coin::CoinAction;
+
+/// Describe `entries`, which come right after `start`. Anything that was changed, or doesn't
+/// connect to the entry before it, is marked.
+pub fn explain(entries: &[Entry], start: &Hash) -> Vec<String> {
+    let mut lines = vec![];
+    let mut last_id = *start;
+    for (i, entry) in entries.iter().enumerate() {
+        let mut heading = format!("entry {}:", i);
+        if entry.events.is_empty() {
+            heading += " nothing happened";
+        }
+        if !entry.verify(&last_id) {
+            heading += " (this doesn't add up)";
+        }
+        lines.push(heading);
+        for event in &entry.events {
+            lines.push(format!("  {}", explain_event(event, i)));
+        }
+        last_id = entry.id;
+    }
+    lines
+}
+
+fn explain_event(event: &Event, entry_index: usize) -> String {
+    match *event {
+        Event::Transaction(ref tr) => explain_transaction(tr, entry_index),
+        Event::Signature { from, tx_sig, .. } => {
+            format!("{} signs for {}", short(&from), short(&tx_sig))
+        }
+        Event::Timestamp { from, dt, .. } => format!("{} says it is {}", short(&from), dt),
+        Event::HiddenDeposit(ref deposit) => format!(
+            "{} turns {} into a hidden coin, {}",
+            short(&deposit.from),
+            deposit.tokens,
+            coin_names(&[deposit.coin])
+        ),
+        Event::HiddenPayment { ref payment, .. } => explain_hidden(payment),
+        Event::AddressedPayment { ref payment, .. } => format!(
+            "{}, with a note only each receiver can read",
+            explain_hidden(&payment.payment)
+        ),
+    }
+}
+
+fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
+    let from = short(&tr.from);
+    let ways = match tr.plan {
+        // The second entry is where the money comes from. See `Accountant::new_from_entries`.
+        Plan::Pay(ref payment) if entry_index == 1 && payment.to == tr.from => {
+            return format!("{} starts with all the money, {}", from, payment.tokens);
+        }
+        Plan::Pay(ref payment) => {
+            return format!("{} pays {} {}", from, short(&payment.to), payment.tokens);
+        }
+        Plan::Coin(CoinAction::Create { supply }) => {
+            let coin = short(&tr.sig);
+            return format!("{} makes a new coin, {}, and has all {} of it", from, coin, supply);
+        }
+        Plan::Coin(CoinAction::Send { coin, amount, to }) => {
+            let (to, coin) = (short(&to), short(&coin));
+            return format!("{} sends {} {} of the coin {}", from, to, amount, coin);
+        }
+        Plan::After(ref condition, ref payment) => explain_way(condition, payment),
+        Plan::Race(ref a, ref b) => {
+            format!("{}, or {}", explain_way(&a.0, &a.1), explain_way(&b.0, &b.1))
+        }
+        Plan::Both {
+            ref signers,
+            ref payment,
+            ref otherwise,
+        } => format!(
+            "{} gets {} once {} and {} sign, or {}",
+            short(&payment.to),
+            payment.tokens,
+            short(&signers.0),
+            short(&signers.1),
+            explain_way(&otherwise.0, &otherwise.1)
+        ),
+    };
+    format!("{} sets {} aside as {}: {}", from, tr.tokens, short(&tr.sig), ways)
+}
+
+/// One way for a waiting payment to end.
+fn explain_way(condition: &Condition, payment: &Payment) -> String {
+    let when = match *condition {
+        Condition::Signature(ref from) => format!("once {} signs", short(from)),
+        Condition::Timestamp(ref dt) => format!("from {}", dt),
+    };
+    format!("{} gets {} {}", short(&payment.to), payment.tokens, when)
+}
+
+fn explain_hidden(payment: &HiddenPayment) -> String {
+    let created: Vec<_> = payment.outputs.iter().map(|output| output.amount).collect();
+    format!(
+        "someone turns hidden coins {} into {}, and the amounts are hidden",
+        coin_names(&payment.inputs),
+        coin_names(&created)
+    )
+}
+
+fn coin_names(coins: &[Commitment]) -> String {
+    let names: Vec<_> = coins.iter().map(|coin| short(coin.0.as_ref())).collect();
+    names.join(", ")
+}
+
+/// The first four bytes are enough to follow someone by eye. They are not enough to be sure:
+/// anyone can keep making keys until one starts the same way.
+fn short(bytes: &[u8]) -> String {
+    bytes[..4].iter().map(|byte| format!("{:02x}", byte)).collect()
+}

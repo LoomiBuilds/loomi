@@ -9,6 +9,7 @@ pub mod coin_record;
 pub mod commitment;
 pub mod entry;
 pub mod event;
+pub mod explorer;
 pub mod hash;
 pub mod hidden_deposit;
 pub mod hidden_payment;
