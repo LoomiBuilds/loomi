@@ -247,7 +247,7 @@ pub fn run_with(
 
     for _ in 0..MAX_STEPS {
         if next == code.len() {
-            return Ok(Outcome { memory, payments, coin_payments, coins, written });
+            return Ok(Outcome { memory, payments, coin_payments, calls, coins, written });
         }
         let op = *code.get(next).ok_or(ProgramError::NothingThere)?;
         next += 1;
