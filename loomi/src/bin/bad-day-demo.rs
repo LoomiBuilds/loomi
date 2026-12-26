@@ -642,7 +642,8 @@ fn main() {
     let proofs = day.proof_against(&liar);
     match proofs[0].1.as_ref().expect("it was caught") {
         TwoStories::Turns { turns, .. } => for turn in turns {
-            println!("  turn {} ends with {}. signed: {}", turn.number, short(&turn.id), short(&turn.sig));
+            let (id, sig) = (short(&turn.id), short(&turn.sig));
+            println!("  turn {} ends with {}. signed: {}", turn.number, id, sig);
         },
         TwoStories::Votes(votes) => for vote in votes {
             println!("  my vote: after turn {} the ledger ends with {}. signed: {}",
