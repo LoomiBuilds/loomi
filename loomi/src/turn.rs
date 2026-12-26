@@ -19,7 +19,7 @@ use hash::{hash, Hash};
 use leader_schedule::LeaderSchedule;
 use ledger::{next_ticks, verify_hashes};
 use packed::{pack, unpack};
-use piece::{join_bytes, root_of, split_bytes, Piece};
+use piece::{join_bytes, split_bytes, Piece};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 
 /// A history starts with two entries that say who has all the money. Turn 0 comes after them.
@@ -28,9 +28,6 @@ const OPENING_ENTRIES: usize = 2;
 /// Pieces are about this size, so that each fits in one packet on an ordinary network. That has
 /// room for 1,472 bytes, and the signatures and the path to the root need some of it too.
 const PIECE_BYTES: usize = 850;
-
-/// How many more pieces there are than it takes.
-const SPARE_PIECES: u8 = 2;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum TurnError {
@@ -75,12 +72,7 @@ impl Turn {
     /// the entries in many ways. The label keeps this from being read as another signature.
     fn get_sign_data(&self) -> Vec<u8> {
         let entries = hash(&pack(&self.entries));
-        sign_data(self.number, &self.after, &self.id(), &entries)
-    }
-
-    /// The id of its last entry, which is what a vote for this turn names.
-    fn id(&self) -> Hash {
-        self.entries.last().map_or(self.after, |entry| entry.id)
+        sign_data(self.number, &self.after, &entries)
     }
 
     /// Cut the turn into pieces. More than half of them can get lost. `leader` has to be the
@@ -88,32 +80,24 @@ impl Turn {
     pub fn cut(&self, leader: &KeyPair) -> Option<Vec<TurnPiece>> {
         let data = pack(&self.entries);
         let needed = (data.len() / PIECE_BYTES + 1).min(127) as u8;
-        let pieces = split_bytes(data, needed, needed + SPARE_PIECES, leader)?;
+        let pieces = split_bytes(data, needed, needed + 2, leader)?;
         let label = |piece| TurnPiece {
             number: self.number,
             after: self.after,
-            id: self.id(),
             sig: self.sig,
             piece,
         };
         Some(pieces.into_iter().map(label).collect())
     }
 
-    /// Put a turn back together. None if there aren't enough pieces of it yet, or if it wasn't
-    /// cut the way `cut` does it.
+    /// Put a turn back together. None if there aren't enough pieces of it yet.
     pub fn rebuild(pieces: &[TurnPiece], leader: &PublicKey) -> Option<Self> {
         let first = pieces.first()?;
         let parts: Vec<Piece> = pieces.iter().map(|piece| piece.piece.clone()).collect();
-        let data = join_bytes(&parts, leader)?;
-        let entries = unpack(&data)?;
-        let needed = first.piece.needed;
-        if root_of(data, needed, needed.checked_add(SPARE_PIECES)?)? != first.piece.root() {
-            return None;
-        }
         Some(Turn {
             number: first.number,
             after: first.after,
-            entries,
+            entries: unpack(&join_bytes(&parts, leader)?)?,
             sig: first.sig,
         })
     }
@@ -123,24 +107,22 @@ impl Turn {
     }
 }
 
-fn sign_data(number: u64, after: &Hash, id: &Hash, entries: &Hash) -> Vec<u8> {
-    serialize(&("loomi turn", number, after, id, entries)).unwrap()
+fn sign_data(number: u64, after: &Hash, entries: &Hash) -> Vec<u8> {
+    serialize(&("loomi turn", number, after, entries)).unwrap()
 }
 
-/// What a leader puts its name under: this number, after this entry, the id that it ends with,
-/// and a hash of what is in it.
+/// What a leader puts its name under: this number, after this entry, with a hash of what is in it.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct SignedTurn {
     pub number: u64,
     pub after: Hash,
-    pub id: Hash,
     pub batch: Hash,
     pub sig: Signature,
 }
 
 impl SignedTurn {
     pub fn verify_with(&self, leader: &PublicKey, signatures: &mut Signatures) -> bool {
-        let signed = sign_data(self.number, &self.after, &self.id, &self.batch);
+        let signed = sign_data(self.number, &self.after, &self.batch);
         signatures.verify(leader, &signed, &self.sig)
     }
 }
@@ -150,9 +132,6 @@ impl SignedTurn {
 pub struct TurnPiece {
     pub number: u64,
     pub after: Hash,
-    /// The id of the turn's last entry. So a machine can tell what the others voted for before
-    /// it has all of it. `TurnRules::check` finds out if this is a lie.
-    pub id: Hash,
     /// The signature of the whole turn.
     pub sig: Signature,
     pub piece: Piece,
@@ -176,7 +155,6 @@ impl TurnPiece {
         SignedTurn {
             number: self.number,
             after: self.after,
-            id: self.id,
             batch: self.piece.batch,
             sig: self.sig,
         }
