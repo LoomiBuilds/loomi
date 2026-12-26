@@ -163,7 +163,14 @@ fn pop_number(stack: &mut Vec<Value>) -> Result<i64> {
 fn pop_person(stack: &mut Vec<Value>) -> Result<PublicKey> {
     match pop(stack)? {
         Value::Person(person) => Ok(person),
-        Value::Number(_) => Err(ProgramError::WrongKind),
+        _ => Err(ProgramError::WrongKind),
+    }
+}
+
+fn pop_coin(stack: &mut Vec<Value>) -> Result<CoinId> {
+    match pop(stack)? {
+        Value::Coin(coin) => Ok(coin),
+        _ => Err(ProgramError::WrongKind),
     }
 }
 
