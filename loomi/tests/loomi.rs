@@ -6824,9 +6824,10 @@ fn a_flood_of_junk_does_not_stop_anyone_else() {
     // The stranger sends more of both than there is room for, and everyone else comes after that.
     // The machine can't do anything while someone looks at it, so none of the junk is gone yet.
     node.look(|_| {
-        for bytes in &junk {
-            for _ in 0..(MAX_PILE_BYTES / bytes.len() + 20) {
-                send(&stranger, bytes);
+        for (message, times) in &junk {
+            let bytes = serialize(message).unwrap();
+            for _ in 0..*times {
+                send(&stranger, &bytes);
                 sleep(Duration::from_millis(4));
             }
         }
