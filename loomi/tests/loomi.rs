@@ -1068,3 +1068,93 @@ fn a_purchase_waits_until_the_buyer_is_happy() {
     assert_eq!(acc.get_balance(&buyer.pubkey()), Some(700));
     assert_eq!(acc.get_balance(&seller.pubkey()), Some(300));
 }
+
+/// A short history with one payment in it.
+fn payment_history(tokens: i64) -> (Mint, Vec<Entry>) {
+    let alice = Mint::new(1_000);
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    acc.transfer(tokens, &alice.keypair(), KeyPair::new().pubkey(), alice.seed()).unwrap();
+    record(acc, &mut ledger);
+    (alice, ledger)
+}
+
+#[test]
+fn history_survives_losing_some_of_its_pieces() {
+    let (alice, ledger) = payment_history(300);
+    let leader = KeyPair::new();
+
+    // Seven pieces, and any four should do. Each one is about a quarter of the history.
+    let pieces = split(&ledger, 4, 3, &leader).unwrap();
+    assert_eq!(pieces.len(), 7);
+    let whole = serialize(&ledger).unwrap().len();
+    assert!(pieces.iter().all(|piece| piece.bytes.len() == (whole + 3) / 4));
+
+    // Try every way of losing pieces. The ones that arrive come as bytes, in the wrong order.
+    for arrived in 0..1u32 << 7 {
+        let mut some: Vec<Piece> = vec![];
+        for i in (0..7).rev().filter(|i| arrived & (1 << i) != 0) {
+            some.push(deserialize(&serialize(&pieces[i]).unwrap()).unwrap());
+        }
+        let rebuilt = join(&some, &leader.pubkey());
+        if some.len() < 4 {
+            assert!(rebuilt.is_none(), "rebuilt from only {} pieces", some.len());
+        } else {
+            let rebuilt = rebuilt.expect("four pieces were not enough");
+            assert_eq!(rebuilt, ledger);
+            assert!(verify_slice(&rebuilt, &alice.seed()));
+        }
+    }
+
+    // The same piece twice is still one piece.
+    let mut repeated = pieces[..3].to_vec();
+    repeated.push(pieces[0].clone());
+    assert!(join(&repeated, &leader.pubkey()).is_none());
+
+    // There have to be real pieces, and no more than 256 in all.
+    assert!(split(&ledger, 0, 3, &leader).is_none());
+    assert!(split(&ledger, 200, 57, &leader).is_none());
+    let most = split(&ledger, 200, 56, &leader).unwrap();
+    assert_eq!(join(&most[56..], &leader.pubkey()), Some(ledger));
+}
+
+#[test]
+fn a_forged_piece_does_not_spoil_the_history() {
+    let (_, ledger) = payment_history(300);
+    let (_, other_ledger) = payment_history(400);
+    let (leader, stranger) = (KeyPair::new(), KeyPair::new());
+    let pieces = split(&ledger, 4, 3, &leader).unwrap();
+    let forged = split(&other_ledger, 4, 3, &stranger).unwrap();
+    let other = split(&other_ledger, 4, 3, &leader).unwrap();
+
+    // One damaged, one relabelled and one from a stranger, all ahead of the good ones.
+    let mut mixed = vec![pieces[0].clone(), pieces[1].clone(), forged[2].clone()];
+    mixed[0].bytes[5] ^= 1;
+    mixed[1].index = 6;
+    mixed.extend_from_slice(&pieces[3..6]);
+    assert!(join(&mixed, &leader.pubkey()).is_none(), "a bad piece was counted");
+    mixed.push(pieces[6].clone());
+    assert_eq!(join(&mixed, &leader.pubkey()), Some(ledger.clone()));
+
+    // The leader's own pieces of another history are left out too.
+    let mut two = pieces[..3].to_vec();
+    two.push(other[3].clone());
+    assert!(join(&two, &leader.pubkey()).is_none(), "two histories were mixed");
+    two.push(pieces[4].clone());
+    assert_eq!(join(&two, &leader.pubkey()), Some(ledger));
+
+    // A leader can sign nonsense. It is refused without a panic.
+    for change in 0..4 {
+        let mut nonsense = pieces[..4].to_vec();
+        for piece in &mut nonsense {
+            match change {
+                0 => piece.needed = 0,
+                1 => piece.len = u64::max_value(),
+                2 => piece.bytes.clear(),
+                _ => piece.bytes[0] ^= 1,
+            }
+            piece.sign(&leader);
+        }
+        assert!(join(&nonsense, &leader.pubkey()).is_none());
+    }
+}
