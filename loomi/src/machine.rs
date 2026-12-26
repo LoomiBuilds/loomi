@@ -603,7 +603,7 @@ impl Machine {
         });
         let mut turns = known.filter_map(|(key, pieces)| {
             let turn = Turn::rebuild(pieces, &self.leader(key.0))?;
-            Some((*key, self.branches.history(&key.1)?, turn))
+            Some((*key, self.branches.next_turn(&key.1)?, turn))
         });
         turns.next()
     }
