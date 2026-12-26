@@ -180,9 +180,8 @@ pub fn write(code: &[Op]) -> String {
 fn write_op(op: &Op) -> String {
     let word = match *op {
         Op::Push(Value::Number(n)) => return n.to_string(),
-        Op::Push(Value::Person(ref person)) => {
-            return person.iter().map(|byte| format!("{:02x}", byte)).collect();
-        }
+        Op::Push(Value::Person(ref person)) => return write_hex(person),
+        Op::Push(Value::Coin(ref coin)) => return write_hex(coin),
         Op::Input(index) => return format!("input {}", index),
         Op::Load(slot) => return format!("load {}", slot),
         Op::Store(slot) => return format!("store {}", slot),
