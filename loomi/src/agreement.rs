@@ -84,8 +84,8 @@ impl SignedVote {
     }
 
     /// Everything that was voted for. Only votes with the same choice are counted together.
-    pub(crate) fn choice(&self) -> (u64, Hash, Option<Hash>, Option<Hash>) {
-        (self.slot, self.id, self.root, self.balances)
+    pub(crate) fn choice(&self) -> (u64, Hash, [Option<Hash>; 3]) {
+        (self.slot, self.id, [self.root, self.balances, self.holdings])
     }
 
     pub fn verify(&self) -> bool {
