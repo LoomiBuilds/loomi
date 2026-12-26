@@ -111,9 +111,9 @@ impl ProgramBook {
         self.programs.insert(id, program);
     }
 
-    /// Run a program with `paid` added to its money, and return the payments it makes. The
-    /// caller of this function moves the money in and out of people's balances.
-    /// If the program fails, it keeps the memory and the money it had before.
+    /// Run a program with `paid` added to its money and `came` to its coins, and return what it
+    /// does with them. The caller of this function moves both in and out of people's balances.
+    /// If the program fails, it keeps the memory, the money and the coins it had before.
     pub fn call(
         &mut self,
         id: &ProgramId,
