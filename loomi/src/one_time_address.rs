@@ -147,7 +147,7 @@ fn public(secret: &Scalar) -> [u8; 32] {
     (RISTRETTO_BASEPOINT_POINT * secret).compress().to_bytes()
 }
 
-fn point(bytes: &[u8; 32]) -> Option<RistrettoPoint> {
+pub(crate) fn point(bytes: &[u8; 32]) -> Option<RistrettoPoint> {
     CompressedRistretto(*bytes).decompress()
 }
 
