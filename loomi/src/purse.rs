@@ -8,6 +8,7 @@
 //! payment uses up, and how many. The coin that a deposit made can be followed to the first
 //! payment that uses it. So the amounts are hidden here, and who was paid, but not who paid.
 
+use addressed_payment::AddressedPayment;
 use commitment::{Blinding, Commitment};
 use entry::Entry;
 use event::Event;
