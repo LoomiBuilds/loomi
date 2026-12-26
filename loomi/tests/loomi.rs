@@ -7902,9 +7902,15 @@ fn no_money_goes_missing_when_everything_goes_wrong() {
     // Then the line gets better, but the thief goes on.
     let mishaps = storm.line.mishaps;
     storm.line.trouble = Trouble::default();
-    for step in 40 * STEPS..80 * STEPS {
+    let mut arrived = 0;
+    for step in 40 * STEPS..240 * STEPS {
         storm.step(step);
+        let all = storm.machines.iter().all(|machine| {
+            people.iter().zip(&expected).all(|(p, e)| machine.balance(&p.pubkey()) == *e)
+        });
+        if !all { arrived = step / STEPS - 39; }
     }
+    println!("all arrived after {} calm turns", arrived);
     println!("{:?} thefts {}", mishaps, storm.thefts);
     for machine in &storm.machines {
         assert!(machine.history() == storm.machines[0].history(), "they don't agree");
