@@ -105,7 +105,7 @@ impl HiddenPayment {
         all_different(&self.inputs)
             && self.balance.verify(&self.inputs, &and_public(&amounts, public), message)
             && self.outputs
-                .iter()
+                .par_iter()
                 .all(|output| output.range.verify(&output.amount))
     }
 }
