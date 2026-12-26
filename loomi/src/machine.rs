@@ -859,8 +859,9 @@ impl Machine {
             // If they don't fit together, then no other pieces from the same cut will.
             let turn = match turn {
                 Some(turn) => turn,
-                None => continue,
+                None => { println!("DBG {:?} unfit {:?}", &self.keypair.pubkey()[..2], key.0); continue },
             };
+            println!("DBG {:?} complete n{} {:?} after {:?}", &self.keypair.pubkey()[..2], key.0, &turn.entries.last().unwrap().id[..4], &key.1[..4]);
             if self.check_turn(next, &turn, now) {
                 self.keep_turn(turn, pieces);
                 messages.extend(self.follow());
