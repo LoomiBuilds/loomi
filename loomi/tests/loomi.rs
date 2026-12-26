@@ -4456,7 +4456,7 @@ fn a_stranger_and_an_owner_read_the_same_ledger() {
     assert!(hers[1].starts_with(&format!("  {} hides 30 for you", short(&mint.pubkey()))));
     assert_eq!(hers[3], format!("  you use 30. {} gets 3 of it in public, 12 goes to someone \
                                  in secret, and 15 comes back to you", short(&carol)));
-    let his = "  someone sends you 12 in secret. only you and the sender know that";
+    let his = "  someone sends you 12 in secret. nobody else can see how much, or that it is you";
     assert_eq!(last(read(&nobody, &bob)), his);
     assert_eq!(last(read(&carol, &no_keys)), "  someone gives you 3 in public");
     assert!(read(&nobody, &no_keys).is_empty());
@@ -4484,37 +4484,6 @@ fn a_stranger_and_an_owner_read_the_same_ledger() {
     ] {
         assert!(lines.iter().any(|line| line.contains("doesn't add up")), "{:?}", lines);
     }
-}
-
-#[test]
-fn the_private_demo_runs_from_start_to_finish() {
-    let demo = Command::new(env!("CARGO_BIN_EXE_private-demo")).output().unwrap();
-    let text = String::from_utf8(demo.stdout).unwrap();
-    let errors = String::from_utf8_lossy(&demo.stderr);
-    assert!(demo.status.success(), "{}\n{}", text, errors);
-
-    // Every machine refuses what isn't honest.
-    assert_eq!(text.matches("it isn't honest, and i won't write it down").count(), 5, "{}", text);
-    assert!(text.contains("nobody could prove it, so it didn't happen"), "{}", text);
-
-    // The stranger's line and the receiver's line about the same payment are in the same turn.
-    let turns: Vec<&str> = text.split("\n  turn ").collect();
-    let turn = turns.iter().find(|turn| turn.contains("alice reads: you use 60")).expect(&text);
-    let secret = "a stranger reads: someone pays someone in secret. it comes from one of 8 coins";
-    assert!(turn.contains(secret), "{}", turn);
-    assert!(turn.contains("alice reads: you use 60. 12 goes to someone in secret"), "{}", turn);
-    assert!(turn.contains("bob reads: someone sends you 12 in secret"), "{}", turn);
-    let stranger = turn.lines().find(|line| line.contains("a stranger reads")).unwrap();
-    for word in &["alice", "bob", "12"] {
-        assert!(!stranger.contains(word), "{}", stranger);
-    }
-
-    // Money that comes out can be seen, but not whose it was.
-    assert!(text.contains("a stranger reads: carol gets 10 out of hiding"), "{}", text);
-    assert!(text.contains("alice has 48, bob has 17, carol has 35"), "{}", text);
-    assert!(text.contains("all five machines have the same history"), "{}", text);
-    assert!(text.contains("that is 1000 in all, the same as at the start"), "{}", text);
-    assert!(text.contains("what a stranger can still see"), "{}", text);
 }
 
 #[test]
@@ -4856,6 +4825,52 @@ fn a_wallet_can_say_which_machine_lied() {
     for node in nodes {
         node.stop();
     }
+}
+
+#[test]
+fn the_private_payment_demo_runs_from_start_to_finish() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_private-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+
+    // These have to come in this order. The amounts come from the wallets and the machines.
+    let mut rest = &text[..];
+    for line in &[
+        "alice hides 40",
+        "alice pays dave 35 in secret. all five machines checked it",
+        "dave's wallet finds 35",
+        "dave pays bob 12 in secret. all five machines checked it",
+        "bob's wallet finds 57",
+        "bob pays carol 20 in secret. all five machines checked it",
+        "dave uses the coin with 35 in it again. nobody could prove it",
+        "carol takes out 25 in public. all five machines checked it",
+        "the real one: 5 of 5 machines say it is valid",
+        "with 900 instead of 25: 0 of 5 machines say it is valid",
+        "a stranger: someone pays someone in secret. it comes from one of 8 coins",
+        "alice: you use 40. 35 goes to someone in secret, and 5 comes back to you",
+        "dave: someone sends you 35 in secret",
+        "a stranger: carol gets 25 out of hiding",
+        "dave isn't in there",
+        "alice 35, bob 37, carol 40, dave 23",
+        "what can still be seen",
+        "one of these hid the coin: alice, bob, carol",
+        "laid side by side",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
+    let same = "alice 30, bob 55, carol 80, dave 0, the bank 700, and 135 is hidden";
+    let says = rest.lines().filter_map(|line| line.split(" says: ").nth(1));
+    assert_eq!(says.collect::<Vec<_>>(), vec![same; 5], "{}", text);
+
+    // A stranger reads three secret payments, and nothing about dave or the amounts in them.
+    let seen: Vec<_> = text.lines().filter(|line| line.contains("a stranger: ")).collect();
+    let secret = seen.iter().filter(|line| line.contains("someone pays someone in secret"));
+    assert_eq!(secret.count(), 3, "{}", text);
+    assert!(seen.iter().all(|line| !line.contains("dave")), "{}", text);
+    assert!(!text.contains("add up)"), "{}", text);
 }
 
 #[test]
