@@ -144,6 +144,13 @@ impl Plan {
             Plan::After(ref cond, ref payment) if cond.is_satisfied(witness) => Some(payment),
             Plan::Race((ref cond, ref payment), _) if cond.is_satisfied(witness) => Some(payment),
             Plan::Race(_, (ref cond, ref payment)) if cond.is_satisfied(witness) => Some(payment),
+            Plan::Both {
+                otherwise: (ref cond, ref payment),
+                ..
+            } if cond.is_satisfied(witness) =>
+            {
+                Some(payment)
+            }
             _ => None,
         }.cloned();
 
