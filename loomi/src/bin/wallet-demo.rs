@@ -151,6 +151,7 @@ fn change(question: &Message, answer: &mut Message) -> Option<String> {
 
 /// What the program needs to print things with names instead of keys.
 struct Demo {
+    /// A key or a signature, written out in full, and what to call it.
     names: Vec<(String, String)>,
     told: Told,
 }
