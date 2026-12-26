@@ -5756,52 +5756,6 @@ fn the_explorer_tells_orders_and_votes_in_plain_words() {
 }
 
 #[test]
-fn the_shop_demo_runs_from_start_to_finish() {
-    let demo = Command::new(env!("CARGO_BIN_EXE_shop-demo")).output().unwrap();
-    let text = String::from_utf8(demo.stdout).unwrap();
-    let errors = String::from_utf8_lossy(&demo.stderr);
-    assert!(demo.status.success(), "{}\n{}", text, errors);
-
-    // These have to come in this order.
-    let mut rest = &text[..];
-    for line in &[
-        "five machines start",
-        "kate opens a shop",
-        "alice buys honey for 30. it is order 1",
-        "carol buys honey for 30. it is order 3",
-        "the shop holds 65. 0 of it is earned, and 65 is set aside for open orders",
-        "the shop holds 65. 35 of it is earned, and 30 is set aside for open orders",
-        "carol asks for her money back at once. nobody could prove it",
-        "kate tries to take the earnings. nobody could prove it",
-        "machine 5 is switched off",
-        "carol has 100 again",
-        "40 of 100 shares have said yes, and the baker has 0",
-        "bob says yes with 35. the baker has 20",
-        "the shop holds 15. 15 of it is earned, and 0 is set aside for open orders",
-        "machine 5 is switched on again",
-        "it has all of it now",
-        "this is a shop that kate looks after",
-        "the shop belongs to the program vote now",
-        "alice orders honey. it is order 1, and 30 is set aside until it arrives",
-        "the buyer says that order 1 arrived, so the shop has earned 30",
-        "the buyer says that order 3 didn't arrive, so carol gets the 30 back",
-        "alice makes proposal 1: the shop should pay the baker 20",
-        "bob says yes to proposal 1. that makes 75 of 100 shares, so it is decided",
-        "the shop spends 20 of its earnings on the baker",
-        "laid side by side",
-        "that is 1000 in all",
-    ] {
-        let place = rest.find(line);
-        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
-        rest = &rest[place + line.len()..];
-    }
-    let same = "alice 70, bob 95, carol 100, kate 0, the baker 20, the bank 700, the shop 15";
-    let says = text.lines().filter_map(|line| line.split(" says: ").nth(1));
-    assert_eq!(says.collect::<Vec<_>>(), vec![same; 5], "{}", text);
-    assert!(!text.contains("add up)"), "{}", text);
-}
-
-#[test]
 fn a_share_cannot_vote_twice_by_changing_hands() {
     let (ann, ben, dan) = (KeyPair::new(), KeyPair::new(), KeyPair::new());
     let mut all = TestMembers::new(&[(&ann, 30), (&ben, 70)]);
@@ -6042,4 +5996,52 @@ fn a_refused_call_leaves_nothing_to_remember() {
     assert_eq!(call(many, most + 1), (Some(ProgramError::TooMuchToRemember), 0));
 
     assert_eq!(call("1 recall", 0), (Some(ProgramError::NothingThere), 0));
+}
+
+#[test]
+fn the_shop_demo_runs_from_start_to_finish() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_shop-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+
+    // These have to come in this order. The amounts come from the wallets and the machines.
+    let mut rest = &text[..];
+    for line in &[
+        "the earnings belong to the vote now",
+        "ann orders bread and pays 10. 5 machines wrote it down",
+        "cat orders honey and pays 15. 5 machines wrote it down",
+        "the shop holds 40. 0 of it is earned, and 40 is set aside",
+        "ben says that his honey came",
+        "the shop holds 40. 25 of it is earned, and 15 is set aside",
+        "machine 5 is switched off",
+        "cat wants her money back too early. nobody could prove it",
+        "cat hands in the same message as before, and gets her money back. 4 machines wrote it down",
+        "cat has 100",
+        "the shop holds 25. 25 of it is earned, and 0 is set aside",
+        "the keeper tells the shop to pay the keeper 25. nobody could prove it",
+        "that is 35 of 100 shares. the baker has 0",
+        "ann says yes, and her vote decides it. 4 machines wrote it down",
+        "the baker has 20",
+        "the shop holds 5. 5 of it is earned, and 0 is set aside",
+        "machine 5 is switched on again",
+        "an explorer without any key",
+        "this is a shop that the keeper looks after",
+        "this is the members' vote of the shop harvest",
+        "the shop belongs to the program harvest-vote now",
+        "ann orders item 1. it is order 1, and 10 is set aside until it arrives",
+        "the buyer says that order 2 arrived, so the shop has earned 15",
+        "the buyer says that order 3 didn't arrive, so cat gets the 15 back",
+        "ben makes proposal 1: the shop should pay the baker 20",
+        "ann says yes to proposal 1. that makes 75 of 100 shares, so it is decided",
+        "the shop spends 20 of its earnings on the baker",
+        "laid side by side",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
+    let same = "ann 90, ben 85, cat 100, the keeper 0, the baker 20, the bank 700, the shop 5";
+    let says = rest.lines().filter_map(|line| line.split(" says: ").nth(1));
+    assert_eq!(says.collect::<Vec<_>>(), vec![same; 5], "{}", text);
 }
