@@ -172,6 +172,6 @@ fn ring_points(ring: &[OneTimeAddress]) -> Option<Vec<RistrettoPoint>> {
     ring.iter().map(|to| point(&to.key)).collect()
 }
 
-fn number(bytes: &[u8; 32]) -> Option<Scalar> {
+pub(crate) fn number(bytes: &[u8; 32]) -> Option<Scalar> {
     Scalar::from_canonical_bytes(*bytes).into()
 }
