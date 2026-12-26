@@ -172,9 +172,18 @@ impl Message {
     }
 }
 
-/// Pieces that share all of these belong to the same turn: its number, the entry it comes
-/// after, and the hash of what is in it.
-type TurnKey = (u64, Hash, Hash);
+/// Pieces that share all of these belong to the same turn: its number, the entry it comes after,
+/// the hash of what is in it, and the root of all pieces that were cut together. Without the last
+/// one, a leader could sign garbage that takes the place of real pieces.
+type TurnKey = (u64, Hash, Hash, Hash);
+
+/// The pieces of a turn that isn't complete yet.
+#[derive(Default)]
+struct Incoming {
+    pieces: Vec<TurnPiece>,
+    /// Goes up with every piece of any turn, so the lowest was left alone for the longest.
+    heard: u64,
+}
 
 /// An event that somebody handed to this machine, so it has to make sure that others get it.
 struct Handed {
