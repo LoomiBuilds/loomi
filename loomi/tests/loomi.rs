@@ -5047,7 +5047,7 @@ fn a_program_can_hold_and_pay_out_coins_that_people_made() {
     let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{:02x}", b)).collect() };
     let text = format!("
         coin  0  equal  jump-if sell
-        coin  {share}  store 0  load 0  equal  require   # no other coin counts
+        coin  {share}  equal  require                    # no other coin counts
         caller  {founder}  equal  jump-if done           # more shares to sell
         caller  coins-paid  pay                          # somebody wants out
         jump done
