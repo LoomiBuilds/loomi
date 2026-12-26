@@ -236,11 +236,21 @@ fn main() {
     let history = found(visitor.whole_history(&demo.opening, HASHES_PER_TURN, PATIENCE));
     let mut readers = vec![("a stranger", explain_to_stranger(&history, &seed))];
     let mut purses = vec![];
-    for (name, wallet) in NAMES.iter().zip(&wallets) {
+    // Each of them checks the whole ledger, and they can all do that at the same time.
+    let read = |wallet: &Wallet| {
         found(wallet.prove(&taken, PATIENCE));
         let story = wallet.hidden_story(&demo.opening, HASHES_PER_TURN, PATIENCE);
-        readers.push((name, found(story)));
-        purses.push(demo.purse(wallet).total());
+        (found(story), demo.purse(wallet).total())
+    };
+    let read = &read;
+    let found_by_each: Vec<_> = scope(|threads| {
+        let reading: Vec<_> =
+            wallets.iter().map(|wallet| threads.spawn(move || read(wallet))).collect();
+        reading.into_iter().map(|reader| reader.join().unwrap()).collect()
+    });
+    for (name, (story, total)) in NAMES.iter().zip(found_by_each) {
+        readers.push((name, story));
+        purses.push(total);
     }
     demo.print_side_by_side(&readers);
 
