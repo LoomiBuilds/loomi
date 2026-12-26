@@ -488,14 +488,16 @@ impl Machine {
         if self.leader(now) != me {
             return vec![];
         }
-        let votes = self.newest_votes.values();
-        let votes = votes.filter(|vote| vote.voter != me && vote.slot + RECENT_TURNS >= now);
+        let votes = self.newest_votes.values().filter(|vote| vote.slot + RECENT_TURNS >= now);
+        // Many of these are the newest ones too.
+        let deciding = self.deciding_votes.iter();
+        let deciding = deciding.filter(|vote| self.newest_votes.get(&vote.voter) != Some(*vote));
+        let votes = votes.chain(deciding).filter(|vote| vote.voter != me);
         // The vote of someone who is enough alone can be among these, and that isn't a pledge.
-        let pledges = self.proving.iter().chain(&self.pledges);
-        let pledges = pledges.filter(|pledge| !is_enough_alone(&pledge.voter, &self.stakes));
-        votes.chain(&self.deciding_votes).cloned().map(Message::Vote)
-            .chain(pledges.cloned().map(Message::Pledge))
-            .collect()
+        let pledges = self.proving.iter().chain(&self.pledges).filter(|pledge| {
+            pledge.voter != me && !is_enough_alone(&pledge.voter, &self.stakes)
+        });
+        votes.cloned().map(Message::Vote).chain(pledges.cloned().map(Message::Pledge)).collect()
     }
 
     /// Hand in a payment or anything else to be written down. The others need it too, since
