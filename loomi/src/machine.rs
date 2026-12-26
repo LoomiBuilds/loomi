@@ -332,6 +332,7 @@ impl Machine {
             proving: vec![],
             trees: vec![],
             first_versions: HashMap::new(),
+            heard: vec![],
             caught: HashMap::new(),
             meter: Meter::default(),
             old_way: false,
