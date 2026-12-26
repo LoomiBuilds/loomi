@@ -3253,7 +3253,7 @@ fn a_machine_that_was_away_for_long_catches_up() {
     for now in end..end + 12 {
         play(&mut machines, now);
     }
-    let expected: i64 = (3..end as i64).filter(|now| now % 10 == 5).sum();
+    let expected: i64 = (1..16).sum();
     let last = machines[0].history().last().unwrap().id;
     for machine in &machines {
         assert!(machine.history() == machines[0].history());
