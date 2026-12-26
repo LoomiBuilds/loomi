@@ -3441,3 +3441,129 @@ fn a_wallet_gets_proof_that_its_payment_was_written_down() {
     stop.store(true, Ordering::Relaxed);
     assert!(liar.join().unwrap() > 0, "nobody asked the liar");
 }
+
+#[test]
+fn every_balance_has_one_answer() {
+    // Leave gaps between the keys. The lowest and the highest key are in use too.
+    let key = |byte: u8| hash(&[byte; 0]).iter().map(|_| byte).collect::<GenericKey>();
+    for owners in vec![vec![], vec![7], vec![2, 4, 9], vec![0, 2, 4, 9, 255]] {
+        let balances: HashMap<_, _> =
+            owners.iter().map(|byte| (key(*byte), 100 + i64::from(*byte))).collect();
+        let tree = BalanceTree::new(&balances);
+        for byte in 0..=255 {
+            let expected = balances.get(&key(byte)).cloned().unwrap_or(0);
+            let (account, path) = tree.prove(&key(byte));
+            assert_eq!(account.balance_of(&key(byte)), Some(expected));
+            assert_eq!(account.root(&path), tree.root());
+
+            // It is for this key only, and not for one that has something.
+            for other in owners.iter().filter(|other| **other != byte) {
+                assert_eq!(account.balance_of(&key(*other)), None);
+            }
+        }
+    }
+
+    // Nothing at all is the same as not being there. Any other change is a different root.
+    let mut balances: HashMap<_, _> = vec![(key(2), 5), (key(4), 6)].into_iter().collect();
+    let root = BalanceTree::new(&balances).root();
+    balances.insert(key(3), 0);
+    assert_eq!(BalanceTree::new(&balances).root(), root);
+    balances.insert(key(2), 6);
+    balances.insert(key(4), 5);
+    assert_ne!(BalanceTree::new(&balances).root(), root);
+}
+
+/// Say that `owner` is rich, and prove it with a ledger that nobody else has.
+fn rich_lie(key: &KeyPair, owner: &GenericKey) -> Statement {
+    let mint = Mint::new(1_000_000);
+    let mut history = mint.create_entries();
+    let gift = Transaction::new(&mint.keypair(), *owner, 900_000, mint.seed());
+    let last = history.last().unwrap().id;
+    history.push(create_entry(&last, 0, vec![Event::Transaction(gift)]));
+    let vote = SignedVote::new(&mut Tower::new(mint.seed(), 1), key, &history).unwrap();
+    let acc = Accountant::replay(&history, &mint.seed(), None).unwrap();
+    let tree = BalanceTree::new(&acc.balances);
+    assert_eq!(vote.balances, Some(tree.root()));
+    let (account, path) = tree.prove(owner);
+    assert_eq!(account.balance_of(owner), Some(900_000));
+    Statement { account, path, votes: vec![vote] }
+}
+
+#[test]
+fn a_wallet_knows_a_balance_without_trusting_one_machine() {
+    let mint = Mint::new(1_000);
+    let (seed, bob) = (mint.seed(), KeyPair::new().pubkey());
+    let keys: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut sockets: Vec<UdpSocket> =
+        (0..5).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let clock = Clock::new(SystemTime::now(), Duration::from_secs(1));
+
+    // One machine sends a lie to whoever asks, and after that an old answer that was once true.
+    let old_answer: Arc<Mutex<Option<Statement>>> = Arc::new(Mutex::new(None));
+    let stop = Arc::new(AtomicBool::new(false));
+    let (liar_key, liar_socket) = (keys[0].keypair(), sockets.remove(0));
+    let (liar_old, liar_stop) = (old_answer.clone(), stop.clone());
+    let liar = spawn(move || {
+        liar_socket.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let (mut buffer, mut lies) = (vec![0; 65_536], 0);
+        while !liar_stop.load(Ordering::Relaxed) {
+            let (len, from) = match liar_socket.recv_from(&mut buffer) {
+                Ok(received) => received,
+                Err(_) => continue,
+            };
+            if let Ok(Message::Balance(owner)) = deserialize(&buffer[..len]) {
+                let old = liar_old.lock().unwrap().clone();
+                for answer in vec![Some(rich_lie(&liar_key, &owner)), old].into_iter().flatten() {
+                    let answer = serialize(&Message::Statement(answer)).unwrap();
+                    liar_socket.send_to(&answer, from).unwrap();
+                    lies += 1;
+                }
+            }
+        }
+        lies
+    });
+    let mut nodes = vec![];
+    for (key, socket) in keys[1..].iter().zip(sockets) {
+        let opening = mint.create_entries();
+        let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+        nodes.push(Node::start(machine, socket, &addrs, clock).unwrap());
+    }
+
+    // As soon as the payment is proven, the balance has it too.
+    let patience = Duration::from_secs(60);
+    let wallet = Wallet::new(mint.keypair(), seed, stakes.clone(), &addrs).unwrap();
+    let payment = wallet.pay(bob, 30);
+    assert!(wallet.prove(&payment, patience).is_some());
+    assert_eq!(wallet.balance_of(&bob, patience), Some(30));
+    wait_for(&nodes, "every machine can say what bob has", |machine| {
+        machine.statement(&bob).map_or(false, |s| s.account.balance_of(&bob) == Some(30))
+    });
+    let old = nodes[0].look(|machine| machine.statement(&bob)).unwrap();
+    assert_eq!(old.verify(&bob, &stakes).unwrap().0, 30);
+    *old_answer.lock().unwrap() = Some(old.clone());
+
+    // The old answer is a real one, but not the newest any more.
+    let payment = wallet.pay(bob, 12);
+    assert!(wallet.prove(&payment, patience).is_some());
+    assert_eq!(wallet.balance_of(&bob, patience), Some(42));
+    assert_eq!(wallet.balance_of(&mint.pubkey(), patience), Some(958));
+    let stranger = KeyPair::new().pubkey();
+    assert_eq!(wallet.balance_of(&stranger, patience), Some(0));
+
+    // An answer can't be changed, or used for somebody else, or believed with too few votes.
+    let mut changed = old.clone();
+    changed.account.tokens = 31;
+    assert!(changed.verify(&bob, &stakes).is_none());
+    assert!(old.verify(&stranger, &stakes).is_none());
+    let mut few = old.clone();
+    few.votes.truncate(3);
+    assert!(few.verify(&bob, &stakes).is_none());
+
+    // When only the liar is left, the wallet knows it has seen something newer than that.
+    drop(nodes);
+    assert_eq!(wallet.balance_of(&bob, Duration::from_secs(1)), None);
+    stop.store(true, Ordering::Relaxed);
+    assert!(liar.join().unwrap() > 0, "nobody asked the liar");
+}
