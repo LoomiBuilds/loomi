@@ -7859,7 +7859,7 @@ impl Storm {
         for half in 0..2 {
             let mut history = self.machines[half * 3].history().to_vec();
             let mut lies = vec![];
-            if self.rules.schedule.leader(now) == key.pubkey() {
+            if is_theft {
                 let money = self.machines[half * 3].balance(&key.pubkey());
                 let buy = Transaction::new(&key, self.shops[half], money, self.mint.seed());
                 let events = if money > 0 { vec![Event::Transaction(buy)] } else { vec![] };
