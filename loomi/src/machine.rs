@@ -559,11 +559,11 @@ impl Machine {
 
     /// Write down what settled the history, and who was caught. If that goes wrong, no promise is
     /// broken. It only has to ask again after a restart.
-    fn save_settled(&self) {
-        let file = match self.settled {
-            Some(ref file) => file,
-            None => return,
-        };
+    fn save_settled(&mut self) {
+        if self.settled.is_none() {
+            return;
+        }
+        let before = self.meter.switch(Some(Work::Saving));
         let settled = Settled {
             ledger: self.ledger_name(),
             deciding: self.deciding_votes.clone(),
