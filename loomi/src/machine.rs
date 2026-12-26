@@ -171,6 +171,7 @@ impl Machine {
             accountant,
             tower: Tower::new(*seed, hashes_per_turn),
             waiting: vec![],
+            checked: Checked::default(),
             pieces: HashMap::new(),
             finished: HashSet::new(),
             kept: HashMap::new(),
