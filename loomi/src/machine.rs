@@ -952,6 +952,7 @@ impl Machine {
         }
         for (id, turn) in ahead {
             if !self.carry_out(&turn) {
+                println!("DBG {:?} removed {:?} n{}", &self.keypair.pubkey()[..2], &id[..4], turn.number);
                 self.branches.remove(&id);
                 break;
             }
