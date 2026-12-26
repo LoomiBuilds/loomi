@@ -85,6 +85,8 @@ pub struct Call {
     pub paid: i64,
     /// All the money the program holds, with `paid` already in it.
     pub held: i64,
+    /// What the ledger's clock says, in seconds since 1970.
+    pub time: i64,
     pub input: Vec<Value>,
 }
 
