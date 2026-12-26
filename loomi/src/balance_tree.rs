@@ -71,12 +71,13 @@ pub struct BalanceTree {
 
 impl BalanceTree {
     pub fn new(balances: &HashMap<PublicKey, i64>) -> Self {
+        Self::with_values(balances.iter().map(|(owner, tokens)| (*owner, Value::Number(*tokens))))
+    }
+
+    /// The same for values that can also be people. No key may come twice.
+    pub fn with_values<I: Iterator<Item = (PublicKey, Value)>>(values: I) -> Self {
         // An account with nothing in it is left out, so it doesn't matter if it ever existed.
-        let mut owners: Vec<(PublicKey, i64)> = balances
-            .iter()
-            .filter(|&(_, tokens)| *tokens != 0)
-            .map(|(owner, tokens)| (*owner, *tokens))
-            .collect();
+        let mut owners: Vec<_> = values.filter(|&(_, value)| value != Value::Number(0)).collect();
         owners.sort_by(|a, b| a.0.as_slice().cmp(b.0.as_slice()));
 
         // The gap before the first account needs one in front of it, with the lowest key.
