@@ -21,6 +21,7 @@ use solana::balance_tree::BalanceTree;
 use solana::branches::Branches;
 use solana::coin_note::CoinNote;
 use solana::coin_record::{CoinError, CoinRecord};
+use solana::coin_ring::CoinRing;
 use solana::commitment::{Blinding, Commitment};
 use solana::entry::{create_entry, next_tick, Entry};
 use solana::event::Event;
