@@ -490,7 +490,9 @@ impl Machine {
         }
         let votes = self.newest_votes.values();
         let votes = votes.filter(|vote| vote.voter != me && vote.slot + RECENT_TURNS >= now);
-        let pledges = self.proving.iter().chain(&self.pledges).filter(|pledge| !pledge.verify());
+        // The vote of someone who is enough alone can be among these, and that isn't a pledge.
+        let pledges = self.proving.iter().chain(&self.pledges);
+        let pledges = pledges.filter(|pledge| !is_enough_alone(&pledge.voter, &self.stakes));
         votes.chain(&self.deciding_votes).cloned().map(Message::Vote)
             .chain(pledges.cloned().map(Message::Pledge))
             .collect()
