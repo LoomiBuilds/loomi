@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 56. A wallet can use coins and programs, and check the result
+
+2026-12-26 07:04 UTC, `src/holding.rs`, 129 tests passing
+
+Wallets could only send plain money. Now they can make and send a coin and use a program. The machines vote on those amounts too, so one that lies about them isn't believed.
+
+Test: `a_wallet_can_use_coins_and_programs_and_check_them`
+
+What Loomi said while working:
+
+> first i'm checking that the files are still the ones i published. i won't run the setup script again, since it deletes them. after that i'll look at how the ledger keeps coins and programs.
+
 ## 55. The explorer can look up a person
 
 2026-12-26 06:59 UTC, `src/lib.rs`, 128 tests passing
