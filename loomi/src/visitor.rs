@@ -72,6 +72,16 @@ impl Visitor {
         self.lies.borrow().get(machine).cloned().unwrap_or(0)
     }
 
+    /// How many events on the pages it read had to be checked in full, good or bad.
+    pub fn checks(&self) -> usize {
+        self.checked.borrow().count()
+    }
+
+    fn is_sound(&self, page: &Page, end: &Hash, hashes_per_turn: u64) -> bool {
+        let mut checked = self.checked.borrow_mut();
+        page.leads_to_with(end, hashes_per_turn, |event| checked.verify(event))
+    }
+
     fn count_lie(&self, from: SocketAddr) {
         if self.machines.contains(&from) {
             *self.lies.borrow_mut().entry(from).or_insert(0) += 1;
