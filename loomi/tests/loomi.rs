@@ -3445,7 +3445,7 @@ fn a_wallet_gets_proof_that_its_payment_was_written_down() {
 #[test]
 fn every_balance_has_one_answer() {
     // Leave gaps between the keys. The lowest and the highest key are in use too.
-    let key = |byte: u8| hash(&[byte; 0]).iter().map(|_| byte).collect::<GenericKey>();
+    let key = |byte: u8| PublicKey::clone_from_slice(&[byte; 32]);
     for owners in vec![vec![], vec![7], vec![2, 4, 9], vec![0, 2, 4, 9, 255]] {
         let balances: HashMap<_, _> =
             owners.iter().map(|byte| (key(*byte), 100 + i64::from(*byte))).collect();
