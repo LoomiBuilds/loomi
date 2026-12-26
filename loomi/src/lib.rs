@@ -12,6 +12,7 @@ pub mod coin_note;
 pub mod coin_record;
 pub mod coin_ring;
 pub mod commitment;
+pub mod crowd;
 pub mod entry;
 pub mod event;
 pub mod explorer;
