@@ -70,6 +70,10 @@ pub enum Op {
     /// has to see the same time, so it can't be the time on their own machine. Solana gives
     /// its programs a clock for the same reason.
     Now,
+    /// Take the two values that a note is filed under, and read it. Without a note it is zero.
+    Recall,
+    /// Take the two values to file a note under, and then what to write in it.
+    Remember,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
