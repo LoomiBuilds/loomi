@@ -14,7 +14,7 @@ use historian::Historian;
 use mint::Mint;
 use plan::{Plan, Witness};
 use recorder::Signal;
-use signature::{KeyPair, PublicKey, Signature};
+use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::hash_map::Entry::Occupied;
 use std::collections::{HashMap, HashSet};
 use std::result;
