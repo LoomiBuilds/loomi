@@ -6501,3 +6501,71 @@ fn a_machine_votes_for_the_right_history_after_it_switched() {
     }
     assert!(votes > 0);
 }
+
+#[test]
+fn a_payment_is_found_in_a_long_line_at_once() {
+    // Nobody checks signatures in the line, so these can have anything in them.
+    let from = KeyPair::new().pubkey();
+    let event = |tx_sig: u64, sig: u64| {
+        let fill = |n: u64| Signature::clone_from_slice(hash(&serialize(&n).unwrap()).repeat(2).as_slice());
+        Event::Signature { from, tx_sig: fill(tx_sig), sig: fill(sig) }
+    };
+
+    // The old way was a plain list. Do the same to both, many times over, and they have to stay
+    // the same. Some events here share a seal with another one.
+    let (mut line, mut list) = (Waiting::default(), vec![]);
+    for step in 0..3_000u64 {
+        let random = hash(&serialize(&step).unwrap());
+        let some = event(u64::from(random[0] % 2), u64::from(random[1] % 40));
+        match random[2] % 8 {
+            0 => {
+                line.remove(&some.seal());
+                list.retain(|other: &Event| other.seal() != some.seal());
+            }
+            1 => assert_eq!(line.pop(), if list.is_empty() { None } else { Some(list.remove(0)) }),
+            2 => {
+                let front = vec![some, event(2, u64::from(random[3]))];
+                line.push_front(&front);
+                list.retain(|other| !front.contains(other));
+                list = front.into_iter().chain(list).collect();
+            }
+            _ => {
+                assert_eq!(line.contains(&some), list.contains(&some));
+                line.push(some.clone());
+                if !list.contains(&some) {
+                    list.push(some);
+                }
+            }
+        }
+        assert_eq!((line.len(), line.first()), (list.len(), list.first()));
+    }
+    while let Some(first) = line.pop() {
+        assert_eq!(first, list.remove(0));
+    }
+    assert!(list.is_empty());
+
+    // Now a line as long as a machine allows. A few hundred more come in, and a turn takes a few
+    // hundred out.
+    let events: Vec<Event> = (0..10_300).map(|n| event(n, n)).collect();
+    let (old, new) = events.split_at(10_000);
+    let mut list = old.to_vec();
+    let start = Instant::now();
+    for event in new {
+        if !list.contains(event) {
+            list.push(event.clone());
+        }
+    }
+    let written: Vec<Vec<u8>> = old[..300].iter().map(|event| event.seal()).collect();
+    list.retain(|event| !written.contains(&event.seal()));
+    let slow = start.elapsed();
+
+    let mut line = Waiting::default();
+    old.iter().for_each(|event| line.push(event.clone()));
+    let start = Instant::now();
+    new.iter().for_each(|event| line.push(event.clone()));
+    old[..300].iter().for_each(|event| line.remove(&event.seal()));
+    let quick = start.elapsed();
+    println!("300 in and 300 out of a line of 10000: {:?} the old way, {:?} now", slow, quick);
+    assert_eq!((line.len(), line.first()), (list.len(), list.first()));
+    assert!(quick * 5 < slow, "{:?} and {:?}", slow, quick);
+}
