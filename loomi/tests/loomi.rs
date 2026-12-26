@@ -7907,8 +7907,9 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
             if let Some(ref mut machine) = machines[letter.to] {
                 let is_question = matches!(letter.message, Message::Ask(_) | Message::Answered(_));
                 let to = if is_question { Some(letter.from) } else { None };
+                let from = letter.to;
                 let answers = machine.receive(letter.message, now);
-                said.extend(answers.into_iter().map(|answer| (letter.to, to, answer)));
+                said.extend(answers.into_iter().map(|answer| (from, to, answer)));
             }
         }
         for (from, to, message) in said {
