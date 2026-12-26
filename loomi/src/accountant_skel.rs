@@ -126,6 +126,10 @@ impl<W: Write + Send + 'static> AccountantSkel<W> {
                 },
                 is_last,
             }),
+            Request::GetAccepted { mut sigs } => {
+                sigs.retain(|sig| self.acc.historian.signatures.contains(sig));
+                Some(Response::Accepted { sigs })
+            }
         }
     }
 
