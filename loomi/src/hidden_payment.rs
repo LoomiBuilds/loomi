@@ -60,13 +60,24 @@ impl HiddenPayment {
     /// Use up the coins in `spent` to make the ones in `created`. None if the two sides
     /// don't add up to the same amount, or if a coin is spent twice.
     pub fn new(spent: &[Coin], created: &[Coin], message: &[u8]) -> Option<Self> {
+        Self::new_with_public(spent, created, 0, message)
+    }
+
+    /// The same, but `public` of it comes out as an amount that everyone sees. It isn't written
+    /// down in here, so `message` has to say what it is and who gets it.
+    pub(crate) fn new_with_public(
+        spent: &[Coin],
+        created: &[Coin],
+        public: u64,
+        message: &[u8],
+    ) -> Option<Self> {
         let inputs: Vec<_> = spent.iter().map(Coin::commitment).collect();
-        if total(spent) != total(created) || !all_different(&inputs) {
+        if total(spent) != total(created) + u128::from(public) || !all_different(&inputs) {
             return None;
         }
         let amounts: Vec<_> = created.iter().map(Coin::commitment).collect();
         let secret = blinding_sum(spent).minus(&blinding_sum(created));
-        let balance = BalanceProof::new(&inputs, &amounts, &secret, message);
+        let balance = BalanceProof::new(&inputs, &and_public(&amounts, public), &secret, message);
         let outputs = created
             .iter()
             .zip(amounts)
