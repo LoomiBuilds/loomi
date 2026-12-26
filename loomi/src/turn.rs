@@ -208,8 +208,7 @@ impl TurnRules {
     where
         F: FnOnce(&[&Event]) -> bool,
     {
-        let next = Self::next_turn(history).ok_or(TurnError::DoesNotFollow)?;
-        if history.last().map(|entry| entry.id) != Some(turn.after) {
+        if *last != turn.after {
             return Err(TurnError::DoesNotFollow);
         }
         if turn.number < next || turn.number > latest {
