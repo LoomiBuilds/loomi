@@ -12,6 +12,7 @@ use curve25519_dalek::ristretto::CompressedRistretto;
 use curve25519_dalek::scalar::Scalar;
 use solana::accountant::{Accountant, AccountingError};
 use solana::accountant_skel::{AccountantSkel, Request, Response};
+use solana::accountant_stub::AccountantStub;
 use solana::addressed_payment::AddressedPayment;
 use solana::balance_proof::BalanceProof;
 use solana::coin_note::CoinNote;
