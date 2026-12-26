@@ -78,6 +78,22 @@ pub fn agreed<'a>(
     votes: &'a [SignedVote],
     stakes: &HashMap<PublicKey, i64>,
 ) -> Option<&'a SignedVote> {
+    // Only a good vote may be counted. A forged one would block the real one otherwise.
+    count(votes.iter().filter(|vote| vote.verify()), stakes)
+}
+
+/// The same for votes whose `verify` already returned true.
+pub(crate) fn agreed_by_checked<'a>(
+    votes: &'a [SignedVote],
+    stakes: &HashMap<PublicKey, i64>,
+) -> Option<&'a SignedVote> {
+    count(votes.iter(), stakes)
+}
+
+fn count<'a, I>(votes: I, stakes: &HashMap<PublicKey, i64>) -> Option<&'a SignedVote>
+where
+    I: Iterator<Item = &'a SignedVote>,
+{
     // Balances fit in an i64, but a sum of many might not.
     let stake_of = |voter| stakes.get(voter).map_or(0, |stake| (*stake).max(0) as u128);
     let total: u128 = stakes.keys().map(&stake_of).sum();
