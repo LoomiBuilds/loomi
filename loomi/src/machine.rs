@@ -1251,9 +1251,6 @@ impl Machine {
             self.votes = votes;
             self.deciding_votes = old;
             self.deciding_votes.retain(|vote| vote.choice() == decision.choice());
-            if let Some(index) = self.trees.iter().position(|trees| trees.id == decision.id) {
-                self.trees.drain(..index);
-            }
             self.decided = Some(decision);
         }
     }
