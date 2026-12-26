@@ -96,9 +96,14 @@ impl HiddenPayment {
     /// Check everything that can be checked without the ledger. The range proofs are
     /// the slow part, so they come last.
     pub fn verify(&self, message: &[u8]) -> bool {
+        self.verify_with_public(0, message)
+    }
+
+    /// Check a payment from `new_with_public`.
+    pub(crate) fn verify_with_public(&self, public: u64, message: &[u8]) -> bool {
         let amounts: Vec<_> = self.outputs.iter().map(|output| output.amount).collect();
         all_different(&self.inputs)
-            && self.balance.verify(&self.inputs, &amounts, message)
+            && self.balance.verify(&self.inputs, &and_public(&amounts, public), message)
             && self.outputs
                 .iter()
                 .all(|output| output.range.verify(&output.amount))
