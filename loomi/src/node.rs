@@ -32,7 +32,9 @@ pub struct Clock {
 }
 
 impl Clock {
-    /// A turn has to be long enough to write it, send it and check it.
+    /// A turn has to be long enough to write it, send it and check it, also on a busy computer.
+    /// If one comes too late, the next leader goes on without it. Then there are two histories,
+    /// and the machines don't know yet how to get back to one.
     pub fn new(start: SystemTime, turn_length: Duration) -> Self {
         assert!(turn_length > Duration::from_millis(0), "a turn has to take some time");
         Clock { start, turn_length }
