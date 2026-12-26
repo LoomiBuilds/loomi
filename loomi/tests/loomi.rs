@@ -8422,7 +8422,7 @@ fn what_was_settled_stays_settled_after_a_restart() {
 
     // Bob is paid, the thief writes its turn twice, and the others go on after one of those.
     let mut machines: Vec<Machine> = (0..4).map(|i| start(i).0).collect();
-    assert_eq!(start_settled(&machines[0]), None);
+    assert!(machines[0].certain().is_none());
     let paid = pay(100);
     let message = machines[0].submit(paid.clone()).unwrap();
     deliver(&mut machines, vec![message], 0);
