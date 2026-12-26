@@ -3366,7 +3366,7 @@ fn lie(key: &KeyPair, socket: &UdpSocket, stop: &AtomicBool) -> usize {
         match (deserialize(&buffer[..len]), &heard) {
             (Ok(Message::Event(event)), _) => heard = Some(event),
             (Ok(Message::Find(_)), &Some(ref event)) => {
-                let history = vec![create_entry(&Hash::default(), 1, vec![event.clone()])];
+                let history = vec![create_entry(&Hash::default(), 0, vec![event.clone()])];
                 let mut tower = Tower::new(Hash::default(), 1);
                 let vote = SignedVote::new(&mut tower, key, &history).unwrap();
                 let receipt = Receipt::new(&history, event).unwrap();
