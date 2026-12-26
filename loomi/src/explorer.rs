@@ -264,6 +264,20 @@ fn explain_program(
     }
 }
 
+/// The steps of a program that was published. A part isn't shown, since its jumps may go to steps
+/// that come later. All of them are shown once it is whole.
+fn explain_steps(id: &ProgramId, action: &ProgramAction, programs: &mut ProgramBook) -> Vec<String> {
+    match programs.write_down(*id, action) {
+        Ok(()) => programs.get(id).map_or(vec![], |program| {
+            program_text::write(&program.code).lines().map(String::from).collect()
+        }),
+        Err(ProgramError::NoSuchProgram) => {
+            vec!["the parts before it aren't in these entries".to_string()]
+        }
+        Err(error) => vec![format!("(these steps can't work: {:?})", error)],
+    }
+}
+
 /// What one program did. `moved` are the coins that came with the call.
 fn explain_work(
     work: &Work,
