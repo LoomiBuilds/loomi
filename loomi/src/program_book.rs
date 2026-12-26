@@ -103,6 +103,48 @@ impl Program {
         &self.belongings.notebook
     }
 
+    /// Change what the outcome of a call changes. Returns what was there before.
+    fn update(&mut self, id: ProgramId, held: i64, outcome: Outcome) -> Before {
+        let coins = outcome.coins.keys().map(|coin| (*coin, self.coins(coin))).collect();
+        let places = outcome.written.keys();
+        let notes = places.map(|&(first, second)| {
+            ((first, second), self.recall(first, second))
+        }).collect();
+        let before = Before {
+            id,
+            memory: mem::replace(&mut self.memory, outcome.memory),
+            held: mem::replace(&mut self.held, held),
+            coins,
+            notes,
+        };
+        self.set(outcome.coins, outcome.written);
+        before
+    }
+
+    fn undo(&mut self, before: Before) {
+        self.memory = before.memory;
+        self.held = before.held;
+        self.set(before.coins, before.notes);
+    }
+
+    fn set(&mut self, coins: HashMap<CoinId, u64>, notes: Notebook) {
+        for (coin, amount) in coins {
+            if amount == 0 {
+                self.belongings.coins.remove(&coin);
+            } else {
+                self.belongings.coins.insert(coin, amount);
+            }
+        }
+        for (place, value) in notes {
+            // No note reads as zero too, so a zero doesn't have to be kept.
+            if value == Value::Number(0) {
+                self.belongings.notebook.remove(&place);
+            } else {
+                self.belongings.notebook.insert(place, value);
+            }
+        }
+    }
+
     /// How much of this coin it holds.
     pub fn coins(&self, coin: &CoinId) -> u64 {
         self.belongings.coins.get(coin).cloned().unwrap_or(0)
