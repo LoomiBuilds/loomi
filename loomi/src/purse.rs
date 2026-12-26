@@ -5,8 +5,8 @@
 //! besides the key itself. Monero and Zcash wallets read the ledger in the same way.
 //!
 //! What a stranger still sees: who hid public money and how much of it, who got public money
-//! back and how much, which coins each payment uses up, and how many. The coin that a deposit made can be followed to the first
-//! payment that uses it. So the amounts are hidden here, and who was paid, but not who paid.
+//! back and how much, how many coins each payment uses up, and for each of them eight coins that it
+//! may have been. If there are few people around, that can still be enough for a good guess.
 
 use addressed_payment::AddressedPayment;
 use commitment::{Blinding, Commitment};
