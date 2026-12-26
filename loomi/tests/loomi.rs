@@ -1424,7 +1424,8 @@ fn a_batch_gives_the_same_answers_as_one_at_a_time() {
     assert_eq!(written, events(single));
 }
 
-/// A connection that loses every third message, in both directions. Returns its address.
+/// A connection that loses about a third of all messages, in both directions. Returns its
+/// address. The losses follow no rhythm, or the same answer could get lost every time.
 fn lossy_connection(client: &UdpSocket, server: &'static str) -> String {
     let middle = UdpSocket::bind("127.0.0.1:0").unwrap();
     let addr = middle.local_addr().unwrap().to_string();
