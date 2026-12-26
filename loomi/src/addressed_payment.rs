@@ -52,7 +52,7 @@ impl AddressedPayment {
             created.push(coin);
             notes.push(note);
         }
-        Self::with_notes(spent, &created, notes, message)
+        Self::build(spent, &created, notes, public, message)
     }
 
     /// Use coins and notes that were made earlier. This doesn't check that they belong together.
