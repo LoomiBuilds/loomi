@@ -88,6 +88,7 @@ impl Meter {
 
     /// The kind of work that took the longest. That is the one to make faster.
     pub fn slowest(&self) -> Work {
-        *ALL_WORK.iter().max_by_key(|work| self.time(**work)).expect("there is work")
+        let work = ALL_WORK.iter().chain(&[Work::Saving]);
+        *work.max_by_key(|work| self.time(**work)).expect("there is work")
     }
 }
