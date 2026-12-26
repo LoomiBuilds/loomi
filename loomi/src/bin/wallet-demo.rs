@@ -159,7 +159,9 @@ struct Demo {
 impl Demo {
     fn with_names(&self, line: &str) -> String {
         let names = self.names.iter();
-        names.fold(line.to_string(), |line, (short, name)| line.replace(short, name))
+        names.fold(line.to_string(), |line, (whole, name)| {
+            line.replace(whole, name).replace(&whole[..8], name)
+        })
     }
 
     fn print(&self, lines: &[String]) {
