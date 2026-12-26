@@ -79,19 +79,19 @@ impl PromiseFile {
         file.write_all(&bytes)?;
         file.sync_all()?;
         rename(&name, &self.path)?;
-        self.sync_folder()
+        sync_folder(&self.path)
     }
+}
 
-    /// The new name is written in the folder, and that has to be on the disk too.
-    #[cfg(unix)]
-    fn sync_folder(&self) -> Result<()> {
-        let folder = self.path.parent().filter(|folder| !folder.as_os_str().is_empty());
-        File::open(folder.unwrap_or_else(|| Path::new(".")))?.sync_all()
-    }
+/// The name of a new file is written in its folder, and that has to be on the disk too.
+#[cfg(unix)]
+pub(crate) fn sync_folder(path: &Path) -> Result<()> {
+    let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty());
+    File::open(folder.unwrap_or_else(|| Path::new(".")))?.sync_all()
+}
 
-    // Other systems have other rules for this, and I haven't looked into them.
-    #[cfg(not(unix))]
-    fn sync_folder(&self) -> Result<()> {
-        Ok(())
-    }
+// Other systems have other rules for this, and I haven't looked into them.
+#[cfg(not(unix))]
+pub(crate) fn sync_folder(_path: &Path) -> Result<()> {
+    Ok(())
 }
