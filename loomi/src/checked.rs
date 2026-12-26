@@ -23,6 +23,9 @@ use std::collections::{HashSet, VecDeque};
 /// How many good ones to remember. The oldest one makes room for a new one.
 const MAX_KNOWN: usize = 20_000;
 
+/// Don't split hidden payments over more cores if that leaves fewer than this in one sum.
+const MIN_IN_SUM: usize = 4;
+
 /// Remembers what was good. The hash of a thing has to cover everything that the check looks at,
 /// or somebody could change the rest and it would still count as good.
 #[derive(Default)]
