@@ -230,7 +230,7 @@ pub struct Machine {
     accountant: Accountant,
     tower: Tower,
     waiting: Waiting,
-    /// The ones of those that nobody else may know of, the longest ago first.
+    /// The ones of those that nobody else may look after, the longest ago first.
     handed: VecDeque<Handed>,
     /// The newest turn of somebody else that could have had more in it.
     had_room: Option<u64>,
