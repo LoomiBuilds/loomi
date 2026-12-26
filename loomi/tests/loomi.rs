@@ -6349,47 +6349,63 @@ fn who_signed_a_private_payment_is_checked_once() {
 }
 
 #[test]
-fn a_long_ledger_does_not_slow_a_machine_down() {
-    let mint = Mint::new(1_000_000_000);
+fn all_pieces_of_a_turn_share_one_signature() {
+    let mint = Mint::new(1_000_000);
     let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
-    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let (leader, bob) = (bank.pubkey(), KeyPair::new().pubkey());
+    let stakes: HashMap<_, _> = vec![(leader, 10)].into_iter().collect();
     let mut writer = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
-    let mut reader = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
-    let bob = KeyPair::new().pubkey();
-
-    // Forty turns with a hundred payments in each. Only the parts that grow with the ledger are
-    // timed here, so not the signatures.
-    let mut times = vec![];
-    for now in 0..40 {
-        let pay = |n: i64| {
-            Event::Transaction(Transaction::new(&bank, bob, now as i64 * 100 + n, seed))
-        };
-        let payments: Vec<Event> = (1..101).map(pay).collect();
-        assert_eq!(writer.submit_all(payments.clone()).len(), 100);
-        reader.submit_all(payments);
-        let busy = |machine: &Machine| {
-            ALL_WORK.iter().map(|work| (*work, machine.meter().time(*work))).collect::<Vec<_>>()
-        };
-        let before = busy(&reader);
-        let start = Instant::now();
-        for message in writer.take_turn(now) {
-            reader.receive(message, now);
-        }
-        if now == 0 || now == 39 {
-            println!("{:?}", busy(&reader).iter().zip(&before).map(|(a, b)| (a.0, a.1 - b.1)).collect::<Vec<_>>());
-        }
-        times.push(start.elapsed());
+    let pay = |tokens| Event::Transaction(Transaction::new(&bank, bob, tokens, seed));
+    writer.submit_all((1..101).map(pay).collect());
+    let pieces: Vec<TurnPiece> = writer.take_turn(0).into_iter()
+        .filter_map(|message| match message {
+            Message::Piece(piece) => Some(piece),
+            _ => None,
+        })
+        .collect();
+    let count = pieces.len();
+    assert!(count > 40);
+    // On an ordinary network, a packet with more than 1,472 bytes is cut up on the way.
+    for piece in &pieces {
+        let size = serialize(&Message::Piece(piece.clone())).unwrap().len();
+        assert!(size <= 1_472, "{} bytes", size);
     }
-    println!("{:?}", times);
-    let entries = &writer.history()[41..];
-    let t = Instant::now(); let len = serialize(entries).unwrap().len(); println!("serialize {} {:?}", len, t.elapsed());
-    let t = Instant::now(); let pieces = split(entries, 29, 0, &bank).unwrap(); println!("split real {:?}", t.elapsed());
-    let t = Instant::now(); let more = split(entries, 29, 31, &bank).unwrap(); println!("split all {:?}", t.elapsed());
-    let t = Instant::now(); for p in &pieces { assert!(p.verify(&bank.pubkey())); } println!("verify 29 {:?}", t.elapsed());
-    let t = Instant::now(); assert!(join(&more[..29], &bank.pubkey()).is_some()); println!("join real {:?}", t.elapsed());
-    let t = Instant::now(); assert!(join(&more[29..], &bank.pubkey()).is_some()); println!("join spare {:?}", t.elapsed());
-    let t = Instant::now(); for _ in 0..29 { serialize(&pieces[0]).unwrap(); } println!("serialize piece x29 {:?}", t.elapsed());
-    let t = Instant::now(); for _ in 0..29 { bank.sign(&[0; 1000]); } println!("sign x29 {:?}", t.elapsed());
-    let t = Instant::now(); for e in &entries[0].events { assert!(e.verify()); } println!("verify events x100 {:?}", t.elapsed());
-    panic!();
+
+    // A machine checks one signature for the turn and one for the way it was cut, and it doesn't
+    // matter which pieces get lost.
+    let needed = pieces[0].piece.needed as usize;
+    for some in vec![&pieces[..needed], &pieces[count - needed..]] {
+        let mut reader = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
+        for piece in some {
+            reader.receive(Message::Piece(piece.clone()), 0);
+        }
+        assert!(reader.history() == writer.history());
+        assert_eq!(reader.piece_checks(), 2);
+        println!("pieces {} to {} of {} put together in {:?}", some[0].piece.index + 1,
+                 some[needed - 1].piece.index + 1, count, reader.meter().time(Work::Pieces));
+    }
+
+    // Knowing the signatures already doesn't let anything else pass under them.
+    let mut signatures = Signatures::default();
+    assert!(pieces.iter().all(|piece| piece.verify_with(&leader, &mut signatures)));
+    assert_eq!(signatures.count(), 2);
+    let lies: Vec<Box<dyn Fn(&mut TurnPiece)>> = vec![
+        Box::new(|lie| lie.number += 1),
+        Box::new(|lie| lie.after = seed),
+        Box::new(|lie| lie.piece.batch = seed),
+        Box::new(|lie| lie.piece.bytes[7] ^= 1),
+        Box::new(|lie| lie.piece.index += 1),
+        Box::new(|lie| lie.piece.path = pieces[4].piece.path.clone()),
+        Box::new(|lie| lie.piece.path.truncate(1)),
+        Box::new(|lie| lie.piece.path.clear()),
+    ];
+    for (i, change) in lies.iter().enumerate() {
+        let mut lie = pieces[3].clone();
+        change(&mut lie);
+        assert!(!lie.verify_with(&leader, &mut signatures), "lie {} was believed", i);
+        assert!(!lie.verify(&leader), "lie {} was believed", i);
+    }
+    // It still has to be the one whose turn it is.
+    assert!(!pieces[3].verify_with(&bob, &mut signatures));
+    assert!(pieces[3].verify_with(&leader, &mut signatures));
 }
