@@ -36,6 +36,8 @@ impl ProgramAction {
 pub struct Program {
     pub code: Vec<Op>,
     pub memory: Vec<Value>,
+    /// The money it was paid and hasn't paid out.
+    pub held: i64,
 }
 
 #[derive(Default)]
