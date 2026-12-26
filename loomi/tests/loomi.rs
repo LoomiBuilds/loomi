@@ -7287,8 +7287,7 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
 
     // The one with 5 promises them to ten thousand people, more than there is room for. All of
     // that is signed, and any one of the promises alone would be fine.
-    let promises: Vec<Event> =
-        (0..10_500).map(|_| pay(&spender, KeyPair::new().pubkey(), 5)).collect();
+    let promises: Vec<Event> = (0..10_500).map(|n| pay(&spender, someone(n), 5)).collect();
     flood(&mut machine, &promises, 1);
     let late = vec![pay(&bank, bob, 100), private(3)];
     assert_eq!(machine.submit_all(late.clone()).len(), 2, "a real payment was turned away");
