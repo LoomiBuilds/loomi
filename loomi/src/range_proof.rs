@@ -280,8 +280,6 @@ impl RangeProof {
             -c * x * x,
         ];
         let mut points = vec![
-            RISTRETTO_BASEPOINT_POINT,
-            blinding_base(),
             point(&self.bits)?,
             point(&self.blinds)?,
             point(&whole.0)?,
