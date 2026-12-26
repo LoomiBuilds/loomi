@@ -66,6 +66,7 @@ use solana::two_views::{explain_to_owner, explain_to_stranger};
 use solana::user_coin::CoinAction;
 use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
+use solana::waiting::Waiting;
 use solana::wallet::Wallet;
 use std::collections::HashMap;
 use std::fs;
