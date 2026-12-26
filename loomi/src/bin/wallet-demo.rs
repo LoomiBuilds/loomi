@@ -283,7 +283,7 @@ fn main() {
     let code = program_text::parse(&text.replace("{carol}", &whole_key)).unwrap();
     let publish = bob.publish(code);
     let fund = publish.get_signature().unwrap();
-    demo.names.push((short(&fund), "fund".to_string()));
+    demo.names.push((whole(&fund), "fund".to_string()));
     demo.prove(&bob, &publish, "bob publishes the fund");
     demo.prove(&alice, &alice.call(fund, 20, vec![]), "alice puts in 20");
     demo.amount(alice.held_by(&fund, PATIENCE), "the fund holds {}.");
