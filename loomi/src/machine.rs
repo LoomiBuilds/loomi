@@ -716,6 +716,7 @@ impl Machine {
             return None;
         }
         self.asks += 1;
+        println!("DBG {:?} ask at {} last {:?} answered {:?} open {:?}", &self.keypair.pubkey()[..2], now, &self.last_id()[..4], self.answered.map(|a| a[..4].to_vec()), self.pieces.iter().map(|(k, i)| (k.0, k.1[..4].to_vec(), self.branches.contains(&k.1), i.pieces.len(), i.pieces[0].piece.needed)).collect::<Vec<_>>());
         self.known = self.branches.len();
         let path = self.branches.path(&self.last_id()).expect("its own history is known");
         let answered = self.answered.filter(|id| self.branches.contains(id));
