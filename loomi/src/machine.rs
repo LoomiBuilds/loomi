@@ -538,7 +538,6 @@ impl Machine {
         let pieces = turn.cut(&self.keypair).expect("a turn is small enough to cut");
         self.meter.switch(before);
         messages.extend(pieces.iter().cloned().map(Message::Piece));
-        self.last_written = Some(now);
         self.keep_turn(turn.clone(), pieces);
         self.append(turn);
         messages.extend(self.vote());
