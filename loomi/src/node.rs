@@ -142,7 +142,7 @@ impl Link {
 /// Is this only between the one who sent it and the one who gets it?
 fn is_private(message: &Message) -> bool {
     match *message {
-        Message::Ask(_) | Message::Answered(_) => true,
+        Message::Ask(_) | Message::Answered(_) | Message::Find(_) | Message::Found(_) => true,
         _ => false,
     }
 }
