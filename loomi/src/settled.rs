@@ -17,6 +17,7 @@
 
 use agreement::SignedVote;
 use bincode::{deserialize, serialize};
+use check_up::KeptVotes;
 use hash::Hash;
 use promises::{seal, unseal};
 use std::fs::{read, rename, write};
