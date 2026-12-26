@@ -1,0 +1,55 @@
+LOOMI
+Copyright 2026 the LOOMI contributors
+
+This project is licensed under the Apache License, Version 2.0 (see LICENSE).
+It contains and is derived from the work below, which is under the same licence.
+
+
+1. Loom / Solana, original Rust source (unmodified)
+
+   Copyright 2018 Anatoly Yakovenko and Greg Fitzgerald
+   Licensed under the Apache License, Version 2.0
+   Source: https://github.com/solana-labs/solana, commit 04f3071 (March 28, 2018)
+   Location here: loom/  (its original licence notice is loom/LICENSE)
+
+   site/2018.json is a copy of the same files, used by the website.
+   site/edits.js quotes lines from them next to proposed changes.
+
+
+2. JavaScript files derived from that source (modified)
+
+   These were translated from Rust to JavaScript and changed:
+
+   site/loom/loom.js         hash.rs, signature.rs, transaction.rs, event.rs,
+                             entry.rs, ledger.rs, recorder.rs
+   site/loom/plan.js         plan.rs
+   site/loom/accountant.js   mint.rs, historian.rs, accountant.rs
+   site/loom/streamer.js     streamer.rs
+   site/loom/skel.js         accountant_skel.rs
+   site/loom/stub.js         accountant_stub.rs
+   site/loom/wire.js         message types from accountant_skel.rs, entry.rs,
+                             event.rs and transaction.rs
+   site/poh.js               src/tick.rs at commit d23fda1
+   tools/poh_ref.py          src/tick.rs at commit d23fda1
+   tools/test_*.mjs          include translations of the original Rust tests
+
+   Main changes:
+   - Threads and channels became single-threaded, asynchronous code.
+   - Ed25519 comes from WebCrypto instead of the ring crate, and SHA-256 is
+     implemented in site/loom/sha256.js instead of using the sha2 crate.
+   - Negative transfer amounts are refused.
+   - Every signed event is hashed into its entry, not only transactions.
+   - An entry with no events is hashed the full number of times.
+   - The clock continues from the last ledger entry instead of the first.
+   - Packets hold 512 bytes instead of 256.
+   - One unreadable packet or failed send no longer stops its whole batch.
+   - Requests time out and are retried.
+   - A new event type, Thread, carries a short signed message.
+   - Signature and Timestamp events can be submitted through a public method.
+
+   Behaviour added to the ported files is marked [LOOMI] in the source.
+
+
+Solana is a trademark of its owner. This project is not affiliated with or
+endorsed by Solana Labs, Anza, the Solana Foundation, the Solana Classic team
+or the authors named above.

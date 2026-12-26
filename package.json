@@ -1,0 +1,18 @@
+{
+  "name": "loomi",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A JavaScript port of Loom, the code that became Solana, and what Loomi is building from it.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tools/test_all.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0"
+  }
+}

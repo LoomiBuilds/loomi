@@ -1,0 +1,18 @@
+# the live ledger and anything a running server writes
+data/
+*.pid
+*.log
+*.err
+
+# secrets
+.env*
+*.pem
+*.key
+
+# private drafts
+content/
+
+node_modules/
+__pycache__/
+.DS_Store
+Thumbs.db
