@@ -7746,6 +7746,12 @@ struct Letter {
 struct Post {
     dice: Dice,
     is_stormy: bool,
+    /// How many of a hundred letters get lost in a storm.
+    lost: u64,
+    /// How many of a hundred take a few turns instead of less than one.
+    slow: u64,
+    /// Machines with a different number here can't hear each other.
+    sides: Vec<u64>,
     tick: u64,
     letters: Vec<Letter>,
 }
