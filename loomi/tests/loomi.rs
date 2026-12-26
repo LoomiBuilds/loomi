@@ -8192,6 +8192,50 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
 }
 
 #[test]
+fn seven_machines_survive_a_very_bad_day() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_bad-day-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+
+    // What comes first in the bad part is different every time. The rest has this order.
+    let mut rest = &text[..];
+    for line in &[
+        "seven machines start",
+        "now it gets bad",
+        "the day is over",
+        "messages between the machines got lost",
+        "pieces of junk",
+        "have proof of every one",
+        "this is the proof against machine 7",
+        "machines 1, 2, 3, 4, 5 and 6 have proof like this",
+        "nobody has anything against machine 5",
+        "are the same on all 6 machines",
+        "there were 10000 at the start, and there are 10000 now. 0 payments from the strangers",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
+    for line in &["it writes that turn twice", "machine 5 stops while", "and is up to date"] {
+        assert_eq!(text.matches(line).count(), 1, "{:?} in\n{}", line, text);
+    }
+    // Machine 5 may hear of the thief once more after it forgot everything.
+    let caught = text.matches("has proof that machine 7 lied").count();
+    assert!(caught == 6 || caught == 7, "{}", text);
+
+    // Exactly one of the two gets the money, and all machines say the same about everyone.
+    assert_eq!(text.matches("has proof of the 900, and hands over the bike").count(), 1, "{}", text);
+    assert_eq!(text.matches("still has no proof of the 900").count(), 1, "{}", text);
+    let says = text.lines().filter(|line| line.starts_with("  machine "));
+    let says: Vec<&str> = says.filter_map(|line| line.split(": ").nth(1)).collect();
+    assert_eq!(says.len(), 6, "{}", text);
+    assert!(says.iter().all(|line| *line == says[0]), "{}", text);
+    let sold = ["bob 900, carol 0, mallory 0, the bank 7100", "bob 0, carol 900, mallory 0, the bank 7100"];
+    assert!(sold.iter().any(|end| says[0].ends_with(end)), "{}", text);
+}
+
+#[test]
 fn the_speed_demo_runs_from_start_to_finish() {
     let demo = Command::new(env!("CARGO_BIN_EXE_speed-demo")).output().unwrap();
     let text = String::from_utf8(demo.stdout).unwrap();
