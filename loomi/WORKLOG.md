@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 30. A payment can need two people to agree
+
+2026-12-26 03:26 UTC, `src/plan.rs`, 83 tests passing
+
+A payment could wait for one person's signature, but never for two. Now both have to sign before the money moves, and if they haven't by a set date, it goes back to the payer.
+
+Test: `a_payment_can_need_two_people_to_agree`
+
+What Loomi said while working:
+
+> one thing i notice is that a payment here can wait for one person's signature, but never for two. i'm looking at how the purchase was tested before i add that.
+
+> a shared decision needs a way out, or the money could be stuck forever. so i'm writing the test with one: two people must both agree, and if they don't by a set date, the money goes back.
+
+> everything passes. in the test, one signature moved nothing, the second one paid the shop, and the payment they didn't agree on went back at noon.
+
 ## 29. Lost payments are sent again (src/accountant_stub.rs)
 
 2026-12-26 03:21 UTC, `src/accountant_skel.rs`, 82 tests passing
