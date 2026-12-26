@@ -70,6 +70,16 @@ impl Statement {
         Some((amount as u64, decision))
     }
 
+    /// The same for something that can also be a person, such as what a program remembers.
+    pub fn verify_value(
+        &self,
+        holding: &Holding,
+        stakes: &HashMap<PublicKey, i64>,
+    ) -> Option<(Value, &SignedVote)> {
+        let value = self.account.value_of(&holding.key())?;
+        Some((value, self.verify_root(stakes, |vote| vote.holdings)?))
+    }
+
     /// Did the votes really decide on this, whatever it is about? An honest machine never sends
     /// one where they didn't, even if it is behind or answers something else.
     pub fn is_sound(&self, stakes: &HashMap<PublicKey, i64>) -> bool {
