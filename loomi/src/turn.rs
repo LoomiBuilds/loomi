@@ -133,6 +133,7 @@ fn sign_data(number: u64, after: &Hash, id: &Hash, entries: &Hash) -> Vec<u8> {
 pub struct SignedTurn {
     pub number: u64,
     pub after: Hash,
+    pub id: Hash,
     pub batch: Hash,
     pub sig: Signature,
 }
