@@ -7436,6 +7436,153 @@ fn apart_with_votes(is_caught: bool, slot: &dyn Fn(u64) -> u64) {
 }
 
 #[test]
+fn no_money_goes_missing_on_a_bad_day() {
+    for day in 1..4 {
+        live_through_a_bad_day(day);
+    }
+}
+
+fn live_through_a_bad_day(day: u64) {
+    /// How many moments a turn has. A message can be held up for more than two turns.
+    const MOMENTS: u64 = 10;
+    const HARD_TURNS: u64 = 40;
+    const TURNS: u64 = 80;
+
+    // Seven machines. The last one is the thief, and its key has some money too.
+    let mint = Mint::new(10_000);
+    let (seed, bank) = (mint.seed(), mint.keypair());
+    let mut opening = mint.create_entries();
+    let keys: Vec<Mint> = (0..7).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let people: Vec<KeyPair> = (0..5).map(|_| KeyPair::new()).collect();
+    let friends = [KeyPair::new().pubkey(), KeyPair::new().pubkey()];
+    let mut has: HashMap<PublicKey, i64> = HashMap::new();
+    let first = people.iter().map(|person| (person.pubkey(), 1_000))
+        .chain(vec![(keys[6].pubkey(), 900)]);
+    let first: Vec<Event> = first.map(|(to, tokens)| {
+        has.insert(to, tokens);
+        Event::Transaction(Transaction::new(&bank, to, tokens, seed))
+    }).collect();
+    let schedule = || LeaderSchedule::new(&stakes, seed).unwrap();
+    // The bank gave it to them before the day began.
+    let banker = vec![(bank.pubkey(), 1)].into_iter().collect();
+    let rules = TurnRules::new(LeaderSchedule::new(&banker, seed).unwrap(), 50);
+    let start = rules.write(&opening, &bank, 0, first).unwrap();
+    opening.extend(start.entries);
+    let new_machine =
+        |key: &Mint| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let mut machines: Vec<Machine> = keys[..6].iter().map(&new_machine).collect();
+    let rules = TurnRules::new(schedule(), 50);
+    let mut thief = Thief::new(new_machine(&keys[6]), keys[6].keypair(), rules, friends);
+    let everyone: Vec<PublicKey> = has.keys().chain(&friends).cloned()
+        .chain(vec![bank.pubkey()]).collect();
+
+    // A third of the messages get lost, and many come twice or late.
+    let mut road = RoughRoad::new(day, 33, 20, 25);
+    // What is on its way: when it arrives, a number so that no two are the same, from, and to.
+    let mut on_the_way: BTreeMap<(u64, u64), (usize, usize, Vec<u8>)> = BTreeMap::new();
+    let (mut count, mut lost, mut paid) = (0, 0, 0);
+    let mut decisions = HashSet::new();
+    for moment in MOMENTS..TURNS * MOMENTS {
+        let now = moment / MOMENTS;
+        if now == HARD_TURNS {
+            road = RoughRoad::smooth();
+        }
+        let mut said: Vec<(usize, usize, Message)> = vec![];
+        let split = |from: usize, partner: usize, messages: Vec<Message>| {
+            let others = (0..7).filter(move |to| *to != from);
+            messages.into_iter().flat_map(move |message| {
+                let is_private = message.is_private();
+                others.clone().filter(move |to| !is_private || *to == partner)
+                    .map(move |to| (from, to, message.clone())).collect::<Vec<_>>()
+            }).collect::<Vec<_>>()
+        };
+
+        // The clocks are not quite the same, and somebody pays somebody else.
+        for (i, machine) in machines.iter_mut().enumerate() {
+            if moment % MOMENTS == i as u64 / 2 {
+                let partner = (i + 1 + now as usize % 6) % 7;
+                said.extend(split(i, partner, machine.take_turn(now)));
+            }
+        }
+        if moment % MOMENTS == 1 {
+            let lies = thief.take_turn(now, 6);
+            said.extend(lies.into_iter().map(|(to, message)| (6, to, message)));
+        }
+        if moment % MOMENTS >= 7 && now < HARD_TURNS {
+            let from = road.pick(5) as usize;
+            let to = (from + 1 + road.pick(4) as usize) % 5;
+            let tokens = 1 + road.pick(9) as i64;
+            paid += 1;
+            let last_id = hash(&serialize(&paid).unwrap());
+            let (from, to) = (&people[from], people[to].pubkey());
+            let payment = Event::Transaction(Transaction::new(from, to, tokens, last_id));
+            *has.get_mut(&from.pubkey()).unwrap() -= tokens;
+            *has.get_mut(&to).unwrap() += tokens;
+            let machine = road.pick(6) as usize;
+            let message = machines[machine].submit(payment).unwrap();
+            said.extend(split(machine, 0, vec![message]));
+        }
+
+        // What arrives now, and what comes of it.
+        let later = on_the_way.split_off(&(moment + 1, 0));
+        for (_, (from, to, bytes)) in mem::replace(&mut on_the_way, later) {
+            let message = deserialize(&bytes).unwrap();
+            if to == 6 {
+                let lies = thief.receive(from, message, now, 6);
+                said.extend(lies.into_iter().map(|(to, message)| (6, to, message)));
+            } else {
+                said.extend(split(to, from, machines[to].receive(message, now)));
+            }
+        }
+        for (from, to, message) in said {
+            let copies = road.send();
+            lost += if copies.is_empty() { 1 } else { 0 };
+            for delay in copies {
+                count += 1;
+                let bytes = serialize(&message).unwrap();
+                on_the_way.insert((moment + 1 + delay, count), (from, to, bytes));
+            }
+        }
+
+        // At every moment, each machine can account for all the money.
+        for machine in &machines {
+            let sum: i64 = everyone.iter().map(|owner| machine.balance(owner)).sum();
+            assert_eq!(sum, 10_000, "day {}, turn {}: money is missing", day, now);
+            assert!(everyone.iter().all(|owner| machine.balance(owner) >= 0));
+            decisions.extend(machine.decided().map(|vote| vote.id));
+            for stories in machine.caught() {
+                assert_eq!(stories.liar(), keys[6].pubkey(), "day {}: an honest one is blamed", day);
+            }
+        }
+    }
+
+    // It is over. They all have the same history, and nothing that was ever decided was undone.
+    println!("day {}: {} messages arrived, {} got lost, {} payments, {} decisions",
+             day, count, lost, paid, decisions.len());
+    let history = machines[0].history();
+    let ids: HashSet<Hash> = history.iter().map(|entry| entry.id).collect();
+    assert!(decisions.iter().all(|id| ids.contains(id)), "day {}: a decision was undone", day);
+    assert!(decisions.len() > 10);
+    let acc = Accountant::replay(history, &seed, None).unwrap();
+    for machine in &machines {
+        assert!(machine.history() == history, "day {}: they don't agree", day);
+        assert_eq!(machine.decided().unwrap().id, history.last().unwrap().id);
+        assert_eq!(machine.caught().len(), 1, "day {}: the thief got away", day);
+        assert!(machine.caught()[0].verify());
+        // Every single payment went through, once. And the thief paid one friend, not both.
+        for person in &people {
+            let person = person.pubkey();
+            assert_eq!(machine.balance(&person), has[&person], "day {}", day);
+            assert_eq!(acc.get_balance(&person), Some(has[&person]));
+        }
+        let got = (machine.balance(&friends[0]), machine.balance(&friends[1]));
+        assert!(got == (900, 0) || got == (0, 900), "day {}: {:?}", day, got);
+        assert_eq!(machine.balance(&keys[6].pubkey()), 0);
+    }
+}
+
+#[test]
 fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     // Other tests measure time while this one runs. With workers of its own, they don't have to
     // stand in line behind thousands of signatures.
