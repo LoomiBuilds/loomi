@@ -130,9 +130,9 @@ impl Link {
     }
 
     /// Tell everyone.
-    fn send<'a, I: IntoIterator<Item = &'a Message>>(&self, messages: I) {
-        for message in messages {
-            self.send_to(message, &self.others);
+    fn send(&self, messages: Vec<Message>) {
+        for message in Message::pack(messages) {
+            self.send_to(&message, &self.others);
         }
     }
 
