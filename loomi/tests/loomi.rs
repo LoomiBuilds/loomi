@@ -4828,6 +4828,49 @@ fn a_wallet_can_say_which_machine_lied() {
 }
 
 #[test]
+fn a_reader_checks_the_same_event_only_once() {
+    let (mint, key, bob) = (Mint::new(1_000), Mint::new(10), KeyPair::new().pubkey());
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
+    let mut machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    for tokens in 1..4 {
+        let payment = Transaction::new(&mint.keypair(), bob, tokens, seed);
+        machine.submit(Event::Transaction(payment)).unwrap();
+    }
+    machine.take_turn(0);
+    let page = machine.page(None).unwrap();
+    let end = machine.history().last().unwrap().id;
+
+    // Somebody who reads it all three times still has only three payments to check.
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addrs = vec![socket.local_addr().unwrap()];
+    let stop = Arc::new(AtomicBool::new(false));
+    answer_from_the_past(machine, socket, stop.clone(), |answer| vec![answer]);
+    let visitor = Visitor::new(stakes, &addrs).unwrap();
+    for _ in 0..3 {
+        let history = visitor.whole_history(&opening, 50, Duration::from_secs(60)).unwrap();
+        assert_eq!(history[2..], page.entries[..]);
+        assert_eq!(visitor.checks(), 3);
+    }
+    stop.store(true, Ordering::Relaxed);
+
+    // The hashes only cover the signature of a payment. So one with a different amount under a
+    // signature that was seen before has to be looked at again.
+    let mut checked = Checked::default();
+    assert!(page.leads_to_with(&end, 50, |event| checked.verify(event)));
+    let mut changed = page.clone();
+    match changed.entries[0].events[0] {
+        Event::Transaction(ref mut tr) => {
+            tr.tokens = 900;
+            tr.plan = Plan::new_payment(900, bob);
+        }
+        _ => panic!("that was no payment"),
+    }
+    assert!(verify_hashes(&changed.entries, &changed.after));
+    assert!(!changed.leads_to_with(&end, 50, |event| checked.verify(event)));
+}
+
+#[test]
 fn the_private_payment_demo_runs_from_start_to_finish() {
     let demo = Command::new(env!("CARGO_BIN_EXE_private-demo")).output().unwrap();
     let text = String::from_utf8(demo.stdout).unwrap();
