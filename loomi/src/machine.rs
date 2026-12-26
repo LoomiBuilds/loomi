@@ -8,6 +8,10 @@
 //! When there is more than one history, a machine follows the one with the most votes behind it.
 //! Its `Tower` makes it wait before it may vote for a different one than before.
 //!
+//! When more than two thirds voted for a turn, a machine pledges to stay with it, and tells the
+//! others. Only what more than two thirds pledged is shown to people as proof. `agreement` says
+//! why the votes alone aren't enough for that.
+//!
 //! A machine that was away, or lost a turn, sees votes for a history it doesn't have. Then it
 //! says which turns it knows, and whoever it asks sends what comes after those. Solana calls
 //! this repair. The way to describe what you know, a few turns that lie further and further
