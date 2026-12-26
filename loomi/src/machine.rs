@@ -383,6 +383,80 @@ impl Machine {
         Ok(())
     }
 
+    /// From now on, write down every turn in this file, and vote for nothing that isn't in there.
+    /// If there are turns in it already, check all of them again and go on from there. This is
+    /// for a machine that has no turns yet, and it goes together with `keep_promises`.
+    ///
+    /// If this fails, don't use the machine. The file is still as it was.
+    pub fn keep_ledger(&mut self, path: &Path) -> io::Result<Reopened> {
+        if self.ledger.is_some() || !self.kept.is_empty() {
+            let problem = "this machine has a ledger already";
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
+        }
+        let (file, contents) = LedgerFile::open(path, &self.ledger_name())?;
+        let turns = contents.turns.len();
+        for (place, saved) in contents.turns {
+            let number = saved.turn.number;
+            if !self.load(saved) {
+                let problem = format!(
+                    "turn {}, at byte {} of the ledger, isn't signed by its leader or doesn't \
+                     follow from what is before it", number, place
+                );
+                return Err(io::Error::new(io::ErrorKind::InvalidData, problem));
+            }
+        }
+        self.ledger = Some(file);
+        self.go_to_best();
+        // That is about turns from before, and says nothing about what gets lost now.
+        self.had_room = None;
+        Ok(Reopened { turns, unfinished: contents.unfinished })
+    }
+
+    /// Stands for everything that has to be the same on all machines.
+    fn ledger_name(&self) -> Hash {
+        let mut stakes: Vec<_> = self.stakes.iter().collect();
+        stakes.sort();
+        let rules = (self.branches.root(), self.rules.hashes_per_turn, stakes);
+        hash(&serialize(&("loomi ledger", rules)).unwrap())
+    }
+
+    /// Take a turn from the file. Whoever can write to the disk could have changed it, so it is
+    /// checked like one from another machine.
+    fn load(&mut self, saved: SavedTurn) -> bool {
+        let SavedTurn { turn, needed, cut_sig } = saved;
+        let id = turn.entries.last().map(|entry| entry.id);
+        if id.map_or(false, |id| self.branches.contains(&id)) {
+            return true;
+        }
+        let next = match self.branches.next_turn(&turn.after) {
+            Some(next) => next,
+            None => return false,
+        };
+        let pieces = turn.cut_again(needed, cut_sig).unwrap_or_default();
+        let leader = self.leader(turn.number);
+        let signatures = &mut self.signatures;
+        let is_signed = pieces.first().map_or(false, |piece| piece.verify_with(&leader, signatures));
+        // It was on time when it was written down, so there is no need for a clock.
+        if !is_signed || !self.check_turn(next, &turn, turn.number) {
+            return false;
+        }
+        let first = &pieces[0];
+        self.finished.insert((first.number, first.after, first.id, first.piece.root()));
+        self.keep_turn(turn, pieces);
+        true
+    }
+
+    /// False if the turns that it has checked may not be on the disk. Then it mustn't vote.
+    fn is_saved(&mut self) -> bool {
+        match self.ledger.as_mut().map(|ledger| ledger.sync()) {
+            Some(Err(err)) => {
+                warn!("could not write down the ledger, so this machine doesn't vote: {}", err);
+                false
+            }
+            _ => true,
+        }
+    }
+
     fn promised(&self) -> Promises {
         let me = self.keypair.pubkey();
         Promises {
