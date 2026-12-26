@@ -5560,6 +5560,166 @@ fn only_the_owner_of_a_shop_can_spend_what_it_earned() {
     assert_eq!((shop.has(&ann), shop.state(BREAD).0), (95, 0));
 }
 
+/// A shop that belongs to its members, and has earned ten.
+struct TestMembers {
+    shop: TestShop,
+    members: Signature,
+    share: Signature,
+}
+
+impl TestMembers {
+    /// Each of these people gets this many of the shares, and there are no others.
+    fn new(people: &[(&KeyPair, u64)]) -> Self {
+        let all: Vec<&KeyPair> = people.iter().map(|person| person.0).collect();
+        let mut shop = TestShop::open(&all);
+        let (keeper, seed) = (shop.keeper.keypair(), shop.mint.seed());
+        let supply = people.iter().map(|person| person.1).sum();
+        let made = Transaction::new_coin(&keeper, supply, seed);
+        let share = made.sig;
+        shop.acc.process_transaction(made).unwrap();
+        for &(person, amount) in people {
+            let to = person.pubkey();
+            let sent = Transaction::new_coin_payment(&keeper, share, to, amount, seed);
+            shop.acc.process_transaction(sent).unwrap();
+        }
+        let text = members::text(&shop.shop, &share, supply as i64, 60);
+        let code = program_text::parse_long(&text).unwrap();
+        let parts = Transaction::new_long_program(&keeper, &code, seed);
+        let members = parts.last().unwrap().sig;
+        for tr in parts {
+            shop.acc.process_transaction(tr).unwrap();
+        }
+        shop.keep(shop::belong_to(members)).unwrap();
+        for order in 1..3 {
+            shop.call(all[0], 5, shop::order(BREAD)).unwrap();
+            shop.call(all[0], 0, shop::arrived(order)).unwrap();
+        }
+        TestMembers { shop, members, share }
+    }
+
+    fn say(&mut self, who: &KeyPair, input: Vec<Value>) -> Result<(), AccountingError> {
+        self.shop.id = hash(&self.shop.id);
+        let tr = Transaction::new_program_call(who, self.members, 0, input, self.shop.id);
+        self.shop.acc.process_transaction(tr)
+    }
+
+    fn join(&mut self, who: &KeyPair, coin: Signature, amount: i64) -> Result<(), AccountingError> {
+        self.shop.id = hash(&self.shop.id);
+        let (id, coins) = (self.shop.id, (coin, amount));
+        let tr =
+            Transaction::new_program_call_with_coins(who, self.members, 0, coins, vec![], id);
+        self.shop.acc.process_transaction(tr)
+    }
+
+    fn note(&self, (first, second): (Value, Value)) -> Value {
+        self.shop.acc.programs.get(&self.members).unwrap().recall(first, second)
+    }
+}
+
+#[test]
+fn the_members_of_a_shop_decide_what_happens_to_the_earnings() {
+    let (ann, ben, cat, baker) = (KeyPair::new(), KeyPair::new(), KeyPair::new(), KeyPair::new());
+    let mut all = TestMembers::new(&[(&ann, 40), (&ben, 35), (&cat, 25)]);
+    let refused = Err(AccountingError::Program(ProgramError::Refused));
+
+    // Only somebody who put shares in can propose something or vote.
+    let pay_baker = members::propose(baker.pubkey(), 7);
+    assert_eq!(all.say(&ann, pay_baker.clone()), refused);
+    let share = all.share;
+    all.join(&ann, share, 40).unwrap();
+    all.join(&ben, share, 35).unwrap();
+    all.say(&ann, pay_baker).unwrap();
+    assert_eq!(all.note(members::newest_proposal_of(ann.pubkey())), Value::Number(1));
+    assert_eq!(all.say(&cat, members::yes(1)), refused);
+
+    // Ann's shares aren't enough, and they count once however often she says yes.
+    all.say(&ann, members::yes(1)).unwrap();
+    assert_eq!(all.say(&ann, members::yes(1)), refused);
+    assert_eq!(all.note(members::yes_for(1)), Value::Number(40));
+    assert_eq!(all.shop.has(&baker), 0);
+    // With Ben's there are 75 of 100, so his vote also pays the baker.
+    all.say(&ben, members::yes(1)).unwrap();
+    assert_eq!(all.shop.has(&baker), 7);
+    assert_eq!(all.shop.state(BREAD).0, 3);
+    // It is decided, so it can't be paid twice.
+    all.join(&cat, share, 25).unwrap();
+    assert_eq!(all.say(&cat, members::yes(1)), refused);
+
+    // The shop has 3 left. The vote that would decide on more than that is refused as a whole.
+    all.say(&cat, members::propose(baker.pubkey(), 8)).unwrap();
+    all.say(&ben, members::yes(2)).unwrap();
+    assert_eq!(all.say(&ann, members::yes(2)), refused);
+    assert_eq!(all.note(members::yes_for(2)), Value::Number(35));
+    all.shop.keep(shop::stock(BREAD, 5, 1)).unwrap();
+    all.shop.call(&cat, 5, shop::order(BREAD)).unwrap();
+    all.shop.call(&cat, 0, shop::arrived(3)).unwrap();
+    all.say(&ann, members::yes(2)).unwrap();
+    assert_eq!((all.shop.has(&baker), all.shop.state(BREAD).0), (15, 0));
+
+    // Someone who only has the ledger finds the same money in the same places.
+    let mut ledger = all.shop.mint.create_entries();
+    let seed = all.shop.mint.seed();
+    record(all.shop.acc, &mut ledger);
+    let acc = Accountant::replay(&ledger, &seed, None).unwrap();
+    assert_eq!(acc.get_balance(&baker.pubkey()), Some(15));
+    assert_eq!(acc.programs.get(&all.members).unwrap().coins(&share), 100);
+}
+
+#[test]
+fn a_share_cannot_vote_twice_by_changing_hands() {
+    let (ann, ben, dan) = (KeyPair::new(), KeyPair::new(), KeyPair::new());
+    let mut all = TestMembers::new(&[(&ann, 30), (&ben, 70)]);
+    let refused = Err(AccountingError::Program(ProgramError::Refused));
+    let share = all.share;
+
+    // Ann votes with her 30, and wants to give them to Dan, so that he can vote too.
+    all.join(&ann, share, 30).unwrap();
+    all.say(&ann, members::propose(ann.pubkey(), 10)).unwrap();
+    all.say(&ann, members::yes(1)).unwrap();
+    all.shop.pass(59);
+    assert_eq!(all.say(&ann, members::leave()), refused);
+    all.shop.pass(1);
+    all.say(&ann, members::leave()).unwrap();
+    assert_eq!(all.shop.acc.coins.balance(&share, &ann.pubkey()), 30);
+    // She can't take them out a second time.
+    assert_eq!(all.say(&ann, members::leave()), refused);
+    let id = all.shop.id;
+    let given = Transaction::new_coin_payment(&ann, share, dan.pubkey(), 30, id);
+    all.shop.acc.process_transaction(given).unwrap();
+    all.join(&dan, share, 30).unwrap();
+    assert_eq!(all.say(&dan, members::yes(1)), refused, "the vote is over");
+
+    // Half isn't more than half. Shares that come in later can be added to a vote.
+    all.say(&dan, members::propose(dan.pubkey(), 10)).unwrap();
+    all.say(&dan, members::yes(2)).unwrap();
+    all.join(&ben, share, 20).unwrap();
+    all.say(&ben, members::yes(2)).unwrap();
+    assert_eq!(all.note(members::yes_for(2)), Value::Number(50));
+    assert_eq!(all.shop.has(&dan), 0);
+    all.join(&ben, share, 1).unwrap();
+    all.say(&ben, members::yes(2)).unwrap();
+    assert_eq!(all.shop.has(&dan), 10);
+
+    // Voting for an older proposal doesn't open the lock of a newer one.
+    all.say(&ben, members::propose(ben.pubkey(), 1)).unwrap();
+    all.shop.pass(30);
+    all.say(&ben, members::propose(ben.pubkey(), 2)).unwrap();
+    all.say(&dan, members::yes(4)).unwrap();
+    all.say(&dan, members::yes(3)).unwrap();
+    all.shop.pass(30);
+    assert_eq!(all.say(&dan, members::leave()), refused);
+    all.shop.pass(30);
+    all.say(&dan, members::leave()).unwrap();
+
+    // Another coin is no share, and neither is money.
+    let other = Transaction::new_coin(&ann, 100, id);
+    let coin = other.sig;
+    all.shop.acc.process_transaction(other).unwrap();
+    assert_eq!(all.join(&ann, coin, 100), refused);
+    let paid = Transaction::new_program_call(&ann, all.members, 5, members::leave(), id);
+    assert_eq!(all.shop.acc.process_transaction(paid), refused);
+}
+
 #[test]
 fn a_call_that_fails_halfway_leaves_no_notes_behind() {
     let (first, second) = (Signature::default(), hash(&[1]));
