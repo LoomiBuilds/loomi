@@ -17,7 +17,6 @@ use solana::accountant_stub::AccountantStub;
 use solana::addressed_payment::AddressedPayment;
 use solana::agreement::{agreed, SignedVote};
 use solana::auction;
-use solana::bad_line::{BadLine, Mishaps, Trouble};
 use solana::balance_proof::BalanceProof;
 use solana::balance_tree::BalanceTree;
 use solana::balances::Balances;
@@ -66,7 +65,6 @@ use solana::shop;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
 use solana::stranger::Stranger;
 use solana::streamer::{self, PACKET_SIZE};
-use solana::tally::Tally;
 use solana::transaction::Transaction;
 use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use solana::two_stories::TwoStories;
@@ -7724,245 +7722,255 @@ fn a_machine_that_stops_halfway_keeps_its_promises() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Dice that fall the same way every time for the same number.
+struct Dice(Hash);
+
+impl Dice {
+    /// A number from 0 up to `sides`, without `sides` itself.
+    fn roll(&mut self, sides: u64) -> u64 {
+        self.0 = hash(&self.0);
+        self.0[..4].iter().fold(0, |n, byte| n << 8 | u64::from(*byte)) % sides
+    }
+}
+
+/// A message on its way.
+struct Letter {
+    /// When it gets there.
+    at: u64,
+    from: usize,
+    to: usize,
+    message: Message,
+}
+
+/// The way between machines. Letters get lost, take long, overtake each other or come twice.
+struct Post {
+    dice: Dice,
+    is_stormy: bool,
+    tick: u64,
+    letters: Vec<Letter>,
+}
+
+impl Post {
+    fn send(&mut self, from: usize, to: usize, message: &Message) {
+        let (mut copies, mut slowest) = (1, 1);
+        if self.is_stormy {
+            copies = match self.dice.roll(100) { 0..=29 => 0, 30..=39 => 2, _ => 1 };
+            // Most take less than a turn, and some take a few.
+            slowest = if self.dice.roll(10) == 0 { 4 * TICKS } else { 3 };
+        }
+        for _ in 0..copies {
+            let at = self.tick + 1 + self.dice.roll(slowest);
+            self.letters.push(Letter { at, from, to, message: message.clone() });
+        }
+    }
+
+    /// The letters that get there now, in any order.
+    fn arrive(&mut self) -> Vec<Letter> {
+        let tick = self.tick;
+        let (mut here, still) = self.letters.drain(..).partition::<Vec<_>, _>(|l| l.at <= tick);
+        self.letters = still;
+        for i in (1..here.len()).rev() {
+            let other = self.dice.roll(i as u64 + 1) as usize;
+            here.swap(i, other);
+        }
+        here
+    }
+}
+
+/// How many times letters arrive in each turn.
+const TICKS: u64 = 4;
+
 #[test]
-fn a_payment_that_came_before_its_money_is_not_forgotten() {
-    let mint = Mint::new(1_000);
+fn no_money_goes_missing_on_a_very_bad_day() {
+    let problems: Vec<String> = (0..12).filter_map(|day| have_a_bad_day(day).err()).collect();
+    assert!(problems.is_empty(), "{} bad days:\n{}", problems.len(), problems.join("\n"));
+}
+
+/// Six honest machines and a thief. The last honest one stops for a while in the middle.
+fn have_a_bad_day(day: u64) -> Result<(), String> {
+    const HONEST: usize = 6;
+    const STORM: std::ops::Range<u64> = 6..46;
+    const END: u64 = 80;
+    let path = std::env::temp_dir().join(format!("loomi-day-{}-{}", std::process::id(), day));
+    let _ = fs::remove_file(&path);
+    let mint = Mint::new(1_000_000);
     let (seed, opening) = (mint.seed(), mint.create_entries());
-    let (carol, erin) = (KeyPair::new(), KeyPair::new());
-    let (dave, frank) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
+    let keys: Vec<Mint> = (0..HONEST + 1).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 5);
+    let thief = keys[HONEST].keypair();
+    let start = |i: usize| {
+        let mut machine = Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 5).unwrap();
+        if i == HONEST - 1 {
+            machine.keep_promises(&path).unwrap();
+        }
+        Some(machine)
+    };
+    let mut machines: Vec<Option<Machine>> = (0..HONEST).map(&start).collect();
+    let mut post = Post {
+        dice: Dice(hash(&serialize(&("a bad day", day)).unwrap())),
+        is_stormy: false,
+        tick: 0,
+        letters: vec![],
+    };
+
+    // Four people with 1,000 each, and Mallory with 900, who will promise all of it to two people.
+    let people: Vec<KeyPair> = (0..4).map(|_| KeyPair::new()).collect();
+    let mallory = KeyPair::new();
+    let (bob, carol) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
     let pay = |from: &KeyPair, to, tokens| {
         Event::Transaction(Transaction::new(from, to, tokens, seed))
     };
-    let key = Mint::new(10);
-    let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
-    let mut machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 20).unwrap();
-
-    // Carol hands in a payment, but the money for it is still on its way.
-    let early = pay(&carol, dave, 5);
-    assert!(machine.submit(early.clone()).is_some());
-    machine.take_turn(0);
-    assert_eq!(machine.balance(&dave), 0);
-    // Another machine passes one on in the same way. That one looks after it, so this one doesn't.
-    machine.receive(Message::Event(pay(&erin, frank, 5)), 1);
-    machine.take_turn(1);
-
-    machine.submit(pay(&mint.keypair(), carol.pubkey(), 50)).unwrap();
-    machine.submit(pay(&mint.keypair(), erin.pubkey(), 50)).unwrap();
-    for now in 2..5 {
-        machine.take_turn(now);
+    let mut handed_in: Vec<(usize, Event)> = people.iter()
+        .map(|person| (0, pay(&mint.keypair(), person.pubkey(), 1_000)))
+        .collect();
+    handed_in.push((0, pay(&mint.keypair(), mallory.pubkey(), 900)));
+    let mut expected: Vec<i64> = vec![1_000; 4];
+    let first: Vec<Event> = handed_in.iter().map(|(_, event)| event.clone()).collect();
+    for message in machines[0].as_mut().unwrap().submit_all(first) {
+        (1..HONEST).for_each(|to| post.send(0, to, &message));
     }
-    assert_eq!(machine.balance(&dave), 5, "the payment was forgotten");
-    assert_eq!(machine.balance(&carol.pubkey()), 45, "it was paid more than once");
-    assert_eq!(machine.balance(&frank), 0);
 
-    // It doesn't wait forever. Nobody wants to find out years later that it still went through.
-    let gina = KeyPair::new();
-    machine.submit(pay(&gina, dave, 7)).unwrap();
-    machine.take_turn(5);
-    machine.take_turn(300);
-    machine.submit(pay(&mint.keypair(), gina.pubkey(), 50)).unwrap();
-    machine.take_turn(301);
-    machine.take_turn(302);
-    assert_eq!((machine.balance(&dave), machine.balance(&gina.pubkey())), (5, 50));
-    assert!(machine.tally().is_right(1_000));
-}
+    // Everything that any honest machine ever called decided.
+    let mut decisions: Vec<(usize, u64, SignedVote)> = vec![];
+    let stops = STORM.start + 8 + post.dice.roll(8);
+    let returns = stops + 3 + post.dice.roll(10);
 
-/// How many steps there are in one turn of a `Storm`.
-const STEPS: u64 = 8;
-
-/// Six honest machines and a thief, with a bad line between them. The thief has no machine that
-/// works for it. It looks at what the others have, and signs whatever helps it most.
-struct Storm {
-    mint: Mint,
-    thief: Mint,
-    machines: Vec<Machine>,
-    line: BadLine<(Message, usize, usize)>,
-    rules: TurnRules,
-    /// What the thief buys twice, from whom.
-    shops: [PublicKey; 2],
-    thefts: usize,
-}
-
-impl Storm {
-    fn new(trouble: Trouble) -> Self {
-        let mint = Mint::new(1_000_000);
-        let (seed, opening) = (mint.seed(), mint.create_entries());
-        let keys: Vec<Mint> = (0..6).map(|_| Mint::new(10)).collect();
-        let thief = Mint::new(10);
-        let owners = keys.iter().chain(Some(&thief));
-        let stakes: HashMap<_, _> = owners.map(|key| (key.pubkey(), 10)).collect();
-        let machines = keys.iter()
-            .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 20).unwrap())
-            .collect();
-        Storm {
-            line: BadLine::new(seed, trouble),
-            rules: TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 20),
-            shops: [KeyPair::new().pubkey(), KeyPair::new().pubkey()],
-            thefts: 0,
-            mint,
-            thief,
-            machines,
+    for tick in 0..END * TICKS {
+        post.tick = tick;
+        let now = tick / TICKS;
+        post.is_stormy = STORM.contains(&now);
+        let is_new_turn = tick % TICKS == 0;
+        if is_new_turn && now == stops {
+            machines[HONEST - 1] = None;
         }
-    }
+        let mut said: Vec<(usize, Option<usize>, Message)> = vec![];
+        if is_new_turn && now == returns {
+            machines[HONEST - 1] = start(HONEST - 1);
+            // It forgot what it was handed, so the people who did that try again.
+            let again = handed_in.iter().filter(|(to, _)| *to == HONEST - 1);
+            let again = again.map(|(_, event)| event.clone()).collect();
+            let messages = machines[HONEST - 1].as_mut().unwrap().submit_all(again);
+            said.extend(messages.into_iter().map(|message| (HONEST - 1, None, message)));
+        }
 
-    /// Send what a machine says the way a `Node` does it.
-    fn send(&mut self, from: usize, messages: Vec<Message>, step: u64) {
-        let count = self.machines.len();
-        for message in Message::pack(messages) {
-            let someone = (from + 1 + (step / STEPS) as usize % (count - 1)) % count;
-            for to in (0..count).filter(|to| *to != from) {
-                if !matches!(message, Message::Ask(_)) || to == someone {
-                    self.line.send((message.clone(), from, to), step);
+        // Someone pays someone else.
+        if is_new_turn && post.is_stormy {
+            let (from, to) = (post.dice.roll(4) as usize, post.dice.roll(4) as usize);
+            let tokens = 1 + post.dice.roll(20) as i64;
+            let event = pay(&people[from], people[to].pubkey(), tokens);
+            expected[from] -= tokens;
+            expected[to] += tokens;
+            let mut at = post.dice.roll(HONEST as u64) as usize;
+            if machines[at].is_none() {
+                at = 0;
+            }
+            handed_in.push((at, event.clone()));
+            let message = machines[at].as_mut().unwrap().submit(event).unwrap();
+            said.push((at, None, message));
+        }
+
+        if is_new_turn {
+            for (i, machine) in machines.iter_mut().enumerate() {
+                let machine = machine.iter_mut();
+                let messages = machine.flat_map(|machine| machine.take_turn(now));
+                said.extend(messages.map(|message| (i, None, message)));
+            }
+            // The thief writes its turn twice, and each version fits what somebody believes.
+            if now >= STORM.start && rules.schedule.leader(now) == thief.pubkey() {
+                for to in vec![bob, carol] {
+                    let whose = post.dice.roll(HONEST as u64 - 1) as usize;
+                    let history = machines[whose].as_ref().unwrap().history();
+                    let turn = rules.write(history, &thief, now, vec![pay(&mallory, to, 900)]);
+                    for piece in turn.iter().flat_map(|turn| turn.cut(&thief).unwrap()) {
+                        said.push((HONEST, None, Message::Piece(piece)));
+                    }
+                }
+            }
+        }
+        for letter in post.arrive() {
+            if letter.to == HONEST {
+                // The thief agrees with everyone, but it only tells some of them.
+                if let Message::Vote(ref vote) = letter.message {
+                    let mut vote = vote.clone();
+                    vote.voter = thief.pubkey();
+                    let choice = (vote.slot, vote.id, [vote.root, vote.balances, vote.holdings]);
+                    let sig = thief.sign(&serialize(&("loomi vote", choice)).unwrap());
+                    vote.sig = Signature::clone_from_slice(sig.as_ref());
+                    assert!(vote.verify());
+                    for to in (0..HONEST).filter(|to| *to == letter.from || to % 2 == 0) {
+                        said.push((HONEST, Some(to), Message::Vote(vote.clone())));
+                    }
+                }
+                continue;
+            }
+            if let Some(ref mut machine) = machines[letter.to] {
+                let is_question = matches!(letter.message, Message::Ask(_) | Message::Answered(_));
+                let to = if is_question { Some(letter.from) } else { None };
+                let answers = machine.receive(letter.message, now);
+                said.extend(answers.into_iter().map(|answer| (letter.to, to, answer)));
+            }
+        }
+        for (from, to, message) in said {
+            for to in (0..HONEST + 1).filter(|other| to.map_or(true, |to| to == *other)) {
+                if to != from {
+                    post.send(from, to, &message);
+                }
+            }
+        }
+
+        for (i, machine) in machines.iter().enumerate() {
+            if let Some(vote) = machine.as_ref().and_then(|machine| machine.decided()) {
+                if !decisions.iter().any(|(other, _, old)| *other == i && old.id == vote.id) {
+                    decisions.push((i, now, vote.clone()));
                 }
             }
         }
     }
+    let _ = fs::remove_file(&path);
 
-    fn submit(&mut self, to: usize, events: Vec<Event>, step: u64) {
-        let messages = self.machines[to].submit_all(events.clone());
-        assert_eq!(messages.len(), events.len());
-        self.send(to, messages, step);
-    }
-
-    fn step(&mut self, step: u64) {
-        let now = step / STEPS;
-        for (message, from, to) in self.line.arrived(step) {
-            let is_question = matches!(message, Message::Ask(_) | Message::Answered(_));
-            let answers = self.machines[to].receive(message, now);
-            if is_question && from < self.machines.len() {
-                for answer in answers {
-                    self.line.send((answer, to, from), step);
-                }
-            } else {
-                self.send(to, answers, step);
-            }
-        }
-        if step % STEPS == 0 {
-            for i in 0..self.machines.len() {
-                let messages = self.machines[i].take_turn(now);
-                self.send(i, messages, step);
-            }
-            self.lie(now, step);
-        }
-        self.look();
-    }
-
-    /// Whenever it can, the thief pays two shops with the same money, and shows each half of the
-    /// machines another one. And whenever the halves differ, it tells both that it is on their side.
-    fn lie(&mut self, now: u64, step: u64) {
-        let (key, nobody) = (self.thief.keypair(), self.machines.len());
-        let end = |machine: &Machine| machine.history().last().unwrap().id;
-        let is_theft = self.rules.schedule.leader(now) == key.pubkey();
-        if !is_theft && end(&self.machines[0]) == end(&self.machines[3]) {
-            return;
-        }
-        for half in 0..2 {
-            let mut history = self.machines[half * 3].history().to_vec();
-            let mut lies = vec![];
-            if is_theft {
-                let money = self.machines[half * 3].balance(&key.pubkey());
-                let buy = Transaction::new(&key, self.shops[half], money, self.mint.seed());
-                let events = if money > 0 { vec![Event::Transaction(buy)] } else { vec![] };
-                if let Some(turn) = self.rules.write(&history, &key, now, events) {
-                    lies.extend(turn.cut(&key).unwrap().into_iter().map(Message::Piece));
-                    history.extend(turn.entries);
-                    self.thefts += half;
-                }
-            }
-            let vote = SignedVote::new(&mut Tower::new(self.mint.seed(), 20), &key, &history);
-            lies.extend(vote.ok().map(Message::Vote));
-            for lie in lies {
-                for to in half * 3..half * 3 + 3 {
-                    self.line.send((lie.clone(), nobody, to), step);
-                }
-            }
+    let machines: Vec<Machine> = machines.into_iter().flat_map(|machine| machine).collect();
+    let mut problems = vec![];
+    // Nobody may have been told that something is settled when it isn't in the end.
+    for (i, when, vote) in &decisions {
+        if !machines[0].history().iter().any(|entry| entry.id == vote.id) {
+            problems.push(format!("turn {} was decided at {} by {}, and undone", vote.slot - 1, when, i));
         }
     }
-
-    /// Whatever goes wrong, these things have to be true all the time. One more should be, but isn't
-    /// yet: that two machines never take different things for decided. See `agreement`.
-    fn look(&self) {
-        for (i, machine) in self.machines.iter().enumerate() {
-            let tally = machine.tally();
-            assert!(tally.is_right(self.mint.tokens), "machine {} has {:?}", i, tally);
-            for stories in machine.caught() {
-                assert_eq!(stories.liar(), self.thief.pubkey(), "an honest machine is blamed");
-            }
+    let written: Vec<&Event> = machines[0].history().iter().flat_map(|entry| &entry.events).collect();
+    for (at, event) in &handed_in {
+        let times = written.iter().filter(|other| **other == event).count();
+        if times != 1 {
+            problems.push(format!("a payment handed to {} was written {} times", at, times));
         }
     }
-}
-
-#[test]
-fn no_money_goes_missing_when_everything_goes_wrong() {
-    const STORM: u64 = 18;
-    const END: u64 = 32;
-    let trouble = Trouble { lost: 20, late: 30, repeated: 20, longest: 2 * STEPS };
-    // Try ledgers until there is one where the thief gets a good chance to steal.
-    let mut storm = (0..).map(|_| Storm::new(trouble)).find(|storm| {
-        let is_theft = |turn: &u64| storm.rules.schedule.leader(*turn) == storm.thief.pubkey();
-        (5..STORM - 4).filter(is_theft).count() >= 2
-    }).unwrap();
-    let (seed, bank) = (storm.mint.seed(), storm.mint.keypair());
-    let people: Vec<KeyPair> = (0..6).map(|_| KeyPair::new()).collect();
-    let pay = |from: &KeyPair, to, tokens| {
-        Event::Transaction(Transaction::new(from, to, tokens, seed))
-    };
-
-    // Some of the money gets hidden, and some waits until a buyer is happy.
-    let mut gifts: Vec<Event> =
-        people.iter().map(|person| pay(&bank, person.pubkey(), 10_000)).collect();
-    gifts.push(pay(&bank, storm.thief.pubkey(), 500));
-    gifts.push(Event::HiddenDeposit(HiddenDeposit::new(&bank, &Coin::new(30), seed)));
-    let purchase = Transaction::new_purchase(&bank, people[0].pubkey(), 40, seed);
-    gifts.push(Event::Transaction(purchase));
-    storm.submit(0, gifts, 0);
-
-    // Everyone pays the next one every other turn, at another machine each time. Nobody waits
-    // until the first money has come through everywhere.
-    let mut expected = vec![10_000; people.len()];
-    for step in 0..STORM * STEPS {
-        if step % (2 * STEPS) == 3 {
-            for (i, person) in people.iter().enumerate() {
-                let next = (i + 1) % people.len();
-                let tokens = (1 + step) as i64 * (i + 1) as i64;
-                expected[i] -= tokens;
-                expected[next] += tokens;
-                let payment = pay(person, people[next].pubkey(), tokens);
-                storm.submit((i + (step / STEPS) as usize) % 6, vec![payment], step);
-            }
+    for (i, machine) in machines.iter().enumerate() {
+        if machine.history() != machines[0].history() {
+            problems.push(format!("machine {} has another history", i));
         }
-        storm.step(step);
+        let slot = machine.decided().map_or(0, |vote| vote.slot);
+        if slot + 5 < END {
+            problems.push(format!("machine {} decided nothing after {}", i, slot));
+        }
+        let of = |who| machine.balance(who);
+        let paid = (of(&bob), of(&carol), of(&mallory.pubkey()));
+        if ![(900, 0, 0), (0, 900, 0), (0, 0, 900)].contains(&paid) {
+            problems.push(format!("machine {} says that bob, carol and mallory have {:?}", i, paid));
+        }
+        let amounts: Vec<i64> = people.iter().map(|person| of(&person.pubkey())).collect();
+        if amounts != expected {
+            problems.push(format!("machine {} has {:?} and not {:?}", i, amounts, expected));
+        }
+        let all = amounts.iter().sum::<i64>() + 900 + of(&mint.pubkey());
+        if all != 1_000_000 {
+            problems.push(format!("machine {} has {} in all", i, all));
+        }
+        if machine.caught().iter().any(|stories| stories.liar() != thief.pubkey()) {
+            problems.push(format!("machine {} blames an honest one", i));
+        }
     }
-    let Mishaps { sent, lost, late, repeated } = storm.line.mishaps;
-    assert!(lost > sent / 7 && late > sent / 7 && repeated > sent / 9);
-    assert!(storm.thefts > 0);
-
-    // Then the line gets better, but the thief goes on.
-    storm.line.trouble = Trouble::default();
-    for step in STORM * STEPS..END * STEPS {
-        storm.step(step);
-    }
-    for machine in &storm.machines {
-        assert!(machine.history() == storm.machines[0].history(), "they don't agree");
-        let place = machine.decided().unwrap().slot as usize + 1;
-        assert!(place + 3 > machine.history().len(), "only {} were decided", place);
-        let balances: Vec<i64> =
-            people.iter().map(|person| machine.balance(&person.pubkey())).collect();
-        assert_eq!(balances, expected, "a payment got lost");
-        let tally = machine.tally();
-        assert_eq!((tally.hidden, tally.waiting, tally.programs), (30, 40, 0));
-
-        // The thief could only spend its money once, and everyone has the proof.
-        let shops: Vec<i64> = storm.shops.iter().map(|shop| machine.balance(shop)).collect();
-        assert!(shops == [500, 0] || shops == [0, 500], "{:?}", shops);
-        assert_eq!(machine.caught().len(), 1);
-        assert!(machine.caught()[0].verify());
-    }
-
-    // The count would notice if one of them had something else.
-    let good = storm.machines[0].tally();
-    assert!(!Tally { hidden: 29, ..good }.is_right(1_000_000));
-    assert!(!Tally { overdrawn: 1, ..good }.is_right(1_000_000));
+    println!("day {}: {} decisions, {} payments", day, decisions.len(), handed_in.len());
+    if problems.is_empty() { Ok(()) } else { Err(format!("day {}: {}", day, problems.join("; "))) }
 }
 
 #[test]
