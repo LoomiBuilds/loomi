@@ -980,7 +980,7 @@ impl Machine {
             self.meter.switch(work);
         }
         if self.last_id() == before {
-            return vec![];
+            return self.make_pledge().into_iter().collect();
         }
         // Tell the others what still has to be written down. They may never have seen it, and
         // it can take long until this machine has a turn.
