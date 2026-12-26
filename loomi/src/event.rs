@@ -85,6 +85,17 @@ impl Event {
         }
     }
 
+    /// Who signed this, if it says so. A payment out of hidden coins doesn't.
+    pub fn signer(&self) -> Option<PublicKey> {
+        match *self {
+            Event::Transaction(ref tr) => Some(tr.from),
+            Event::Signature { from, .. } | Event::Timestamp { from, .. } => Some(from),
+            Event::HiddenDeposit(ref deposit) => Some(deposit.from),
+            Event::HiddenPayment { .. } | Event::AddressedPayment { .. } => None,
+            Event::HiddenWithdrawal(_) | Event::RingPayment { .. } => None,
+        }
+    }
+
     /// The hidden amounts in here, if there are any new ones. `verify` checks their range proofs,
     /// and `verify_rest` leaves them out.
     pub(crate) fn hidden_payment(&self) -> Option<&HiddenPayment> {
