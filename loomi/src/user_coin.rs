@@ -71,6 +71,11 @@ impl CoinBook {
         self.balances.get(&(*coin, *owner)).cloned().unwrap_or(0)
     }
 
+    /// Who has how much of what. Coins in an offer belong to nobody until it is closed.
+    pub fn iter<'a>(&'a self) -> impl Iterator<Item = (CoinId, PublicKey, u64)> + 'a {
+        self.balances.iter().map(|(&(coin, owner), amount)| (coin, owner, *amount))
+    }
+
     /// Carry out an action signed by `from` in a transaction with the signature `sig`.
     /// The caller checks that signature, and that it hasn't been used before.
     /// Returns false, and changes nothing, if `from` doesn't have enough.
