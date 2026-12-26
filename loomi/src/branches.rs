@@ -1,0 +1,138 @@
+//! The `branches` crate keeps every turn a machine knows of, also when two of them follow the
+//! same one, and picks the history to go on with.
+//!
+//! Start at the opening, and at every fork take the side that more stake voted for. A vote for
+//! a turn also counts for all the turns before it, and only the newest vote of each voter
+//! counts. This rule is called GHOST (Sompolinsky and Zohar, 2013, there with mined blocks
+//! instead of votes). Solana picks its heaviest fork in much the same way, as far as I know.
+
+use entry::Entry;
+use hash::Hash;
+use signature::PublicKey;
+use std::cmp::Reverse;
+use std::collections::HashMap;
+use turn::Turn;
+
+pub struct Branches {
+    opening: Vec<Entry>,
+    /// Every turn, by the id of its last entry.
+    turns: HashMap<Hash, Turn>,
+}
+
+impl Branches {
+    /// All branches start with `opening`, which can't be empty.
+    pub fn new(opening: Vec<Entry>) -> Self {
+        assert!(!opening.is_empty(), "a history needs an opening");
+        Branches {
+            opening,
+            turns: HashMap::new(),
+        }
+    }
+
+    pub fn opening(&self) -> &[Entry] {
+        &self.opening
+    }
+
+    fn root(&self) -> Hash {
+        self.opening[self.opening.len() - 1].id
+    }
+
+    pub fn contains(&self, id: &Hash) -> bool {
+        *id == self.root() || self.turns.contains_key(id)
+    }
+
+    /// Add a turn that was checked. What it follows has to be in here already.
+    pub fn add(&mut self, turn: Turn) {
+        assert!(self.contains(&turn.after), "a turn has to follow a known one");
+        if let Some(id) = turn.entries.last().map(|entry| entry.id) {
+            self.turns.insert(id, turn);
+        }
+    }
+
+    /// Throw out a turn and everything that follows it.
+    pub fn remove(&mut self, id: &Hash) {
+        self.turns.remove(id);
+        let next: Vec<Hash> = self.turns
+            .iter()
+            .filter(|&(_, turn)| turn.after == *id)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in next {
+            self.remove(&id);
+        }
+    }
+
+    /// The turns from the opening up to the one that ends with `id`. None if it isn't known.
+    pub fn path(&self, id: &Hash) -> Option<Vec<(Hash, &Turn)>> {
+        let mut path = vec![];
+        let mut id = *id;
+        while id != self.root() {
+            let turn = self.turns.get(&id)?;
+            path.push((id, turn));
+            id = turn.after;
+        }
+        path.reverse();
+        Some(path)
+    }
+
+    /// The whole history up to the turn that ends with `id`.
+    pub fn history(&self, id: &Hash) -> Option<Vec<Entry>> {
+        let path = self.path(id)?;
+        let mut history = self.opening.clone();
+        for (_, turn) in path {
+            history.extend_from_slice(&turn.entries);
+        }
+        Some(history)
+    }
+
+    /// How much stake stands behind each turn. `votes` has the newest vote of each voter. The
+    /// ones for a turn that isn't known here can't be placed, so they don't count yet.
+    fn weights(
+        &self,
+        votes: &HashMap<PublicKey, Hash>,
+        stakes: &HashMap<PublicKey, i64>,
+    ) -> HashMap<Hash, u128> {
+        let mut weights = HashMap::new();
+        for (voter, id) in votes {
+            let stake = stakes.get(voter).map_or(0, |stake| (*stake).max(0) as u128);
+            for (id, _) in self.path(id).unwrap_or_default() {
+                *weights.entry(id).or_insert(0) += stake;
+            }
+        }
+        weights
+    }
+
+    /// The stake that voted for this turn or for something after it.
+    pub fn support(
+        &self,
+        id: &Hash,
+        votes: &HashMap<PublicKey, Hash>,
+        stakes: &HashMap<PublicKey, i64>,
+    ) -> u128 {
+        self.weights(votes, stakes).get(id).cloned().unwrap_or(0)
+    }
+
+    /// The end of the history to go on with. When two sides have as many votes, everyone takes
+    /// the earlier turn, and then the one with the lower id, so they still pick the same.
+    pub fn heaviest(
+        &self,
+        votes: &HashMap<PublicKey, Hash>,
+        stakes: &HashMap<PublicKey, i64>,
+    ) -> Hash {
+        let weights = self.weights(votes, stakes);
+        let mut next: HashMap<Hash, Vec<(&Hash, &Turn)>> = HashMap::new();
+        for (id, turn) in &self.turns {
+            next.entry(turn.after).or_insert_with(Vec::new).push((id, turn));
+        }
+
+        let mut end = self.root();
+        while let Some(sides) = next.get(&end) {
+            let best = sides.iter().max_by_key(|&&(id, turn)| {
+                let weight = weights.get(id).cloned().unwrap_or(0);
+                (weight, Reverse(turn.number), Reverse(id.to_vec()))
+            });
+            end = *best.expect("every list in there has a turn").0;
+        }
+        end
+    }
+}
