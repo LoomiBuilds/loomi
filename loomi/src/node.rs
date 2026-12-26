@@ -190,7 +190,12 @@ fn listen(socket: &UdpSocket, inbox: &Inbox, stop: &AtomicBool) {
     }
 }
 
-fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Machine>> {
+fn run(
+    machine: Arc<Mutex<Machine>>,
+    visitors: &AtomicUsize,
+    link: &Link,
+    clock: Clock,
+) -> Arc<Mutex<Machine>> {
     let (inbox, stop) = (Arc::new(Inbox::default()), Arc::new(AtomicBool::new(false)));
     let listener = {
         let socket = link.socket.try_clone().expect("a socket can be shared");
