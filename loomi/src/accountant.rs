@@ -393,7 +393,7 @@ impl Accountant {
 
     fn pay_out(&mut self, to: &PublicKey, tokens: u64) {
         self.hidden_total -= tokens;
-        *self.balances.entry(*to).or_insert(0) += tokens as i64;
+        self.balances.give(*to, tokens as i64);
     }
 
     /// Move hidden coins that have no address. Nobody signs this: knowing the secrets of the
