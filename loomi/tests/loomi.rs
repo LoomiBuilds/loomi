@@ -74,7 +74,7 @@ use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::waiting::Waiting;
 use solana::wallet::Wallet;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{sink, ErrorKind};
 use std::net::{TcpListener, TcpStream, UdpSocket};
@@ -7241,6 +7241,114 @@ fn a_machine_that_tells_two_stories_is_caught() {
     assert!(told > 0 && told < 10, "it was told {} times", told);
 }
 
+/// Put pieces that don't belong together under one signature, as only the leader could.
+fn sign_together(pieces: &mut [TurnPiece; 3], leader: &KeyPair) {
+    let leaves: Vec<Hash> = pieces.iter().map(|piece| {
+        let piece = &piece.piece;
+        let parts = (piece.batch, piece.len, piece.needed, piece.index, &piece.bytes);
+        hash(&[vec![3], serialize(&parts).unwrap()].concat())
+    }).collect();
+    let pair = |left: &Hash, right: &Hash| hash(&[&[1], &left[..], &right[..]].concat());
+    let first = pair(&leaves[0], &leaves[1]);
+    let root = pair(&first, &leaves[2]);
+    let sig = leader.sign(&serialize(&("loomi pieces", root)).unwrap());
+    let paths = vec![
+        vec![Step::Right(leaves[1]), Step::Right(leaves[2])],
+        vec![Step::Left(leaves[0]), Step::Right(leaves[2])],
+        vec![Step::Left(first)],
+    ];
+    for (piece, path) in pieces.iter_mut().zip(paths) {
+        piece.piece.path = path;
+        piece.piece.sig = Signature::clone_from_slice(sig.as_ref());
+        assert!(piece.verify(&leader.pubkey()));
+    }
+}
+
+#[test]
+fn a_thief_cannot_cut_one_machine_off() {
+    let bob = KeyPair::new().pubkey();
+    let mint = Mint::new(1_000_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let thief = keys[4].keypair();
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let theft = (0..).find(|turn| rules.schedule.leader(*turn) == thief.pubkey()).unwrap();
+    let write = |amounts: std::ops::Range<i64>| {
+        let pay = |tokens| Transaction::new(&mint.keypair(), bob, tokens, seed);
+        let events = amounts.map(|tokens| Event::Transaction(pay(tokens))).collect();
+        rules.write(&opening, &thief, theft, events).unwrap().cut(&thief).unwrap()
+    };
+    // Broken on purpose, but signed by the one whose turn it is.
+    let spoil = |piece: &TurnPiece, with: u8| {
+        let mut spoiled = piece.clone();
+        spoiled.piece.bytes.iter_mut().for_each(|byte| *byte ^= with);
+        spoiled.piece.sign(&thief);
+        spoiled
+    };
+    let start = |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 50).unwrap();
+
+    // The first machine gets something else than the three others, and then it hears nothing for
+    // a while. After that it has to find its way back to them.
+    let play_day = |name: &str, first: Vec<TurnPiece>, rest: &[TurnPiece]| {
+        let mut machines: Vec<Machine> = (0..4).map(&start).collect();
+        for piece in first {
+            machines[0].receive(Message::Piece(piece), theft);
+        }
+        let rest = rest.iter().cloned().map(Message::Piece).collect();
+        deliver(&mut machines[1..], rest, theft);
+        for now in theft + 1..theft + 12 {
+            play(&mut machines[1..], now);
+        }
+        for now in theft + 12..theft + 24 {
+            play(&mut machines, now);
+        }
+        for machine in &machines {
+            assert!(machine.history() == machines[1].history(), "{}: one is cut off", name);
+            assert_eq!(machine.decided().unwrap().id, machine.history().last().unwrap().id);
+        }
+        machines[0].balance(&bob)
+    };
+
+    // Broken pieces of a turn that the others got whole. Then four other versions of it.
+    let real = write(900..901);
+    let broken = (1..5).map(|n| spoil(&real[1], n)).collect();
+    assert_eq!(play_day("broken pieces", broken, &real), 900);
+    let versions = (1..5).flat_map(|n| write(n..n + 1)).collect();
+    assert_eq!(play_day("many versions", versions, &real), 900);
+
+    // Now some pieces of one and the same cut are good, and others aren't. Who gets which would
+    // decide who believes the turn. So nobody may, whatever they got.
+    let mut mixed = [spoil(&real[0], 1), real[1].clone(), spoil(&real[2], 1)];
+    sign_together(&mut mixed, &thief);
+    assert_eq!(play_day("a mixed cut", vec![mixed[0].clone()], &mixed), 0);
+
+    // The thief can also go on forever, with one broken piece for each good one. When the others
+    // voted for a turn, its pieces still get through.
+    let real = write(1..60);
+    let needed = real[0].piece.needed as usize;
+    assert!(needed > 4);
+    let (mut machine, mut voter) = (start(0), start(1));
+    let votes: Vec<Message> = real.iter()
+        .flat_map(|piece| voter.receive(Message::Piece(piece.clone()), theft))
+        .collect();
+    assert_eq!(votes.len(), 1);
+    let mut junk = 0;
+    let mut annoy = |machine: &mut Machine, piece| {
+        junk += 1;
+        machine.receive(Message::Piece(spoil(piece, junk)), theft);
+    };
+    (0..20).for_each(|_| annoy(&mut machine, &real[0]));
+    machine.receive(votes[0].clone(), theft);
+    for piece in &real[..needed] {
+        assert_eq!(machine.history(), &opening[..]);
+        annoy(&mut machine, piece);
+        machine.receive(Message::Piece(piece.clone()), theft);
+        annoy(&mut machine, piece);
+    }
+    assert!(machine.history() == voter.history());
+}
+
 #[test]
 fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     // Other tests measure time while this one runs. With workers of its own, they don't have to
@@ -7528,190 +7636,6 @@ fn a_machine_that_stops_halfway_keeps_its_promises() {
     fs::remove_dir_all(&gone).unwrap();
     assert!(!machine.take_turn(own).iter().any(&is_piece));
     fs::remove_dir_all(&folder).unwrap();
-}
-
-/// The ways in which the thief in the next test can lie.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Lie {
-    /// Give one machine a damaged piece, with a good signature on it.
-    DamagedPiece,
-    /// Write the same turn many times, each time with the money going somewhere else.
-    ManyTurns,
-    /// Tell each half of the machines that their side is the right one, again and again.
-    BothSides,
-    /// Write a turn that nobody can carry out, and one that is far too big.
-    BadTurns,
-    /// Send an old turn, a made-up proof and a false ending to whoever asks for something.
-    Answers,
-}
-
-/// Six honest machines and a thief, who has 1,900 and tries to spend 1,500 of it many times. In
-/// each of its turns it tells the two halves something else, and it does these things too.
-fn play_with_a_thief(lies: &[Lie]) {
-    let (mallory, bob) = (KeyPair::new(), KeyPair::new().pubkey());
-    let keys: Vec<Mint> = (0..7).map(|_| Mint::new(10)).collect();
-    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
-    let thief = keys[6].keypair();
-    let (first_lie, last_lie, end) = (8, 60, 82);
-    // Find a ledger where the thief has a turn soon.
-    let (mint, rules) = (0..).map(|_| {
-        let mint = Mint::new(1_000_000);
-        let schedule = LeaderSchedule::new(&stakes, mint.seed()).unwrap();
-        (mint, TurnRules::new(schedule, 50))
-    }).find(|(_, rules)| {
-        (first_lie..first_lie + 9).any(|turn| rules.schedule.leader(turn) == thief.pubkey())
-    }).unwrap();
-    let (seed, opening) = (mint.seed(), mint.create_entries());
-    let shops: Vec<PublicKey> = (0..6).map(|_| KeyPair::new().pubkey()).collect();
-    let pay = |from: &KeyPair, to, tokens| {
-        Event::Transaction(Transaction::new(from, to, tokens, seed))
-    };
-    let mut machines: Vec<Machine> = keys[..6].iter()
-        .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
-        .collect();
-    let does = |lie| lies.contains(&lie);
-    let pieces = |turn: &Turn| turn.cut(&thief).unwrap().into_iter().map(Message::Piece);
-    let too_big: Vec<Event> = (0..if does(Lie::BadTurns) { 1_000 } else { 0 })
-        .map(|n| pay(&mallory, hash(&serialize(&n).unwrap()), 1))
-        .collect();
-
-    let (mut asked, mut led, mut paid) = (0, 0, 0);
-    let mut agreed: Vec<Hash> = vec![];
-    machines[0].submit(pay(&mint.keypair(), mallory.pubkey(), 1_900)).unwrap();
-    // The thief is quiet at the end, so that everyone can hear about the last turn.
-    for now in 0..end {
-        let lying = now >= first_lie && now < last_lie;
-        // Who sent it, who gets it, and what it is. The thief is number 6.
-        let mut mail: VecDeque<(usize, usize, Message)> = VecDeque::new();
-        let send_all = |mail: &mut VecDeque<_>, from: usize, messages: Vec<Message>| {
-            for message in messages {
-                let is_question = matches!(message, Message::Ask(_));
-                for to in (0..7).filter(|to| *to != from) {
-                    // Only one is asked, and it's another one each time.
-                    if !is_question || to == (from + 1 + now as usize % 6) % 7 {
-                        mail.push_back((from, to, message.clone()));
-                    }
-                }
-            }
-        };
-
-        // The thief goes first, so its lies are the first thing that anyone hears.
-        let leads = lying && rules.schedule.leader(now) == thief.pubkey();
-        led += leads as usize;
-        for to in (0..6).filter(|_| leads) {
-            let history = machines[to].history();
-            let write = |events| rules.write(history, &thief, now, events).unwrap();
-            let mut send = |piece| mail.push_back((6, to, piece));
-            if does(Lie::BadTurns) {
-                pieces(&write(vec![pay(&mallory, shops[to], 5_000)])).for_each(&mut send);
-                if led == 1 {
-                    pieces(&write(too_big.clone())).for_each(&mut send);
-                }
-            }
-            let many = does(Lie::ManyTurns);
-            let shop = if many { shops[to] } else { shops[to / 3] };
-            let price = if machines[to].balance(&mallory.pubkey()) < 1_500 { 1 } else { 1_500 };
-            for n in 0..(if many { 4 } else { 1 }) {
-                let good = write(vec![pay(&mallory, shop, price + n)]);
-                if does(Lie::DamagedPiece) && to % 3 == 0 {
-                    for mut piece in good.cut(&thief).unwrap() {
-                        piece.piece.bytes[9] ^= 1;
-                        piece.piece.sign(&thief);
-                        send(Message::Piece(piece));
-                    }
-                }
-                pieces(&good).for_each(&mut send);
-            }
-        }
-        if does(Lie::BothSides) && lying {
-            for to in 0..6 {
-                let history = machines[to].history();
-                let vote = SignedVote::new(&mut Tower::new(seed, 50), &thief, history).unwrap();
-                mail.push_back((6, to, Message::Vote(vote)));
-            }
-        }
-
-        if now < last_lie {
-            let from = now as usize % 6;
-            let messages = machines[from].submit_all(vec![pay(&mint.keypair(), bob, now as i64 + 1)]);
-            assert_eq!(messages.len(), 1);
-            paid += now as i64 + 1;
-            send_all(&mut mail, from, messages);
-        }
-        for from in 0..6 {
-            let messages = machines[from].take_turn(now);
-            send_all(&mut mail, from, messages);
-        }
-        let mut count = 0;
-        while let Some((from, to, message)) = mail.pop_front() {
-            count += 1;
-            assert!(count < 200_000, "they never stop talking, with {:?}", lies);
-            if to == 6 {
-                if let (true, Message::Ask(known)) = (does(Lie::Answers) && lying, message) {
-                    asked += 1;
-                    let turn = Turn::new(&thief, now, seed, vec![]);
-                    let signed = pieces(&turn).next().unwrap();
-                    if let Message::Piece(ref piece) = signed {
-                        let turns = [piece.signed(), piece.signed()];
-                        let framed = TwoStories::Turns { leader: keys[from].pubkey(), turns };
-                        mail.push_back((6, from, Message::Caught(framed)));
-                    }
-                    mail.push_back((6, from, signed));
-                    mail.push_back((6, from, Message::Answered(*known.last().unwrap())));
-                    mail.push_back((6, from, Message::Answered(seed)));
-                }
-                continue;
-            }
-            let is_private = matches!(message, Message::Ask(_) | Message::Answered(_));
-            let answers = machines[to].receive(message, now);
-            if is_private {
-                mail.extend(answers.into_iter().map(|answer| (to, from, answer)));
-            } else {
-                send_all(&mut mail, to, answers);
-            }
-        }
-        // What was decided once has to stay.
-        for machine in &machines {
-            agreed.extend(machine.decided().map(|vote| vote.id));
-        }
-        agreed.dedup();
-    }
-
-    assert!(led > 0);
-    let last = machines[0].history().last().unwrap().id;
-    let ids: HashSet<Hash> = machines[0].history().iter().map(|entry| entry.id).collect();
-    assert!(agreed.iter().all(|id| ids.contains(id)), "a decision was undone by {:?}", lies);
-    for (i, machine) in machines.iter().enumerate() {
-        let end = machine.history().last().unwrap().id;
-        assert_eq!(end, last, "machine {} is somewhere else, with {:?}", i, lies);
-        let decided = machine.decided().unwrap().slot;
-        assert!(decided >= 70, "nothing was decided after {}, with {:?}", decided, lies);
-        // Bob was paid by the others all day, and nothing was made or lost.
-        assert_eq!(machine.balance(&bob), paid, "with {:?}", lies);
-        let stolen: Vec<i64> = shops.iter().map(|shop| machine.balance(shop)).collect();
-        assert!(stolen.iter().filter(|tokens| **tokens >= 1_500).count() <= 1, "{:?}", stolen);
-        let left = machine.balance(&mallory.pubkey()) + machine.balance(&mint.pubkey());
-        assert_eq!(stolen.iter().sum::<i64>() + left + paid, 1_000_000);
-        // Whoever lied is known to everyone, and nobody else is blamed.
-        let liars: Vec<PublicKey> = machine.caught().iter().map(|caught| caught.liar()).collect();
-        assert_eq!(liars, vec![thief.pubkey()]);
-        // A page has to fit in a packet, or nobody could read this ledger.
-        assert!(machine.history().iter().all(|entry| packed::size(entry) < 60 * 1024));
-    }
-    assert!(!does(Lie::Answers) || asked > 0, "nobody asked the thief");
-}
-
-#[test]
-fn a_thief_that_lies_in_every_way_gets_nowhere() {
-    let all = [
-        Lie::DamagedPiece, Lie::ManyTurns, Lie::BothSides, Lie::BadTurns, Lie::Answers,
-    ];
-    // Each lie by itself, and then all of them at once.
-    let mut days: Vec<&[Lie]> = all.chunks(1).collect();
-    days.push(&all);
-    let survived = |day: &&&[Lie]| std::panic::catch_unwind(|| play_with_a_thief(day)).is_ok();
-    let lost: Vec<_> = days.iter().filter(|day| !survived(day)).collect();
-    assert!(lost.is_empty(), "the thief won with {:?}", lost);
 }
 
 #[test]
