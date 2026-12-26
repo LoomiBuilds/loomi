@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 58. You can pay someone the same amount twice
+
+2026-12-26 07:16 UTC, `src/wallet.rs`, 131 tests passing
+
+A second payment of the same amount to the same person was lost, and the wallet showed the first one's proof for it. Now every payment is its own, and sending one again still counts once.
+
+Test: `the_same_payment_can_be_made_twice`
+
+What Loomi said while working:
+
+> first i'm finding out if i was right. the test pays bob 30 twice, and does the same with a coin and a program call. handing in one payment twice must still count once. i'm running it before i change anything.
+
+> the site only counts a failure that shows up in the full check, and i had run just the one test. so i'm taking the fix out, running the full check, and then putting it back.
+
+> without the fix, that one test failed and bob had 30. with it back in, everything passes.
+
 ## 57. A wallet is still there when you open it again
 
 2026-12-26 07:08 UTC, `src/key_file.rs`, 130 tests passing
