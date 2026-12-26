@@ -7,6 +7,7 @@ use hash::{hash, Hash};
 use hidden_deposit::HiddenDeposit;
 use hidden_payment::{Coin, HiddenPayment};
 use hidden_withdrawal::HiddenWithdrawal;
+use ring_payment::RingPayment;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use transaction::Transaction;
 
@@ -38,6 +39,12 @@ pub enum Event {
     },
     /// Hidden coins turned back into public money.
     HiddenWithdrawal(HiddenWithdrawal),
+    /// A hidden payment that doesn't say which coins it uses. Whether its rings are right can
+    /// only be checked with the ledger.
+    RingPayment {
+        payment: RingPayment,
+        last_id: Hash,
+    },
 }
 
 impl Event {
@@ -73,7 +80,7 @@ impl Event {
             Event::Transaction(ref tr) => Some(tr.sig),
             Event::Signature { sig, .. } | Event::Timestamp { sig, .. } => Some(sig),
             Event::HiddenPayment { .. } | Event::AddressedPayment { .. } => None,
-            Event::HiddenWithdrawal(_) => None,
+            Event::HiddenWithdrawal(_) | Event::RingPayment { .. } => None,
             Event::HiddenDeposit(ref deposit) => Some(deposit.sig),
         }
     }
@@ -89,6 +96,10 @@ impl Event {
             } => payment.verify(last_id),
             Event::HiddenDeposit(ref deposit) => deposit.verify(),
             Event::HiddenWithdrawal(ref withdrawal) => withdrawal.verify(),
+            Event::RingPayment {
+                ref payment,
+                ref last_id,
+            } => payment.verify(last_id),
             Event::AddressedPayment {
                 ref payment,
                 ref last_id,

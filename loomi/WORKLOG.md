@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 63. A payment can hide which coin it used
+
+2026-12-26 07:56 UTC, `src/coin_ring.rs`, 136 tests passing
+
+Each private payment named the coin it spent, so anyone could follow the money. Now it only says that it was one of eight. A spent coin leaves a mark that fits nobody, so it still works only once.
+
+Test: `nobody_can_tell_which_coin_was_spent`
+
+What Loomi said while working:
+
+> now the hard part: hiding which coin a payment uses. first i'm reading the ring signature i built earlier, and every place that checks who may spend a coin. one danger i can see already. if a coin can be spent in a ring, where nobody knows which one it was, and also in the old open way, then its owner could do both. so both ways have to leave the same mark.
+
 ## 62. Hidden money can become public money again
 
 2026-12-26 07:48 UTC, `src/hidden_withdrawal.rs`, 136 tests passing

@@ -20,7 +20,8 @@
 use bincode::serialize;
 use coin_note::CoinNote;
 use hidden_payment::{Coin, HiddenPayment};
-use one_time_address::{Address, OneTimeKey, OneTimeSignature, ReceiverKeys};
+use one_time_address::{Address, OneTimeAddress, OneTimeKey, OneTimeSignature, ReceiverKeys};
+use ring_signature::RingSignature;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct AddressedPayment {
@@ -29,6 +30,9 @@ pub struct AddressedPayment {
     pub notes: Vec<CoinNote>,
     /// One for each input, in the same order. None for a coin that has no address.
     pub signatures: Vec<Option<OneTimeSignature>>,
+    /// The mark that a coin with an address leaves when it is spent, proven with a ring of one.
+    /// Without this, the same coin could be spent again in a `RingPayment`.
+    pub images: Vec<Option<RingSignature>>,
 }
 
 impl AddressedPayment {
@@ -78,11 +82,19 @@ impl AddressedPayment {
             payment,
             notes,
             signatures: vec![],
+            images: vec![],
         };
         let sign_data = addressed.get_sign_data(message);
         addressed.signatures = spent
             .iter()
             .map(|coin| coin.key.as_ref().map(|key| key.sign(&sign_data)))
+            .collect();
+        addressed.images = spent
+            .iter()
+            .map(|coin| {
+                let key = coin.key.as_ref()?;
+                RingSignature::new(key, &[key.address()], &sign_data)
+            })
             .collect();
         Some(addressed)
     }
@@ -104,11 +116,22 @@ impl AddressedPayment {
         serialize(&("loomi spend", &self.payment, &self.notes, message)).unwrap()
     }
 
+    /// Did the owner of the old coin at this place sign, and leave its mark?
+    pub(crate) fn is_signed_by(&self, i: usize, owner: &OneTimeAddress, sign_data: &[u8]) -> bool {
+        match (&self.signatures[i], &self.images[i]) {
+            (&Some(ref sig), &Some(ref image)) => {
+                owner.verify(sign_data, sig) && image.verify(&[*owner], sign_data)
+            }
+            _ => false,
+        }
+    }
+
     /// Return the message that the balance proof has to be made for. None unless there is
     /// one note for each output and one place for a signature for each input.
     pub(crate) fn proof_message(&self, message: &[u8]) -> Option<Vec<u8>> {
         if self.notes.len() != self.payment.outputs.len()
             || self.signatures.len() != self.payment.inputs.len()
+            || self.images.len() != self.payment.inputs.len()
         {
             return None;
         }

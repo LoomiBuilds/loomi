@@ -4,8 +4,10 @@
 //! there. Bitcoin's nodes keep a set of unspent coins for that (Satoshi Nakamoto, 2008),
 //! and Confidential Transactions and Mimblewimble do the same with hidden ones.
 //!
-//! Spent coins stay in the record, so it only grows. It also shows which coin each payment
-//! uses. Hiding the sender will need something else, like Monero's key images.
+//! Spent coins stay in the record, so it only grows. A `RingPayment` doesn't say which coin it
+//! uses, and then nobody can cross that coin out. What it leaves is a key image, and those are
+//! kept here too, as Monero does. A coin with an address always leaves the same one, also when it
+//! is spent openly, so it works only once.
 //!
 //! The sender of a coin knows its secret, so the secret alone can't be what makes someone the
 //! owner. A coin that came with a note is recorded with its one-time address, and only a
@@ -16,11 +18,14 @@
 //! processes a hidden payment.
 
 use addressed_payment::AddressedPayment;
+use coin_ring::Member;
 use commitment::Commitment;
 use hidden_payment::{all_different, HiddenPayment};
 use hidden_withdrawal::HiddenWithdrawal;
 use one_time_address::OneTimeAddress;
-use std::collections::HashMap;
+use ring_payment::RingPayment;
+use ring_signature::KeyImage;
+use std::collections::{HashMap, HashSet};
 use std::result;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -35,14 +40,26 @@ pub enum CoinError {
 pub type Result<T> = result::Result<T, CoinError>;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
-enum State {
+struct State {
     /// The address that has to sign for the coin, if it has one.
-    Unspent(Option<OneTimeAddress>),
-    Spent,
+    owner: Option<OneTimeAddress>,
+    /// True once a payment named it. A coin that was spent in a ring isn't known to be spent.
+    is_spent: bool,
+}
+
+impl State {
+    fn new(owner: Option<OneTimeAddress>) -> Self {
+        State {
+            owner,
+            is_spent: false,
+        }
+    }
 }
 
 pub struct CoinRecord {
     coins: HashMap<[u8; 32], State>,
+    /// The marks of all the coins with an address that were ever spent.
+    images: HashSet<KeyImage>,
 }
 
 impl CoinRecord {
@@ -52,16 +69,22 @@ impl CoinRecord {
         CoinRecord {
             coins: coins
                 .iter()
-                .map(|coin| (coin.0, State::Unspent(None)))
+                .map(|coin| (coin.0, State::new(None)))
                 .collect(),
+            images: HashSet::new(),
         }
     }
 
+    /// Is the coin here, and has no payment named it yet? Nobody can tell whether it was the
+    /// one that was really spent in some ring.
     pub fn is_unspent(&self, coin: &Commitment) -> bool {
-        match self.coins.get(&coin.0) {
-            Some(&State::Unspent(_)) => true,
-            _ => false,
-        }
+        self.coins.get(&coin.0).map_or(false, |state| !state.is_spent)
+    }
+
+    /// These coins with their addresses, to make a ring from. None if one isn't here, or has no
+    /// address. Coins that were spent openly are allowed, since that can happen at any moment.
+    pub fn members(&self, coins: &[Commitment]) -> Option<Vec<Member>> {
+        coins.iter().map(|coin| Some((self.coins.get(&coin.0)?.owner?, *coin))).collect()
     }
 
     /// Add a coin that has been paid for. The caller checks what it is worth.
@@ -69,7 +92,7 @@ impl CoinRecord {
         if self.coins.contains_key(&coin.0) {
             return Err(CoinError::AlreadyCreated);
         }
-        self.coins.insert(coin.0, State::Unspent(None));
+        self.coins.insert(coin.0, State::new(None));
         Ok(())
     }
 
@@ -93,22 +116,17 @@ impl CoinRecord {
     {
         for (i, input) in payment.inputs.iter().enumerate() {
             match self.coins.get(&input.0) {
-                Some(&State::Unspent(ref owner)) => {
-                    if !may_spend(i, owner) {
+                Some(state) if state.is_spent => return Err(CoinError::AlreadySpent),
+                Some(state) => {
+                    if !may_spend(i, &state.owner) {
                         return Err(CoinError::NotSignedByOwner);
                     }
                 }
-                Some(&State::Spent) => return Err(CoinError::AlreadySpent),
                 None => return Err(CoinError::UnknownCoin),
             }
         }
 
-        // A coin that was ever here can't be created again, even after it was spent.
-        // Otherwise the old payment that spent it would work a second time.
-        let created: Vec<_> = payment.outputs.iter().map(|output| output.amount).collect();
-        if !all_different(&created) || created.iter().any(|coin| self.coins.contains_key(&coin.0)) {
-            return Err(CoinError::AlreadyCreated);
-        }
+        let created = self.new_coins(payment)?;
 
         // The proofs are the slow part, so they come after the lookups.
         if !payment.verify_with_public(public, message) {
@@ -116,12 +134,50 @@ impl CoinRecord {
         }
 
         for input in &payment.inputs {
-            self.coins.insert(input.0, State::Spent);
+            self.coins.get_mut(&input.0).expect("it was looked up before").is_spent = true;
         }
         for coin in &created {
-            self.coins.insert(coin.0, State::Unspent(None));
+            self.coins.insert(coin.0, State::new(None));
         }
         Ok(())
+    }
+
+    /// A coin that was ever here can't be created again, even after it was spent. Otherwise the
+    /// old payment that spent it would work a second time.
+    fn new_coins(&self, payment: &HiddenPayment) -> Result<Vec<Commitment>> {
+        let created: Vec<_> = payment.outputs.iter().map(|output| output.amount).collect();
+        if !all_different(&created) || created.iter().any(|coin| self.coins.contains_key(&coin.0)) {
+            return Err(CoinError::AlreadyCreated);
+        }
+        Ok(created)
+    }
+
+    /// Check a payment that doesn't say which coins it uses, then remember their marks and add
+    /// the new coins. As before, the slow parts come last, and a refused one leaves no trace.
+    pub fn process_ring_payment(&mut self, payment: &RingPayment, message: &[u8]) -> Result<()> {
+        let members: Option<Vec<_>> =
+            payment.rings.iter().map(|ring| self.members(ring)).collect();
+        let members = members.ok_or(CoinError::UnknownCoin)?;
+        if payment.images().any(|image| self.images.contains(&image)) {
+            return Err(CoinError::AlreadySpent);
+        }
+        self.new_coins(&payment.hidden.payment)?;
+        if !payment.verify(message) {
+            return Err(CoinError::InvalidPayment);
+        }
+        if !payment.verify_rings(&members, message) {
+            return Err(CoinError::NotSignedByOwner);
+        }
+
+        self.images.extend(payment.images());
+        self.add_with_owners(&payment.hidden);
+        Ok(())
+    }
+
+    fn add_with_owners(&mut self, addressed: &AddressedPayment) {
+        for (output, note) in addressed.payment.outputs.iter().zip(&addressed.notes) {
+            self.coins.insert(output.amount.0, State::new(Some(note.to)));
+        }
     }
 
     /// Do the same for a payment with notes. They have to be the ones the sender wrote, and
@@ -153,19 +209,21 @@ impl CoinRecord {
         let proof_message = addressed
             .proof_message(message)
             .ok_or(CoinError::InvalidPayment)?;
-        let sign_data = addressed.get_sign_data(message);
-        self.process(&addressed.payment, public, &proof_message, |i, owner| {
-            match (owner, &addressed.signatures[i]) {
-                (&Some(ref owner), &Some(ref sig)) => owner.verify(&sign_data, sig),
-                (&None, &None) => true,
-                _ => false,
+        // Two coins at the same address have the same mark, so only one of them can be spent.
+        let mut images = HashSet::new();
+        for proof in addressed.images.iter().flatten() {
+            if self.images.contains(&proof.image) || !images.insert(proof.image) {
+                return Err(CoinError::AlreadySpent);
             }
+        }
+        let sign_data = addressed.get_sign_data(message);
+        self.process(&addressed.payment, public, &proof_message, |i, owner| match *owner {
+            Some(ref owner) => addressed.is_signed_by(i, owner, &sign_data),
+            None => addressed.signatures[i].is_none() && addressed.images[i].is_none(),
         })?;
 
-        for (output, note) in addressed.payment.outputs.iter().zip(&addressed.notes) {
-            let owner = Some(note.to);
-            self.coins.insert(output.amount.0, State::Unspent(owner));
-        }
+        self.images.extend(images);
+        self.add_with_owners(addressed);
         Ok(())
     }
 }

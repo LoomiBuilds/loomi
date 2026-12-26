@@ -14,18 +14,26 @@ use entry::Entry;
 use event::Event;
 use hidden_payment::Coin;
 use one_time_address::{Address, ReceiverKeys};
+use ring_signature::KeyImage;
 use signature::PublicKey;
+use std::collections::HashSet;
 
 /// The hidden coins that somebody could still spend at the end of a history.
 pub struct Purse {
-    /// Oldest first.
-    coins: Vec<Coin>,
+    /// Oldest first, and with the mark that each will leave. A deposit has no address, and
+    /// leaves none.
+    coins: Vec<(Option<KeyImage>, Coin)>,
+    /// The marks of all coins that were ever in here.
+    seen: HashSet<KeyImage>,
 }
 
 impl Purse {
     /// Read a whole history. This believes what is in it, so check it before.
     pub fn new(history: &[Entry], owner: &PublicKey, keys: &ReceiverKeys) -> Self {
-        let mut purse = Purse { coins: vec![] };
+        let mut purse = Purse {
+            coins: vec![],
+            seen: HashSet::new(),
+        };
         for event in history.iter().flat_map(|entry| &entry.events) {
             match *event {
                 Event::HiddenDeposit(ref deposit) if deposit.from == *owner => {
@@ -36,6 +44,12 @@ impl Purse {
                     }
                 }
                 Event::AddressedPayment { ref payment, .. } => purse.follow(payment, keys),
+                Event::RingPayment { ref payment, .. } => {
+                    // Only the owner knows this mark, and so which coin is gone.
+                    let spent: HashSet<_> = payment.images().map(Some).collect();
+                    purse.coins.retain(|(image, _)| !spent.contains(image));
+                    purse.follow(&payment.hidden, keys);
+                }
                 Event::HiddenWithdrawal(ref taken) => purse.follow(&taken.payment, keys),
                 Event::HiddenPayment { ref payment, .. } => purse.remove(&payment.inputs),
                 _ => {}
@@ -45,13 +59,13 @@ impl Purse {
     }
 
     pub fn total(&self) -> u64 {
-        self.coins.iter().map(|coin| coin.tokens).sum()
+        self.coins.iter().map(|(_, coin)| coin.tokens).sum()
     }
 
     /// Take the oldest coins until there is enough. None if there isn't.
     pub(crate) fn pick(&self, tokens: u64) -> Option<Vec<Coin>> {
         let (mut picked, mut sum) = (vec![], 0);
-        for coin in &self.coins {
+        for (_, coin) in &self.coins {
             if sum >= tokens {
                 break;
             }
@@ -68,14 +82,18 @@ impl Purse {
     }
 
     fn add(&mut self, coin: Coin) {
+        // Someone can send two coins to the same one-time address. They leave the same mark, so
+        // only one can ever be spent, and the other is worth nothing. Count the first.
+        let image = coin.key.as_ref().map(KeyImage::new);
+        let is_new = image.map_or(true, |image| self.seen.insert(image));
         // Change can be nothing at all. There is no use in spending that.
-        if coin.tokens > 0 {
-            self.coins.push(coin);
+        if is_new && coin.tokens > 0 {
+            self.coins.push((image, coin));
         }
     }
 
     fn remove(&mut self, spent: &[Commitment]) {
-        self.coins.retain(|coin| !spent.contains(&coin.commitment()));
+        self.coins.retain(|(_, coin)| !spent.contains(&coin.commitment()));
     }
 }
 

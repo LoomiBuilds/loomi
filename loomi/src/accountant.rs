@@ -18,6 +18,7 @@ use plan::{Plan, Witness};
 use program::ProgramError;
 use program_book::{ProgramAction, ProgramBook};
 use recorder::Signal;
+use ring_payment::RingPayment;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::hash_map::Entry::Occupied;
 use std::collections::{HashMap, HashSet};
@@ -210,7 +211,8 @@ impl Accountant {
             Event::HiddenDeposit(_)
             | Event::HiddenPayment { .. }
             | Event::AddressedPayment { .. }
-            | Event::HiddenWithdrawal(_) => {}
+            | Event::HiddenWithdrawal(_)
+            | Event::RingPayment { .. } => {}
         }
         self.process_verified_event(event, false)
     }
@@ -400,6 +402,21 @@ impl Accountant {
             .map_err(AccountingError::HiddenCoin)
     }
 
+    /// Move hidden coins without knowing which ones.
+    pub fn process_ring_payment(&mut self, payment: RingPayment, last_id: Hash) -> Result<()> {
+        self.record_ring_payment(&payment, &last_id)?;
+        self.historian
+            .sender
+            .send(Signal::Event(Event::RingPayment { payment, last_id }))
+            .map_err(|_| AccountingError::SendError)
+    }
+
+    fn record_ring_payment(&mut self, payment: &RingPayment, last_id: &Hash) -> Result<()> {
+        self.hidden_coins
+            .process_ring_payment(payment, last_id)
+            .map_err(AccountingError::HiddenCoin)
+    }
+
     /// Take a signature that a waiting payment asked for, and write it down.
     /// `tx_sig` is the signature of the transaction that is waiting.
     pub fn process_signature(
@@ -482,6 +499,10 @@ impl Accountant {
             Event::Timestamp { from, dt, .. } => self.process_verified_timestamp(from, dt),
             Event::HiddenDeposit(ref deposit) => self.process_verified_hidden_deposit(deposit),
             Event::HiddenWithdrawal(ref withdrawal) => self.record_hidden_withdrawal(withdrawal),
+            Event::RingPayment {
+                ref payment,
+                ref last_id,
+            } => self.record_ring_payment(payment, last_id),
             Event::HiddenPayment {
                 ref payment,
                 ref last_id,
