@@ -244,8 +244,9 @@ fn main() {
     };
     let read = &read;
     let found_by_each: Vec<_> = scope(|threads| {
+        let wallets = vec![&mut alice, &mut bob, &mut carol, &mut dave];
         let reading: Vec<_> =
-            wallets.iter().map(|wallet| threads.spawn(move || read(wallet))).collect();
+            wallets.into_iter().map(|wallet| threads.spawn(move || read(wallet))).collect();
         reading.into_iter().map(|reader| reader.join().unwrap()).collect()
     });
     for (name, (story, total)) in NAMES.iter().zip(found_by_each) {
