@@ -33,7 +33,7 @@ pub enum Work {
     Saving,
 }
 
-pub const ALL_WORK: [Work; 6] = [
+pub const ALL_WORK: [Work; 7] = [
     Work::Checking,
     Work::Hashing,
     Work::Moving,
