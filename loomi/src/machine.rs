@@ -728,8 +728,8 @@ impl Machine {
     /// Some turns of the history that is certain, up to the entry `end`, or up to the newest
     /// one. None if that isn't here, or if there are no turns before it.
     pub fn page(&self, end: Option<Hash>) -> Option<Page> {
-        let decided = self.decided.as_ref()?;
-        let newest = self.history.iter().rposition(|entry| entry.id == decided.id)?;
+        let certain = self.certain.as_ref()?;
+        let newest = self.history.iter().rposition(|entry| entry.id == certain.id)?;
         let end = match end {
             Some(id) => self.history[..newest + 1].iter().rposition(|entry| entry.id == id)?,
             None => newest,
