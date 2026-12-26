@@ -45,8 +45,11 @@ impl SignedVote {
     pub fn new(tower: &mut Tower, keypair: &KeyPair, history: &[Entry]) -> Result<Self, VoteError> {
         let vote = tower.vote(history)?;
         let acc = Accountant::replay(history, tower.start_hash(), None).ok();
-        let balances = acc.map(|acc| BalanceTree::new(&acc.balances).root());
-        Ok(Self::sign(vote, keypair, history, balances))
+        let roots = acc.map(|acc| {
+            let holdings = holding::tree(&acc.coins, &acc.programs);
+            (BalanceTree::new(&acc.balances).root(), holdings.root())
+        });
+        Ok(Self::sign(vote, keypair, history, roots))
     }
 
     /// The same for a history whose `verify_slice` already returned true, and that leads to
