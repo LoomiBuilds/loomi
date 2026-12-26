@@ -13,6 +13,7 @@ use curve25519_dalek::scalar::Scalar;
 use hidden_deposit::in_public;
 use one_time_address::OneTimeKey;
 use range_proof::RangeProof;
+use rayon::prelude::*;
 use std::collections::HashSet;
 
 /// What the owner of a hidden coin knows about it. Like Blinding, it can't be printed
