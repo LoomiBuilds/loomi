@@ -122,6 +122,9 @@ pub struct Machine {
     decided: Option<SignedVote>,
     /// The votes that `decided` comes from, to show to someone who has no copy of the ledger.
     deciding_votes: Vec<SignedVote>,
+    /// The balances at the end of each history it had, by the id of the last entry. The oldest
+    /// is the one that was decided, if this machine had exactly that.
+    trees: Vec<(Hash, BalanceTree)>,
 }
 
 impl Machine {
