@@ -119,6 +119,15 @@ impl Plan {
                 a.1.tokens == spendable_tokens && b.1.tokens == spendable_tokens
             }
             Plan::Coin(ref action) => spendable_tokens == 0 && action.verify(),
+            // One person signing twice is not two people agreeing.
+            Plan::Both {
+                ref signers,
+                ref payment,
+                ref otherwise,
+            } => {
+                signers.0 != signers.1 && payment.tokens == spendable_tokens
+                    && otherwise.1.tokens == spendable_tokens
+            }
         }
     }
 
