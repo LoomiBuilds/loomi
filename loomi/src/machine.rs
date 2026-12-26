@@ -690,6 +690,12 @@ impl Machine {
     }
 
     fn add_vote(&mut self, vote: SignedVote) {
+        let before = self.meter.switch(Some(Work::Voting));
+        self.add_vote(vote);
+        self.meter.switch(before);
+    }
+
+    fn add_vote(&mut self, vote: SignedVote) {
         let is_old = self.decided.as_ref().map_or(false, |decided| vote.slot <= decided.slot);
         let has_stake = self.stakes.get(&vote.voter).map_or(false, |stake| *stake > 0);
         // A tower only votes for something later than before, so the highest slot is the newest.
