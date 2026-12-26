@@ -326,6 +326,20 @@ pub fn run_with(
                 *held -= amount as u64;
                 coin_payments.push(CoinPayment { coin, amount, to });
             }
+            Op::Call(count) => {
+                let start = stack.len().checked_sub(count as usize);
+                let input = stack.split_off(start.ok_or(ProgramError::NothingThere)?);
+                let tokens = pop_number(&mut stack)?;
+                let program = pop_coin(&mut stack)?;
+                if tokens < 0 || tokens > held {
+                    return Err(ProgramError::NotEnoughMoney);
+                }
+                if calls.len() >= MAX_CALLS {
+                    return Err(ProgramError::TooManyCalls);
+                }
+                held -= tokens;
+                calls.push(NextCall { program, tokens, input });
+            }
         }
     }
     Err(ProgramError::TooManySteps)
