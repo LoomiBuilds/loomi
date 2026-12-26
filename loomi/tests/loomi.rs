@@ -7801,7 +7801,6 @@ impl Storm {
             shops: [KeyPair::new().pubkey(), KeyPair::new().pubkey()],
             decided: HashMap::new(),
             thefts: 0,
-            split: 0,
             mint,
             thief,
             machines,
