@@ -62,7 +62,7 @@ const MAX_ASKS: usize = 16;
 /// A vote from this many turns ago no longer keeps a machine from writing.
 const RECENT_TURNS: u64 = 8;
 
-/// What machines send each other.
+/// What machines send each other, and what a wallet asks them.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum Message {
     /// Something that somebody wants written down.
