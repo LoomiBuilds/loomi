@@ -7825,6 +7825,7 @@ fn turn_against_bob(
     }
     for machine in &machines {
         assert!(machine.history() == machines[0].history());
+        println!("DBG {:?} {:?}", machine.caught().len(), machine.dbg());
         println!("DBG {} {:?} {:?} {}", all_hear, machine.certain().map(|v| v.slot), machine.decided().map(|v| v.slot), machine.history().len() - 2);
     }
     let has = |who| machines[0].balance(&who);
