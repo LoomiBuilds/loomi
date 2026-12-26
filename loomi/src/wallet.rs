@@ -50,6 +50,7 @@ impl Wallet {
             stakes,
             machines: machines.to_vec(),
             socket,
+            newest: Cell::new(0),
         })
     }
 
