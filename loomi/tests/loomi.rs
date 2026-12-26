@@ -15,6 +15,7 @@ use solana::accountant_skel::{AccountantSkel, Request, Response};
 use solana::accountant_stub::AccountantStub;
 use solana::addressed_payment::AddressedPayment;
 use solana::agreement::{agreed, SignedVote};
+use solana::auction;
 use solana::balance_proof::BalanceProof;
 use solana::coin_note::CoinNote;
 use solana::coin_record::{CoinError, CoinRecord};
@@ -2034,7 +2035,7 @@ fn auction() -> Vec<Op> {
 fn a_small_program_can_run_an_auction() {
     let (alice, bob) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
     let empty = vec![Value::Number(0); MEMORY_SLOTS];
-    let bid = |caller, paid, held| Call { caller, paid, held, input: vec![] };
+    let bid = |caller, paid, held| Call { caller, paid, held, time: 0, input: vec![] };
 
     let first = run(&auction(), &bid(alice, 30, 30), &empty).unwrap();
     assert_eq!(first.payments, vec![]);
@@ -2071,7 +2072,7 @@ fn a_program_that_never_ends_is_stopped() {
     ];
     let empty = vec![Value::Number(0); MEMORY_SLOTS];
     let caller = KeyPair::new().pubkey();
-    let from = |n| Call { caller, paid: 0, held: 0, input: vec![Value::Number(n)] };
+    let from = |n| Call { caller, paid: 0, held: 0, time: 0, input: vec![Value::Number(n)] };
 
     assert_eq!(run(&sum, &from(10), &empty).unwrap().memory[1], Value::Number(55));
     // Counting down from minus one never reaches zero.
@@ -2082,7 +2083,7 @@ fn a_program_that_never_ends_is_stopped() {
 #[test]
 fn a_broken_program_fails_without_a_crash() {
     let person = KeyPair::new().pubkey();
-    let call = Call { caller: person, paid: 10, held: 10, input: vec![] };
+    let call = Call { caller: person, paid: 10, held: 10, time: 0, input: vec![] };
     let empty = vec![Value::Number(0); MEMORY_SLOTS];
     let number = |n| Op::Push(Value::Number(n));
     let fails = |code: Vec<Op>, error| assert_eq!(run(&code, &call, &empty), Err(error));
@@ -2425,4 +2426,90 @@ fn the_explorer_shows_what_a_program_did() {
     let last = ledger.len() - 1;
     let lines = explain(&ledger[last..], &id);
     assert_eq!(lines.last().unwrap(), "    the program isn't in these entries, so its work isn't shown");
+}
+
+#[test]
+fn an_auction_pays_the_seller_when_the_time_is_up() {
+    let mint = Mint::new(1_000);
+    let (seller, bob, carol) = (KeyPair::new(), KeyPair::new(), KeyPair::new());
+    let noon = Utc.ymd(2018, 3, 28).and_hms(12, 0, 0);
+    let second = chrono::Duration::seconds(1);
+    let mut ledger = mint.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    acc.transfer(100, &mint.keypair(), bob.pubkey(), mint.seed()).unwrap();
+    acc.transfer(100, &mint.keypair(), carol.pubkey(), mint.seed()).unwrap();
+
+    let code = program_text::parse(&auction::text(&seller.pubkey(), noon)).unwrap();
+    assert_eq!(program_text::parse(&program_text::write(&code)).unwrap(), code);
+    let publish = Transaction::new_program(&seller, code, mint.seed());
+    let address = publish.sig;
+    acc.process_transaction(publish).unwrap();
+    let call = |who: &KeyPair, tokens| {
+        Transaction::new_program_call(who, address, tokens, vec![], mint.seed())
+    };
+    let set_clock = |acc: &mut Accountant, dt| match Event::new_timestamp(&mint.keypair(), dt) {
+        Event::Timestamp { from, dt, sig } => acc.process_timestamp(from, dt, sig).unwrap(),
+        _ => panic!("not a timestamp"),
+    };
+    let refused = Err(AccountingError::Program(ProgramError::Refused));
+
+    // Not even the seller can close it early, right up to the last second.
+    acc.process_transaction(call(&bob, 30)).unwrap();
+    assert_eq!(acc.process_transaction(call(&seller, 0)), refused);
+    set_clock(&mut acc, noon - second);
+    assert_eq!(acc.process_transaction(call(&seller, 0)), refused);
+    acc.process_transaction(call(&carol, 50)).unwrap();
+    assert_eq!(acc.get_balance(&bob.pubkey()), Some(100));
+
+    // At noon it is too late to bid, and anyone at all can close it. It only pays once.
+    set_clock(&mut acc, noon);
+    assert_eq!(acc.process_transaction(call(&bob, 60)), refused);
+    assert_eq!(acc.get_balance(&seller.pubkey()), None);
+    acc.process_transaction(call(&bob, 0)).unwrap();
+    assert_eq!(acc.process_transaction(call(&seller, 0)), refused);
+    assert_eq!(acc.process_transaction(call(&bob, 60)), refused);
+
+    // Someone who only has the ledger agrees, clock and all.
+    record(acc, &mut ledger);
+    assert!(verify_slice(&ledger, &mint.seed()));
+    let acc = Accountant::new_from_entries(ledger.clone(), None);
+    assert_eq!(acc.get_balance(&seller.pubkey()), Some(50));
+    assert_eq!(acc.get_balance(&bob.pubkey()), Some(100));
+    assert_eq!(acc.get_balance(&carol.pubkey()), Some(50));
+    let program = acc.programs.get(&address).unwrap();
+    assert_eq!(program.held, 0);
+    assert_eq!(program.memory[1], Value::Person(carol.pubkey()));
+
+    // So does the explorer. If a stranger's clock reading is slipped in before the bids, it
+    // isn't believed there either.
+    let ending = [
+        format!("    it pays {} 50", short(&seller.pubkey())),
+        "    it holds 0 now".to_string(),
+    ];
+    let lines = explain(&ledger, &mint.seed());
+    assert_eq!(lines[lines.len() - 2..], ending);
+    let mut lied_to = ledger.clone();
+    lied_to[2].events.insert(0, Event::new_timestamp(&bob, noon + second));
+    let lines = explain(&lied_to, &mint.seed());
+    assert_eq!(lines[lines.len() - 2..], ending);
+
+    // Without the start of the ledger it doesn't know whose clock counts, and says that.
+    let lines = explain(&ledger[2..], &ledger[1].id);
+    let unsure = "    the program looks at a clock that isn't in these entries";
+    assert_eq!(lines.last().unwrap(), unsure);
+}
+
+#[test]
+fn an_auction_without_bids_can_still_be_closed() {
+    let (seller, bob) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
+    let noon = Utc.ymd(2018, 3, 28).and_hms(12, 0, 0);
+    let code = program_text::parse(&auction::text(&seller, noon)).unwrap();
+    let empty = vec![Value::Number(0); MEMORY_SLOTS];
+    let at_noon = |paid| {
+        let call = Call { caller: bob, paid, held: paid, time: noon.timestamp(), input: vec![] };
+        run(&code, &call, &empty)
+    };
+    // Money sent along by mistake is refused, or it would stay in there for good.
+    assert_eq!(at_noon(5), Err(ProgramError::Refused));
+    assert_eq!(at_noon(0).unwrap().payments, vec![Payment { tokens: 0, to: seller }]);
 }

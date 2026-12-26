@@ -225,7 +225,7 @@ impl Accountant {
                 ref input,
             } => {
                 let payments = self.programs
-                    .call(program, tr.from, tr.tokens, input)
+                    .call(program, tr.from, tr.tokens, self.last_time.timestamp(), input)
                     .map_err(AccountingError::Program)?;
                 // The program can't fail any more, so now the money moves.
                 if let Some(x) = self.balances.get_mut(&tr.from) {

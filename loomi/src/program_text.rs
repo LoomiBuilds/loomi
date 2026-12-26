@@ -65,6 +65,7 @@ pub fn parse(text: &str) -> Result<Vec<Op>, Mistake> {
         let op = match word {
             "caller" => Op::Caller,
             "paid" => Op::Paid,
+            "now" => Op::Now,
             "input" => {
                 let index = after()?;
                 let no_input = |_| mistake(format!("there is no input {}", index));
@@ -168,6 +169,7 @@ fn write_op(op: &Op) -> String {
         Op::JumpIf(step) => return format!("jump-if step-{}", step),
         Op::Caller => "caller",
         Op::Paid => "paid",
+        Op::Now => "now",
         Op::Add => "add",
         Op::Subtract => "subtract",
         Op::Less => "less",

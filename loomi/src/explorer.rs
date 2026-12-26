@@ -13,11 +13,43 @@ use event::Event;
 use hash::Hash;
 use hidden_payment::HiddenPayment;
 use plan::{Condition, Payment, Plan};
-use program::Value;
+use program::{Op, Value};
 use program_book::{ProgramAction, ProgramBook};
 use program_text;
+use signature::PublicKey;
 use transaction::Transaction;
 use user_coin::CoinAction;
+
+/// The ledger's clock, as far as these entries show it.
+struct Clock {
+    /// Whoever got all the money at the start. See `Accountant::new_from_entries`.
+    source: Option<PublicKey>,
+    time: i64,
+}
+
+impl Clock {
+    fn new(entries: &[Entry]) -> Self {
+        let source = entries.get(1).and_then(|entry| match entry.events.first() {
+            Some(&Event::Transaction(ref tr)) if is_first_deposit(tr, 1) => Some(tr.from),
+            _ => None,
+        });
+        Clock { source, time: 0 }
+    }
+
+    /// Like the accountant, listen to one person only, and never go back.
+    fn hear(&mut self, from: &PublicKey, time: i64) {
+        if self.source == Some(*from) && time > self.time {
+            self.time = time;
+        }
+    }
+}
+
+fn is_first_deposit(tr: &Transaction, entry_index: usize) -> bool {
+    match tr.plan {
+        Plan::Pay(ref payment) => entry_index == 1 && payment.to == tr.from,
+        _ => false,
+    }
+}
 
 /// Describe `entries`, which come right after `start`. Anything that was changed, or doesn't
 /// connect to the entry before it, is marked.
@@ -25,6 +57,7 @@ pub fn explain(entries: &[Entry], start: &Hash) -> Vec<String> {
     let mut lines = vec![];
     let mut last_id = *start;
     let mut programs = ProgramBook::default();
+    let mut clock = Clock::new(entries);
     for (i, entry) in entries.iter().enumerate() {
         let mut heading = format!("entry {}:", i);
         if entry.events.is_empty() {
@@ -36,9 +69,13 @@ pub fn explain(entries: &[Entry], start: &Hash) -> Vec<String> {
         lines.push(heading);
         for event in &entry.events {
             lines.push(format!("  {}", explain_event(event, i)));
-            if let Event::Transaction(ref tr) = *event {
-                let details = explain_program(tr, &mut programs);
-                lines.extend(details.iter().map(|line| format!("    {}", line)));
+            match *event {
+                Event::Transaction(ref tr) => {
+                    let details = explain_program(tr, &mut programs, &clock);
+                    lines.extend(details.iter().map(|line| format!("    {}", line)));
+                }
+                Event::Timestamp { ref from, dt, .. } => clock.hear(from, dt.timestamp()),
+                _ => {}
             }
         }
         last_id = entry.id;
@@ -69,7 +106,7 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
 
 /// The steps of a program that is published, or what a program does when it is called.
 /// `programs` has to have seen every earlier transaction. Empty if this isn't about a program.
-fn explain_program(tr: &Transaction, programs: &mut ProgramBook) -> Vec<String> {
+fn explain_program(tr: &Transaction, programs: &mut ProgramBook, clock: &Clock) -> Vec<String> {
     match tr.plan {
         Plan::Program(ProgramAction::Publish { ref code }) => {
             programs.publish(tr.sig, code.clone());
@@ -79,11 +116,18 @@ fn explain_program(tr: &Transaction, programs: &mut ProgramBook) -> Vec<String> 
             ref program,
             ref input,
         }) => {
-            if programs.get(program).is_none() {
-                let line = "the program isn't in these entries, so its work isn't shown";
+            let needs_clock = programs.get(program).map(|program| program.code.contains(&Op::Now));
+            let missing = match needs_clock {
+                None => Some("the program isn't in these entries, so its work isn't shown"),
+                Some(true) if clock.source.is_none() => {
+                    Some("the program looks at a clock that isn't in these entries")
+                }
+                _ => None,
+            };
+            if let Some(line) = missing {
                 return vec![line.to_string()];
             }
-            let payments = match programs.call(program, tr.from, tr.tokens, input) {
+            let payments = match programs.call(program, tr.from, tr.tokens, clock.time, input) {
                 Ok(payments) => payments,
                 Err(error) => return vec![format!("(the program refuses this: {:?})", error)],
             };
@@ -110,7 +154,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
     let from = short(&tr.from);
     let ways = match tr.plan {
         // The second entry is where the money comes from. See `Accountant::new_from_entries`.
-        Plan::Pay(ref payment) if entry_index == 1 && payment.to == tr.from => {
+        Plan::Pay(ref payment) if is_first_deposit(tr, entry_index) => {
             return format!("{} starts with all the money, {}", from, payment.tokens);
         }
         Plan::Pay(ref payment) => {

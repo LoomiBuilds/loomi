@@ -69,6 +69,7 @@ impl ProgramBook {
         id: &ProgramId,
         caller: PublicKey,
         paid: i64,
+        time: i64,
         input: &[Value],
     ) -> Result<Vec<Payment>> {
         let program = self.programs.get_mut(id);
@@ -78,6 +79,7 @@ impl ProgramBook {
             caller,
             paid,
             held,
+            time,
             input: input.to_vec(),
         };
         let outcome = run(&program.code, &call, &program.memory)?;

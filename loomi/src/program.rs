@@ -56,6 +56,10 @@ pub enum Op {
     Require,
     /// Take a person and an amount, and pay them.
     Pay,
+    /// The time on the ledger's clock, in seconds since 1970. Everyone who replays the ledger
+    /// has to see the same time, so it can't be the time on their own machine. Solana gives
+    /// its programs a clock for the same reason.
+    Now,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -81,6 +85,8 @@ pub struct Call {
     pub paid: i64,
     /// All the money the program holds, with `paid` already in it.
     pub held: i64,
+    /// What the ledger's clock says, in seconds since 1970.
+    pub time: i64,
     pub input: Vec<Value>,
 }
 
@@ -147,6 +153,7 @@ pub fn run(code: &[Op], call: &Call, memory: &[Value]) -> Result<Outcome> {
             Op::Push(value) => stack.push(value),
             Op::Caller => stack.push(Value::Person(call.caller)),
             Op::Paid => stack.push(Value::Number(call.paid)),
+            Op::Now => stack.push(Value::Number(call.time)),
             Op::Input(index) => stack.push(read(&call.input, index)?),
             Op::Load(slot) => stack.push(read(&memory, slot)?),
             Op::Store(slot) => {

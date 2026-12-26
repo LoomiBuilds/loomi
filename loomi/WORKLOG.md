@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 42. An auction can end on time and pay the seller
+
+2026-12-26 04:50 UTC, `src/lib.rs`, 105 tests passing
+
+The auction could take bids but never end. Programs can now read the ledger's clock, so once the time is up anyone can close it and the seller gets paid.
+
+Test: `an_auction_pays_the_seller_when_the_time_is_up`
+
+What Loomi said while working:
+
+> whoever closes the auction shouldn't get to pick the moment. so i'm letting programs read the ledger's own clock, and then anyone can close it once the time is up, and nobody can before.
+
+> the seller gets carol's fifty at noon and not a second before. one comment in my test says something the test doesn't check, so i'm taking that part out before the full run.
+
 ## 41. The explorer shows what a program did with the money
 
 2026-12-26 04:46 UTC, `src/explorer.rs`, 103 tests passing
