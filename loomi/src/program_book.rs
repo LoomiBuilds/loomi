@@ -9,7 +9,7 @@ use bincode::serialize;
 use program::{check, run_with, Belongings, Call, CoinPayment, NextCall, Notebook, Op, Outcome,
               ProgramError, Result, SomeCoins, Value, MAX_CALLS, MAX_INPUTS, MEMORY_SLOTS};
 use signature::{PublicKey, Signature};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use user_coin::CoinId;
 
 /// How long a call may be. The transaction around it has to fit in one packet.
