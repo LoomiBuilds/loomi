@@ -88,10 +88,11 @@ impl Turn {
     pub fn cut(&self, leader: &KeyPair) -> Option<Vec<TurnPiece>> {
         let data = pack(&self.entries);
         let needed = (data.len() / PIECE_BYTES + 1).min(127) as u8;
-        let pieces = split_bytes(data, needed, needed + 2, leader)?;
+        let pieces = split_bytes(data, needed, needed + SPARE_PIECES, leader)?;
         let label = |piece| TurnPiece {
             number: self.number,
             after: self.after,
+            id: self.id(),
             sig: self.sig,
             piece,
         };
