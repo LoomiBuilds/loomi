@@ -289,6 +289,9 @@ pub struct Machine {
     promises: Option<PromiseFile>,
     /// Where it writes down the turns that it has checked, if anywhere.
     ledger: Option<LedgerFile>,
+    /// Good turns from a damaged ledger, by the entry that they come after, which is missing. The
+    /// others only have to send what is missing, and then these fit again.
+    loose: HashMap<Hash, Vec<SavedTurn>>,
     /// Where it keeps the votes that settled its history. It goes with the ledger.
     settled: Option<SettledFile>,
     /// The newest vote of each voter.
