@@ -162,6 +162,8 @@ pub struct Outcome {
     pub payments: Vec<Payment>,
     /// What it pays out in coins that people made.
     pub coin_payments: Vec<CoinPayment>,
+    /// What it wants other programs to do next.
+    pub calls: Vec<NextCall>,
     /// How much it holds now of every coin that came or went.
     pub coins: HashMap<CoinId, u64>,
     /// The notes that it wrote. The others stay as they are.
