@@ -127,6 +127,11 @@ impl OneTimeAddress {
         Self::with_secret(address).map(|(to, _)| to)
     }
 
+    /// Can this belong to anyone at all? What is in the ledger may be any 64 bytes.
+    pub(crate) fn is_valid(&self) -> bool {
+        point(&self.key).is_some()
+    }
+
     /// Also return the secret shared with the receiver, for leaving them something to read.
     pub(crate) fn with_secret(address: &Address) -> Option<(Self, SharedSecret)> {
         // Using the same secret twice would give the same address and link the two payments.
