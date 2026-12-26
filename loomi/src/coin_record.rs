@@ -89,6 +89,11 @@ impl CoinRecord {
 
     /// Add a coin that has been paid for. The caller checks what it is worth.
     pub fn add(&mut self, coin: &Commitment) -> Result<()> {
+        self.add_for(coin, None)
+    }
+
+    /// The same for a coin that has an address, if there is one.
+    pub fn add_for(&mut self, coin: &Commitment, owner: Option<OneTimeAddress>) -> Result<()> {
         if self.coins.contains_key(&coin.0) {
             return Err(CoinError::AlreadyCreated);
         }
