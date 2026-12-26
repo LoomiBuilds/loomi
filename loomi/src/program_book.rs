@@ -200,7 +200,8 @@ impl ProgramBook {
         time: i64,
         input: &[Value],
     ) -> Result<Vec<Payment>> {
-        self.call_with(id, caller, paid, None, time, input).map(|payout| payout.payments)
+        let work = self.call_with(id, caller, paid, None, time, input)?;
+        Ok(work.into_iter().flat_map(|work| work.payments).collect())
     }
 
     /// The same for a call that may bring coins that people made. Those are the caller's to move
