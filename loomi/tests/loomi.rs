@@ -5329,7 +5329,7 @@ fn parts_that_make_no_program_are_refused() {
 /// A shop that sells bread for 5 and honey for 30, and people with 100 each who shop there.
 struct TestShop {
     mint: Mint,
-    keeper: KeyPair,
+    keeper: Mint,
     acc: Accountant,
     shop: Signature,
     id: Hash,
