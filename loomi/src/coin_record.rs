@@ -236,8 +236,7 @@ impl CoinRecord {
     /// payment, what it was made for and who owns the coins, so all of that goes into the hash.
     /// On another branch of the history the same coin could have another address.
     fn are_signed(&mut self, payments: &[Signed]) -> Vec<bool> {
-        let id = |signed: &Signed| hash(&serialize(signed).unwrap());
-        self.rings.check_all(payments, id, |payments| {
+        self.rings.check_all(payments, signed_id, |payments| {
             let payments = payments.par_iter();
             payments.map(|(payment, message, members)| {
                 payment.verify_rings(members, message)
