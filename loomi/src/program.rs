@@ -95,6 +95,13 @@ pub enum Op {
     Recall,
     /// Take the two values to file a note under, and then what to write in it.
     Remember,
+    /// Which coin came with this call. Zero if it was only money.
+    Coin,
+    /// How much of that coin came with it.
+    CoinsPaid,
+    /// Take a person, a coin and an amount, and pay them that. On Solana too, a program can hold
+    /// tokens that anybody made, through an account that only it can sign for.
+    PayCoins,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
