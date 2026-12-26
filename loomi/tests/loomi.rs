@@ -6804,3 +6804,68 @@ fn an_inbox_keeps_room_for_votes() {
     assert_eq!(inbox.take(none), Some((payment, from)));
     assert_eq!(inbox.take(none), None);
 }
+
+#[test]
+fn a_payment_that_got_lost_is_said_again() {
+    let mint = Mint::new(1_000_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let (poor, bob, carol) = (KeyPair::new(), KeyPair::new().pubkey(), KeyPair::new().pubkey());
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let mut writer = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    // This one never has a turn, so what it was handed has to be written by somebody else.
+    let mut helper = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
+    let pay = |from: &KeyPair, to, tokens| {
+        Event::Transaction(Transaction::new(from, to, tokens, seed))
+    };
+    let turn = |writer: &mut Machine, helper: &mut Machine, now| {
+        for message in writer.take_turn(now) {
+            helper.receive(message, now);
+        }
+        assert!(helper.history() == writer.history());
+    };
+    // What the helper says at the start of a turn, not counting its other messages.
+    let says = |helper: &mut Machine, now| -> Vec<Event> {
+        let messages = helper.take_turn(now).into_iter();
+        messages.filter_map(|message| match message {
+            Message::Event(event) => Some(event),
+            _ => None,
+        }).collect()
+    };
+
+    // The writer has two turns full of its own, and the helper knows of those. Somebody hands the
+    // helper two payments, and they get lost on their way to the writer. One can't be paid.
+    let many: Vec<Event> = (1..701).map(|tokens| pay(&bank, bob, tokens)).collect();
+    writer.submit_all(many.clone());
+    helper.receive(Message::Events(many), 0);
+    let (lost, unpaid) = (pay(&bank, carol, 7), pay(&poor, carol, 5));
+    assert_eq!(helper.submit_all(vec![lost.clone(), unpaid.clone()]).len(), 2);
+
+    // Turn 0 is full, so it may just not have been their turn yet. Turn 1 isn't, but it is too
+    // early to worry. After turn 2 it is clear that the writer doesn't have them.
+    turn(&mut writer, &mut helper, 0);
+    assert_eq!(says(&mut helper, 1), vec![]);
+    turn(&mut writer, &mut helper, 1);
+    assert_eq!(writer.history()[2].events.len() + writer.history()[3].events.len(), 700);
+    assert_eq!(says(&mut helper, 2), vec![]);
+    turn(&mut writer, &mut helper, 2);
+    let again = says(&mut helper, 3);
+    assert_eq!(again, vec![lost.clone(), unpaid.clone()]);
+    assert_eq!(says(&mut helper, 3), vec![]);
+
+    // This time they arrive. The good one is written and never said again. The other one is
+    // still waiting here, but nobody goes on about it forever.
+    for event in again {
+        writer.receive(Message::Event(event), 3);
+    }
+    turn(&mut writer, &mut helper, 3);
+    assert_eq!(writer.history()[5].events, vec![lost.clone()]);
+    assert_eq!(helper.balance(&carol), 7);
+    let mut repeats = 0;
+    for now in 4..40 {
+        let said = says(&mut helper, now);
+        assert!(!said.contains(&lost));
+        repeats += said.len();
+        turn(&mut writer, &mut helper, now);
+    }
+    assert!(repeats > 0 && repeats < 10, "it was said {} times", repeats);
+}
