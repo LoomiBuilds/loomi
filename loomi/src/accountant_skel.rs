@@ -51,8 +51,12 @@ pub enum Response {
     Balance { key: PublicKey, val: Option<i64> },
     Entries { entries: Vec<Entry> },
     Id { id: Hash, is_last: bool },
-    /// The ones that were accepted. The rest never arrived, or were refused.
-    Accepted { sigs: Vec<Signature> },
+    /// The ones that were accepted, and the ones that never arrived or were refused. Both are
+    /// named, so that a late answer can't be mistaken for one about something else.
+    Accepted {
+        sigs: Vec<Signature>,
+        missing: Vec<Signature>,
+    },
 }
 
 impl<W: Write + Send + 'static> AccountantSkel<W> {
