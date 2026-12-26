@@ -119,9 +119,10 @@ impl ProgramBook {
         id: &ProgramId,
         caller: PublicKey,
         paid: i64,
+        came: Option<(CoinId, u64)>,
         time: i64,
         input: &[Value],
-    ) -> Result<Vec<Payment>> {
+    ) -> Result<Outcome> {
         let program = self.programs.get_mut(id);
         let program = program.ok_or(ProgramError::NoSuchProgram)?;
         let held = program.held.checked_add(paid).ok_or(ProgramError::TooBig)?;
