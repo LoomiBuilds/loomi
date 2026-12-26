@@ -3,6 +3,7 @@ pub mod accountant;
 pub mod accountant_skel;
 pub mod accountant_stub;
 pub mod addressed_payment;
+pub mod agreement;
 pub mod balance_proof;
 pub mod coin_note;
 pub mod coin_record;
