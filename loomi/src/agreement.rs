@@ -17,7 +17,7 @@ use hash::Hash;
 use receipt::history_root;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::{HashMap, HashSet};
-use vote_tower::{Tower, VoteError};
+use vote_tower::{Tower, Vote, VoteError};
 
 /// A vote that can be sent to others.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
