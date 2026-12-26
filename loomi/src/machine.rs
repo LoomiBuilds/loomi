@@ -1103,6 +1103,21 @@ impl Machine {
     /// Go to the history with the most votes, and vote for it if it is a different one now.
     fn follow(&mut self) -> Vec<Message> {
         let before = self.last_id();
+        let mut left = self.go_to_best();
+        if self.last_id() == before {
+            return self.make_pledge().into_iter().collect();
+        }
+        // Tell the others what still has to be written down. They may never have seen it, and
+        // it can take long until this machine has a turn.
+        left.retain(|event| self.waiting.contains(event));
+        let mut messages: Vec<Message> = left.into_iter().map(Message::Event).collect();
+        messages.extend(self.vote());
+        messages.extend(self.make_pledge());
+        messages
+    }
+
+    /// Go to the history with the most votes. Returns what was written on the ones that it left.
+    fn go_to_best(&mut self) -> Vec<Event> {
         let mut left = vec![];
         loop {
             let work = self.meter.switch(Some(Work::Voting));
