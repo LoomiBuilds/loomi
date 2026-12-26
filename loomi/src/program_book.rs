@@ -5,8 +5,9 @@
 //! The address here is the signature of the transaction that published it, as with a `CoinId`.
 
 use plan::Payment;
-use program::{check, run_with_notes, Call, Notebook, Op, ProgramError, Result, Value, MAX_INPUTS,
-              MEMORY_SLOTS};
+use bincode::serialize;
+use program::{check, run_with, Belongings, Call, CoinPayment, Notebook, Op, ProgramError, Result,
+              SomeCoins, Value, MAX_INPUTS, MEMORY_SLOTS};
 use signature::{PublicKey, Signature};
 use std::collections::HashMap;
 
