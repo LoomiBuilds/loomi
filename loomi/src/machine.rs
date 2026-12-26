@@ -23,6 +23,7 @@ use agreement::{agreed_by_checked, SignedVote};
 use balance_tree::BalanceTree;
 use bincode::serialize;
 use branches::Branches;
+use checked::Checked;
 use entry::Entry;
 use event::Event;
 use hash::Hash;
