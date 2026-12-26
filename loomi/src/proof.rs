@@ -35,3 +35,31 @@ impl Proof {
         }
     }
 }
+
+/// What someone has at the end of a history that enough of the stake voted for. It was true
+/// then, and says nothing about what came later.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Statement {
+    pub account: Account,
+    /// From the account up to the root of the `BalanceTree`.
+    pub path: Vec<Step>,
+    pub votes: Vec<SignedVote>,
+}
+
+impl Statement {
+    /// The balance of `owner`, and the vote that says how old it is. None if this doesn't
+    /// prove anything about them.
+    pub fn verify(
+        &self,
+        owner: &PublicKey,
+        stakes: &HashMap<PublicKey, i64>,
+    ) -> Option<(i64, &SignedVote)> {
+        let tokens = self.account.balance_of(owner)?;
+        let decision = agreed(&self.votes, stakes)?;
+        if self.account.root(&self.path) == decision.balances? {
+            Some((tokens, decision))
+        } else {
+            None
+        }
+    }
+}
