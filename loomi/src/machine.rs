@@ -274,16 +274,22 @@ impl Machine {
             }
             // This can end early, at a turn that isn't allowed. That one is gone afterwards,
             // so there is something else to pick the next time.
-            self.go_to(&best);
+            left.extend(self.go_to(&best));
         }
         if self.last_id() == before {
-            return None;
+            return vec![];
         }
-        self.vote()
+        // Tell the others what still has to be written down. They may never have seen it, and
+        // it can take long until this machine has a turn.
+        left.retain(|event| self.waiting.contains(event));
+        let mut messages: Vec<Message> = left.into_iter().map(Message::Event).collect();
+        messages.extend(self.vote());
+        messages
     }
 
-    /// Follow the branch that ends with `id`, as far as the balances allow it.
-    fn go_to(&mut self, id: &Hash) {
+    /// Follow the branch that ends with `id`, as far as the balances allow it. Returns what was
+    /// written on the branch that it left, if it had to leave one.
+    fn go_to(&mut self, id: &Hash) -> Vec<Event> {
         let path = self.branches.path(id).expect("only known branches are picked");
         let path: Vec<(Hash, Turn)> = path.into_iter().map(|(id, turn)| (id, turn.clone())).collect();
         let start = self.branches.opening().len();
