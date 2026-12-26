@@ -7323,7 +7323,7 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     assert_eq!(packed.unpack().unwrap(), vec![late[0].clone(), elsewhere]);
 
     // This one can pay for all of it, so most of it stays in line. But not all the room is theirs.
-    let many = sign_many(|n| pay(&rich, someone(n), 1));
+    let many = sign_many(10_500, |n| pay(&rich, someone(n), 1));
     let taken = machine.submit_all(many.clone()).len();
     assert!(taken >= 9_000 && taken <= 10_000, "{} were taken", taken);
     flood(&mut machine, &many[..1_000 + 10_000 - taken], 3);
