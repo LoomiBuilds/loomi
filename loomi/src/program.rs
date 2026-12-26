@@ -195,18 +195,25 @@ pub fn check(code: &[Op]) -> bool {
 /// Run a program from its first step. The same call on the same memory always ends the same way,
 /// so everyone who replays the ledger gets the same answer.
 pub fn run(code: &[Op], call: &Call, memory: &[Value]) -> Result<Outcome> {
-    run_with_notes(code, call, memory, &Notebook::new()).map(|(outcome, _)| outcome)
+    run_with(code, call, memory, &Belongings::default(), None)
 }
 
-/// The same for a program that has a notebook. Also returns the notes that it wrote. The others
-/// stay as they are, so a big notebook doesn't have to be copied for every call.
-pub fn run_with_notes(
+/// The same for a program that has `belongings`, and a call that may bring coins. The outcome
+/// only names what changed, so a big notebook doesn't have to be copied for every call.
+pub fn run_with(
     code: &[Op],
     call: &Call,
     memory: &[Value],
-    notebook: &Notebook,
-) -> Result<(Outcome, Notebook)> {
+    belongings: &Belongings,
+    brought: Option<SomeCoins>,
+) -> Result<Outcome> {
     let mut written = Notebook::new();
+    let (mut coins, mut coin_payments) = (HashMap::new(), vec![]);
+    let held_before = |coin: &CoinId| belongings.coins.get(coin).cloned().unwrap_or(0);
+    if let Some((coin, amount)) = brought {
+        let held = held_before(&coin).checked_add(amount.max(0) as u64);
+        coins.insert(coin, held.ok_or(ProgramError::TooBig)?);
+    }
     let mut memory = memory.to_vec();
     let mut payments = vec![];
     let mut held = call.held;
