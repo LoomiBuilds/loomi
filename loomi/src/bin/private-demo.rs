@@ -1,19 +1,25 @@
 //! People pay each other in private on a network of five machines. Then the same ledger is read
-//! twice: by a stranger, and by the people in it. Run it with `cargo run --bin private-demo`.
-//! It takes a minute or two, and makes new keys every time.
+//! by a stranger, and by each of them. Run it with `cargo run --bin private-demo`. It makes new
+//! keys every time.
 //!
-//! The machines talk over UDP, on this computer's own local connection. The wallets and the
-//! stranger have no copy of the ledger. They ask the machines for it and check what they get.
+//! The machines check that no money is made up and no coin is spent twice, and see neither the
+//! amounts nor who is in a payment. That is done with Pedersen commitments, range proofs,
+//! one-time addresses and ring signatures, as in Monero. No expert has reviewed any of it.
 
+extern crate bincode;
 extern crate solana;
 
+use bincode::serialize;
 use solana::accountant::Accountant;
+use solana::commitment::Commitment;
+use solana::entry::Entry;
 use solana::event::Event;
 use solana::machine::Machine;
 use solana::mint::Mint;
 use solana::node::{Clock, Node};
-use solana::ring_payment::RING_SIZE;
+use solana::purse::Purse;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
+use solana::stranger::Stranger;
 use solana::two_views::explain_to_stranger;
 use solana::visitor::Visitor;
 use solana::wallet::Wallet;
@@ -23,52 +29,135 @@ use std::process::exit;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 
+const NAMES: [&str; 5] = ["alice", "bob", "carol", "dave", "the bank"];
 const MACHINES: usize = 5;
 const HASHES_PER_TURN: u64 = 1_000;
+
+/// The mint writes two entries before the first turn.
+const OPENING: usize = 2;
 
 /// How long to wait for something that should happen.
 const PATIENCE: Duration = Duration::from_secs(120);
 
-/// How much each person hides. Alice, Bob and Carol come first. The others only live here, but
-/// without them there would be nobody to hide among.
-const HIDDEN: [u64; RING_SIZE] = [60, 20, 30, 25, 40, 35, 15, 45];
-
-/// The stories print the first four bytes of a key.
-fn short(key: &PublicKey) -> String {
-    key[..4].iter().map(|byte| format!("{:02x}", byte)).collect()
+struct Demo {
+    nodes: Vec<Node>,
+    opening: Vec<Entry>,
+    /// In the same order as `NAMES`.
+    people: Vec<PublicKey>,
 }
 
-fn give_up(why: &str) -> ! {
-    println!("\n{}, so something went wrong. i stop here.", why);
-    exit(1);
-}
-
-/// Wait until everyone in `wallets` has seen proof that this was written down.
-fn prove(wallets: &[&Wallet], event: &Event, what: &str) {
-    if wallets.iter().any(|wallet| wallet.prove(event, PATIENCE).is_none()) {
-        give_up("this took too long");
+impl Demo {
+    /// Wait until this is in the ledger of every machine. None of them takes over a turn without
+    /// checking everything in it.
+    fn done(&self, wallet: &Wallet, event: &Event, what: &str) {
+        found(wallet.prove(event, PATIENCE));
+        wait_until(|| {
+            self.nodes.iter().all(|node| node.look(|machine| has(decided(machine), event)))
+        });
+        println!("  {}. all five machines checked it and wrote it down.", what);
     }
-    println!("  {}. there is proof that it was written down.", what);
-}
 
-/// The lines of a story, by the turn that they are about.
-fn by_turn(story: Vec<String>) -> Vec<(String, Vec<String>)> {
-    let mut turns: Vec<(String, Vec<String>)> = vec![];
-    for line in story {
-        if !line.starts_with(' ') {
-            turns.push((line, vec![]));
-        } else if let Some(turn) = turns.last_mut() {
-            turn.1.push(line.trim().to_string());
+    fn purse(&self, wallet: &Wallet) -> Purse {
+        found(wallet.purse(&self.opening, HASHES_PER_TURN, PATIENCE))
+    }
+
+    /// Nobody tells a receiver about a payment. Their wallet reads the ledger until it finds it.
+    fn wait_for_more(&self, wallet: &Wallet, before: u64) -> Purse {
+        let start = Instant::now();
+        loop {
+            let purse = self.purse(wallet);
+            if purse.total() > before {
+                return purse;
+            }
+            if start.elapsed() > PATIENCE {
+                give_up();
+            }
         }
     }
-    turns
+
+    /// How many machines say that this is valid?
+    fn accepted_by(&self, event: &Event) -> usize {
+        self.nodes.iter().filter(|node| node.submit(event.clone())).count()
+    }
+
+    /// The ledger has the first four bytes of a key where this puts the name.
+    fn with_names(&self, line: &str) -> String {
+        let known = NAMES.iter().zip(&self.people);
+        known.fold(line.to_string(), |line, (name, key)| {
+            let short: String = key[..4].iter().map(|byte| format!("{:02x}", byte)).collect();
+            line.replace(&short, name)
+        })
+    }
+
+    /// Print each turn as everybody reads it. The first reader is the one who has no keys, and
+    /// all of what the others can read is about turns that the first one sees too.
+    fn print_side_by_side(&self, readers: &[(&str, Vec<String>)]) {
+        for heading in readers[0].1.iter().filter(|line| !line.starts_with(' ')) {
+            println!("  {}", heading);
+            for (name, lines) in readers {
+                let lines = lines.iter().skip_while(|line| *line != heading).skip(1);
+                for line in lines.take_while(|line| line.starts_with(' ')) {
+                    println!("    {}: {}", name, self.with_names(line.trim()));
+                }
+            }
+        }
+    }
+
+    /// Who hid these coins? Everyone can see that. The number is how many of them were made in
+    /// secret payments, so that nobody can tell.
+    fn makers(&self, history: &[Entry], coins: &[Commitment]) -> (Vec<&'static str>, usize) {
+        let events = history.iter().flat_map(|entry| &entry.events);
+        let makers: Vec<PublicKey> = events
+            .filter_map(|event| match *event {
+                Event::HiddenDeposit(ref made) if coins.contains(&made.coin) => Some(made.from),
+                _ => None,
+            })
+            .collect();
+        let known = NAMES.iter().zip(&self.people);
+        let names = known.filter(|(_, key)| makers.contains(key)).map(|(name, _)| *name);
+        (names.collect(), coins.len() - makers.len())
+    }
+}
+
+/// The part of its history that a machine has seen more than two thirds of the stake vote for.
+fn decided(machine: &Machine) -> &[Entry] {
+    machine
+        .decided()
+        .and_then(|vote| {
+            let entries = machine.history().get(..OPENING + vote.slot as usize)?;
+            Some(entries).filter(|entries| entries[entries.len() - 1].id == vote.id)
+        })
+        .unwrap_or(&[])
+}
+
+fn has(entries: &[Entry], event: &Event) -> bool {
+    entries.iter().any(|entry| entry.events.contains(event))
+}
+
+fn wait_until<F: Fn() -> bool>(is_done: F) {
+    let start = Instant::now();
+    while !is_done() {
+        if start.elapsed() > PATIENCE {
+            give_up();
+        }
+        sleep(Duration::from_millis(50));
+    }
+}
+
+fn found<T>(answer: Option<T>) -> T {
+    answer.unwrap_or_else(|| give_up())
+}
+
+fn give_up() -> ! {
+    println!("\nthis took too long, so something went wrong. i stop here.");
+    exit(1);
 }
 
 fn main() {
     let mint = Mint::new(1_000);
     let (seed, opening) = (mint.seed(), mint.create_entries());
 
-    println!("five machines start, and take turns writing one ledger.");
+    println!("five machines start, and take turns writing one ledger. all of them check it.");
     let keys: Vec<KeyPair> = (0..MACHINES).map(|_| KeyPair::new()).collect();
     let stakes: HashMap<PublicKey, i64> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
     let sockets: Vec<UdpSocket> =
@@ -80,130 +169,133 @@ fn main() {
         let machine = Machine::new(key, &opening, &seed, &stakes, HASHES_PER_TURN).unwrap();
         nodes.push(Node::start(machine, socket, &addrs, clock).unwrap());
     }
-
     let open = |key| Wallet::new(key, seed, stakes.clone(), &addrs).unwrap();
+    let new_wallet = || open(KeyPair::new());
+    let (alice, bob, carol, dave) = (new_wallet(), new_wallet(), new_wallet(), new_wallet());
     let bank = open(mint.keypair());
-    let people: Vec<Wallet> = HIDDEN.iter().map(|_| open(KeyPair::new())).collect();
-    let (alice, bob, carol) = (&people[0], &people[1], &people[2]);
-    let mut names = vec!["alice".to_string(), "bob".to_string(), "carol".to_string()];
-    names.extend((1..RING_SIZE - 2).map(|number| format!("neighbour {}", number)));
-    let keys: Vec<String> = people.iter().map(|who| short(&who.pubkey())).collect();
-    let with_names = |line: &str| {
-        let pairs = keys.iter().zip(&names);
-        pairs.fold(line.to_string(), |line, (key, name)| line.replace(key, name))
-    };
-    let purse = |wallet: &Wallet| {
-        let purse = wallet.purse(&opening, HASHES_PER_TURN, PATIENCE);
-        purse.unwrap_or_else(|| give_up("nobody showed the whole ledger"))
-    };
+    let wallets = [&alice, &bob, &carol, &dave];
+    let mut people: Vec<PublicKey> = wallets.iter().map(|wallet| wallet.pubkey()).collect();
+    people.push(mint.pubkey());
+    let demo = Demo { nodes, opening, people };
 
-    println!("\nthe bank pays eight people, and each of them hides some of it. everyone sees this.");
-    let paid: Vec<Event> = people.iter().map(|who| bank.pay(who.pubkey(), 60)).collect();
-    if paid.iter().any(|event| bank.prove(event, PATIENCE).is_none()) {
-        give_up("this took too long");
-    }
-    println!("  the bank pays each of them 60. there is proof that it was all written down.");
-    for ((who, tokens), name) in people.iter().zip(&HIDDEN).zip(&names) {
-        prove(&[who], &who.hide(*tokens), &format!("{} hides {}", name, tokens));
+    println!("\nthe bank pays alice, bob and carol 100 each, and everyone can see that.");
+    let gifts: Vec<Event> = wallets[..3].iter().map(|to| bank.pay(to.pubkey(), 100)).collect();
+    gifts.iter().for_each(|gift| {
+        found(bank.prove(gift, PATIENCE));
+    });
+
+    println!("\nthey hide some of it, in eight coins. everyone can see this too. it takes eight, \
+        because each secret payment hides its coin among seven others.");
+    let hide = [(0, 40), (0, 20), (0, 10), (1, 30), (1, 10), (1, 5), (2, 30), (2, 15)];
+    let hidden: Vec<Event> = hide.iter().map(|(who, tokens)| wallets[*who].hide(*tokens)).collect();
+    for ((who, tokens), event) in hide.iter().zip(&hidden) {
+        demo.done(wallets[*who], event, &format!("{} hides {}", NAMES[*who], tokens));
     }
 
-    println!("\nnow the secret part. this program knows the amounts, but the ledger doesn't say.");
-    let old_purse = purse(alice);
-    let first = alice.pay_hidden(&old_purse, &bob.hidden_address(), 12);
-    let first = first.unwrap_or_else(|| give_up("alice couldn't pay"));
-    prove(&[alice, bob], &first, "alice pays bob 12");
-    let second = bob.pay_hidden(&purse(bob), &carol.hidden_address(), 15);
-    let second = second.unwrap_or_else(|| give_up("bob couldn't pay"));
-    prove(&[bob, carol], &second, "bob pays carol 15");
-    let taken = carol.unhide(&purse(carol), carol.pubkey(), 10);
-    let taken = taken.unwrap_or_else(|| give_up("carol couldn't take it out"));
-    prove(&[carol], &taken, "carol takes 10 out of hiding");
+    println!("\nalice pays dave. he has never had any money, in public or in secret.");
+    let first = found(alice.pay_hidden(&demo.purse(&alice), &dave.hidden_address(), 35));
+    demo.done(&alice, &first, "alice pays dave 35 in secret");
+    let daves = demo.wait_for_more(&dave, 0);
+    println!("  dave's wallet finds {}. it isn't told who sent it.", daves.total());
 
-    println!("\nsomeone copies carol's request, and makes it 100 instead of 10.");
+    println!("\ndave uses what he got, and bob pays too.");
+    let before = demo.purse(&bob);
+    let second = found(dave.pay_hidden(&daves, &bob.hidden_address(), 12));
+    demo.done(&dave, &second, "dave pays bob 12 in secret");
+    let bobs = demo.wait_for_more(&bob, before.total());
+    println!("  bob's wallet finds {}. it was {} before.", bobs.total(), before.total());
+    let third = found(bob.pay_hidden(&bobs, &carol.hidden_address(), 20));
+    demo.done(&bob, &third, "bob pays carol 20 in secret");
+
+    println!("\ndave tries to cheat. he still has the old purse, from before he paid bob.");
+    let twice = found(dave.pay_hidden(&daves, &alice.hidden_address(), 35));
+    if dave.prove(&twice, Duration::from_secs(5)).is_some() {
+        println!("  it went through, and that should be impossible. i stop here.");
+        exit(1);
+    }
+    println!("  dave uses the coin with 35 in it again. nobody could prove it, so it didn't \
+        happen. every coin leaves a mark when it is spent, and this mark is there already.");
+
+    println!("\ncarol takes some money out again, and then tries to make it more.");
+    let taken = found(carol.unhide(&demo.purse(&carol), carol.pubkey(), 25));
+    demo.done(&carol, &taken, "carol takes out 25 in public");
     let mut forged = taken.clone();
     if let Event::RingPayment { ref mut payment, .. } = forged {
-        payment.payout.as_mut().expect("she took something out").tokens = 100;
+        payment.payout.as_mut().expect("she takes money out").tokens = 900;
     }
-    for (number, node) in (1..).zip(&nodes) {
-        if node.submit(forged.clone()) {
-            give_up("a machine took it");
-        }
-        println!("  machine {}: it isn't honest, and i won't write it down.", number);
-    }
+    println!("  the real one: {} of 5 machines say it is valid.", demo.accepted_by(&taken));
+    let fooled = demo.accepted_by(&forged);
+    println!("  with 900 instead of 25: {} of 5 machines say it is valid.", fooled);
+    assert_eq!(fooled, 0, "a machine was fooled");
 
-    println!("\nalice tries to spend the coin again that she paid bob with.");
-    let again = alice.pay_hidden(&old_purse, &carol.hidden_address(), 50);
-    let again = again.unwrap_or_else(|| give_up("alice couldn't even try"));
-    if alice.prove(&again, Duration::from_secs(5)).is_some() {
-        give_up("it went through");
+    println!("\nnow everyone reads the same ledger. names stand for public keys, to make it \
+        easier to follow. only the wallets have keys to read the rest.");
+    // With proof of the last payment, nobody reads an older ledger than this.
+    let visitor = Visitor::new(stakes.clone(), &addrs).unwrap();
+    wait_until(|| visitor.find(&taken.seal()).is_some());
+    let history = found(visitor.whole_history(&demo.opening, HASHES_PER_TURN, PATIENCE));
+    let mut readers = vec![("a stranger", explain_to_stranger(&history, &seed))];
+    let mut purses = vec![];
+    for (name, wallet) in NAMES.iter().zip(&wallets) {
+        found(wallet.prove(&taken, PATIENCE));
+        let story = wallet.hidden_story(&demo.opening, HASHES_PER_TURN, PATIENCE);
+        readers.push((name, found(story)));
+        purses.push(demo.purse(wallet).total());
     }
-    println!("  each coin leaves a mark when it is spent, and this mark was there already.");
-    println!("  nobody could prove it, so it didn't happen.");
-    println!("  the machines know now that one coin was tried twice, but not which of the eight.");
+    demo.print_side_by_side(&readers);
 
-    println!("\na stranger without any key reads the whole ledger. then alice, bob and carol read the \
-        same one, each with their own key.");
-    let stranger = Visitor::new(stakes.clone(), &addrs).unwrap();
-    // Whoever has seen this proof takes no ledger that ends before it.
-    let start = Instant::now();
-    while stranger.find(&taken.seal()).is_none() {
-        if start.elapsed() > PATIENCE {
-            give_up("the stranger found nothing");
-        }
-    }
-    let history = stranger.whole_history(&opening, HASHES_PER_TURN, PATIENCE);
-    let history = history.unwrap_or_else(|| give_up("nobody showed the whole ledger"));
-    let stories: Vec<_> = people[..3].iter()
-        .zip(&names)
-        .map(|(who, name)| {
-            let story = who.hidden_story(&opening, HASHES_PER_TURN, PATIENCE);
-            (name, by_turn(story.unwrap_or_else(|| give_up("nobody showed the whole ledger"))))
-        })
+    println!("\nthe stranger looks for dave in all {} turns.", history.len() - OPENING);
+    let bytes = serialize(&history).unwrap();
+    let address = serialize(&dave.hidden_address()).unwrap();
+    let mut keys = address.chunks(32).chain(Some(&dave.pubkey()[..]));
+    let is_named = keys.any(|key| bytes.windows(key.len()).any(|part| part == key));
+    assert!(!is_named, "the ledger names dave");
+    println!("  dave isn't in there, neither his public key nor his hidden address.");
+    println!("what each wallet finds in its own purse:");
+    let amounts: Vec<_> = NAMES.iter().zip(&purses)
+        .map(|(name, total)| format!("{} {}", name, total))
         .collect();
-    for (turn, lines) in by_turn(explain_to_stranger(&history, &seed)) {
-        println!("\n  {}", turn);
-        for line in lines {
-            println!("    a stranger reads: {}", with_names(&line));
-        }
-        for (name, story) in &stories {
-            for line in story.iter().filter(|other| other.0 == turn).flat_map(|other| &other.1) {
-                println!("    {} reads: {}", name, with_names(line));
+    println!("  {}", amounts.join(", "));
+
+    println!("\nwhat can still be seen, and it is a lot:");
+    println!("  - who hid money or took it out, how much, and when.");
+    println!("  - when there was a secret payment, and a limit for how much it can have been.");
+    let stranger = Stranger::new(&history);
+    for (which, event) in [("first", &first), ("second", &second), ("third", &third)].iter() {
+        if let Event::RingPayment { ref payment, .. } = **event {
+            for image in payment.images() {
+                let coins = stranger.candidates(&image).unwrap_or(&[]);
+                let (names, unknown) = demo.makers(&history, coins);
+                println!("  - the {} secret payment used one of {} coins. {} of them came from \
+                    secret payments. if it is none of those, one of these hid the coin: {}.",
+                    which, coins.len(), unknown, names.join(", "));
             }
         }
     }
+    println!("  so with this few people, a stranger can make a good guess. a machine also sees \
+        which computer hands a payment in, and this does nothing about that.");
 
-    println!("\nwhat they have in hiding now, which each can only see for themselves:");
-    let totals: Vec<_> = people[..3].iter()
-        .zip(&names)
-        .map(|(who, name)| format!("{} has {}", name, purse(who).total()))
-        .collect();
-    println!("  {}.", totals.join(", "));
-
-    // The machines are still writing, so compare up to where the stranger stopped reading.
-    let end = history.len();
-    let start = Instant::now();
-    let agrees = |node: &Node| node.look(|m| m.history().get(..end) == Some(&history[..]));
-    while !nodes.iter().all(agrees) {
-        if start.elapsed() > PATIENCE {
-            give_up("the machines don't agree");
-        }
-        sleep(Duration::from_millis(100));
+    println!("\nall five are switched off, and their ledgers are laid side by side.");
+    let machines: Vec<Machine> = demo.nodes.into_iter().map(|node| node.stop()).collect();
+    // One may have heard the last votes a moment before another.
+    let shared = machines.iter().map(|machine| decided(machine).len()).min().unwrap();
+    let history = &decided(&machines[0])[..shared];
+    assert!(has(history, &taken) && !has(history, &twice) && !has(history, &forged));
+    for (i, machine) in machines.iter().enumerate() {
+        let copy = &decided(machine)[..shared];
+        assert!(copy == history, "machine {} has a different history", i + 1);
+        // Check everything again, from nothing but this machine's own copy.
+        let acc = Accountant::replay(copy, &seed, None).expect("the ledger doesn't add up");
+        let money: Vec<_> = NAMES.iter().zip(&demo.people)
+            .map(|(name, key)| format!("{} {}", name, acc.get_balance(key).unwrap_or(0)))
+            .collect();
+        println!("  machine {} says: {}, and {} is hidden",
+            i + 1, money.join(", "), acc.hidden_total);
+        let public = acc.balances.values().sum::<i64>();
+        assert_eq!(public + acc.hidden_total as i64, mint.tokens, "money appeared or was lost");
+        assert_eq!(purses.iter().sum::<u64>(), acc.hidden_total, "the purses don't add up");
     }
-    let last_turn = end - opening.len() - 1;
-    println!("\nall five machines have the same history, up to turn {}.", last_turn);
-    let acc = Accountant::replay(&history, &seed, None).expect("the ledger doesn't add up");
-    let public = acc.balances.values().sum::<i64>();
-    let total = public + acc.hidden_total as i64;
-    assert_eq!(total, mint.tokens, "money appeared or was lost");
-    println!("  {} is in public and {} is hidden. that is {} in all, the same as at the start.",
-        public, acc.hidden_total, total);
-
-    println!("\nwhat a stranger can still see:");
-    println!("  who hides money and who gets some out, when, and how much.");
-    println!("  that there was a payment, and when.");
-    println!("  eight coins that a spent coin may be, and who hid some of them. that helps to guess.");
-    println!("  the most that a payment can be worth.");
-    println!("  the machine you hand a payment to can also see where on the network it came from.");
-    println!("no expert has checked any of this. it is something to learn from, not to rely on.");
-    nodes.into_iter().for_each(|node| drop(node.stop()));
+    println!("all five have the same {} turns. public and hidden money together are {}, the same \
+        as at the start. the machines only know the sum of what is hidden, and the four purses \
+        add up to it.", shared - OPENING, mint.tokens);
 }
