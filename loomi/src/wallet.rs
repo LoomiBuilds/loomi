@@ -153,9 +153,12 @@ impl Wallet {
     /// `pay_hidden`, or if `tokens` is zero.
     pub fn unhide(&self, purse: &Purse, to: PublicKey, tokens: u64) -> Option<Event> {
         let spent = purse.pick(tokens)?;
-        let (change, id) = (self.hidden_address(), self.new_id());
-        let withdrawal = HiddenWithdrawal::new(&spent, &change, to, tokens, id)?;
-        Some(self.submit_event(Event::HiddenWithdrawal(withdrawal)))
+        let sum: u64 = spent.iter().map(|(coin, _)| coin.tokens).sum();
+        let change = [(self.hidden_address(), sum - tokens)];
+        let last_id = self.new_id();
+        let payout = Some(Payout { to, tokens });
+        let payment = RingPayment::with_payout(&spent, &change, payout, &last_id)?;
+        Some(self.submit_event(Event::RingPayment { payment, last_id }))
     }
 
     fn submit(&self, tr: Transaction) -> Event {
