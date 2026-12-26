@@ -44,6 +44,12 @@ impl Purse {
                     }
                 }
                 Event::AddressedPayment { ref payment, .. } => purse.follow(payment, keys),
+                Event::RingPayment { ref payment, .. } => {
+                    // Only the owner knows this mark, and so which coin is gone.
+                    let spent: HashSet<_> = payment.images().map(Some).collect();
+                    purse.coins.retain(|(image, _)| !spent.contains(image));
+                    purse.follow(&payment.hidden, keys);
+                }
                 Event::HiddenWithdrawal(ref taken) => purse.follow(&taken.payment, keys),
                 Event::HiddenPayment { ref payment, .. } => purse.remove(&payment.inputs),
                 _ => {}
