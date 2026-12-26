@@ -252,11 +252,15 @@ impl Machine {
             return messages;
         }
 
+        let before = self.meter.switch(Some(Work::Moving));
         let events = self.choose_events();
+        self.meter.switch(Some(Work::Hashing));
         let turn = self.rules
             .write(&self.history, &self.keypair, now, events)
             .expect("it is this machine's turn");
+        self.meter.switch(Some(Work::Pieces));
         let pieces = turn.cut(&self.keypair).expect("a turn is small enough to cut");
+        self.meter.switch(before);
         messages.extend(pieces.iter().cloned().map(Message::Piece));
         self.last_written = Some(now);
         self.keep_turn(turn.clone(), pieces);
