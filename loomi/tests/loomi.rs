@@ -7473,7 +7473,7 @@ fn a_machine_that_stops_halfway_keeps_its_promises() {
     machine.keep_promises(&path).unwrap();
     assert_eq!(votes(&tell(&mut machine, &other)), vec![]);
     // The vote that nobody heard is said again, and it asks for the turn that it was for.
-    let said = machine.take_turn(theft + 1);
+    let said = machine.take_turn(theft + 2);
     assert_eq!(votes(&said), vec![first.clone()]);
     assert!(said.iter().any(|message| matches!(message, Message::Ask(_))));
 
