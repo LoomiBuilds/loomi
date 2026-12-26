@@ -31,7 +31,7 @@ use solana::mint::Mint;
 use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, ReceiverKeys};
 use solana::piece::{join, split, Piece};
 use solana::plan::{Payment, Plan};
-use solana::program::{run, Call, Op, ProgramError, Value, MAX_CODE_BYTES, MEMORY_SLOTS};
+use solana::program::{run, Call, Op, ProgramError, Value, MAX_CODE_BYTES, MAX_INPUTS, MEMORY_SLOTS};
 use solana::range_proof::RangeProof;
 use solana::receipt::{history_root, Receipt};
 use solana::recorder::Signal;
