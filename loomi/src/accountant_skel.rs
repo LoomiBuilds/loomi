@@ -1,4 +1,4 @@
-use accountant::Accountant;
+use accountant::{Accountant, AccountingError};
 use bincode::{deserialize, serialize};
 use entry::Entry;
 use hash::Hash;
