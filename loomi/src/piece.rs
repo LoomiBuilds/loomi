@@ -66,7 +66,7 @@ impl Piece {
     pub fn verify_with(&self, leader: &PublicKey, signatures: &mut Signatures) -> bool {
         self.needed > 0
             && self.bytes.len() as u64 == piece_size(self.len, self.needed)
-            && signatures.verify(leader, &sign_data(&top(self.leaf(), &self.path)), &self.sig)
+            && signatures.verify(leader, &sign_data(&self.root()), &self.sig)
     }
 }
 
