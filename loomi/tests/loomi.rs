@@ -3397,6 +3397,12 @@ fn the_wallet_demo_runs_from_start_to_finish() {
         rest = &rest[place + line.len()..];
     }
     assert!(!text.contains("add up)"), "{}", text);
+
+    // On a busy computer the liar may be late with some of its lies, but not with all of them.
+    let is_lie = |line: &str| {
+        line.contains("machine 1 said that ") && line.ends_with("the proof doesn't fit.")
+    };
+    assert!(text.lines().any(is_lie), "{}", text);
 }
 
 /// Answer every question with a history that nobody else voted for, until told to stop.
