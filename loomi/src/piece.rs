@@ -1,0 +1,168 @@
+//! The `piece` crate cuts a stretch of history into pieces that can be sent separately.
+//! Some of them can get lost on the way, and the rest still rebuild all of it.
+//!
+//! The method is a Reed-Solomon erasure code (Reed and Solomon, 1960). Solana's Turbine uses
+//! one for its "shreds". This is a small version of that idea, not their format: it leaves out
+//! the tree of machines that passes the pieces along.
+//!
+//! Take the first byte of each real piece as the heights of a curve at 0, 1, 2 and so on. An
+//! extra piece holds the height further along. With `needed` real pieces, any `needed` points
+//! are enough to draw the same curve again. Do the same for every other byte.
+
+use bincode::{deserialize, serialize};
+use entry::Entry;
+use hash::{hash, Hash};
+use signature::{KeyPair, PublicKey, Signature, SignatureUtil};
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Piece {
+    /// The hash of everything that was cut up. Pieces that share it belong together.
+    pub batch: Hash,
+    /// How many bytes were cut up. The last real pieces may be padded with zeros.
+    pub len: u64,
+    /// How many different pieces it takes to rebuild the history.
+    pub needed: u8,
+    /// Where on the curve this piece is. Below `needed`, it is a real piece.
+    pub index: u8,
+    pub bytes: Vec<u8>,
+    /// Signed by whoever cut it, so a forged piece can be left out before rebuilding.
+    pub sig: Signature,
+}
+
+impl Piece {
+    fn get_sign_data(&self) -> Vec<u8> {
+        serialize(&(&self.batch, self.len, self.needed, self.index, &self.bytes)).unwrap()
+    }
+
+    pub fn sign(&mut self, leader: &KeyPair) {
+        self.sig = Signature::clone_from_slice(leader.sign(&self.get_sign_data()).as_ref());
+    }
+
+    pub fn verify(&self, leader: &PublicKey) -> bool {
+        self.needed > 0
+            && self.bytes.len() as u64 == piece_size(self.len, self.needed)
+            && self.sig.verify(leader, &self.get_sign_data())
+    }
+}
+
+/// `len` split `needed` ways, rounded up.
+fn piece_size(len: u64, needed: u8) -> u64 {
+    let needed = u64::from(needed);
+    len / needed + if len % needed == 0 { 0 } else { 1 }
+}
+
+/// Cut `entries` into `needed` real pieces and add `extra` ones. Any `needed` of them will do.
+/// None if no real pieces are asked for, or more than the 256 that a byte can number.
+pub fn split(entries: &[Entry], needed: u8, extra: u8, leader: &KeyPair) -> Option<Vec<Piece>> {
+    let total = u16::from(needed) + u16::from(extra);
+    if needed == 0 || total > 256 {
+        return None;
+    }
+    let mut data = serialize(entries).unwrap();
+    let (batch, len) = (hash(&data), data.len() as u64);
+    let size = piece_size(len, needed) as usize;
+    data.resize(size * needed as usize, 0);
+
+    let real: Vec<(u8, &[u8])> = (0..needed).zip(data.chunks(size)).collect();
+    let pieces = (0..total).map(|index| {
+        let index = index as u8;
+        let mut piece = Piece {
+            batch,
+            len,
+            needed,
+            index,
+            bytes: point_on_curve(&real, index),
+            sig: Signature::default(),
+        };
+        piece.sign(leader);
+        piece
+    });
+    Some(pieces.collect())
+}
+
+/// Rebuild the history from any `needed` different pieces that `leader` signed. The first good
+/// piece decides which history that is, and pieces of any other are left out.
+/// This only undoes `split`. Check the entries with `verify_slice` before trusting them.
+pub fn join(pieces: &[Piece], leader: &PublicKey) -> Option<Vec<Entry>> {
+    let mut good = pieces.iter().filter(|piece| piece.verify(leader));
+    let first = good.next()?;
+    let needed = first.needed as usize;
+    let mut points = vec![(first.index, &first.bytes[..])];
+    for piece in good {
+        let same = (piece.batch, piece.len, piece.needed) == (first.batch, first.len, first.needed);
+        let repeated = points.iter().any(|&(index, _)| index == piece.index);
+        if points.len() < needed && same && !repeated {
+            points.push((piece.index, &piece.bytes[..]));
+        }
+    }
+    if points.len() < needed {
+        return None;
+    }
+
+    let mut data = vec![];
+    for index in 0..first.needed {
+        // A real piece that arrived is used as it is. Only the missing ones are worked out.
+        match points.iter().find(|point| point.0 == index) {
+            Some(point) => data.extend_from_slice(point.1),
+            None => data.extend(point_on_curve(&points, index)),
+        }
+    }
+    data.truncate(first.len as usize);
+    if hash(&data) != first.batch {
+        return None;
+    }
+    deserialize(&data).ok()
+}
+
+/// Draw the curve through `points` and return its height at `x`, for every byte (Lagrange
+/// interpolation). The points must all be at different places.
+fn point_on_curve(points: &[(u8, &[u8])], x: u8) -> Vec<u8> {
+    let mut heights = vec![0; points[0].1.len()];
+    for &(here, bytes) in points {
+        // How much this point counts at `x`: all of it if `x` is here, none at the others.
+        let mut weight = 1;
+        for &(there, _) in points.iter().filter(|point| point.0 != here) {
+            weight = multiply(weight, multiply(x ^ there, invert(here ^ there)));
+        }
+        for (height, byte) in heights.iter_mut().zip(bytes) {
+            *height ^= multiply(weight, *byte);
+        }
+    }
+    heights
+}
+
+/// Multiply in GF(256), the arithmetic AES uses. Every answer fits in one byte, and dividing
+/// always works out exactly. Adding and subtracting are both xor.
+fn multiply(mut a: u8, mut b: u8) -> u8 {
+    let mut product = 0;
+    while b != 0 {
+        if b & 1 != 0 {
+            product ^= a;
+        }
+        let overflow = a & 0x80 != 0;
+        a <<= 1;
+        if overflow {
+            a ^= 0x1b;
+        }
+        b >>= 1;
+    }
+    product
+}
+
+/// The number that gives 1 when multiplied by `a`. That is `a` to the power 254.
+fn invert(a: u8) -> u8 {
+    (0..254).fold(1, |power, _| multiply(power, a))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_byte_arithmetic() {
+        assert_eq!(multiply(0x57, 0x83), 0xc1); // the example in the AES standard
+        for a in 1..=255 {
+            assert_eq!(multiply(a, invert(a)), 1);
+        }
+    }
+}
