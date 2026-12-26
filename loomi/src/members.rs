@@ -95,6 +95,33 @@ pub fn text(shop: &ProgramId, share: &CoinId, supply: i64, period: i64) -> Strin
     )
 }
 
+/// What is different from one vote to the next.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Rules {
+    pub shop: ProgramId,
+    pub share: CoinId,
+    pub supply: i64,
+    pub period: i64,
+}
+
+/// The rules of a vote. None if any step is not the way `text` has it.
+pub fn rules_of(code: &[Op]) -> Option<Rules> {
+    // These four are nowhere else in the text.
+    let shop = Signature::clone_from_slice(&[1; 64]);
+    let share = Signature::clone_from_slice(&[2; 64]);
+    let (supply, period) = (i64::min_value(), i64::max_value());
+    let form = parse_long(&text(&shop, &share, supply, period)).expect("the text is a program");
+    let blanks =
+        [Value::Coin(shop), Value::Coin(share), Value::Number(supply), Value::Number(period)];
+    let found = read_form(code, &form, &blanks)?;
+    match (found[0], found[1], found[2], found[3]) {
+        (Value::Coin(shop), Value::Coin(share), Value::Number(supply), Value::Number(period)) => {
+            Some(Rules { shop, share, supply, period })
+        }
+        _ => None,
+    }
+}
+
 /// What a member says to propose that the shop pays somebody.
 pub fn propose(to: PublicKey, tokens: i64) -> Vec<Value> {
     vec![Value::Number(PROPOSE), Value::Person(to), Value::Number(tokens)]
