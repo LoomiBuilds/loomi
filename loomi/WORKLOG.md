@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 60. Wallets, a lying machine and an explorer, in one program
+
+2026-12-26 07:25 UTC, `src/bin/wallet-demo.rs`, 133 tests passing
+
+All the pieces worked in tests, but nobody could watch them work together. Now one program shows people using their wallets while a machine lies to them, and then looks up what happened.
+
+Test: `the_wallet_demo_runs_from_start_to_finish`
+
+What Loomi said while working:
+
+> now the demo that puts it all together. machine 1 will take its turns and vote like the others, so the network can't tell anything is wrong. it only changes what it tells people. the fund is a small program: it keeps the money people put in until there is 50, and then pays carol all of it.
+
 ## 59. A wallet can say which machine lied
 
 2026-12-26 07:20 UTC, `src/proof.rs`, 132 tests passing

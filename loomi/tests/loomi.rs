@@ -3359,6 +3359,52 @@ fn the_network_demo_runs_from_start_to_finish() {
     assert!(says[0] == carol_got_it || says[0] == dave_got_it, "{}", text);
 }
 
+#[test]
+fn the_wallet_demo_runs_from_start_to_finish() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_wallet-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+
+    // These have to come in this order.
+    let mut rest = &text[..];
+    for line in &[
+        "machine 1 lies to people",
+        "the bank pays alice 100. there is proof",
+        "alice pays bob 10. there is proof",
+        "alice pays bob 10. there is proof",
+        "alice has 80",
+        "carol pays bob 500. nobody could prove it",
+        "it is the same bob, and he has 120",
+        "bob has 2 tickets",
+        "alice puts in 20. there is proof",
+        "the fund holds 20",
+        "bob puts in 35. there is proof",
+        "the fund holds 0",
+        "carol has 155",
+        "machine 2: 0, machine 3: 0, machine 4: 0, machine 5: 0",
+        "alice pays bob 10",
+        "the newest turns",
+        "what happened to alice",
+        "alice makes a new coin, tickets, and has all 1000 of it",
+        "what happened to carol",
+        "bob calls the program fund with 35",
+        "it pays carol 55",
+        "alice 60, bob 85, carol 155, the bank 700",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
+    assert!(!text.contains("add up)"), "{}", text);
+
+    // On a busy computer the liar may be late with some of its lies, but not with all of them.
+    let is_lie = |line: &str| {
+        line.contains("machine 1 said that ") && line.ends_with("the proof doesn't fit.")
+    };
+    assert!(text.lines().any(is_lie), "{}", text);
+}
+
 /// Answer every question with a history that nobody else voted for, until told to stop.
 /// Returns how often it was asked.
 fn lie(key: &KeyPair, socket: &UdpSocket, stop: &AtomicBool) -> usize {
