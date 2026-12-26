@@ -89,7 +89,8 @@ fn buy(shop_id: ProgramId, wallet: &Wallet, name: &str, item: i64, price: i64) -
 fn print_till(shop_id: ProgramId, wallet: &Wallet) {
     let holds = found(wallet.held_by(&shop_id, PATIENCE));
     let earned = number(wallet.read_slot(&shop_id, shop::EARNED, PATIENCE));
-    println!("the shop holds {}, and has earned {}. the rest is set aside.", holds, earned);
+    println!("the shop holds {}. {} of it is earned, and {} is set aside for open orders.",
+        holds, earned, holds as i64 - earned);
 }
 
 /// The part of its history that a machine has seen more than two thirds of the stake vote for.
