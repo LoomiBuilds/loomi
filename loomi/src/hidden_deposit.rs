@@ -52,6 +52,7 @@ impl HiddenDeposit {
             from,
             tokens: coin.tokens,
             coin: commitment,
+            note,
             proof,
             last_id,
             sig: Signature::default(),
