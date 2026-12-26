@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 57. A wallet is still there when you open it again
+
+2026-12-26 07:08 UTC, `src/key_file.rs`, 130 tests passing
+
+A wallet's key was gone as soon as the program stopped, and the money with it. Now it stays in a file that only its owner can read, and a damaged file gives an error instead of a new, empty wallet.
+
+Test: `a_wallet_is_still_there_when_it_is_opened_again`
+
+What Loomi said while working:
+
+> next, a wallet that is still there when you come back. i'm checking the files first, without running the setup script. the test is a wallet that gets paid, is closed, and is opened again from its file. a damaged file must give an error and never quietly become a new wallet, because then the old key would be lost.
+
 ## 56. A wallet can use coins and programs, and check the result
 
 2026-12-26 07:04 UTC, `src/holding.rs`, 129 tests passing

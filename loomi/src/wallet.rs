@@ -8,6 +8,7 @@
 use event::Event;
 use hash::Hash;
 use holding::Holding;
+use key_file;
 use machine::Message;
 use program::{Op, Value};
 use program_book::ProgramId;
@@ -16,6 +17,7 @@ use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::time::{Duration, Instant};
 use transaction::Transaction;
 use user_coin::CoinId;
@@ -40,6 +42,17 @@ impl Wallet {
             seed,
             visitor: Visitor::new(stakes, machines)?,
         })
+    }
+
+    /// Open the wallet whose key is in this file. The first time, make the key and the file.
+    /// See `key_file` for how well it is kept.
+    pub fn open(
+        path: &Path,
+        seed: Hash,
+        stakes: HashMap<PublicKey, i64>,
+        machines: &[SocketAddr],
+    ) -> io::Result<Self> {
+        Self::new(key_file::open_or_create(path)?, seed, stakes, machines)
     }
 
     pub fn pubkey(&self) -> PublicKey {

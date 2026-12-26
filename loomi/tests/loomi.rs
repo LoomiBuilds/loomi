@@ -29,6 +29,7 @@ use solana::hash::{hash, Hash};
 use solana::hidden_deposit::HiddenDeposit;
 use solana::hidden_payment::{Coin, HiddenOutput, HiddenPayment};
 use solana::holding::{self, Holding};
+use solana::key_file;
 use solana::leader_schedule::LeaderSchedule;
 use solana::ledger::{next_ticks, verify_slice};
 use solana::machine::{Machine, Message};
@@ -54,7 +55,8 @@ use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::wallet::Wallet;
 use std::collections::HashMap;
-use std::io::sink;
+use std::fs;
+use std::io::{sink, ErrorKind};
 use std::net::{TcpStream, UdpSocket};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -3959,6 +3961,75 @@ fn a_wallet_can_use_coins_and_programs_and_check_them() {
     assert_eq!(bobs.coin_balance(&coin, &b, Duration::from_secs(1)), None);
     stop.store(true, Ordering::Relaxed);
     assert!(liar.join().unwrap() > 0, "nobody asked the liar");
+}
+
+#[test]
+fn a_wallet_is_still_there_when_it_is_opened_again() {
+    let folder = std::env::temp_dir().join(format!("loomi-wallet-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("bob.json");
+
+    // One machine is enough here, since this is about the wallet.
+    let (mint, key) = (Mint::new(1_000), Mint::new(10));
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addrs = vec![socket.local_addr().unwrap()];
+    let clock = Clock::new(SystemTime::now(), Duration::from_millis(500));
+    let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let node = Node::start(machine, socket, &addrs, clock).unwrap();
+    let patience = Duration::from_secs(60);
+
+    // Bob opens a wallet for the first time, gets some money, and closes it.
+    let open = |path: &std::path::Path| Wallet::open(path, seed, stakes.clone(), &addrs);
+    let bobs = open(&path).unwrap();
+    let bob = bobs.pubkey();
+    let bank = Wallet::new(mint.keypair(), seed, stakes.clone(), &addrs).unwrap();
+    assert!(bank.prove(&bank.pay(bob, 30), patience).is_some());
+    drop(bobs);
+
+    // Opened again, it is the same person, and the money can still be spent.
+    let bobs = open(&path).unwrap();
+    assert_eq!(bobs.pubkey(), bob);
+    assert_eq!(bobs.balance_of(&bob, patience), Some(30));
+    assert!(bobs.prove(&bobs.pay(mint.pubkey(), 12), patience).is_some());
+    assert_eq!(bobs.balance_of(&bob, patience), Some(18));
+    node.stop();
+
+    // Another file is another person. A key that exists is never written over.
+    assert_ne!(open(&folder.join("carol.json")).unwrap().pubkey(), bob);
+    let good = fs::read(&path).unwrap();
+    assert_eq!(key_file::create(&path).err().unwrap().kind(), ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(&path).unwrap(), good);
+
+    // Damage is noticed, wherever it is. Bob gets an error and not an empty new wallet, and
+    // the file stays as it is, so that somebody can still try to repair it.
+    let mut numbers: Vec<u8> = key_file::read(&good).unwrap();
+    for i in 0..numbers.len() {
+        numbers[i] ^= 1;
+        let changed: Vec<String> = numbers.iter().map(|number| number.to_string()).collect();
+        let changed = format!("[{}]", changed.join(","));
+        fs::write(&path, &changed).unwrap();
+        assert_eq!(open(&path).err().unwrap().kind(), ErrorKind::InvalidData, "byte {}", i);
+        assert_eq!(fs::read(&path).unwrap(), changed.as_bytes());
+        numbers[i] ^= 1;
+    }
+    for damaged in vec![&good[..good.len() / 2], &b""[..], &b"[1,2,3]"[..]] {
+        fs::write(&path, damaged).unwrap();
+        assert_eq!(open(&path).err().unwrap().kind(), ErrorKind::InvalidData);
+    }
+    fs::write(&path, &good).unwrap();
+    assert_eq!(open(&path).unwrap().pubkey(), bob);
+
+    // Nobody else on this computer may read the key. If they could, the wallet says so.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(open(&path).err().unwrap().kind(), ErrorKind::PermissionDenied);
+    }
+    fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]
