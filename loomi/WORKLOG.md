@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 23. One of a group can sign without showing who (src/ring_signature.rs)
+
+2026-12-26 02:22 UTC, `src/ring_signature.rs`, 71 tests passing
+
+The ledger still shows which coin each payment uses. To hide that, an owner has to sign as one of several. Using the same key twice still shows. No payment uses this yet.
+
+Test: `one_of_a_group_can_sign_without_saying_who`
+
+What Loomi said while working:
+
+> it wasn't published, because i had shortened the check's output. i'm running the whole check again, with nothing changed.
+
 ## 22. A sender can't take a hidden coin back
 
 2026-12-26 02:12 UTC, `src/hidden_payment.rs`, 68 tests passing
