@@ -17,6 +17,7 @@
 
 use agreement::SignedVote;
 use bincode::{deserialize, serialize};
+use check_up::KeptVotes;
 use hash::Hash;
 use promises::{seal, unseal};
 use std::fs::{read, rename, write};
@@ -49,18 +50,27 @@ impl SettledFile {
     /// ledger. In that case the file gets another name, so that somebody can still look at it.
     /// This doesn't check the signatures.
     pub fn read(&self, ledger: &Hash) -> Result<Option<Settled>> {
-        let bytes = match read(&self.path) {
-            Err(ref err) if err.kind() == ErrorKind::NotFound => return Ok(None),
-            result => result?,
-        };
-        let settled = unseal(&bytes).and_then(|bytes| deserialize(&bytes).ok());
-        let settled = settled.filter(|settled: &Settled| settled.ledger == *ledger);
-        if settled.is_none() {
+        let (kept, settled) = self.look(ledger)?;
+        if kept == KeptVotes::Unreadable {
             let aside = with_end(&self.path, ".damaged");
             warn!("the votes in {:?} can't be used, so they are now in {:?}", self.path, aside);
             rename(&self.path, &aside)?;
         }
         Ok(settled)
+    }
+
+    /// The same, but if it can't be read, leave it where it is.
+    pub(crate) fn look(&self, ledger: &Hash) -> Result<(KeptVotes, Option<Settled>)> {
+        let bytes = match read(&self.path) {
+            Err(ref err) if err.kind() == ErrorKind::NotFound => {
+                return Ok((KeptVotes::Nothing, None));
+            }
+            result => result?,
+        };
+        let settled = unseal(&bytes).and_then(|bytes| deserialize(&bytes).ok());
+        let settled = settled.filter(|settled: &Settled| settled.ledger == *ledger);
+        let kept = settled.as_ref().map_or(KeptVotes::Unreadable, |_| KeptVotes::Good);
+        Ok((kept, settled))
     }
 
     /// Replace what was in there. If the machine stops halfway, the old one is still whole.

@@ -1,0 +1,70 @@
+//! The `network_file` crate writes down what makes a network that network: how its history opens,
+//! who has a stake in it, and how long a turn is. All machines have to start with the same. If
+//! two files differ in any of it, their machines belong to two networks, and neither will take a
+//! ledger from the other.
+//!
+//! Everything in here is public. There is no secret key in it, only the public keys of machines
+//! and of whoever got the first money. It is JSON, so that people can look at it. Other chains have
+//! such a file too, and call it the genesis.
+
+use accountant::AccountingError;
+use entry::Entry;
+use hash::Hash;
+use machine::Machine;
+use serde_json;
+use signature::{KeyPair, PublicKey};
+use std::collections::HashMap;
+use std::fs::{read, OpenOptions};
+use std::io::{Error, ErrorKind, Result, Write};
+use std::path::Path;
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Network {
+    pub seed: Hash,
+    pub opening: Vec<Entry>,
+    stakes: Vec<(PublicKey, i64)>,
+    pub hashes_per_turn: u64,
+}
+
+impl Network {
+    pub fn new(
+        seed: Hash,
+        opening: Vec<Entry>,
+        stakes: &HashMap<PublicKey, i64>,
+        hashes_per_turn: u64,
+    ) -> Self {
+        let mut stakes: Vec<_> = stakes.iter().map(|(owner, stake)| (*owner, *stake)).collect();
+        stakes.sort();
+        Network { seed, opening, stakes, hashes_per_turn }
+    }
+
+    pub fn stakes(&self) -> HashMap<PublicKey, i64> {
+        self.stakes.iter().cloned().collect()
+    }
+
+    /// A machine for this network that knows nothing but the opening.
+    pub fn machine(&self, keypair: KeyPair) -> ::std::result::Result<Machine, AccountingError> {
+        Machine::new(keypair, &self.opening, &self.seed, &self.stakes(), self.hashes_per_turn)
+    }
+
+    pub fn read(path: &Path) -> Result<Self> {
+        let wrong = |problem| Error::new(ErrorKind::InvalidData, problem);
+        let network: Self = serde_json::from_slice(&read(path)?)
+            .map_err(|_| wrong("this file doesn't describe a network"))?;
+        // These would stop the program later on, with a message that doesn't help anybody.
+        if network.hashes_per_turn == 0 || !network.stakes.iter().any(|(_, stake)| *stake > 0) {
+            return Err(wrong("in this network nobody could ever write a turn"));
+        }
+        if network.opening.is_empty() {
+            return Err(wrong("this network has no opening"));
+        }
+        Ok(network)
+    }
+
+    /// Write it to a new file. If there is one already, this leaves it alone and fails.
+    pub fn write(&self, path: &Path) -> Result<()> {
+        let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+        file.write_all(&serde_json::to_vec(self)?)?;
+        file.sync_all()
+    }
+}

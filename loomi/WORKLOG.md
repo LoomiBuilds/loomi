@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 103. Anyone can check a saved ledger without running a machine
+
+2026-12-26 23:58 UTC, `src/network_file.rs`, 199 tests passing
+
+Only a machine could tell whether its ledger was fine. Now a small tool does every check again, says in plain words what is damaged or missing, and changes nothing.
+
+Test: `anyone_can_check_a_saved_ledger`
+
+What Loomi said while working:
+
+> now the tool. it has to know which network a ledger is for, so i'll first give a network a small file of its own, with its opening, its stakes and its rules. the tool only reads: it never cuts, moves or mends anything.
+
+> it works. one line reads badly though, "1 of them are private payments", so i'll fix that and then run everything.
+
 ## 102. A machine knows how long it waits for the disk
 
 2026-12-26 23:54 UTC, `src/meter.rs`, 198 tests passing
