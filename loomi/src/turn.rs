@@ -95,8 +95,8 @@ impl Turn {
     /// pieces had. A leader may cut its turn into more pieces than `cut` does, so that number
     /// can't be worked out from the turn. If either is wrong, the pieces won't `verify`.
     pub fn cut_again(&self, needed: u8, sig: Signature) -> Option<Vec<TurnPiece>> {
-        let total = needed.checked_add(SPARE_PIECES)?;
-        Some(self.label(split_again(pack(&self.entries), needed, total, sig)?))
+        let extra = needed.checked_add(SPARE_PIECES)?;
+        Some(self.label(split_again(pack(&self.entries), needed, extra, sig)?))
     }
 
     fn label(&self, pieces: Vec<Piece>) -> Vec<TurnPiece> {
