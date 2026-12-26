@@ -12,14 +12,6 @@ use std::collections::HashMap;
 /// The signature of the transaction that made the coin.
 pub type CoinId = Signature;
 
-/// Some of a coin on its way to somebody. A program makes these. See `Op::Send`.
-#[derive(Debug, PartialEq, Eq, Clone)]
-pub struct CoinPayment {
-    pub coin: CoinId,
-    pub amount: u64,
-    pub to: PublicKey,
-}
-
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum CoinAction {
     /// Make a new coin. All of it goes to whoever signs.
@@ -152,9 +144,8 @@ impl CoinBook {
         }
     }
 
-    /// This can't overflow. A coin's balances, its offers and what programs hold of it add up to
-    /// its supply.
-    pub(crate) fn give(&mut self, coin: CoinId, to: PublicKey, amount: u64) {
+    /// This can't overflow. A coin's balances and offers add up to its supply.
+    fn give(&mut self, coin: CoinId, to: PublicKey, amount: u64) {
         *self.balances.entry((coin, to)).or_insert(0) += amount;
     }
 }
