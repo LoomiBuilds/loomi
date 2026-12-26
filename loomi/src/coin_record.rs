@@ -132,6 +132,24 @@ impl CoinRecord {
         addressed: &AddressedPayment,
         message: &[u8],
     ) -> Result<()> {
+        self.process_with_public(addressed, 0, message)
+    }
+
+    /// Use up the coins in a withdrawal and add the change. The caller pays out the money.
+    pub fn process_withdrawal(&mut self, withdrawal: &HiddenWithdrawal) -> Result<()> {
+        if withdrawal.tokens == 0 {
+            return Err(CoinError::InvalidPayment);
+        }
+        let message = withdrawal.message();
+        self.process_with_public(&withdrawal.payment, withdrawal.tokens, &message)
+    }
+
+    fn process_with_public(
+        &mut self,
+        addressed: &AddressedPayment,
+        public: u64,
+        message: &[u8],
+    ) -> Result<()> {
         let proof_message = addressed
             .proof_message(message)
             .ok_or(CoinError::InvalidPayment)?;
