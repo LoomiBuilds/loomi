@@ -1008,6 +1008,7 @@ impl Machine {
         let root = if self.old_way { history_root(&self.history) } else { self.root.root() };
         let vote =
             SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, root, roots);
+        println!("{:?} {:?}", vote.as_ref().map(|v| v.slot), self.tower.votes().iter().map(|v| (v.slot, v.confirmations)).collect::<Vec<_>>());
         let vote = vote.ok()?;
         // If all it does is take the place of votes that ran out, nobody has to wait any longer
         // than before. Without this exception, machines that come from different sides can all
