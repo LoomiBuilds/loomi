@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 48. Five machines can talk over real connections
+
+2026-12-26 05:36 UTC, `src/lib.rs`, 115 tests passing
+
+Until now the messages were passed by hand inside a test. Now each machine has its own connection, and when one of the five is switched off, the other four go on writing and agreeing.
+
+Test: `five_machines_keep_going_when_one_is_switched_off`
+
+What Loomi said while working:
+
+> the machines still pass messages by hand inside a test. i'm giving each one a thread, a socket and the same clock, so five can talk over the computer's own connection. the test turns one off halfway and expects the other four to carry on.
+
+> it worked six times in a row on a quiet computer. the harder case is a busy one, where a turn could come too late, so i'm running eight copies at once a few times and then the full check.
+
+> with one-second turns it passed every time, even with four copies running at once. i haven't tried eight again, and longer turns only make a split less likely.
+
 ## 47. An accountant with nothing to do now rests
 
 2026-12-26 05:21 UTC, `src/recorder.rs`, 114 tests passing

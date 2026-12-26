@@ -1,0 +1,159 @@
+//! The `node` crate puts a `Machine` on a network. It gives it a socket, a clock and a thread of
+//! its own, and passes on what the machine has to say.
+//!
+//! Messages go over UDP, one in each packet, straight to every other machine. Solana sends its
+//! blocks over UDP too, but through a tree of machines (Turbine), so that the leader doesn't
+//! have to reach everyone itself. UDP doesn't promise that anything arrives. The spare pieces
+//! make up for some of that. Lost votes and payments are not sent again yet.
+//!
+//! Nothing here limits how much a stranger can send.
+
+use bincode::{deserialize, serialize};
+use event::Event;
+use machine::{Machine, Message};
+use std::io;
+use std::net::{SocketAddr, UdpSocket};
+use std::sync::{Arc, Mutex};
+use std::thread::{spawn, JoinHandle};
+use std::time::{Duration, SystemTime};
+
+/// More than the biggest UDP packet there can be.
+const MAX_PACKET: usize = 64 * 1024;
+
+/// How often a node looks at the clock when no messages come in.
+const PAUSE: Duration = Duration::from_millis(10);
+
+/// Says which turn it is. Every machine needs the same start, and a computer clock that is
+/// close to the others'. In Solana, as far as I know, the hashes themselves are the clock.
+#[derive(Debug, Clone, Copy)]
+pub struct Clock {
+    start: SystemTime,
+    turn_length: Duration,
+}
+
+impl Clock {
+    /// A turn has to be long enough to write it, send it and check it, also on a busy computer.
+    /// If one comes too late, the next leader goes on without it. Then there are two histories,
+    /// and the machines don't know yet how to get back to one.
+    pub fn new(start: SystemTime, turn_length: Duration) -> Self {
+        assert!(turn_length > Duration::from_millis(0), "a turn has to take some time");
+        Clock { start, turn_length }
+    }
+
+    /// The number of the turn it is now. None if the first one hasn't started.
+    pub fn turn(&self) -> Option<u64> {
+        let passed = self.start.elapsed().ok()?;
+        Some((passed.as_nanos() / self.turn_length.as_nanos()) as u64)
+    }
+}
+
+/// A machine that is switched on. It goes on by itself until it is stopped or dropped.
+pub struct Node {
+    addr: SocketAddr,
+    link: Link,
+    machine: Arc<Mutex<Machine>>,
+    thread: JoinHandle<Arc<Mutex<Machine>>>,
+}
+
+impl Node {
+    /// Switch a machine on. `addrs` are the addresses of all machines. Its own may be among them.
+    pub fn start(
+        machine: Machine,
+        socket: UdpSocket,
+        addrs: &[SocketAddr],
+        clock: Clock,
+    ) -> io::Result<Self> {
+        socket.set_read_timeout(Some(PAUSE))?;
+        let addr = socket.local_addr()?;
+        let others = addrs.iter().cloned().filter(|other| *other != addr).collect();
+        let link = Link { socket, others };
+        let machine = Arc::new(Mutex::new(machine));
+        let (own_link, own_machine) = (link.try_clone()?, machine.clone());
+        Ok(Node {
+            addr,
+            link,
+            machine,
+            thread: spawn(move || run(own_machine, &own_link, clock)),
+        })
+    }
+
+    pub fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// Hand in something to be written down. False if it isn't valid or there is no room.
+    pub fn submit(&self, event: Event) -> bool {
+        let message = self.machine.lock().unwrap().submit(event);
+        self.link.send(message.iter());
+        message.is_some()
+    }
+
+    /// Look at the machine while it runs. It waits in the meantime, so be quick.
+    pub fn look<T, F: FnOnce(&Machine) -> T>(&self, question: F) -> T {
+        question(&self.machine.lock().unwrap())
+    }
+
+    /// Switch it off, and get the machine back with everything it knew.
+    pub fn stop(self) -> Machine {
+        // The thread ends when it is the only one left that holds the machine.
+        drop(self.machine);
+        let machine = self.thread.join().expect("the machine crashed");
+        let machine = Arc::try_unwrap(machine).ok().expect("nobody else holds the machine");
+        machine.into_inner().unwrap()
+    }
+}
+
+/// A socket, and everyone to tell.
+struct Link {
+    socket: UdpSocket,
+    others: Vec<SocketAddr>,
+}
+
+impl Link {
+    fn try_clone(&self) -> io::Result<Self> {
+        Ok(Link {
+            socket: self.socket.try_clone()?,
+            others: self.others.clone(),
+        })
+    }
+
+    fn send<'a, I: IntoIterator<Item = &'a Message>>(&self, messages: I) {
+        for message in messages {
+            let bytes = serialize(message).unwrap();
+            for other in &self.others {
+                // The other one may be switched off. That is no reason to stop.
+                if let Err(err) = self.socket.send_to(&bytes, other) {
+                    debug!("could not send to {}: {}", other, err);
+                }
+            }
+        }
+    }
+}
+
+fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Machine>> {
+    let mut buffer = vec![0; MAX_PACKET];
+    let mut last_turn = None;
+    while Arc::strong_count(&machine) > 1 {
+        let turn = clock.turn();
+        if let Some(now) = turn {
+            if turn != last_turn {
+                last_turn = turn;
+                let messages = machine.lock().unwrap().take_turn(now);
+                link.send(&messages);
+            }
+        }
+
+        // An error is nearly always that nothing came in, so go and look at the clock again.
+        let len = match link.socket.recv_from(&mut buffer) {
+            Ok((len, _)) => len,
+            Err(_) => continue,
+        };
+        // Anyone can send anything here. What doesn't make sense is skipped.
+        if let Ok(message) = deserialize(&buffer[..len]) {
+            let now = clock.turn().unwrap_or(0);
+            let messages = machine.lock().unwrap().receive(message, now);
+            link.send(&messages);
+        }
+    }
+    machine
+}

@@ -30,6 +30,7 @@ use solana::leader_schedule::LeaderSchedule;
 use solana::ledger::{next_ticks, verify_slice};
 use solana::machine::{Machine, Message};
 use solana::mint::Mint;
+use solana::node::{Clock, Node};
 use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, ReceiverKeys};
 use solana::piece::{join, split, Piece};
 use solana::plan::{Payment, Plan};
@@ -52,7 +53,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::thread::{sleep, spawn};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 #[test]
 fn negative_transfer_is_rejected() {
@@ -2877,6 +2878,81 @@ fn a_machine_refuses_what_a_lying_leader_sends() {
     assert_eq!(machine.decided(), None);
     machine.receive(Message::Vote(real.clone()), two);
     assert_eq!(machine.decided().unwrap().id, real.id);
+}
+
+/// Look at the nodes again and again until this is true for each of them.
+fn wait_for<F: Fn(&Machine) -> bool>(nodes: &[Node], what: &str, is_true: F) {
+    let start = Instant::now();
+    while !nodes.iter().all(|node| node.look(&is_true)) {
+        if start.elapsed() > Duration::from_secs(90) {
+            // Say how long each history is, where it ends, and how much of it was decided.
+            let states: Vec<_> = nodes.iter()
+                .map(|node| node.look(|machine| {
+                    let history = machine.history();
+                    let end = short(&history.last().unwrap().id);
+                    (history.len(), end, machine.decided().map(|vote| vote.slot))
+                }))
+                .collect();
+            panic!("waited too long until {}: {:?}", what, states);
+        }
+        sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn five_machines_keep_going_when_one_is_switched_off() {
+    let mint = Mint::new(1_000);
+    let (seed, bob) = (mint.seed(), KeyPair::new().pubkey());
+    let keys: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let sockets: Vec<UdpSocket> =
+        (0..5).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+
+    // Everyone knows when turn 0 starts, and that is a moment from now.
+    let start = SystemTime::now() + Duration::from_millis(300);
+    let clock = Clock::new(start, Duration::from_secs(1));
+    assert_eq!(clock.turn(), None);
+    let mut nodes = vec![];
+    for (key, socket) in keys.iter().zip(sockets) {
+        let opening = mint.create_entries();
+        let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+        nodes.push(Node::start(machine, socket, &addrs, clock).unwrap());
+    }
+
+    // Each machine is handed a payment. Somebody also sends them things that make no sense.
+    let stranger = UdpSocket::bind("127.0.0.1:0").unwrap();
+    for (tokens, node) in (1..).zip(&nodes) {
+        let payment = Transaction::new(&mint.keypair(), bob, tokens, seed);
+        assert!(node.submit(Event::Transaction(payment)));
+        stranger.send_to(&[255; 100], node.addr()).unwrap();
+        stranger.send_to(&[], node.addr()).unwrap();
+    }
+    wait_for(&nodes, "all five have bob's money", |machine| machine.balance(&bob) == 15);
+
+    // One is switched off. The rest have to get past a turn that was meant to be its own.
+    let off = nodes.pop().unwrap().stop();
+    let next = clock.turn().unwrap() + 1;
+    let missed = (next..).find(|turn| off.leader(*turn) == keys[4].pubkey()).unwrap();
+    let payment = Transaction::new(&mint.keypair(), bob, 20, seed);
+    assert!(nodes[0].submit(Event::Transaction(payment)));
+    wait_for(&nodes, "four of them decided on something later", |machine| {
+        machine.decided().map_or(false, |vote| vote.slot > missed + 1)
+    });
+
+    // What they decided is the same history, with the gap in it and the payment.
+    let machines: Vec<Machine> = nodes.into_iter().map(|node| node.stop()).collect();
+    let length = |machine: &Machine| 2 + machine.decided().unwrap().slot as usize;
+    let shared = machines.iter().map(length).min().unwrap();
+    let history = &machines[0].history()[..shared];
+    assert!(history[2 + missed as usize].events.is_empty());
+    let acc = Accountant::replay(history, &seed, None).unwrap();
+    assert_eq!(acc.get_balance(&bob), Some(35));
+    for machine in &machines {
+        assert!(&machine.history()[..shared] == history);
+        assert_eq!(machine.balance(&bob), 35);
+    }
+    assert_eq!(off.balance(&bob), 15);
 }
 
 /// How long this whole process has kept a processor busy, in hundredths of a second.
