@@ -29,7 +29,7 @@ use settled::with_end;
 use signature::Signature;
 use std::fs::{copy, hard_link, rename, File, OpenOptions, TryLockError};
 use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use turn::Turn;
 
 /// What every file starts with. The number is for when the format changes.
