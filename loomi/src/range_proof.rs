@@ -56,6 +56,10 @@ pub struct RangeProof {
 struct Bases {
     left: Vec<RistrettoPoint>,
     right: Vec<RistrettoPoint>,
+    /// Multiples of all of them, first left and then right, worked out ahead of time. Every
+    /// proof uses the same bases, so this saves doing it again for each. Only for numbers that
+    /// don't have to stay secret, because the time it takes depends on them.
+    table: VartimeRistrettoPrecomputation,
 }
 
 /// Making them is slow, and they are always the same.
