@@ -5,11 +5,13 @@
 //! besides the key itself. Monero and Zcash wallets read the ledger in the same way.
 //!
 //! What a stranger still sees: who hid public money and how much of it, who got public money
-//! back and how much, which coins each payment uses up, and how many. The coin that a deposit made can be followed to the first
-//! payment that uses it. So the amounts are hidden here, and who was paid, but not who paid.
+//! back and how much, how many coins each payment uses up, and for each of them eight coins that it
+//! may have been. If there are few people around, that can still be enough for a good guess.
 
 use addressed_payment::AddressedPayment;
+use coin_ring::Member;
 use commitment::{Blinding, Commitment};
+use crowd::Crowd;
 use entry::Entry;
 use event::Event;
 use hidden_payment::Coin;
@@ -20,11 +22,13 @@ use std::collections::HashSet;
 
 /// The hidden coins that somebody could still spend at the end of a history.
 pub struct Purse {
-    /// Oldest first, and with the mark that each will leave. A deposit has no address, and
-    /// leaves none.
+    /// Oldest first, and with the mark that each will leave. A deposit without an address
+    /// leaves none, and this can't spend it without naming it.
     coins: Vec<(Option<KeyImage>, Coin)>,
     /// The marks of all coins that were ever in here.
     seen: HashSet<KeyImage>,
+    /// Everybody's coins, to hide among.
+    crowd: Crowd,
 }
 
 impl Purse {
@@ -33,10 +37,20 @@ impl Purse {
         let mut purse = Purse {
             coins: vec![],
             seen: HashSet::new(),
+            crowd: Crowd::default(),
         };
         for event in history.iter().flat_map(|entry| &entry.events) {
             match *event {
-                Event::HiddenDeposit(ref deposit) if deposit.from == *owner => {
+                Event::HiddenDeposit(ref deposit) => {
+                    if let Some(ref note) = deposit.note {
+                        purse.crowd.add(&note.to, &deposit.coin);
+                        let opened = note.open(keys, &deposit.coin);
+                        opened.into_iter().for_each(|(coin, _)| purse.add(coin));
+                        continue;
+                    }
+                    if deposit.from != *owner {
+                        continue;
+                    }
                     let coin = keys.deposit_coin(deposit.tokens, &deposit.last_id);
                     // Someone who made the coin in another way knows about it themselves.
                     if coin.commitment() == deposit.coin {
@@ -62,21 +76,30 @@ impl Purse {
         self.coins.iter().map(|(_, coin)| coin.tokens).sum()
     }
 
-    /// Take the oldest coins until there is enough. None if there isn't.
-    pub(crate) fn pick(&self, tokens: u64) -> Option<Vec<Coin>> {
+    /// How many coins there are to hide among, with your own. It takes `RING_SIZE` to pay.
+    pub fn crowd(&self) -> usize {
+        self.crowd.len()
+    }
+
+    /// Take the oldest coins until there is enough, each with a ring around it. None if there
+    /// isn't enough, or if there are too few coins to hide among.
+    pub(crate) fn pick(&self, tokens: u64) -> Option<Vec<(Coin, Vec<Member>)>> {
         let (mut picked, mut sum) = (vec![], 0);
-        for (_, coin) in &self.coins {
+        for (_, coin) in self.coins.iter().filter(|(image, _)| image.is_some()) {
             if sum >= tokens {
                 break;
             }
             sum += coin.tokens;
-            picked.push(coin.clone());
+            picked.push((coin.clone(), self.crowd.around(&coin.commitment())?));
         }
         Some(picked).filter(|_| sum >= tokens)
     }
 
     fn follow(&mut self, payment: &AddressedPayment, keys: &ReceiverKeys) {
         self.remove(&payment.payment.inputs);
+        for (output, note) in payment.payment.outputs.iter().zip(&payment.notes) {
+            self.crowd.add(&note.to, &output.amount);
+        }
         let received = payment.coins_for(keys).into_iter();
         received.for_each(|(coin, _)| self.add(coin));
     }
@@ -93,6 +116,7 @@ impl Purse {
     }
 
     fn remove(&mut self, spent: &[Commitment]) {
+        self.crowd.remove(spent);
         self.coins.retain(|(_, coin)| !spent.contains(&coin.commitment()));
     }
 }

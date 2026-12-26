@@ -207,7 +207,7 @@ impl Accountant {
                     return Err(AccountingError::OldTime);
                 }
             }
-            // Hidden coins are checked where they are recorded.
+            // Whether hidden coins are there and unspent is checked where they are recorded.
             Event::HiddenDeposit(_)
             | Event::HiddenPayment { .. }
             | Event::AddressedPayment { .. }
@@ -328,7 +328,7 @@ impl Accountant {
 
         // A coin can only be added once, so the same deposit can't be taken twice.
         self.hidden_coins
-            .add(&deposit.coin)
+            .add_for(&deposit.coin, deposit.note.map(|note| note.to))
             .map_err(AccountingError::HiddenCoin)?;
         if let Some(x) = self.balances.get_mut(&deposit.from) {
             *x -= deposit.tokens as i64;
@@ -356,9 +356,13 @@ impl Accountant {
         self.hidden_coins
             .process_withdrawal(withdrawal)
             .map_err(AccountingError::HiddenCoin)?;
-        self.hidden_total -= withdrawal.tokens;
-        *self.balances.entry(withdrawal.to).or_insert(0) += withdrawal.tokens as i64;
+        self.pay_out(&withdrawal.to, withdrawal.tokens);
         Ok(())
+    }
+
+    fn pay_out(&mut self, to: &PublicKey, tokens: u64) {
+        self.hidden_total -= tokens;
+        *self.balances.entry(*to).or_insert(0) += tokens as i64;
     }
 
     /// Move hidden coins that have no address. Nobody signs this: knowing the secrets of the
@@ -404,17 +408,26 @@ impl Accountant {
 
     /// Move hidden coins without knowing which ones.
     pub fn process_ring_payment(&mut self, payment: RingPayment, last_id: Hash) -> Result<()> {
-        self.record_ring_payment(&payment, &last_id)?;
-        self.historian
-            .sender
-            .send(Signal::Event(Event::RingPayment { payment, last_id }))
-            .map_err(|_| AccountingError::SendError)
+        if !payment.verify(&last_id) {
+            return Err(AccountingError::HiddenCoin(CoinError::InvalidPayment));
+        }
+        self.accept_and_record(Event::RingPayment { payment, last_id })
     }
 
+    /// The payment's `verify` has to have returned true. That takes long, so it isn't done again.
     fn record_ring_payment(&mut self, payment: &RingPayment, last_id: &Hash) -> Result<()> {
+        // The same limit as for a withdrawal that names its coins.
+        let tokens = payment.payout.as_ref().map_or(0, |payout| payout.tokens);
+        if tokens > self.hidden_total {
+            return Err(AccountingError::MoreThanWasHidden);
+        }
         self.hidden_coins
             .process_ring_payment(payment, last_id)
-            .map_err(AccountingError::HiddenCoin)
+            .map_err(AccountingError::HiddenCoin)?;
+        if let Some(ref payout) = payment.payout {
+            self.pay_out(&payout.to, payout.tokens);
+        }
+        Ok(())
     }
 
     /// Take a signature that a waiting payment asked for, and write it down.

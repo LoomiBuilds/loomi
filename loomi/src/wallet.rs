@@ -5,13 +5,12 @@
 //! after another for a `Proof`. It has to be told the machines and their stakes by somebody
 //! it trusts.
 
-use addressed_payment::AddressedPayment;
+use coin_note::CoinNote;
 use commitment::Blinding;
 use entry::Entry;
 use event::Event;
 use hash::{extend_and_hash, Hash};
 use hidden_deposit::HiddenDeposit;
-use hidden_withdrawal::HiddenWithdrawal;
 use holding::Holding;
 use key_file;
 use machine::Message;
@@ -20,6 +19,7 @@ use program::{Op, Value};
 use program_book::ProgramId;
 use proof::Proof;
 use purse::{with_change, Purse};
+use ring_payment::{Payout, RingPayment};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::HashMap;
 use std::io;
@@ -109,9 +109,11 @@ impl Wallet {
 
     /// Turn public money into a hidden coin of your own. Everyone sees this, and how much it is.
     pub fn hide(&self, tokens: u64) -> Event {
+        let made = CoinNote::new(&self.hidden_address(), tokens);
+        let (coin, note) = made.expect("a wallet's own address is valid");
         let id = self.new_id();
-        let coin = self.hidden_keys.deposit_coin(tokens, &id);
-        self.submit_event(Event::HiddenDeposit(HiddenDeposit::new(&self.keypair, &coin, id)))
+        let deposit = HiddenDeposit::with_note(&self.keypair, &coin, Some(note), id);
+        self.submit_event(Event::HiddenDeposit(deposit))
     }
 
     /// Where others can send hidden money. It never appears in the ledger, so it can be handed
@@ -133,24 +135,30 @@ impl Wallet {
         Some(Purse::new(&history, &self.pubkey(), &self.hidden_keys))
     }
 
-    /// Pay without showing how much, or to whom. None if there isn't enough in `purse`. Get a new
-    /// purse after each payment, because the coins in the old one may be spent.
+    /// Pay without showing how much, to whom, or with which coins. None if there isn't enough in
+    /// `purse`, or if there are too few coins in the ledger to hide among. See `Purse::crowd`.
+    /// Get a new purse after each payment, because the coins in the old one may be spent. To
+    /// send the same payment again, use `hand_in`, since a second one would give the coin away.
     pub fn pay_hidden(&self, purse: &Purse, to: &Address, tokens: u64) -> Option<Event> {
         let spent = purse.pick(tokens)?;
-        let sum: u64 = spent.iter().map(|coin| coin.tokens).sum();
+        let sum: u64 = spent.iter().map(|(coin, _)| coin.tokens).sum();
         let to = with_change((*to, tokens), (self.hidden_address(), sum - tokens));
         let last_id = self.new_id();
-        let payment = AddressedPayment::new(&spent, &to, &last_id)?;
-        Some(self.submit_event(Event::AddressedPayment { payment, last_id }))
+        let payment = RingPayment::new(&spent, &to, &last_id)?;
+        Some(self.submit_event(Event::RingPayment { payment, last_id }))
     }
 
     /// Take money out of hiding and give it to `to`, which may be yourself. Everyone sees who gets
-    /// it and how much, but not what is left. None if there isn't enough in `purse`.
+    /// it and how much, but not from whom or what is left. None for the same reasons as in
+    /// `pay_hidden`, or if `tokens` is zero.
     pub fn unhide(&self, purse: &Purse, to: PublicKey, tokens: u64) -> Option<Event> {
         let spent = purse.pick(tokens)?;
-        let (change, id) = (self.hidden_address(), self.new_id());
-        let withdrawal = HiddenWithdrawal::new(&spent, &change, to, tokens, id)?;
-        Some(self.submit_event(Event::HiddenWithdrawal(withdrawal)))
+        let sum: u64 = spent.iter().map(|(coin, _)| coin.tokens).sum();
+        let change = [(self.hidden_address(), sum - tokens)];
+        let last_id = self.new_id();
+        let payout = Some(Payout { to, tokens });
+        let payment = RingPayment::with_payout(&spent, &change, payout, &last_id)?;
+        Some(self.submit_event(Event::RingPayment { payment, last_id }))
     }
 
     fn submit(&self, tr: Transaction) -> Event {

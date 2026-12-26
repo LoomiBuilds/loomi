@@ -10,7 +10,7 @@
 //!
 //! What still shows: the eight coins, and how many were used. Eight is not much. Someone who
 //! knows that a few of the others were spent elsewhere, or that one coin is far newer than the
-//! rest, can guess better than one in eight. Which others are picked matters a lot.
+//! rest, can guess better than one in eight. Which others are picked matters a lot. See `crowd`.
 
 use addressed_payment::AddressedPayment;
 use bincode::serialize;
@@ -19,10 +19,18 @@ use commitment::Commitment;
 use hidden_payment::{all_different, Coin};
 use one_time_address::Address;
 use ring_signature::KeyImage;
+use signature::PublicKey;
 use std::collections::HashSet;
 
 /// It is the same for everyone, because a payment with a ring of its own size would stand out.
 pub const RING_SIZE: usize = 8;
+
+/// Money that comes out of hiding. Everyone sees who gets it and how much, but not from whom.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Payout {
+    pub to: PublicKey,
+    pub tokens: u64,
+}
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct RingPayment {
@@ -31,6 +39,8 @@ pub struct RingPayment {
     /// For each stand-in the coins that it may stand for.
     pub rings: Vec<Vec<Commitment>>,
     pub proofs: Vec<CoinRing>,
+    /// This much is missing from `hidden`, as in a `HiddenWithdrawal`.
+    pub payout: Option<Payout>,
 }
 
 impl RingPayment {
@@ -42,8 +52,20 @@ impl RingPayment {
         to: &[(Address, u64)],
         message: &[u8],
     ) -> Option<Self> {
+        Self::with_payout(spent, to, None, message)
+    }
+
+    /// The same, but also pay somebody in public.
+    pub fn with_payout(
+        spent: &[(Coin, Vec<Member>)],
+        to: &[(Address, u64)],
+        payout: Option<Payout>,
+        message: &[u8],
+    ) -> Option<Self> {
         let stand_ins: Vec<Coin> = spent.iter().map(|(coin, _)| Coin::new(coin.tokens)).collect();
-        let hidden = AddressedPayment::new(&stand_ins, to, &hidden_message(message))?;
+        let public = payout.as_ref().map_or(0, |payout| payout.tokens);
+        let hidden_message = hidden_message(&payout, message);
+        let hidden = AddressedPayment::new_with_public(&stand_ins, to, public, &hidden_message)?;
         // Sorted, so that the place in the ring doesn't tell which one was put in first.
         let mut members: Vec<Vec<Member>> = spent.iter().map(|(_, ring)| ring.clone()).collect();
         members.iter_mut().for_each(|ring| ring.sort_by_key(|member| (member.1).0));
@@ -52,6 +74,7 @@ impl RingPayment {
             hidden,
             rings: members.iter().map(|ring| ring.iter().map(|m| m.1).collect()).collect(),
             proofs: vec![],
+            payout,
         };
         let sign_data = payment.get_sign_data(message);
         payment.proofs = spent.iter()
@@ -65,13 +88,17 @@ impl RingPayment {
     /// Check everything that can be checked without the ledger. The addresses of the old coins are
     /// in there, so the `coin_record` crate checks the rings.
     pub fn verify(&self, message: &[u8]) -> bool {
-        self.is_well_formed() && self.hidden.verify(&hidden_message(message))
+        let public = self.payout.as_ref().map_or(0, |payout| payout.tokens);
+        let hidden_message = hidden_message(&self.payout, message);
+        self.is_well_formed() && self.hidden.verify_with_public(public, &hidden_message)
     }
 
     fn is_well_formed(&self) -> bool {
         let count = self.hidden.payment.inputs.len();
         let mut images = HashSet::new();
-        count > 0 && self.rings.len() == count && self.proofs.len() == count
+        // Paying out nothing would only add an empty account.
+        self.payout.as_ref().map_or(true, |payout| payout.tokens > 0)
+            && count > 0 && self.rings.len() == count && self.proofs.len() == count
             && self.rings.iter().all(|ring| ring.len() == RING_SIZE && all_different(ring))
             && self.proofs.iter().all(|proof| images.insert(proof.image))
             && self.hidden.signatures.iter().all(Option::is_none)
@@ -96,11 +123,12 @@ impl RingPayment {
     /// Every ring proof covers the whole payment and all the rings.
     fn get_sign_data(&self, message: &[u8]) -> Vec<u8> {
         let hidden = self.hidden.get_sign_data(message);
-        serialize(&("loomi ring payment", hidden, &self.rings)).unwrap()
+        serialize(&("loomi ring payment", hidden, &self.rings, &self.payout)).unwrap()
     }
 }
 
-/// The label keeps the inner payment from being used without its rings.
-fn hidden_message(message: &[u8]) -> Vec<u8> {
-    serialize(&("loomi payment with rings", message)).unwrap()
+/// The label keeps the inner payment from being used without its rings, and nobody can send what
+/// comes out to someone else.
+fn hidden_message(payout: &Option<Payout>, message: &[u8]) -> Vec<u8> {
+    serialize(&("loomi payment with rings", payout, message)).unwrap()
 }

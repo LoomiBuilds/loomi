@@ -25,6 +25,7 @@ use solana::coin_ring::CoinRing;
 use solana::commitment::{Blinding, Commitment};
 use solana::entry::{create_entry, next_tick, Entry};
 use solana::event::Event;
+use solana::crowd::Crowd;
 use solana::explorer::{explain, explain_person, explain_turns};
 use solana::hash::{hash, Hash};
 use solana::hidden_deposit::HiddenDeposit;
@@ -4346,8 +4347,89 @@ fn hidden_money_can_become_public_again() {
 }
 
 #[test]
-fn a_wallet_can_take_money_out_of_hiding() {
-    let (mint, key, bob) = (Mint::new(1_000), Mint::new(10), KeyPair::new().pubkey());
+fn a_coin_gets_lost_in_the_crowd() {
+    let to = OneTimeAddress::new(&ReceiverKeys::new().address()).unwrap();
+    let coins: Vec<_> = (0..64).map(|tokens| Coin::new(tokens).commitment()).collect();
+    let mut crowd = Crowd::default();
+    for coin in &coins[..RING_SIZE - 1] {
+        crowd.add(&to, coin);
+    }
+
+    // A coin that isn't in there, or that has too few others around it, can't hide.
+    assert!(crowd.around(&coins[0]).is_none());
+    assert!(crowd.around(&coins[60]).is_none());
+    for coin in &coins[RING_SIZE - 1..] {
+        crowd.add(&to, coin);
+    }
+
+    // Someone wrote down an address that isn't one. With that in a ring, nobody could sign.
+    let nobody: OneTimeAddress = deserialize(&[255u8; 64]).unwrap();
+    crowd.add(&nobody, &Coin::new(1).commitment());
+    assert_eq!(crowd.len(), 64);
+
+    // Every ring has the real coin and seven different others, and not always the same ones.
+    let mut picked = vec![0; 64];
+    for i in 0..320 {
+        let real = &coins[i % 64];
+        let ring = crowd.around(real).unwrap();
+        assert_eq!(ring.len(), RING_SIZE);
+        let places: Vec<_> =
+            ring.iter().map(|(_, coin)| coins.iter().position(|c| c == coin).unwrap()).collect();
+        assert!(places.contains(&(i % 64)));
+        assert!((0..RING_SIZE).all(|i| !places[..i].contains(&places[i])), "{:?}", places);
+        for place in places.into_iter().filter(|place| *place != i % 64) {
+            picked[place] += 1;
+        }
+    }
+
+    // Newer coins are picked more often, because people spend those more often. But an old one
+    // that is really spent isn't alone either: each of them is picked too.
+    let count = |range: std::ops::Range<usize>| picked[range].iter().sum::<i32>();
+    assert_eq!(count(0..64), 320 * 7);
+    assert!(count(48..64) > 2 * count(0..16), "{:?}", picked);
+    assert!(count(0..16) > 100, "{:?}", picked);
+
+    // A coin that was spent openly can't be the real one any more, so it hides nobody.
+    crowd.remove(&coins[63..]);
+    assert_eq!(crowd.len(), 63);
+    assert!(crowd.around(&coins[63]).is_none());
+}
+
+#[test]
+fn a_machine_checks_the_same_event_only_once() {
+    let (mint, bob) = (Mint::new(1_000), KeyPair::new().pubkey());
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut machines: Vec<Machine> = keys.iter()
+        .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
+        .collect();
+
+    // An impatient wallet sends its payment again and again, before and after it is written.
+    let payment = Transaction::new(&mint.keypair(), bob, 30, seed);
+    for now in 0..6 {
+        let again = Message::Event(Event::Transaction(payment.clone()));
+        deliver(&mut machines, vec![again.clone(), again], now);
+        play(&mut machines, now);
+    }
+    for machine in &machines {
+        assert_eq!((machine.balance(&bob), machine.checks()), (30, 1));
+    }
+
+    // The same signature under something else is not the same event. It doesn't get through, and
+    // a bad one isn't remembered as a good one.
+    let mut changed = payment.clone();
+    changed.tokens = 40;
+    changed.plan = Plan::new_payment(40, bob);
+    for tries in 1..3 {
+        assert!(machines[0].submit(Event::Transaction(changed.clone())).is_none());
+        assert_eq!(machines[0].checks(), 1 + tries);
+    }
+}
+
+#[test]
+fn a_wallet_never_names_the_coin_it_spends() {
+    let (mint, key, carol) = (Mint::new(1_000), Mint::new(10), KeyPair::new().pubkey());
     let (seed, opening) = (mint.seed(), mint.create_entries());
     let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -4355,9 +4437,102 @@ fn a_wallet_can_take_money_out_of_hiding() {
     let clock = Clock::new(SystemTime::now(), Duration::from_secs(1));
     let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
     let node = Node::start(machine, socket, &addrs, clock).unwrap();
-    let bank = Wallet::new(mint.keypair(), seed, stakes, &addrs).unwrap();
+    let open = |key| Wallet::new(key, seed, stakes.clone(), &addrs).unwrap();
+    let (bank, alice, bob) = (open(mint.keypair()), open(KeyPair::new()), open(KeyPair::new()));
+    let patience = Duration::from_secs(60);
+    let done = |wallet: &Wallet, event: &Event| assert!(wallet.prove(event, patience).is_some());
+    let purse = |wallet: &Wallet| wallet.purse(&opening, 50, patience).expect("no history came");
+
+    // Alice hides 20. With only seven coins in the ledger she can't pay in private yet, and her
+    // wallet doesn't do it in some other way.
+    done(&bank, &bank.pay(alice.pubkey(), 20));
+    let mine = alice.hide(20);
+    done(&alice, &mine);
+    let others: Vec<Event> = (0..RING_SIZE - 2).map(|_| bank.hide(5)).collect();
+    others.iter().for_each(|event| done(&bank, event));
+    let early = purse(&alice);
+    assert_eq!((early.total(), early.crowd()), (20, RING_SIZE - 1));
+    assert!(alice.pay_hidden(&early, &bob.hidden_address(), 8).is_none());
+    assert!(alice.unhide(&early, carol, 8).is_none());
+
+    // One more, and she can. What she spends is money that she only just hid.
+    done(&bank, &bank.hide(5));
+    let paid = alice.pay_hidden(&purse(&alice), &bob.hidden_address(), 8).unwrap();
+    done(&alice, &paid);
+    assert_eq!((purse(&alice).total(), purse(&bob).total()), (12, 8));
+
+    // Bob takes 3 of it out for Carol. Everyone sees the 3, but not where it came from.
+    let taken = bob.unhide(&purse(&bob), carol, 3).unwrap();
+    done(&bob, &taken);
+    assert_eq!(bob.balance_of(&carol, patience), Some(3));
+    assert_eq!((purse(&bob).total(), purse(&bob).crowd()), (5, 11));
+
+    // Nobody can change what is taken out, or for whom.
+    let (payment, last_id) = match taken.clone() {
+        Event::RingPayment { payment, last_id } => (payment, last_id),
+        other => panic!("{:?} names its coin", other),
+    };
+    let payout = payment.payout.clone().unwrap();
+    let mut changes = vec![Some(payout.clone()), Some(payout.clone()), Some(payout), None];
+    changes[0].as_mut().unwrap().to = mint.pubkey();
+    changes[1].as_mut().unwrap().tokens = 4;
+    changes[2].as_mut().unwrap().tokens = 0;
+    for payout in changes {
+        let mut changed = payment.clone();
+        changed.payout = payout;
+        assert!(!changed.verify(&last_id));
+    }
+
+    // Read the ledger like a stranger. Alice's coin is in her payment, but among seven others.
+    let machine = node.stop();
+    let coin = match mine {
+        Event::HiddenDeposit(ref deposit) => deposit.coin,
+        _ => panic!("that was no deposit"),
+    };
+    let mut rings = 0;
+    for event in machine.history().iter().flat_map(|entry| &entry.events) {
+        match *event {
+            Event::Transaction(_) | Event::HiddenDeposit(_) => {}
+            Event::RingPayment { ref payment, .. } => {
+                assert!(payment.rings.iter().all(|ring| ring.len() == RING_SIZE));
+                rings += payment.rings.len();
+            }
+            ref other => panic!("{:?} names its coin", other),
+        }
+    }
+    assert_eq!(rings, 2);
+    match paid {
+        Event::RingPayment { ref payment, .. } => assert!(payment.rings[0].contains(&coin)),
+        _ => panic!("she named her coin"),
+    }
+    let acc = Accountant::replay(machine.history(), &seed, None).unwrap();
+    assert_eq!(acc.hidden_total, 20 + 7 * 5 - 3);
+    let public: i64 = acc.balances.values().sum();
+    assert_eq!(public as u64 + acc.hidden_total, 1_000);
+    let lines = explain_person(machine.history(), &seed, &carol);
+    assert_eq!(lines.len(), 2);
+    assert!(lines[1].contains(&format!("gives {} 3 in public", short(&carol))), "{:?}", lines);
+}
+
+#[test]
+fn a_wallet_can_take_money_out_of_hiding() {
+    let (mint, key, bob) = (Mint::new(1_010), Mint::new(10), KeyPair::new().pubkey());
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addrs = vec![socket.local_addr().unwrap()];
+    let clock = Clock::new(SystemTime::now(), Duration::from_secs(1));
+    let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let node = Node::start(machine, socket, &addrs, clock).unwrap();
+    let bank = Wallet::new(mint.keypair(), seed, stakes.clone(), &addrs).unwrap();
     let patience = Duration::from_secs(60);
     let purse = || bank.purse(&opening, 50, patience).expect("no history came");
+
+    // A friend hides some coins too, so that there is a crowd.
+    let friend = Wallet::new(KeyPair::new(), seed, stakes, &addrs).unwrap();
+    assert!(bank.prove(&bank.pay(friend.pubkey(), 10), patience).is_some());
+    let crowd: Vec<Event> = (1..RING_SIZE).map(|_| friend.hide(1)).collect();
+    assert!(crowd.iter().all(|event| friend.prove(event, patience).is_some()));
 
     assert!(bank.prove(&bank.hide(100), patience).is_some());
     let full = purse();
@@ -4399,6 +4574,8 @@ fn a_wallet_can_pay_without_showing_the_amount() {
     // Alice gets public money and hides most of it. That part everyone can see.
     let bank = Wallet::new(mint.keypair(), seed, stakes.clone(), &addrs).unwrap();
     assert!(bank.prove(&bank.pay(alice.pubkey(), 100), patience).is_some());
+    let crowd: Vec<Event> = (1..RING_SIZE).map(|_| bank.hide(1)).collect();
+    assert!(crowd.iter().all(|event| bank.prove(event, patience).is_some()));
     assert!(alice.prove(&alice.hide(80), patience).is_some());
     assert_eq!(alice.balance_of(&alice.pubkey(), patience), Some(20));
 

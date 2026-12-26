@@ -23,6 +23,7 @@ use agreement::{agreed_by_checked, SignedVote};
 use balance_tree::BalanceTree;
 use bincode::serialize;
 use branches::Branches;
+use checked::Checked;
 use entry::Entry;
 use event::Event;
 use hash::Hash;
@@ -122,6 +123,8 @@ pub struct Machine {
     accountant: Accountant,
     tower: Tower,
     waiting: Vec<Event>,
+    /// The events it has checked, so that it doesn't do that every time they come by.
+    checked: Checked,
     pieces: HashMap<TurnKey, Vec<TurnPiece>>,
     /// The turns that were put together and checked, good or bad.
     finished: HashSet<TurnKey>,
@@ -168,6 +171,7 @@ impl Machine {
             accountant,
             tower: Tower::new(*seed, hashes_per_turn),
             waiting: vec![],
+            checked: Checked::default(),
             pieces: HashMap::new(),
             finished: HashSet::new(),
             kept: HashMap::new(),
@@ -190,6 +194,11 @@ impl Machine {
         self.accountant.get_balance(owner).unwrap_or(0)
     }
 
+    /// How many events it had to check in full, good or bad. Seeing one again doesn't count.
+    pub fn checks(&self) -> usize {
+        self.checked.count()
+    }
+
     pub fn leader(&self, turn: u64) -> PublicKey {
         self.rules.schedule.leader(turn)
     }
@@ -203,7 +212,7 @@ impl Machine {
     /// Hand in a payment or anything else to be written down. The others need it too, since
     /// any of them may have the next turn. None if it isn't valid or there is no room.
     pub fn submit(&mut self, event: Event) -> Option<Message> {
-        if self.waiting.len() >= MAX_WAITING || !event.verify() {
+        if self.waiting.len() >= MAX_WAITING || !self.checked.verify(&event) {
             return None;
         }
         if !self.waiting.contains(&event) {
@@ -459,7 +468,9 @@ impl Machine {
         while let Some((key, history, turn)) = self.complete_turn(now) {
             let pieces = self.pieces.remove(&key).expect("it was made from these");
             self.finished.insert(key);
-            if self.rules.check(&history, &turn, now).is_ok() {
+            let checked = &mut self.checked;
+            let is_good = |event: &Event| checked.verify(event);
+            if self.rules.check_with(&history, &turn, now, is_good).is_ok() {
                 self.keep_turn(turn, pieces);
                 messages.extend(self.follow());
             }

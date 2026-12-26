@@ -183,10 +183,14 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
                 .collect();
             let outputs = payment.hidden.payment.outputs.iter();
             let created: Vec<_> = outputs.map(|output| output.amount).collect();
+            let payout = payment.payout.as_ref().map(|payout| {
+                format!(", and gives {} {} in public", short(&payout.to), payout.tokens)
+            });
             format!(
-                "someone uses {}, and makes {}. which one it was and the amounts are hidden",
+                "someone uses {}, and makes {}{}. which one it was and the amounts are hidden",
                 rings.join(", and "),
-                coin_names(&created)
+                coin_names(&created),
+                payout.unwrap_or_default()
             )
         }
         Event::HiddenPayment { ref payment, .. } => explain_hidden(payment),

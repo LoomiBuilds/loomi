@@ -89,10 +89,15 @@ impl CoinRecord {
 
     /// Add a coin that has been paid for. The caller checks what it is worth.
     pub fn add(&mut self, coin: &Commitment) -> Result<()> {
+        self.add_for(coin, None)
+    }
+
+    /// The same for a coin that has an address, if there is one.
+    pub fn add_for(&mut self, coin: &Commitment, owner: Option<OneTimeAddress>) -> Result<()> {
         if self.coins.contains_key(&coin.0) {
             return Err(CoinError::AlreadyCreated);
         }
-        self.coins.insert(coin.0, State::new(None));
+        self.coins.insert(coin.0, State::new(owner));
         Ok(())
     }
 
@@ -152,9 +157,14 @@ impl CoinRecord {
         Ok(created)
     }
 
-    /// Check a payment that doesn't say which coins it uses, then remember their marks and add
-    /// the new coins. As before, the slow parts come last, and a refused one leaves no trace.
-    pub fn process_ring_payment(&mut self, payment: &RingPayment, message: &[u8]) -> Result<()> {
+    /// Take a payment that doesn't say which coins it uses. Its `verify` has to have returned
+    /// true. Here come the marks and the rings, which need the coins. As before, the slow part
+    /// comes last, and a refused payment leaves no trace.
+    pub(crate) fn process_ring_payment(
+        &mut self,
+        payment: &RingPayment,
+        message: &[u8],
+    ) -> Result<()> {
         let members: Option<Vec<_>> =
             payment.rings.iter().map(|ring| self.members(ring)).collect();
         let members = members.ok_or(CoinError::UnknownCoin)?;
@@ -162,9 +172,6 @@ impl CoinRecord {
             return Err(CoinError::AlreadySpent);
         }
         self.new_coins(&payment.hidden.payment)?;
-        if !payment.verify(message) {
-            return Err(CoinError::InvalidPayment);
-        }
         if !payment.verify_rings(&members, message) {
             return Err(CoinError::NotSignedByOwner);
         }

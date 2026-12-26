@@ -23,6 +23,13 @@ pub fn verify_slice(entries: &[Entry], start_hash: &Hash) -> bool {
     event_pairs.all(|(x0, x1)| x1.verify(&x0.id))
 }
 
+/// The same without looking into the events. Whoever calls this has to check those too.
+pub fn verify_hashes(entries: &[Entry], start_hash: &Hash) -> bool {
+    let genesis = [Entry::new_tick(Default::default(), start_hash)];
+    let pairs = genesis.par_iter().chain(entries).zip(entries);
+    pairs.all(|(x0, x1)| x1.follows(&x0.id))
+}
+
 /// Create a vector of Ticks of length `len` from `start_hash` hash and `num_hashes`.
 pub fn next_ticks(start_hash: &Hash, num_hashes: u64, len: usize) -> Vec<Entry> {
     let mut id = *start_hash;
