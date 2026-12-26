@@ -7750,7 +7750,8 @@ struct Post {
     lost: u64,
     /// How many of a hundred take a few turns instead of less than one.
     slow: u64,
-    /// Machines with a different number here can't hear each other.
+    /// Machines on side 0 and on side 1 can't hear each other. The thief is on side 2, and it
+    /// hears everyone.
     sides: Vec<u64>,
     tick: u64,
     letters: Vec<Letter>,
