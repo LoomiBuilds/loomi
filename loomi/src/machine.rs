@@ -526,7 +526,13 @@ impl Machine {
         self.votes.push(vote);
 
         if let Some(decision) = agreed_by_checked(&self.votes, &self.stakes).cloned() {
-            self.votes.retain(|vote| vote.slot > decision.slot);
+            let what = |vote: &SignedVote| (vote.slot, vote.id, vote.root);
+            let (old, votes) = mem::replace(&mut self.votes, vec![])
+                .into_iter()
+                .partition(|vote| vote.slot <= decision.slot);
+            self.votes = votes;
+            self.deciding_votes = old;
+            self.deciding_votes.retain(|vote| what(vote) == what(&decision));
             self.decided = Some(decision);
         }
     }
