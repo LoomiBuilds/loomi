@@ -2743,3 +2743,164 @@ fn a_leader_cannot_choose_how_long_a_turn_is() {
     late[1].events.push(Event::Transaction(pay));
     refused(late, TurnError::NotTaken);
 }
+
+/// Send messages to these machines, and their answers too, until nobody has more to say.
+/// Every other piece gets lost, and what arrives comes as bytes, last one first.
+fn deliver(machines: &mut [Machine], mut messages: Vec<Message>, now: u64) {
+    while !messages.is_empty() {
+        let mut answers = vec![];
+        for message in messages.iter().rev() {
+            match *message {
+                Message::Piece(ref piece) if piece.piece.index % 2 == 0 => continue,
+                _ => {}
+            }
+            let bytes = serialize(message).unwrap();
+            for machine in machines.iter_mut() {
+                answers.extend(machine.receive(deserialize(&bytes).unwrap(), now));
+            }
+        }
+        messages = answers;
+    }
+}
+
+#[test]
+fn machines_build_one_history_together() {
+    let mint = Mint::new(1_000);
+    let seed = mint.seed();
+    let (bob, carol) = (KeyPair::new(), KeyPair::new());
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut machines: Vec<Machine> = keys.iter()
+        .map(|key| Machine::new(key.keypair(), &mint.create_entries(), &seed, &stakes, 50).unwrap())
+        .collect();
+    let leader = |machines: &[Machine], turn| machines[0].leader(turn);
+    let pay = |from: &KeyPair, to: &KeyPair, tokens| {
+        Event::Transaction(Transaction::new(from, to.pubkey(), tokens, seed))
+    };
+
+    // Each payment is handed to one machine. Bob only has 100, so one of his can't go through.
+    let first = vec![pay(&mint.keypair(), &bob, 100), pay(&mint.keypair(), &carol, 7)];
+    for (event, machine) in first.into_iter().zip(0..) {
+        let message = machines[machine].submit(event).unwrap();
+        deliver(&mut machines, vec![message], 0);
+    }
+    for now in 0..4 {
+        let sent = machines.iter_mut().flat_map(|m| m.take_turn(now)).collect();
+        deliver(&mut machines, sent, now);
+    }
+    for tokens in vec![60, 70] {
+        let message = machines[2].submit(pay(&bob, &carol, tokens)).unwrap();
+        deliver(&mut machines, vec![message], 3);
+    }
+
+    // The last machine is switched off. Go on until its turn was missed and made up for.
+    let off = keys[3].pubkey();
+    let missed = (4..).find(|turn| leader(&machines, *turn) == off).unwrap();
+    let end = (missed..).find(|turn| leader(&machines, *turn) != off).unwrap();
+    for now in 4..end + 1 {
+        let sent = machines[..3].iter_mut().flat_map(|m| m.take_turn(now)).collect();
+        deliver(&mut machines[..3], sent, now);
+    }
+
+    // The three that stayed have the same history, and voted for it. Nobody handed it to them.
+    let history = machines[0].history().to_vec();
+    assert_eq!(history.len() as u64, 2 + end + 1);
+    assert!(history[2 + missed as usize].events.is_empty());
+    assert_eq!(history.iter().map(|entry| entry.events.len()).sum::<usize>(), 4);
+    for machine in &machines[..3] {
+        assert!(machine.history() == &history[..]);
+        assert_eq!(machine.decided().unwrap().id, history.last().unwrap().id);
+        let (bobs, carols) = (machine.balance(&bob.pubkey()), machine.balance(&carol.pubkey()));
+        assert!((bobs, carols) == (40, 67) || (bobs, carols) == (30, 77));
+        assert_eq!(bobs, machines[0].balance(&bob.pubkey()));
+    }
+
+    // The one that was off still has what it had, which is the start of the same history.
+    assert_eq!(machines[3].history(), &history[..6]);
+    assert_eq!(machines[3].balance(&bob.pubkey()), 100);
+}
+
+#[test]
+fn a_machine_refuses_what_a_lying_leader_sends() {
+    let mint = Mint::new(1_000);
+    let (seed, bob) = (mint.seed(), KeyPair::new());
+    let opening = mint.create_entries();
+    let (liar, key) = (KeyPair::new(), KeyPair::new());
+    let me = key.pubkey();
+    let stakes = vec![(liar.pubkey(), 10), (me, 10)].into_iter().collect();
+    let mut machine = Machine::new(key, &opening, &seed, &stakes, 50).unwrap();
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let mut turns = (1..).filter(|turn| rules.schedule.leader(*turn) == liar.pubkey());
+    let (one, two) = (turns.next().unwrap(), turns.next().unwrap());
+    let pay = |from: &KeyPair, to: &KeyPair, tokens| {
+        Event::Transaction(Transaction::new(from, to.pubkey(), tokens, seed))
+    };
+    let good = pay(&mint.keypair(), &bob, 5);
+    fn send(machine: &mut Machine, turn: &Turn, now: u64) -> Vec<Message> {
+        let pieces = turn.cut(&KeyPair::new()).unwrap();
+        assert!(pieces.into_iter().all(|p| machine.receive(Message::Piece(p), now).is_empty()));
+        vec![]
+    }
+    let send_signed = |machine: &mut Machine, turn: &Turn, now| -> Vec<Message> {
+        let pieces = turn.cut(&liar).unwrap().into_iter();
+        pieces.flat_map(|piece| machine.receive(Message::Piece(piece), now)).collect()
+    };
+
+    // The first payment in here is fine and the second isn't, so neither counts.
+    let events = vec![good.clone(), pay(&bob, &liar, 6)];
+    let lie = rules.write(&opening, &liar, one, events).unwrap();
+    assert_eq!(send_signed(&mut machine, &lie, one), vec![]);
+    assert_eq!(machine.history(), &opening[..]);
+    assert_eq!(machine.balance(&bob.pubkey()), 0);
+
+    // Pieces cut by a stranger, or moved to another turn, are not even kept.
+    let honest = rules.write(&opening, &liar, one, vec![good]).unwrap();
+    send(&mut machine, &honest, one);
+    for mut piece in honest.cut(&liar).unwrap() {
+        piece.number = two;
+        assert!(machine.receive(Message::Piece(piece), two).is_empty());
+    }
+    machine.take_turn(one);
+    assert_eq!(machine.history(), &opening[..]);
+
+    // Two honest turns arrive in the wrong order. The later one waits for the earlier one.
+    let mut history = opening.clone();
+    history.extend(honest.entries.clone());
+    let next = rules.write(&history, &liar, two, vec![]).unwrap();
+    history.extend(next.entries.clone());
+    assert_eq!(send_signed(&mut machine, &next, two), vec![]);
+    let votes = send_signed(&mut machine, &honest, two);
+    assert_eq!(votes.len(), 2);
+    assert_eq!(machine.history(), &history[..]);
+    assert_eq!(machine.balance(&bob.pubkey()), 5);
+
+    // Half of the stake isn't enough. A vote in the liar's name that it didn't sign adds nothing.
+    let real = SignedVote::new(&mut Tower::new(seed, 50), &liar, &history).unwrap();
+    let mut forged = real.clone();
+    forged.sig = Signature::default();
+    machine.receive(Message::Vote(forged), two);
+    assert_eq!(machine.decided(), None);
+    machine.receive(Message::Vote(real.clone()), two);
+    assert_eq!(machine.decided().unwrap().id, real.id);
+}
+
+#[test]
+fn a_turn_that_comes_a_little_early_is_kept() {
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let stakes = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let mut writer = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let mut reader = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
+
+    // The reader's clock is one turn behind. It holds on to the turn until its time comes.
+    let sent = writer.take_turn(1);
+    assert!(!sent.is_empty());
+    deliver(std::slice::from_mut(&mut reader), sent, 0);
+    assert_eq!(reader.history(), &opening[..]);
+    reader.take_turn(1);
+    assert_eq!(reader.history(), writer.history());
+
+    // Nobody can write the same turn twice, or one that is over.
+    assert!(writer.take_turn(1).is_empty());
+    assert!(writer.take_turn(0).is_empty());
+}
