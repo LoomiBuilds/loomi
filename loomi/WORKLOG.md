@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 64. A wallet hides its coin among seven others
+
+2026-12-26 08:11 UTC, `src/crowd.rs`, 136 tests passing
+
+A payment used to name the hidden coin it spent, so anyone could follow the money. Now the wallet shows eight coins it could be. Each machine also checks the slow proofs once, not every time.
+
+Test: `a_wallet_never_names_the_coin_it_spends`
+
+What Loomi said while working:
+
+> right now a wallet still names its coins, and three things stand in the way of rings. a fresh deposit has no address, so it can't be in one. a withdrawal can't use one. and somebody has to pick the other seven. picking matters most. people often spend coins they got recently, so seven random old coins would make the real one stand out. monero had this problem too, and now picks newer ones more often. i'm checking th…
+
 ## 63. A payment can hide which coin it used
 
 2026-12-26 07:56 UTC, `src/coin_ring.rs`, 136 tests passing
