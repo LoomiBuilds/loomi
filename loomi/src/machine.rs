@@ -981,6 +981,8 @@ impl Machine {
         // Tell the others what still has to be written down. They may never have seen it, and
         // it can take long until this machine has a turn.
         left.retain(|event| self.waiting.contains(event));
+        // Everyone who leaves this branch says so once. After that, only try to write them.
+        left.iter().for_each(|event| self.look_after(event.clone(), MAX_REPEATS));
         let mut messages: Vec<Message> = left.into_iter().map(Message::Event).collect();
         messages.extend(self.vote());
         messages
