@@ -7722,6 +7722,115 @@ fn a_machine_that_stops_halfway_keeps_its_promises() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn a_payment_with_proof_cannot_be_undone() {
+    // Mallory has 900 and promises it to Bob and to Carol. Four machines see the turn where Bob
+    // gets it, and the thief votes for it too. Only the first one hears that this was enough.
+    let (proof, bob, carol) = turn_against_bob(false);
+    assert!(proof.is_none() || bob == 900, "bob had proof, and then the money went to carol");
+    assert_eq!((bob, carol), (0, 900));
+    // When the others heard it as well, they stay with it, whatever the thief says next.
+    let (proof, bob, carol) = turn_against_bob(true);
+    assert_eq!((bob, carol), (900, 0));
+
+    // The votes alone don't count as proof, and neither do pledges of too few.
+    let (proof, stakes, votes) = proof.unwrap();
+    assert!(proof.verify(&stakes).is_some());
+    assert!(agreed(&votes, &stakes).is_some());
+    assert!(Proof { votes, ..proof.clone() }.verify(&stakes).is_none());
+    let mut few = proof.clone();
+    few.votes.truncate(4);
+    assert!(few.verify(&stakes).is_none());
+}
+
+/// Returns the proof that the first machine had for Bob, with the stakes and the votes that it
+/// heard, and what Bob and Carol have in the end.
+fn turn_against_bob(
+    all_hear: bool,
+) -> (Option<(Proof, HashMap<PublicKey, i64>, Vec<SignedVote>)>, i64, i64) {
+    let (bob, carol) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..7).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let thief = keys[6].keypair();
+    let mut machines: Vec<Machine> = keys[..6].iter()
+        .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
+        .collect();
+    let pay = |to| Event::Transaction(Transaction::new(&mint.keypair(), to, 900, seed));
+    let sign_too = |vote: &SignedVote, label: &str| {
+        let mut vote = vote.clone();
+        vote.voter = thief.pubkey();
+        let choice = (vote.slot, vote.id, [vote.root, vote.balances, vote.holdings]);
+        let sig = thief.sign(&serialize(&(label, choice)).unwrap());
+        vote.sig = Signature::clone_from_slice(sig.as_ref());
+        vote
+    };
+    let tell = |machine: &mut Machine, messages: &[Message], now| -> Vec<Message> {
+        messages.iter().flat_map(|message| machine.receive(message.clone(), now)).collect()
+    };
+    let is_piece = |message: &Message| matches!(message, Message::Piece(_));
+    let votes_in = |messages: &[Message]| -> Vec<SignedVote> {
+        messages.iter().filter_map(|message| match *message {
+            Message::Vote(ref vote) => Some(vote.clone()),
+            _ => None,
+        }).collect()
+    };
+
+    // One of the first four writes down that Bob gets the money.
+    let whose = |turn| keys.iter().position(|key| key.pubkey() == machines[0].leader(turn)).unwrap();
+    let one = (0..).find(|turn| whose(*turn) < 4).unwrap();
+    // After this the first votes no longer hold, and one of the others has a turn.
+    let other = (one + 4..).find(|turn| [4, 5].contains(&whose(*turn))).unwrap();
+    let (first, second) = (whose(one), whose(other));
+    machines[first].submit(pay(bob)).unwrap();
+    let mut said = machines[first].take_turn(one);
+    let pieces: Vec<Message> = said.iter().cloned().filter(&is_piece).collect();
+    for i in (0..4).filter(|i| *i != first) {
+        said.extend(tell(&mut machines[i], &pieces, one));
+    }
+    let mut votes = votes_in(&said);
+    assert_eq!(votes.len(), 4);
+    votes.push(sign_too(&votes[0], "loomi vote"));
+    let mut messages: Vec<Message> = votes.iter().cloned().map(Message::Vote).collect();
+    messages.push(Message::Pledge(sign_too(&votes[0], "loomi pledge")));
+    let hear = if all_hear { 4 } else { 1 };
+    let pledges: Vec<Message> = machines[..hear].iter_mut()
+        .flat_map(|machine| tell(machine, &messages, one))
+        .collect();
+    tell(&mut machines[0], &pledges, one);
+    let proof = machines[0].find(&pay(bob).seal());
+
+    // The other two never heard of that turn, and one of them writes that Carol gets the money.
+    // The thief is on their side now.
+    machines[second].submit(pay(carol)).unwrap();
+    let mut said = machines[second].take_turn(other);
+    let pieces: Vec<Message> = said.iter().cloned().filter(&is_piece).collect();
+    said.extend(tell(&mut machines[9 - second], &pieces, other));
+    let mut votes_after = votes_in(&said);
+    assert_eq!(votes_after.len(), 2);
+    votes_after.push(sign_too(&votes_after[0], "loomi vote"));
+    said = votes_after.into_iter().map(Message::Vote).chain(pieces).collect();
+    let answers: Vec<Message> = machines[1..4].iter_mut()
+        .flat_map(|machine| tell(machine, &said, other))
+        .collect();
+    said.extend(answers);
+    for machine in &mut machines[1..] {
+        tell(machine, &said, other);
+    }
+
+    // From then on everyone hears everything.
+    for now in other + 1..other + 20 {
+        play(&mut machines, now);
+    }
+    for machine in &machines {
+        assert!(machine.history() == machines[0].history());
+        assert_eq!(machine.certain().unwrap().id, machine.history().last().unwrap().id);
+    }
+    let has = |who| machines[0].balance(&who);
+    (proof.map(|proof| (proof, stakes, votes)), has(bob), has(carol))
+}
+
 /// Dice that fall the same way every time for the same number.
 struct Dice(Hash);
 
