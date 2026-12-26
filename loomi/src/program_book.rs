@@ -190,6 +190,9 @@ impl ProgramBook {
                 notebook.insert(place, value);
             }
         }
-        Ok(outcome.payments)
+        Ok(Payout {
+            payments: outcome.payments,
+            coin_payments: outcome.coin_payments,
+        })
     }
 }
