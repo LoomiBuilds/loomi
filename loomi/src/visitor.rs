@@ -78,6 +78,19 @@ impl Visitor {
         })
     }
 
+    /// How much of a coin does somebody have, or how much money does a program hold? None if
+    /// nobody could prove anything in time.
+    pub fn amount_of(&self, holding: &Holding, patience: Duration) -> Option<u64> {
+        let question = Message::Holding(holding.clone());
+        self.ask_everyone(&question, patience, |message| match message {
+            Message::Statement(statement) => {
+                let (amount, vote) = statement.verify_holding(holding, &self.stakes)?;
+                Some((vote.slot, amount))
+            }
+            _ => None,
+        })
+    }
+
     /// The last `count` turns that were decided, or all of them if there are fewer. A turn that
     /// nobody took looks the same as one where nothing happened. `hashes_per_turn` is the same
     /// on every machine, and has to come from somebody who can be trusted, like the stakes.
