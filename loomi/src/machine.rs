@@ -688,8 +688,10 @@ impl Machine {
         }
         let signed = piece.signed();
         let first = self.first_versions.entry(signed.number).or_insert_with(|| signed.clone());
-        if let Some(stories) = TwoStories::from_turns(leader, first, &signed) {
-            self.catch(stories);
+        if !self.caught.contains_key(&leader) {
+            if let Some(stories) = TwoStories::from_turns(leader, first, &signed) {
+                self.catch(stories);
+            }
         }
         if !self.pieces.contains_key(&key) {
             let others = self.pieces.keys().chain(&self.finished);
