@@ -90,6 +90,8 @@ pub enum ProgramError {
     /// The result doesn't fit in a number.
     TooBig,
     NotEnoughMoney,
+    /// It wrote more notes than one call may.
+    TooMuchToRemember,
 }
 
 pub type Result<T> = result::Result<T, ProgramError>;
