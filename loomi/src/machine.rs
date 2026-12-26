@@ -562,8 +562,14 @@ impl Machine {
     /// Is there anything from this machine in the ledger or in the votes that it kept?
     fn has_spoken(&self) -> bool {
         let me = self.keypair.pubkey();
-        let mut numbers = self.kept.values().flat_map(|pieces| pieces.first());
-        self.newest_votes.contains_key(&me) || numbers.any(|piece| self.leader(piece.number) == me)
+        self.newest_votes.contains_key(&me) || self.last_own_turn().is_some()
+    }
+
+    /// The last turn of this machine that is in the ledger, on any branch.
+    fn last_own_turn(&self) -> Option<u64> {
+        let me = self.keypair.pubkey();
+        let numbers = self.kept.values().flat_map(|pieces| pieces.first()).map(|piece| piece.number);
+        numbers.filter(|number| self.leader(*number) == me).max()
     }
 
     /// Write down what settled the history, and who was caught. If that goes wrong, no promise is
