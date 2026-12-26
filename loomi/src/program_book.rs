@@ -125,6 +125,10 @@ impl ProgramBook {
     ) -> Result<Outcome> {
         let program = self.programs.get_mut(id);
         let program = program.ok_or(ProgramError::NoSuchProgram)?;
+        // Ethereum lost many coins in contracts that had no way to send them on.
+        if came.is_some() && !program.code.contains(&Op::Send) {
+            return Err(ProgramError::NoUseForCoins);
+        }
         let held = program.held.checked_add(paid).ok_or(ProgramError::TooBig)?;
         let call = Call {
             caller,
