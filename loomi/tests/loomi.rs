@@ -8246,6 +8246,250 @@ fn seven_machines_survive_a_very_bad_day() {
 }
 
 #[test]
+fn a_ledger_is_still_there_when_everyone_was_switched_off() {
+    let folder = std::env::temp_dir().join(format!("loomi-ledger-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let mint = Mint::new(1_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let new_machine =
+        |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let file = |i: usize| folder.join(format!("ledger-{}", i));
+    let start = |i: usize| {
+        let mut machine = new_machine(i);
+        let reopened = machine.keep_ledger(&file(i)).unwrap();
+        machine.keep_promises(&folder.join(format!("promises-{}", i))).unwrap();
+        (machine, reopened)
+    };
+    let mut machines: Vec<Machine> = (0..4).map(|i| start(i).0).collect();
+
+    // Bob gets public money, eight people hide some, and one of them pays another in private.
+    let bob = KeyPair::new().pubkey();
+    let pay = |tokens| Event::Transaction(Transaction::new(&bank, bob, tokens, seed));
+    let owners: Vec<_> = (0..RING_SIZE).map(|_| ReceiverKeys::new()).collect();
+    let (mut coins, mut ring) = (vec![], vec![]);
+    machines[0].submit(pay(100)).unwrap();
+    for (i, keys) in owners.iter().enumerate() {
+        let (coin, note) = CoinNote::new(&keys.address(), 30).unwrap();
+        let deposit = HiddenDeposit::with_note(&bank, &coin, Some(note), hash(&[i as u8]));
+        ring.push((note.to, deposit.coin));
+        coins.push(note.open(keys, &deposit.coin).unwrap().0);
+        machines[0].submit(Event::HiddenDeposit(deposit)).unwrap();
+    }
+    let in_private = |to: usize| {
+        let to = [(owners[to].address(), 20), (owners[0].address(), 10)];
+        let payment = RingPayment::new(&[(coins[0].clone(), ring.clone())], &to, &seed).unwrap();
+        Event::RingPayment { payment, last_id: seed }
+    };
+    let private = in_private(1);
+    let is_in = |machine: &Machine, event: &Event| {
+        machine.history().iter().any(|entry| entry.events.contains(event))
+    };
+    let mut now = 0;
+    while !machines.iter().all(|machine| is_in(machine, &private)) {
+        assert!(now < 50, "the payments weren't written");
+        if now == 8 {
+            machines[1].submit(private.clone()).unwrap();
+        }
+        play(&mut machines, now);
+        now += 1;
+    }
+
+    // One more payment comes in, and then everything is switched off, before it was written.
+    let waiting = pay(7);
+    machines[2].submit(waiting.clone()).unwrap();
+    let history = machines[0].history().to_vec();
+    let purse = |i: usize, history: &[Entry]| {
+        Purse::new(history, &owners[i].address().spend_key(), &owners[i]).total()
+    };
+    assert_eq!((purse(0, &history), purse(1, &history)), (10, 50));
+    drop(machines);
+
+    // Nobody is left to ask, and each has all of it. A machine without a file has nothing.
+    let mut machines = vec![];
+    for i in 0..4 {
+        let (machine, reopened) = start(i);
+        assert_eq!((reopened.turns, reopened.unfinished), (now as usize, 0));
+        assert!(machine.history() == &history[..]);
+        assert_eq!((machine.balance(&bob), machine.hidden_total()), (100, 240));
+        machines.push(machine);
+    }
+    assert_eq!(new_machine(0).history(), &opening[..]);
+    let back = machines[3].history();
+    assert_eq!((purse(0, back), purse(1, back)), (10, 50));
+
+    // The file has turns, and nothing about what was handed in or by whom.
+    let holds = |event: &Event| {
+        let (bytes, seal) = (fs::read(file(2)).unwrap(), event.seal());
+        bytes.windows(32).any(|part| part == &seal[..32])
+    };
+    assert!(holds(&pay(100)) && !holds(&waiting));
+
+    // They go on as if nothing had happened. A coin that was spent before stays spent.
+    let again = in_private(2);
+    machines[0].submit(again.clone());
+    machines[0].submit(pay(5)).unwrap();
+    let mut newcomer = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
+    for message in machines[1].receive(Message::Ask(vec![]), now) {
+        newcomer.receive(message, now);
+    }
+    assert!(newcomer.history() == &history[..], "the pieces of old turns can't be passed on");
+    let end = now + 20;
+    for now in now..end {
+        play(&mut machines, now);
+    }
+    for machine in &machines {
+        assert!(machine.history().starts_with(&history));
+        assert!(machine.history() == machines[0].history());
+        assert!(machine.caught().is_empty());
+        assert!(machine.certain().unwrap().slot + 5 > end);
+        assert_eq!((machine.balance(&bob), machine.hidden_total()), (105, 240));
+        assert!(!is_in(machine, &again), "a coin was spent twice");
+    }
+
+    // While one machine is on, no other can write to its file.
+    let kind = |i: usize| new_machine(i).keep_ledger(&file(0)).unwrap_err().kind();
+    assert_eq!(kind(0), ErrorKind::WouldBlock);
+    drop(machines);
+
+    // Only a ledger of this network is ever touched. Whatever else is there stays as it is.
+    let full = fs::read(file(0)).unwrap();
+    let elsewhere = Mint::new(1_000);
+    let mut other =
+        Machine::new(keys[0].keypair(), &elsewhere.create_entries(), &elsewhere.seed(), &stakes, 50)
+            .unwrap();
+    assert_eq!(other.keep_ledger(&file(0)).unwrap_err().kind(), ErrorKind::InvalidInput);
+    assert!(fs::read(file(0)).unwrap() == full);
+    let diary = folder.join("diary");
+    fs::write(&diary, "dear diary").unwrap();
+    assert_eq!(new_machine(0).keep_ledger(&diary).unwrap_err().kind(), ErrorKind::InvalidInput);
+    assert_eq!(fs::read(&diary).unwrap(), b"dear diary");
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_damaged_ledger_does_not_look_like_a_short_one() {
+    let folder = std::env::temp_dir().join(format!("loomi-damage-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("ledger");
+    let mint = Mint::new(1_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let bob = KeyPair::new().pubkey();
+    let stakes: HashMap<_, _> = vec![(bank.pubkey(), 10)].into_iter().collect();
+    let new_machine = || Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let open = || {
+        let mut machine = new_machine();
+        machine.keep_ledger(&path).map(|reopened| (machine, reopened))
+    };
+
+    // Write three turns, and see where each one ends in the file.
+    let (mut machine, _) = open().unwrap();
+    let mut ends = vec![fs::read(&path).unwrap().len()];
+    for now in 0..3 {
+        let payment = Transaction::new(&bank, bob, 1 + now as i64, seed);
+        machine.submit(Event::Transaction(payment)).unwrap();
+        machine.take_turn(now);
+        ends.push(fs::read(&path).unwrap().len());
+    }
+    let history = machine.history().to_vec();
+    drop(machine);
+    let good = fs::read(&path).unwrap();
+    assert_eq!(good.len(), ends[3]);
+
+    // It can stop at any byte. What was finished before that is still there, the rest is cut
+    // off, and the next turn fits right behind it.
+    for len in 0..good.len() + 1 {
+        fs::write(&path, &good[..len]).unwrap();
+        let (mut machine, reopened) = open().unwrap();
+        let turns = ends[1..].iter().filter(|end| **end <= len).count();
+        assert_eq!(reopened.turns, turns, "after {} bytes", len);
+        assert_eq!(reopened.unfinished, len.saturating_sub(ends[turns]) as u64);
+        assert!(machine.history() == &history[..2 + turns]);
+        assert_eq!(fs::read(&path).unwrap(), &good[..ends[turns]]);
+        if len % 50 == 0 {
+            machine.take_turn(5);
+            let whole = machine.history().to_vec();
+            drop(machine);
+            assert!(open().unwrap().0.history() == &whole[..]);
+        }
+    }
+
+    // A changed byte is something else, wherever it is. The file isn't touched then, and the
+    // machine says where to look.
+    for place in 0..good.len() {
+        let mut changed = good.clone();
+        changed[place] ^= 1;
+        fs::write(&path, &changed).unwrap();
+        let err = open().err().unwrap_or_else(|| panic!("nobody noticed byte {}", place));
+        if place < ends[0] {
+            assert_eq!(err.kind(), ErrorKind::InvalidInput);
+        } else {
+            let turns = ends[1..].iter().filter(|end| **end <= place).count();
+            let says = format!("damaged at byte {}, after {} good turns", ends[turns], turns);
+            assert!(err.to_string().ends_with(&says), "{}", err);
+        }
+        assert!(fs::read(&path).unwrap() == changed);
+    }
+
+    // Someone can also write a file that isn't damaged at all, but isn't true.
+    let name = Hash::clone_from_slice(&good[ends[0] - 32..ends[0]]);
+    fs::write(&path, &good).unwrap();
+    let turns = LedgerFile::open(&path, &name).unwrap().1.turns;
+    let turns: Vec<SavedTurn> = turns.into_iter().map(|(_, turn)| turn).collect();
+    let write = |turns: &[SavedTurn]| {
+        fs::remove_file(&path).unwrap();
+        let (mut file, _) = LedgerFile::open(&path, &name).unwrap();
+        turns.iter().for_each(|turn| file.add(turn).unwrap());
+        file.sync().unwrap();
+    };
+    let refused = |turns: &[SavedTurn], number: u64| {
+        write(turns);
+        let text = open().err().expect("a lie was believed").to_string();
+        assert!(text.starts_with(&format!("turn {}, at byte ", number)), "{}", text);
+    };
+    refused(&[turns[0].clone(), turns[2].clone()], 2);
+    let changes: Vec<Box<dyn Fn(&mut SavedTurn)>> = vec![
+        Box::new(|saved| saved.turn.entries[0].events.clear()),
+        Box::new(|saved| saved.turn.entries[0].id = seed),
+        Box::new(|saved| saved.turn.sig = turns[0].turn.sig),
+        Box::new(|saved| saved.cut_sig = turns[0].cut_sig),
+        Box::new(|saved| saved.needed += 1),
+        Box::new(|saved| saved.needed = 0),
+        Box::new(|saved| saved.needed = 255),
+    ];
+    for change in &changes {
+        let mut lie = turns.clone();
+        change(&mut lie[1]);
+        refused(&lie, 1);
+    }
+
+    // A leader may cut its turn into more pieces than others would. If that made the file
+    // unreadable, one leader could keep everyone from starting again.
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let odd = rules.write(&opening, &bank, 0, vec![]).unwrap();
+    let id = odd.entries[0].id;
+    let pieces = split_bytes(pack(&odd.entries), 9, 2, &bank).unwrap();
+    fs::remove_file(&path).unwrap();
+    let mut reader = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
+    reader.keep_ledger(&path).unwrap();
+    for piece in pieces {
+        let piece = TurnPiece { number: 0, after: seed_end(&opening), id, sig: odd.sig, piece };
+        reader.receive(Message::Piece(piece), 0);
+    }
+    assert_eq!(reader.history().len(), 3);
+    drop(reader);
+    let (reader, reopened) = open().unwrap();
+    assert_eq!((reader.history().last().unwrap().id, reopened.turns), (id, 1));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+/// The entry that the first turn comes after.
+fn seed_end(opening: &[Entry]) -> Hash {
+    opening.last().unwrap().id
+}
+
+#[test]
 fn the_speed_demo_runs_from_start_to_finish() {
     let demo = Command::new(env!("CARGO_BIN_EXE_speed-demo")).output().unwrap();
     let text = String::from_utf8(demo.stdout).unwrap();
