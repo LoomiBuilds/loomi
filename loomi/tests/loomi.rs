@@ -5740,7 +5740,7 @@ fn the_explorer_tells_orders_and_votes_in_plain_words() {
     }
     // Nobody would write this down, but someone could still hand it to an explorer.
     let last = ledger.last().unwrap().id;
-    let keeper = all.shop.keeper.keypair();
+    let (keeper, real_id) = (all.shop.keeper.keypair(), all.shop.shop);
     let calls = [i64::max_value(), 1].iter().map(|more| {
         let input = shop::stock(BREAD, 1, *more);
         let call = Transaction::new_program_call(&keeper, all.shop.shop, 0, input, id);
