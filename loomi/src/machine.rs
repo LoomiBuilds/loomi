@@ -1108,6 +1108,7 @@ impl Machine {
             if let Err(err) = ledger.add(&saved) {
                 warn!("could not write turn {} to the ledger: {}", turn.number, err);
             }
+            self.meter.switch(before);
         }
         // It has all pieces of its own turns, and some of those may come back to it later.
         let kept = self.kept.entry(id).or_insert_with(Vec::new);
