@@ -66,6 +66,16 @@ impl Plan {
         )
     }
 
+    /// Hold the tokens until one side lets go: `from` signs to pay `to`, or `to` signs to give
+    /// them back. Neither can take them alone. This is a two-party escrow without a referee,
+    /// so if both refuse to sign, the tokens stay where they are.
+    pub fn new_purchase(from: PublicKey, tokens: i64, to: PublicKey) -> Self {
+        Plan::Race(
+            (Condition::Signature(from), Payment { tokens, to }),
+            (Condition::Signature(to), Payment { tokens, to: from }),
+        )
+    }
+
     pub fn is_complete(&self) -> bool {
         match *self {
             Plan::Pay(_) => true,
