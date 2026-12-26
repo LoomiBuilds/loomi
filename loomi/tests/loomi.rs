@@ -7336,7 +7336,10 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     // place of new ones from the same person, who still has money.
     let old: Vec<Event> = machine.history()[3..].iter()
         .flat_map(|entry| entry.events.clone())
-        .filter(|event| many.contains(event))
+        .filter(|event| match *event {
+            Event::Transaction(ref tr) => tr.from == rich.pubkey(),
+            _ => false,
+        })
         .collect();
     flood(&mut machine, &old, now);
     flood(&mut machine, &promises[..9_990 - old.len()], now);
