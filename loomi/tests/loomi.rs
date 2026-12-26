@@ -2375,3 +2375,57 @@ fn a_mistake_in_a_program_says_where_it_is() {
         assert_eq!(program_text::parse(text).unwrap_err().to_string(), answer);
     }
 }
+
+#[test]
+fn the_explorer_shows_what_a_program_did() {
+    let alice = Mint::new(1_000);
+    let bob = KeyPair::new();
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    acc.transfer(100, &alice.keypair(), bob.pubkey(), alice.seed()).unwrap();
+    let publish = Transaction::new_program(&bob, auction(), alice.seed());
+    let address = publish.sig;
+    acc.process_transaction(publish).unwrap();
+    let bid = |who: &KeyPair, tokens, input| {
+        Transaction::new_program_call(who, address, tokens, input, alice.seed())
+    };
+    acc.process_transaction(bid(&bob, 30, vec![])).unwrap();
+    // The auction ignores what is sent along, but the explorer shows it.
+    let input = vec![Value::Number(-7), Value::Person(bob.pubkey())];
+    acc.process_transaction(bid(&alice.keypair(), 50, input)).unwrap();
+    record(acc, &mut ledger);
+
+    let short = |bytes: &[u8]| -> String {
+        bytes[..4].iter().map(|byte| format!("{:02x}", byte)).collect()
+    };
+    let (a, b, p) = (short(&alice.pubkey()), short(&bob.pubkey()), short(&address));
+    let lines = explain(&ledger, &alice.seed());
+    let find = |line: String| {
+        let place = lines.iter().position(|other| *other == line);
+        place.unwrap_or_else(|| panic!("no line {:?} in {:#?}", line, lines))
+    };
+
+    // The steps can be copied out of the explorer and read back as the same program.
+    let start = find(format!("  {} publishes a program with 15 steps, {}", b, p)) + 1;
+    let steps: Vec<_> = lines[start..].iter().take_while(|line| line.starts_with("    ")).collect();
+    let text: String = steps.iter().map(|line| format!("{}\n", line)).collect();
+    assert_eq!(program_text::parse(&text).unwrap(), auction());
+
+    let first = find(format!("  {} calls the program {} with 30", b, p));
+    assert_eq!(lines[first + 1], "    it holds 30 now");
+    let second = find(format!("  {} calls the program {} with 50 and says -7, {}", a, p, b));
+    assert_eq!(lines[second + 1], format!("    it pays {} 30", b));
+    assert_eq!(lines[second + 2], "    it holds 50 now");
+
+    // A call that could never have worked gives itself away, whoever wrote it down.
+    let made_up = Event::Transaction(bid(&bob, 40, vec![]));
+    let id = ledger.last().unwrap().id;
+    ledger.push(create_entry(&id, 0, vec![made_up]));
+    let lines = explain(&ledger, &alice.seed());
+    assert_eq!(lines.last().unwrap(), "    (the program refuses this: Refused)");
+
+    // Without the entry that has the program in it, the explorer says so and doesn't guess.
+    let last = ledger.len() - 1;
+    let lines = explain(&ledger[last..], &id);
+    assert_eq!(lines.last().unwrap(), "    the program isn't in these entries, so its work isn't shown");
+}
