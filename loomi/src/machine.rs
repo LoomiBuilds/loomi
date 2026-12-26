@@ -523,6 +523,10 @@ impl Machine {
         if is_written || self.next_turn() > now || self.leader(now) != me || self.is_behind(now) {
             return messages;
         }
+        self.last_written = Some(now);
+        if !self.promise(&self.promised()) {
+            return messages;
+        }
 
         let before = self.meter.switch(Some(Work::Moving));
         let events = self.choose_events();
