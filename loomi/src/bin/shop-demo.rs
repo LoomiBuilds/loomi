@@ -258,7 +258,8 @@ fn main() {
     }
     tell_time(&bank, &mint);
     println!("  {} seconds have passed since ben's order.", ordered.elapsed().as_secs());
-    // A machine may still have kept the first one, so a new request could come second.
+    // This hands in the same request again. A second one would be refused if a machine still had
+    // the first, because an order can only be paid back once.
     done(&ben, &money_back, "ben asks again, and gets his money back");
     print_balance(&ben, "ben", &ben.pubkey());
     print_till(&ben, &shop_id);
