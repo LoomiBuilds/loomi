@@ -209,6 +209,11 @@ impl Machine {
         &self.meter
     }
 
+    /// How long it was busy with each kind of work since it was made.
+    pub fn meter(&self) -> &Meter {
+        &self.meter
+    }
+
     pub fn leader(&self, turn: u64) -> PublicKey {
         self.rules.schedule.leader(turn)
     }
