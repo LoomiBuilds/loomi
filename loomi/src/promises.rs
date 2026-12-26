@@ -54,8 +54,8 @@ impl PromiseFile {
             result => result?,
         };
         let damaged = || Error::new(ErrorKind::InvalidData, "the file with promises is damaged");
-        let (seal, promises): (Hash, Vec<u8>) = deserialize(&bytes).map_err(|_| damaged())?;
-        if hash(&promises) != seal {
+        let (seal, promises): ([u8; 32], Vec<u8>) = deserialize(&bytes).map_err(|_| damaged())?;
+        if hash(&promises)[..] != seal {
             return Err(damaged());
         }
         deserialize(&promises).map(Some).map_err(|_| damaged())
