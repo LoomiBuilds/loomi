@@ -188,10 +188,10 @@ impl TurnRules {
         history: &[Entry],
         turn: &Turn,
         latest: u64,
-        is_good: F,
+        are_good: F,
     ) -> Result<(), TurnError>
     where
-        F: FnMut(&Event) -> bool,
+        F: FnOnce(&[&Event]) -> bool,
     {
         let next = Self::next_turn(history).ok_or(TurnError::DoesNotFollow)?;
         if history.last().map(|entry| entry.id) != Some(turn.after) {
