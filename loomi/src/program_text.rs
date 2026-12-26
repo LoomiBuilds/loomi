@@ -75,6 +75,13 @@ pub fn parse(text: &str) -> Result<Vec<Op>, Mistake> {
             }
             "load" => Op::Load(slot(after()?)?),
             "store" => Op::Store(slot(after()?)?),
+            "call" => {
+                let count = after()?;
+                match count.parse::<u8>() {
+                    Ok(count) if (count as usize) <= MAX_INPUTS => Op::Call(count),
+                    _ => return Err(mistake(format!("a call can't say {} things", count))),
+                }
+            }
             "add" => Op::Add,
             "subtract" => Op::Subtract,
             "less" => Op::Less,
