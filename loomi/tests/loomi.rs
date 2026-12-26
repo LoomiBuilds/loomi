@@ -7782,7 +7782,6 @@ struct Storm {
     /// The last entry of each turn that some machine ever took for decided.
     decided: HashMap<usize, Hash>,
     thefts: usize,
-    split: u64,
 }
 
 impl Storm {
