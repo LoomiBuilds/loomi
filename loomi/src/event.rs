@@ -85,6 +85,29 @@ impl Event {
         }
     }
 
+    /// The hidden amounts in here, if there are any new ones. `verify` checks their range proofs,
+    /// and `verify_rest` leaves them out.
+    pub(crate) fn hidden_payment(&self) -> Option<&HiddenPayment> {
+        match *self {
+            Event::HiddenPayment { ref payment, .. } => Some(payment),
+            Event::AddressedPayment { ref payment, .. } => Some(&payment.payment),
+            Event::HiddenWithdrawal(ref withdrawal) => Some(&withdrawal.payment.payment),
+            Event::RingPayment { ref payment, .. } => Some(&payment.hidden.payment),
+            _ => None,
+        }
+    }
+
+    /// Check everything but the range proofs of a `hidden_payment`.
+    pub(crate) fn verify_rest(&self) -> bool {
+        match *self {
+            Event::HiddenPayment { ref payment, ref last_id } => payment.verify_rest(0, last_id),
+            Event::AddressedPayment { ref payment, ref last_id } => payment.verify_rest(0, last_id),
+            Event::HiddenWithdrawal(ref withdrawal) => withdrawal.verify_rest(),
+            Event::RingPayment { ref payment, ref last_id } => payment.verify_rest(last_id),
+            _ => self.verify(),
+        }
+    }
+
     pub fn verify(&self) -> bool {
         match *self {
             Event::Transaction(ref tr) => tr.verify(),
