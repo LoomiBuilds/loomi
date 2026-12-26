@@ -9,7 +9,8 @@
 //! sent again.
 //!
 //! Nothing here limits how much a stranger can send. A stranger who asks for turns gets no
-//! answer, but the address on a packet can be made up.
+//! answer, but the address on a packet can be made up. Anyone may ask for a `Proof`. That is
+//! one packet for one packet, but a bigger one, and it takes a pass through the whole ledger.
 
 use bincode::{deserialize, serialize};
 use event::Event;
