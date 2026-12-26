@@ -6726,3 +6726,78 @@ fn only_balances_that_changed_are_worked_out_again() {
     let statement = machine.statement(&bob.pubkey()).unwrap();
     assert_eq!(statement.verify(&bob.pubkey(), &stakes).unwrap().0, 0);
 }
+
+#[test]
+fn five_machines_get_through_a_flood() {
+    let mint = Mint::new(1_000_000_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let keys: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let sockets: Vec<UdpSocket> =
+        (0..5).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+
+    // Before it starts, somebody hides sixteen coins.
+    let owners: Vec<_> = (0..16).map(|_| ReceiverKeys::new()).collect();
+    let (mut coins, mut ring, mut first) = (vec![], vec![], vec![]);
+    for (i, keys) in owners.iter().enumerate() {
+        let (coin, note) = CoinNote::new(&keys.address(), 30).unwrap();
+        let deposit = HiddenDeposit::with_note(&bank, &coin, Some(note), hash(&[i as u8]));
+        ring.push((note.to, deposit.coin));
+        coins.push(note.open(keys, &deposit.coin).unwrap().0);
+        first.push(Event::HiddenDeposit(deposit));
+    }
+    let t = Instant::now();
+    let private = coins.iter().enumerate().map(|(i, coin)| {
+        let start = i / RING_SIZE * RING_SIZE;
+        let ring = ring[start..start + RING_SIZE].to_vec();
+        let to = [(owners[0].address(), 20), (owners[1].address(), 10)];
+        let payment = RingPayment::new(&[(coin.clone(), ring)], &to, &seed).unwrap();
+        Event::RingPayment { payment, last_id: seed }
+    });
+    let mut flood: Vec<Event> = private.collect();
+    println!("16 private made in {:?}, {} bytes", t.elapsed(), serialize(&flood[0]).unwrap().len());
+    let count = std::env::var("FLOOD").ok().map_or(1500, |n| n.parse().unwrap());
+    let t = Instant::now();
+    let bob = KeyPair::new().pubkey();
+    flood.extend((0..count).map(|n| Event::Transaction(Transaction::new(&bank, bob, n + 1, seed))));
+    println!("open made in {:?}", t.elapsed());
+
+    let ms = std::env::var("TURN").ok().map_or(1000, |n| n.parse().unwrap());
+    let clock = Clock::new(SystemTime::now(), Duration::from_millis(ms));
+    let nodes: Vec<Node> = keys.iter().zip(sockets).map(|(key, socket)| {
+        let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+        Node::start(machine, socket, &addrs, clock).unwrap()
+    }).collect();
+    assert_eq!(nodes[0].submit_all(first), 16);
+    wait_for(&nodes, "all have the coins", |m| m.decided().map_or(false, |d| {
+        let h = m.history(); let end = h.iter().position(|e| e.id == d.id).map_or(0, |i| i + 1);
+        h[..end].iter().map(|e| e.events.len()).sum::<usize>() == 17
+    }));
+    let total = flood.len();
+    let start = Instant::now();
+    let mut line = 0;
+    for (i, part) in flood.chunks(total / 5 + 1).enumerate() {
+        assert_eq!(nodes[i].submit_all(part.to_vec()), part.len());
+        println!("{:?} handed in to {}", start.elapsed(), i);
+    }
+    loop {
+        sleep(Duration::from_millis(500));
+        let have: Vec<_> = nodes.iter().map(|n| n.look(|m| {
+            let end = m.decided().and_then(|d| m.history().iter().position(|e| e.id == d.id)).map_or(0, |i| i + 1);
+            let h = m.history();
+            (h.len(), h.iter().map(|e| e.events.len()).sum::<usize>() - 17,
+             h[..end].iter().map(|e| e.events.len()).sum::<usize>().saturating_sub(17), m.checks())
+        })).collect();
+        line += 1;
+        println!("{:?} {:?}", start.elapsed(), have);
+        if have.iter().all(|h| h.2 >= total) || line > 100 { break; }
+    }
+    println!("done {:?}: {} a second", start.elapsed(), total as f64 / start.elapsed().as_secs_f64());
+    for node in nodes {
+        let m = node.stop();
+        println!("{:?} total {:?}", ALL_WORK.iter().map(|w| (*w, m.meter().time(*w))).collect::<Vec<_>>(), m.meter().total());
+        println!("  {:?} rings {}", m.history().iter().map(|e| e.events.len()).collect::<Vec<_>>(), m.ring_checks());
+    }
+    panic!();
+}
