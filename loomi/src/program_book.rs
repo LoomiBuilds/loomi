@@ -9,6 +9,7 @@ use program::{check, run_with_coins, Call, Op, Outcome, ProgramError, Result, Va
 use program::{MAX_INPUTS, MEMORY_SLOTS};
 use signature::{PublicKey, Signature};
 use std::collections::HashMap;
+use user_coin::CoinId;
 
 /// The signature of the transaction that published the program.
 pub type ProgramId = Signature;
