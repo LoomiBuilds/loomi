@@ -13,6 +13,10 @@
 //! says where it is. If whole turns are gone from the end, nothing in here can show that, but the
 //! votes in `settled` can.
 //!
+//! `salvage` is for a damaged file. It finds the good turns on both sides of the damage, and the
+//! machine writes those to a new file, which then takes the place of the old one. The old one
+//! stays next to it under another name, because nothing in it should ever be lost by mending.
+//!
 //! What is in the file is what everyone on the network can read anyway: turns, with their leader's
 //! signatures. It never says who handed in a payment, from which address, or when. Payments
 //! that are still waiting for a turn aren't in here, so those get lost when a machine stops.
