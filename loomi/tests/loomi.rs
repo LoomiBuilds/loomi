@@ -7310,10 +7310,15 @@ fn a_machine_that_was_away_hears_who_lied() {
             machines[0].receive(Message::Piece(piece), turn.number);
         }
     }
-    // It tells everyone, until it has said it often enough. The other one is off all that time.
-    (turn + 1..turn + 30).for_each(|now| drop(machines[0].take_turn(now)));
-    let told = |message: &Message| matches!(message, Message::Caught(_));
-    assert!(!machines[0].take_turn(turn + 30).iter().any(&told));
+    // It tells everyone a few times, and then less and less often. The other one is off for long.
+    let is_told = |message: &Message| matches!(message, Message::Caught(_));
+    let mut told = vec![];
+    for now in 0..70 {
+        if machines[0].take_turn(turn + 1 + now).iter().any(&is_told) {
+            told.push(now);
+        }
+    }
+    assert_eq!(told, vec![0, 1, 2, 3, 4, 8, 16, 32, 64]);
 
     // Then it comes back and asks what it missed.
     let answers = machines[0].receive(Message::Ask(vec![]), turn + 31);
