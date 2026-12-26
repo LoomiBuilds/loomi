@@ -556,7 +556,9 @@ impl Machine {
             // This can end early, at a turn that isn't allowed. That one is gone afterwards,
             // so there is something else to pick the next time.
             let work = self.meter.switch(Some(Work::Moving));
+            let work = self.meter.switch(Some(Work::Moving));
             left.extend(self.go_to(&best));
+            self.meter.switch(work);
             self.meter.switch(work);
         }
         if self.last_id() == before {
