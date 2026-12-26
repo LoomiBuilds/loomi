@@ -64,7 +64,10 @@ impl PromiseFile {
     /// Write them down. When this returns, they are on the disk.
     pub fn write(&self, promises: &Promises) -> Result<()> {
         let promises = serialize(promises).unwrap();
-        let bytes = serialize(&(hash(&promises), promises)).unwrap();
+        // A `Hash` would come with a length in front that nobody looks at. This way every byte counts.
+        let mut seal = [0; 32];
+        seal.copy_from_slice(&hash(&promises));
+        let bytes = serialize(&(seal, promises)).unwrap();
 
         let mut name = self.path.clone().into_os_string();
         name.push(".new");
