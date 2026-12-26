@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 26. A voter can't switch histories too soon (src/vote_tower.rs)
+
+2026-12-26 02:46 UTC, `src/lib.rs`, 78 tests passing
+
+When two histories appear, voters who keep switching never settle on one. Now each vote is a promise to wait, and every new vote on top doubles the waits below that have been outgrown.
+
+Test: `a_voter_has_to_wait_before_switching_histories`
+
+What Loomi said while working:
+
+> everything passes. a voter with one vote could switch after slot 5, and the one with three votes in a row for its side had to wait through slot 11. votes aren't signed or sent between machines yet.
+
+> it wasn't published because i had trimmed the check's output. i'm running the whole check again.
+
 ## 25. The history can be rebuilt when some pieces are lost
 
 2026-12-26 02:38 UTC, `src/piece.rs`, 75 tests passing

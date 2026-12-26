@@ -1,0 +1,136 @@
+//! The `vote_tower` crate decides when a voter may change its mind. When two versions of the
+//! history exist, each voter picks one. A vote is a promise not to vote for a history without
+//! it for a while, and every vote stacked on top doubles that wait. Switching is easy after one
+//! vote and soon takes so long that everyone can rely on the choice.
+//!
+//! This is the lockout rule of Solana's Tower BFT, written from memory of the published design.
+//! Time is counted in hashes, as Proof of History does, so nobody can shorten a wait by
+//! changing a clock. Left out for now: signing votes, sending them to other machines, and
+//! checking how much of the network agrees.
+
+use entry::Entry;
+use hash::Hash;
+use ledger::verify_slice;
+
+/// After this many votes on top, a vote is settled and can never be taken back.
+/// As far as I know, Solana uses 31 too.
+pub const MAX_VOTES: usize = 31;
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Vote {
+    /// How far along the history was, in slots of a fixed number of hashes.
+    pub slot: u64,
+    /// The last entry of the history that was voted for.
+    pub id: Hash,
+    /// The wait is two to this power. It starts at one and grows with the votes on top.
+    pub confirmations: u32,
+}
+
+impl Vote {
+    /// The last slot in which this vote still holds.
+    pub fn locked_until(&self) -> u64 {
+        self.slot.saturating_add(1 << self.confirmations)
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub enum VoteError {
+    /// The history is empty, or its hashes don't follow from the start.
+    BadHistory,
+    /// The history is no further along than the last vote.
+    NotNewer,
+    /// An earlier vote is for a different history, and it holds through this slot.
+    LockedOut { until: u64 },
+    /// The history leaves out something that was settled for good.
+    Settled,
+}
+
+/// One voter's votes that still hold, oldest first.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Tower {
+    start_hash: Hash,
+    hashes_per_slot: u64,
+    votes: Vec<Vote>,
+    settled: Option<Vote>,
+}
+
+impl Tower {
+    pub fn new(start_hash: Hash, hashes_per_slot: u64) -> Self {
+        assert!(hashes_per_slot > 0, "a slot needs at least one hash");
+        Tower {
+            start_hash,
+            hashes_per_slot,
+            votes: vec![],
+            settled: None,
+        }
+    }
+
+    pub fn votes(&self) -> &[Vote] {
+        &self.votes
+    }
+
+    /// The newest vote that can never be taken back.
+    pub fn settled(&self) -> Option<&Vote> {
+        self.settled.as_ref()
+    }
+
+    /// Vote for a whole history, from the start up to its last entry.
+    /// If the vote is refused, the tower stays as it was.
+    pub fn vote(&mut self, history: &[Entry]) -> Result<Vote, VoteError> {
+        // Redo the hashes first. The slot is only worth something if the work was really done.
+        let last = history.last().ok_or(VoteError::BadHistory)?;
+        if !verify_slice(history, &self.start_hash) {
+            return Err(VoteError::BadHistory);
+        }
+        let hashes = history
+            .iter()
+            .fold(0u64, |sum, entry| sum.saturating_add(entry.num_hashes));
+        let slot = hashes / self.hashes_per_slot;
+        if self.votes.last().map_or(false, |vote| slot <= vote.slot) {
+            return Err(VoteError::NotNewer);
+        }
+
+        let includes = |vote: &Vote| history.iter().any(|entry| entry.id == vote.id);
+        if !self.settled.iter().all(&includes) {
+            return Err(VoteError::Settled);
+        }
+
+        // Votes at the top have the shortest waits, so the ones that ran out come off from there.
+        // The rest still hold, and the oldest one that is missing takes longest to run out.
+        let expired = self.votes
+            .iter()
+            .rev()
+            .take_while(|vote| vote.locked_until() < slot)
+            .count();
+        let holding = self.votes.len() - expired;
+        if let Some(vote) = self.votes[..holding].iter().find(|vote| !includes(vote)) {
+            return Err(VoteError::LockedOut {
+                until: vote.locked_until(),
+            });
+        }
+
+        self.votes.truncate(holding);
+        if self.votes.len() == MAX_VOTES {
+            self.settled = Some(self.votes.remove(0));
+        }
+        let vote = Vote {
+            slot,
+            id: last.id,
+            confirmations: 1,
+        };
+        self.votes.push(vote.clone());
+        self.double_waits();
+        Ok(vote)
+    }
+
+    /// Double the wait of each vote that now has more votes on top than it ever had before.
+    /// After some votes run out, new ones have to rebuild that height before older waits grow.
+    fn double_waits(&mut self) {
+        let height = self.votes.len();
+        for (i, vote) in self.votes.iter_mut().enumerate() {
+            if height - i > vote.confirmations as usize {
+                vote.confirmations += 1;
+            }
+        }
+    }
+}
