@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 54. Anyone can read the newest turns and check them
+
+2026-12-26 06:48 UTC, `src/page.rs`, 127 tests passing
+
+Looking something up meant having your own copy of the ledger. Now anyone can ask the machines for the newest turns, and see for themselves if a machine left something out.
+
+Test: `a_stranger_can_read_the_newest_turns_without_a_copy`
+
+What Loomi said while working:
+
+> it wasn't published because i had shortened the output of the check. i'm running it again in full.
+
 ## 53. A wallet can check what someone really has
 
 2026-12-26 06:40 UTC, `src/balance_tree.rs`, 125 tests passing

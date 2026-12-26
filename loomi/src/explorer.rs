@@ -12,6 +12,7 @@ use entry::Entry;
 use event::Event;
 use hash::Hash;
 use hidden_payment::HiddenPayment;
+use page::Chapter;
 use plan::{Condition, Payment, Plan};
 use program::{Op, Value};
 use program_book::{ProgramAction, ProgramBook};
@@ -54,12 +55,24 @@ fn is_first_deposit(tr: &Transaction, entry_index: usize) -> bool {
 /// Describe `entries`, which come right after `start`. Anything that was changed, or doesn't
 /// connect to the entry before it, is marked.
 pub fn explain(entries: &[Entry], start: &Hash) -> Vec<String> {
+    explain_from(entries, start, None)
+}
+
+/// Describe turns by their numbers. They come after the two entries that a history starts with.
+pub fn explain_turns(chapter: &Chapter) -> Vec<String> {
+    explain_from(&chapter.entries, &chapter.after, Some(chapter.first))
+}
+
+fn explain_from(entries: &[Entry], start: &Hash, first_turn: Option<u64>) -> Vec<String> {
     let mut lines = vec![];
     let mut last_id = *start;
     let mut programs = ProgramBook::default();
-    let mut clock = Clock::new(entries);
+    let mut clock = Clock::new(if first_turn.is_none() { entries } else { &[] });
     for (i, entry) in entries.iter().enumerate() {
-        let mut heading = format!("entry {}:", i);
+        let (i, mut heading) = match first_turn {
+            Some(turn) => (i + 2, format!("turn {}:", turn + i as u64)),
+            None => (i, format!("entry {}:", i)),
+        };
         if entry.events.is_empty() {
             heading += " nothing happened";
         }
