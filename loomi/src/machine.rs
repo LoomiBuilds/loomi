@@ -1136,16 +1136,6 @@ impl Machine {
             left.extend(self.go_to(&best));
             self.meter.switch(work);
         }
-        if self.last_id() == before {
-            return self.make_pledge().into_iter().collect();
-        }
-        // Tell the others what still has to be written down. They may never have seen it, and
-        // it can take long until this machine has a turn.
-        left.retain(|event| self.waiting.contains(event));
-        let mut messages: Vec<Message> = left.into_iter().map(Message::Event).collect();
-        messages.extend(self.vote());
-        messages.extend(self.make_pledge());
-        messages
     }
 
     /// Follow the branch that ends with `id`, as far as the balances allow it. Returns what was
