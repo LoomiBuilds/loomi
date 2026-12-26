@@ -2888,11 +2888,12 @@ fn wait_for<F: Fn(&Machine) -> bool>(nodes: &[Node], what: &str, is_true: F) {
             // Say how long each history is, where it ends, and how much of it was decided.
             let states: Vec<_> = nodes.iter()
                 .map(|node| node.look(|machine| {
-                    let ids: Vec<_> = machine.history().iter().map(|e| short(&e.id)[..4].to_string()).collect();
-                    (ids.join(" "), machine.decided().map(|vote| vote.slot))
+                    let history = machine.history();
+                    let end = short(&history.last().unwrap().id);
+                    (history.len(), end, machine.decided().map(|vote| vote.slot))
                 }))
                 .collect();
-            panic!("waited too long until {}: {:#?}", what, states);
+            panic!("waited too long until {}: {:?}", what, states);
         }
         sleep(Duration::from_millis(50));
     }
