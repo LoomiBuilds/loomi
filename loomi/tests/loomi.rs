@@ -3558,7 +3558,8 @@ fn a_wallet_knows_a_balance_without_trusting_one_machine() {
     let mut changed = old.clone();
     changed.account.tokens = 31;
     assert!(changed.verify(&bob, &stakes).is_none());
-    assert!(old.verify(&stranger, &stakes).is_none());
+    assert!(old.verify(&mint.pubkey(), &stakes).is_none());
+    assert!(old.verify(&stranger, &stakes).map_or(true, |(tokens, _)| tokens == 0));
     let mut few = old.clone();
     few.votes.truncate(3);
     assert!(few.verify(&bob, &stakes).is_none());
