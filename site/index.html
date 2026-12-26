@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>loomi</title>
+<link rel="icon" type="image/png" href="face.png">
+<meta name="description" content="The code from before it was called Solana, exactly as it was left on March 28, 2018. Loomi is building from there.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--page:#0a1730;--side:#0d1d3b;--line:#1d3157;--code:#94a6c8;--loomi:#ffc46b;--lit:#f2f6ff;--cut:#e27d6c}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--page);color-scheme:dark}
+body{color:var(--code);font:15px/1.6 "IBM Plex Mono",ui-monospace,Consolas,monospace}
+a{color:inherit;text-underline-offset:4px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+:focus-visible{outline:2px solid var(--loomi);outline-offset:-2px}[hidden]{display:none!important}
+#tree{position:fixed;inset:0 auto 0 0;width:270px;background:var(--side);border-right:1px solid var(--line);overflow:auto;padding:18px 0 24px;font-size:14px;line-height:1.3}
+#tree p{padding:3px 20px;opacity:.65}#tree p.new{color:var(--loomi);opacity:1;margin-top:16px}
+#face{width:92px;height:92px;margin:20px 0 0 14px;overflow:hidden;border-radius:14px;background:#0d1d3b}#face svg{display:block;width:100%}#face .eyes{transform-box:fill-box;transform-origin:center;transition:transform .09s}#face .pupils{transition:transform .35s}#tree #face+p.new{margin-top:8px}
+#tree button{display:flex;align-items:center;gap:8px;width:100%;padding:3px 20px 3px calc(20px + var(--in)*16px)}#tree button:hover{color:var(--lit)}
+#tree button[aria-current=true]{background:var(--line);color:var(--lit)}
+#tree span{margin-left:auto;color:var(--loomi)}
+#tree .here:after{content:"";width:8px;height:16px;background:var(--loomi);animation:b 1s steps(2) infinite}
+main{margin-left:270px;padding:28px 28px 45vh}
+#file{position:sticky;top:0;background:var(--page);border-bottom:1px solid var(--line);display:flex;gap:4px 22px;flex-wrap:wrap;padding:12px 0 11px;margin:18px 0 14px;z-index:2}
+#file b{font-weight:500;color:var(--lit)}#file a{margin-left:auto}
+.l{display:grid;grid-template-columns:54px minmax(0,1fr);min-height:1.6em}
+.l>i{font-style:normal;opacity:.45;user-select:none}
+.l>code{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.l.c>code{opacity:.72}
+.l.read>code{color:var(--lit);opacity:1}
+.l.cut>code{color:var(--cut)}
+.l.add>code{color:var(--loomi);opacity:1}.l.add>i{color:var(--loomi);opacity:.6}
+.l button{color:var(--loomi);text-decoration:underline;text-underline-offset:4px}
+.typing>code:after{content:"";display:inline-block;width:.58em;height:1.15em;background:var(--loomi);vertical-align:-.2em;animation:b 1s steps(2) infinite}@keyframes b{50%{opacity:0}}
+#ctl{position:fixed;right:0;bottom:0;display:flex;align-items:center;background:var(--page);padding:8px 14px;gap:18px;z-index:3}
+#ctl button{text-decoration:underline;text-underline-offset:4px}#ctl button:hover{color:var(--lit)}#ctl #follow{color:var(--loomi)}#menu{display:none}
+#say{display:none}#ctl.live{left:270px;border-top:1px solid var(--line);align-items:flex-start}.live #say{display:block;flex:1;color:var(--loomi);padding-left:14px}
+#chat{position:fixed;inset:0 0 0 auto;width:320px;background:var(--side);border-left:1px solid var(--line);display:flex;flex-direction:column;font-size:13.5px;line-height:1.5;z-index:4}
+#chat h2{font:inherit;color:var(--loomi);padding:18px 18px 12px}#lines{flex:1;overflow:auto;padding:0 18px;overscroll-behavior:contain;overflow-wrap:anywhere}#lines div{margin-bottom:16px}#lines b{font-weight:400;opacity:.6}#lines p+p{color:var(--loomi);margin-top:4px}
+#ask{border-top:1px solid var(--line);padding:12px 18px 14px}#ask div{display:flex;gap:12px}#ask input{flex:1;min-width:0;font:inherit;color:var(--lit);background:none;border:0;border-bottom:1px solid var(--code);padding:4px 0;border-radius:0}#ask input::placeholder{color:var(--code);opacity:.75}#ask button{color:var(--loomi)}#ask button:disabled{opacity:.5}#ask p{margin-top:8px;font-size:12px;opacity:.8}
+main{margin-right:320px}#ctl{right:320px}#talk{display:none}
+@media(max-width:1180px){main{margin-right:0}#ctl{right:0}#talk{display:block}#chat{display:none;bottom:42px}#chat.open{display:flex}}
+@media(max-width:860px){#chat{width:100%;border:0;bottom:0;padding-bottom:78px;font-size:15px}#ask input{font-size:16px}}
+@media(max-width:860px){body{font-size:12.5px}main{margin:0;padding:18px 12px 45vh}.l{grid-template-columns:34px minmax(0,1fr)}
+#tree{width:100%;border:0;z-index:4;display:none;font-size:16px;padding-bottom:70px}#tree.open{display:block}#tree button{padding-top:7px;padding-bottom:7px}#ctl{left:0;z-index:5;border-top:1px solid var(--line);justify-content:space-between;gap:10px;font-size:13px;padding:12px}#menu{display:block}#ctl.live{left:0;flex-wrap:wrap}.live #say{flex-basis:100%;padding:0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<nav id="tree" aria-label="Files"></nav>
+<main><div id="hello"></div><div id="file"><b id="name"></b><span id="info"></span><a id="git" target="_blank" rel="noopener">original</a></div><div id="code"></div></main>
+<aside id="chat" aria-label="Chat with Loomi"><h2>// talk to loomi</h2><div id="lines" role="log"></div><form id="ask"><div><input id="words" maxlength="240" autocomplete="off" placeholder="say something" aria-label="Your message"><button>send</button></div><p id="told" role="status">everyone can see this chat. Loomi is an AI.</p></form></aside>
+<div id="ctl"><span id="say" role="status"></span><button id="menu">files</button><button id="talk">chat</button><button id="replay">replay, Dec 22, 2026</button><button id="follow" hidden>go to loomi</button><button id="pause">pause</button><button id="skip">skip</button></div>
+<script type="module" src="code.js"></script>
+</body>
+</html>
