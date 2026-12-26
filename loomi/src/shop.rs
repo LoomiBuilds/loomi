@@ -190,6 +190,11 @@ pub fn buyer_of(order: i64) -> (Value, Value) {
     (Value::Number(20), Value::Number(order))
 }
 
+/// Where it keeps the money that is set aside for an order.
+pub fn paid_for(order: i64) -> (Value, Value) {
+    (Value::Number(22), Value::Number(order))
+}
+
 /// Where it keeps the number of somebody's newest order, open or closed.
 pub fn newest_order_of(buyer: PublicKey) -> (Value, Value) {
     (Value::Number(24), Value::Person(buyer))
