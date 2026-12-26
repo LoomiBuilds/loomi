@@ -46,7 +46,7 @@ use branches::Branches;
 use checked::{Checked, Signatures};
 use entry::Entry;
 use event::Event;
-use hash::Hash;
+use hash::{hash, Hash};
 use holding::{self, Holding};
 use leader_schedule::LeaderSchedule;
 use ledger_file::{LedgerFile, SavedTurn};
