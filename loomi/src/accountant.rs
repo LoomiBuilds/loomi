@@ -207,7 +207,7 @@ impl Accountant {
                     return Err(AccountingError::OldTime);
                 }
             }
-            // Hidden coins are checked where they are recorded.
+            // Whether hidden coins are there and unspent is checked where they are recorded.
             Event::HiddenDeposit(_)
             | Event::HiddenPayment { .. }
             | Event::AddressedPayment { .. }
