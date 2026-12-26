@@ -40,7 +40,37 @@ impl ProgramAction {
     pub fn verify(&self, tokens: i64) -> bool {
         match *self {
             ProgramAction::Publish { ref code } => tokens == 0 && check(code),
-            ProgramAction::Call { ref input, .. } => tokens >= 0 && input.len() <= MAX_INPUTS,
+            ProgramAction::Call { ref input, .. } => {
+                let bytes = serialize(input).unwrap().len();
+                tokens >= 0 && input.len() <= MAX_INPUTS && bytes <= MAX_CALL_BYTES
+            }
+            ProgramAction::CallWith {
+                ref input,
+                ref coin,
+                amount,
+                ..
+            } => {
+                let bytes = serialize(&(input, coin, amount)).unwrap().len();
+                tokens >= 0 && amount > 0 && input.len() <= MAX_INPUTS && bytes <= MAX_CALL_BYTES
+            }
+        }
+    }
+
+    /// The program that is called, what is said to it, and the coins it gets. None if this
+    /// isn't a call.
+    pub fn as_call(&self) -> Option<(&ProgramId, &[Value], Option<(CoinId, u64)>)> {
+        match *self {
+            ProgramAction::Publish { .. } => None,
+            ProgramAction::Call {
+                ref program,
+                ref input,
+            } => Some((program, input, None)),
+            ProgramAction::CallWith {
+                ref program,
+                ref input,
+                coin,
+                amount,
+            } => Some((program, input, Some((coin, amount)))),
         }
     }
 }
