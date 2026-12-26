@@ -76,6 +76,7 @@ impl ProgramBook {
             code,
             memory,
             held: 0,
+            notebook: Notebook::new(),
         };
         self.programs.insert(id, program);
     }
