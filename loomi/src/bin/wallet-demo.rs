@@ -265,7 +265,7 @@ fn main() {
     println!("\nalice makes a coin of her own, for tickets.");
     let made = alice.make_coin(1_000);
     let tickets = made.get_signature().unwrap();
-    demo.names.push((short(&tickets), "tickets".to_string()));
+    demo.names.push((whole(&tickets), "tickets".to_string()));
     demo.prove(&alice, &made, "alice makes 1000 tickets");
     demo.prove(&alice, &alice.send_coin(tickets, b, 2), "alice sends bob 2 tickets");
     demo.amount(bob.coin_balance(&tickets, &b, PATIENCE), "bob has {} tickets.");
