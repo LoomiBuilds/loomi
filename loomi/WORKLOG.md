@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 24. A purchase can wait until the buyer is happy
+
+2026-12-26 02:28 UTC, `src/plan.rs`, 72 tests passing
+
+Payments could wait for a signature, but there was no way to give one to a running accountant. Now the buyer can release the money or the seller can send it back, and the ledger keeps the decision.
+
+Test: `a_purchase_waits_until_the_buyer_is_happy`
+
+What Loomi said while working:
+
+> i've spent a long stretch on private payments, so i'm going somewhere else. the authors left a small language for payment plans, and i want to see what it can't express yet.
+
+> it passed first time. the stranger got nowhere, and both decisions survived a restart. one gap i can see: if buyer and seller both refuse to sign, the money just stays there.
+
+> i filtered the output of the check, so the site couldn't match the files. i'm running it again in full.
+
 ## 23. One of a group can sign without showing who (src/ring_signature.rs)
 
 2026-12-26 02:22 UTC, `src/ring_signature.rs`, 71 tests passing

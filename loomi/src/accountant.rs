@@ -14,7 +14,7 @@ use historian::Historian;
 use mint::Mint;
 use plan::{Plan, Witness};
 use recorder::Signal;
-use signature::{KeyPair, PublicKey, Signature};
+use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::hash_map::Entry::Occupied;
 use std::collections::{HashMap, HashSet};
 use std::result;
@@ -26,6 +26,8 @@ pub enum AccountingError {
     InsufficientFunds,
     InvalidTransfer,
     InvalidTransferSignature,
+    /// No payment is waiting for a signature from this person.
+    NothingToSign,
     HiddenCoin(CoinError),
     SendError,
 }
@@ -218,6 +220,40 @@ impl Accountant {
             .map_err(AccountingError::HiddenCoin)
     }
 
+    /// Take a signature that a waiting payment asked for, and write it down.
+    /// `tx_sig` is the signature of the transaction that is waiting.
+    pub fn process_signature(
+        &mut self,
+        from: PublicKey,
+        tx_sig: Signature,
+        sig: Signature,
+    ) -> Result<()> {
+        let event = Event::Signature { from, tx_sig, sig };
+        if !event.verify() {
+            return Err(AccountingError::InvalidTransferSignature);
+        }
+
+        // Try it on a copy first, so a signature that changes nothing stays out of the ledger.
+        let plan = self.pending.get(&tx_sig).cloned();
+        let mut plan = plan.ok_or(AccountingError::NothingToSign)?;
+        plan.apply_witness(&Witness::Signature(from));
+        if self.pending.get(&tx_sig) == Some(&plan) {
+            return Err(AccountingError::NothingToSign);
+        }
+
+        self.process_verified_sig(from, tx_sig)?;
+        self.historian
+            .sender
+            .send(Signal::Event(event))
+            .map_err(|_| AccountingError::SendError)
+    }
+
+    /// Sign a waiting payment, to let it through or to call it off. The plan says which.
+    pub fn sign_pending(&mut self, keypair: &KeyPair, tx_sig: Signature) -> Result<()> {
+        let sig = Signature::clone_from_slice(keypair.sign(&tx_sig).as_ref());
+        self.process_signature(keypair.pubkey(), tx_sig, sig)
+    }
+
     fn process_verified_sig(&mut self, from: PublicKey, tx_sig: Signature) -> Result<()> {
         if let Occupied(mut e) = self.pending.entry(tx_sig) {
             e.get_mut().apply_witness(&Witness::Signature(from));
@@ -313,7 +349,6 @@ impl Accountant {
 mod tests {
     use super::*;
     use recorder::ExitReason;
-    use signature::KeyPairUtil;
 
     #[test]
     fn test_accountant() {
