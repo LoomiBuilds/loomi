@@ -247,7 +247,7 @@ fn main() {
     println!("\nthe stranger looks for dave in all {} turns.", history.len() - OPENING);
     let bytes = serialize(&history).unwrap();
     let address = serialize(&dave.hidden_address()).unwrap();
-    let mut keys = address.chunks(32).chain(Some(&dave.pubkey()[..]));
+    let mut keys = address.chunks(32).chain(Some(&demo.people[3][..]));
     let is_named = keys.any(|key| bytes.windows(key.len()).any(|part| part == key));
     assert!(!is_named, "the ledger names dave");
     println!("  dave isn't in there, neither his public key nor his hidden address.");
