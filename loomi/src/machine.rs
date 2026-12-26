@@ -276,6 +276,7 @@ impl Machine {
             asks: 0,
             answered: None,
             last_written: None,
+            promises: None,
             newest_votes: HashMap::new(),
             votes: vec![],
             decided: None,
