@@ -120,10 +120,13 @@ fn point_on_curve(points: &[(u8, &[u8])], x: u8) -> Vec<u8> {
     let mut heights = vec![0; points[0].1.len()];
     for &(here, bytes) in points {
         // How much this point counts at `x`: all of it if `x` is here, none at the others.
-        let mut weight = 1;
+        // Dividing is slow, so gather everything to divide by and do it once.
+        let (mut above, mut below) = (1, 1);
         for &(there, _) in points.iter().filter(|point| point.0 != here) {
-            weight = multiply(weight, multiply(x ^ there, invert(here ^ there)));
+            above = multiply(above, x ^ there);
+            below = multiply(below, here ^ there);
         }
+        let weight = multiply(above, invert(below));
         for (height, byte) in heights.iter_mut().zip(bytes) {
             *height ^= multiply(weight, *byte);
         }
