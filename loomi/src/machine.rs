@@ -1226,9 +1226,9 @@ impl Machine {
             self.root = RunningRoot::new(&self.history);
             self.accountant.start_again(&self.history);
         }
-        for (id, turn) in ahead {
+        for (here, turn) in ahead {
             if !self.carry_out(&turn) {
-                self.branches.remove(&id);
+                self.branches.remove(&here);
                 break;
             }
             self.append(turn);
