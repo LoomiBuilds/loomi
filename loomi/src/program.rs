@@ -56,6 +56,10 @@ pub enum Op {
     Require,
     /// Take a person and an amount, and pay them.
     Pay,
+    /// The time on the ledger's clock, in seconds since 1970. Everyone who replays the ledger
+    /// has to see the same time, so it can't be the time on their own machine. Solana gives
+    /// its programs a clock for the same reason.
+    Now,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
