@@ -8672,6 +8672,141 @@ fn a_machine_waits_for_the_disk_no_more_than_it_has_to() {
 }
 
 #[test]
+fn anyone_can_check_a_saved_ledger() {
+    let folder = std::env::temp_dir().join(format!("loomi-check-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let mint = Mint::new(1_000);
+    let (seed, bank, bob) = (mint.seed(), mint.keypair(), KeyPair::new().pubkey());
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+
+    // What the network is goes into a file, and that is never written over.
+    let network_file = folder.join("network");
+    let network = Network::new(seed, mint.create_entries(), &stakes, 50);
+    network.write(&network_file).unwrap();
+    assert_eq!(network.write(&network_file).unwrap_err().kind(), ErrorKind::AlreadyExists);
+    assert_eq!(Network::read(&network_file).unwrap(), network);
+
+    let ledger = folder.join("ledger-0");
+    let mut machines: Vec<Machine> = keys.iter().enumerate().map(|(i, key)| {
+        let mut machine = network.machine(key.keypair()).unwrap();
+        machine.keep_ledger(&folder.join(format!("ledger-{}", i))).unwrap();
+        machine.keep_promises(&folder.join(format!("promises-{}", i))).unwrap();
+        machine
+    }).collect();
+
+    // Eight coins are hidden, one of them pays somebody in private, and bob gets paid openly.
+    let owners: Vec<_> = (0..RING_SIZE).map(|_| ReceiverKeys::new()).collect();
+    let (mut coins, mut ring, mut events) = (vec![], vec![], vec![]);
+    for (i, keys) in owners.iter().enumerate() {
+        let (coin, note) = CoinNote::new(&keys.address(), 30).unwrap();
+        let deposit = HiddenDeposit::with_note(&bank, &coin, Some(note), hash(&[i as u8]));
+        ring.push((note.to, deposit.coin));
+        coins.push(note.open(keys, &deposit.coin).unwrap().0);
+        events.push(Event::HiddenDeposit(deposit));
+    }
+    let to = [(owners[1].address(), 20), (owners[0].address(), 10)];
+    let payment = RingPayment::new(&[(coins[0].clone(), ring.clone())], &to, &seed).unwrap();
+    for now in 0..10 {
+        let event = match now {
+            0...7 => events[now as usize].clone(),
+            8 => Event::RingPayment { payment: payment.clone(), last_id: seed },
+            _ => Event::Transaction(Transaction::new(&bank, bob, 100, seed)),
+        };
+        let message = machines[0].submit(event).unwrap();
+        deliver(&mut machines, vec![message], now);
+        play(&mut machines, now);
+    }
+
+    // The real tool, as somebody would run it. It must not change or add a single file.
+    let files = || {
+        let files = fs::read_dir(&folder).unwrap().map(|file| file.unwrap().path());
+        let mut files: Vec<_> = files.map(|path| (path.clone(), fs::read(path).unwrap())).collect();
+        files.sort();
+        files
+    };
+    let check = |network: &std::path::Path, ledger: &std::path::Path| {
+        let before = files();
+        let tool = Command::new(env!("CARGO_BIN_EXE_check-ledger"))
+            .args(&[network, ledger]).output().unwrap();
+        assert!(files() == before, "the tool changed something");
+        let text = String::from_utf8(tool.stdout).unwrap() + &String::from_utf8_lossy(&tool.stderr);
+        (tool.status.code().unwrap(), text)
+    };
+    let says = |code: i32, lines: &[&str]| {
+        let (said, text) = check(&network_file, &ledger);
+        assert_eq!(said, code, "{}", text);
+        lines.iter().for_each(|line| assert!(text.contains(line), "{:?} is missing in\n{}", line, text));
+    };
+    let whole = [
+        "the history goes up to turn 9.",
+        "10 things are written in it, and 1 of them are private payments.",
+        "only that 240 is hidden in all",
+        "settled it up to turn 9, and their signatures are right",
+        "this ledger is whole",
+    ];
+    // It also works while the machines are on.
+    says(0, &whole);
+    drop(machines);
+    says(0, &whole);
+
+    // A turn that wasn't finished is no damage. The tool says so, and leaves it there.
+    let good = fs::read(&ledger).unwrap();
+    let name = Hash::clone_from_slice(&good[15..47]);
+    let (_, contents) = LedgerFile::open(&ledger, &name).unwrap();
+    let (places, turns): (Vec<u64>, Vec<SavedTurn>) = contents.turns.into_iter().unzip();
+    let at = |turn: usize| places[turn] as usize;
+    fs::write(&ledger, [&good[..], &good[at(3)..at(3) + 60]].concat()).unwrap();
+    says(0, &["at the end are 60 bytes of a turn that was never finished", "this ledger is whole"]);
+
+    // Damage, a turn that was cut out, and turns that are gone from the end.
+    let mut damaged = good.clone();
+    damaged[at(4) + 100] ^= 1;
+    fs::write(&ledger, &damaged).unwrap();
+    let place = format!("{} bytes from byte {} on, between turn 3 and turn 5", at(5) - at(4), at(4));
+    says(1, &["up to turn 3.", &place, "5 good turns come after what is missing",
+              "the machines settled turn 9, and this history doesn't have it", "is not whole"]);
+    fs::write(&ledger, [&good[..at(6)], &good[at(7)..]].concat()).unwrap();
+    says(1, &[&format!("taken out at byte {}, between turn 5 and turn 7", at(6)), "is not whole"]);
+    fs::write(&ledger, &good[..at(8)]).unwrap();
+    says(1, &["up to turn 7.", "settled turn 9, and this history doesn't have it", "is not whole"]);
+
+    // Somebody changed a payment and made the hash in the file fit again.
+    fs::remove_file(&ledger).unwrap();
+    let (mut file, _) = LedgerFile::open(&ledger, &name).unwrap();
+    for (i, turn) in turns.iter().enumerate() {
+        let mut turn = turn.clone();
+        if i == 2 {
+            turn.turn.entries[0].events.clear();
+        }
+        file.add(&turn).unwrap();
+    }
+    file.sync().unwrap();
+    drop(file);
+    says(1, &[&format!("not true: turn 2 at byte {}", at(2)), "7 good turns come after"]);
+    fs::write(&ledger, &good).unwrap();
+
+    // Without the votes it can't say what was settled, and it says when they are broken.
+    let votes = folder.join("ledger-0.votes");
+    let kept = fs::read(&votes).unwrap();
+    fs::write(&votes, &kept[1..]).unwrap();
+    says(1, &["the votes next to it are damaged", "is not whole"]);
+    fs::remove_file(&votes).unwrap();
+    says(0, &["there are no votes next to it", "this ledger is whole"]);
+
+    // It says why when it can't check anything, and makes no new files then either.
+    assert!(check(&network_file, &folder.join("nothing")).0 == 2);
+    let other = Network::new(seed, network.opening.clone(), &stakes, 51);
+    let other_file = folder.join("other");
+    other.write(&other_file).unwrap();
+    let (code, text) = check(&other_file, &ledger);
+    assert!(code == 2 && text.contains("one of another network"), "{}", text);
+    let (code, text) = check(&ledger, &ledger);
+    assert!(code == 2 && text.contains("doesn't describe a network"), "{}", text);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_damaged_ledger_is_made_whole_again() {
     let folder = std::env::temp_dir().join(format!("loomi-mend-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
