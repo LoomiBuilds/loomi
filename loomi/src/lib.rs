@@ -32,6 +32,7 @@ pub mod meter;
 pub mod mint;
 pub mod node;
 pub mod one_time_address;
+pub mod packed;
 pub mod page;
 pub mod person;
 pub mod piece;
