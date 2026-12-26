@@ -492,6 +492,10 @@ impl Machine {
                     vec![]
                 }
             }
+            Message::Caught(stories) => {
+                self.catch(stories);
+                vec![]
+            }
             Message::Ask(known) => self.answer(&known),
             Message::Answered(last) => {
                 self.answered = Some(last);
