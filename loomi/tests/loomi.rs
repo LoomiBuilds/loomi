@@ -46,7 +46,7 @@ use solana::plan::{Payment, Plan};
 use solana::purse::Purse;
 use solana::program::{run, Call, Op, ProgramError, Value, MAX_CODE_BYTES, MAX_INPUTS, MAX_NOTES,
                       MEMORY_SLOTS};
-use solana::program_book::ProgramBook;
+use solana::program_book::{ProgramAction, ProgramBook};
 use solana::program_text;
 use solana::proof::{Proof, Statement};
 use solana::range_proof::RangeProof;
