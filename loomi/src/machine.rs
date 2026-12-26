@@ -948,7 +948,7 @@ impl Machine {
             let work = self.meter.switch(Some(Work::Voting));
             let decided = self.decided.as_ref().map(|decided| decided.id);
             let votes = self.vote_ids();
-            let best = match decided.filter(|id| false && self.branches.contains(id)) {
+            let best = match decided.filter(|id| self.branches.contains(id)) {
                 Some(id) => self.branches.heaviest_after(id, &votes, &self.stakes),
                 None => self.branches.heaviest(&votes, &self.stakes),
             };
