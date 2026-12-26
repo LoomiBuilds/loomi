@@ -809,6 +809,7 @@ impl Machine {
             messages.extend(self.kept[id].iter().cloned().map(Message::Piece));
             last = Some(*id);
         }
+        messages.extend(caught);
         messages.extend(last.map(Message::Answered));
         messages
     }
