@@ -170,6 +170,28 @@ pub fn check(code: &[Op]) -> bool {
 /// Run a program from its first step. The same call on the same memory always ends the same way,
 /// so everyone who replays the ledger gets the same answer.
 pub fn run(code: &[Op], call: &Call, memory: &[Value]) -> Result<Outcome> {
+    run_with_coins(code, call, None, &HashMap::new(), memory)
+}
+
+/// The same for a program that already has the coins in `stock`, and gets `came` with this call.
+pub fn run_with_coins(
+    code: &[Op],
+    call: &Call,
+    came: Option<(CoinId, u64)>,
+    stock: &HashMap<CoinId, u64>,
+    memory: &[Value],
+) -> Result<Outcome> {
+    // Only what changes is kept here. Anyone can send a program many kinds of coins, and it
+    // shouldn't get slower from that.
+    let mut coins = BTreeMap::new();
+    let left = |coins: &BTreeMap<CoinId, u64>, coin: &CoinId| {
+        coins.get(coin).or_else(|| stock.get(coin)).cloned().unwrap_or(0)
+    };
+    if let Some((coin, amount)) = came {
+        let sum = left(&coins, &coin).checked_add(amount);
+        coins.insert(coin, sum.ok_or(ProgramError::TooBig)?);
+    }
+    let mut sent = vec![];
     let mut memory = memory.to_vec();
     let mut payments = vec![];
     let mut held = call.held;
