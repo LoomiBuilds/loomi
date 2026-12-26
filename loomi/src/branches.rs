@@ -85,13 +85,6 @@ impl Branches {
         Some(path)
     }
 
-    /// Is the turn that ends with `id` in the history that ends with `end`? None if one of them
-    /// isn't known here.
-    pub fn leads_to(&self, id: &Hash, end: &Hash) -> Option<bool> {
-        let path = self.path(end).filter(|_| self.contains(id))?;
-        Some(*id == self.root() || path.iter().any(|(other, _)| other == id))
-    }
-
     /// The whole history up to the turn that ends with `id`.
     pub fn history(&self, id: &Hash) -> Option<Vec<Entry>> {
         let path = self.path(id)?;
