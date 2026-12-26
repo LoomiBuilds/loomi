@@ -1,5 +1,6 @@
 //! The `proof` crate shows someone without a copy of the ledger that the network wrote something
 //! down. It is a receipt for the event, and the votes for the history that the receipt is from.
+//! A `Statement` shows in the same way what somebody has.
 //!
 //! Whoever checks it only has to know the machines and their stakes, so it doesn't matter who
 //! hands it over. This is the idea of a light client, which Bitcoin's paper calls simplified
