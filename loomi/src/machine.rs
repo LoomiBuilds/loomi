@@ -390,16 +390,20 @@ impl Machine {
         messages
     }
 
-    /// Put an event in line. False if it was there already.
-    fn wait(&mut self, event: Event) -> bool {
-        let before = self.waiting.len();
-        self.waiting.push(event);
-        self.waiting.len() > before
-    }
-
-    /// The events that there is room for and that are valid.
-    fn keep_good(&mut self, mut events: Vec<Event>) -> Vec<Event> {
-        events.truncate(MAX_WAITING.saturating_sub(self.waiting.len()));
+    /// The events that are valid. If they won't all fit, this first throws out what can't be
+    /// paid for. Anyone can make up a thousand people who have nothing, and then nobody is the
+    /// one with the most in line. In quiet times such a payment may stay, because the money for
+    /// it can be on its way.
+    fn keep_good(&mut self, events: Vec<Event>) -> Vec<Event> {
+        if self.waiting.len() + events.len() > MAX_WAITING {
+            let accountant = &self.accountant;
+            self.waiting.drop_hopeless(|event| match *event {
+                Event::Transaction(ref tr) => {
+                    accountant.get_balance(&tr.from).unwrap_or(0) < tr.tokens
+                }
+                _ => false,
+            });
+        }
         let before = self.meter.switch(Some(Work::Checking));
         let all: Vec<&Event> = events.iter().collect();
         let answers = Self::are_good(self.old_way, &mut self.checked, &all);
