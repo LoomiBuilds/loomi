@@ -43,7 +43,7 @@ use solana::range_proof::RangeProof;
 use solana::receipt::{history_root, Receipt};
 use solana::recorder::Signal;
 use solana::ring_signature::RingSignature;
-use solana::signature::{KeyPair, KeyPairUtil, Signature};
+use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
 use solana::streamer::{self, PACKET_SIZE};
 use solana::transaction::Transaction;
 use solana::turn::{Turn, TurnError, TurnRules};
