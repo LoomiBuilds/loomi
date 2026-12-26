@@ -21,6 +21,9 @@ pub struct HiddenDeposit {
     pub from: PublicKey,
     pub tokens: u64,
     pub coin: Commitment,
+    /// The coin's one-time address. Without one it can't be in a ring, so the payment that uses
+    /// it has to name it.
+    pub note: Option<CoinNote>,
     pub proof: BalanceProof,
     pub last_id: Hash,
     pub sig: Signature,
