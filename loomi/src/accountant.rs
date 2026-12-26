@@ -295,6 +295,34 @@ impl Accountant {
         Ok(())
     }
 
+    /// Take a clock reading, write it down, and finish the payments that waited for it.
+    /// Bitcoin and Ethereum let whoever writes a block state the time. Here one person's word is
+    /// enough, so a wrong time from them can't be undone: the clock only moves forward.
+    pub fn process_timestamp(
+        &mut self,
+        from: PublicKey,
+        dt: DateTime<Utc>,
+        sig: Signature,
+    ) -> Result<()> {
+        let event = Event::Timestamp { from, dt, sig };
+        if !event.verify() {
+            return Err(AccountingError::InvalidTransferSignature);
+        }
+        if !self.time_sources.contains(&from) {
+            return Err(AccountingError::UntrustedClock);
+        }
+        // This also stops anyone from sending an old reading a second time.
+        if dt <= self.last_time {
+            return Err(AccountingError::OldTime);
+        }
+
+        self.process_verified_timestamp(from, dt)?;
+        self.historian
+            .sender
+            .send(Signal::Event(event))
+            .map_err(|_| AccountingError::SendError)
+    }
+
     fn process_verified_timestamp(&mut self, from: PublicKey, dt: DateTime<Utc>) -> Result<()> {
         if self.time_sources.contains(&from) {
             if dt > self.last_time {
