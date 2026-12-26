@@ -17,6 +17,7 @@ use program::{check, Op, Value, MEMORY_SLOTS};
 use signature::PublicKey;
 use std::collections::HashMap;
 use std::fmt;
+use user_coin::CoinId;
 
 /// What is wrong with a text, and the line it is on. The first line is one.
 #[derive(Debug, PartialEq, Eq, Clone)]
