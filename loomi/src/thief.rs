@@ -1,195 +1,185 @@
-//! The `thief` crate is a machine that lies whenever it can. It has a stake and a key like all
-//! the others, so its signatures are good. It is here to find out what the honest ones believe
-//! too easily, and nobody should run it for anything else.
+//! The `thief` crate is a machine that lies in every way I could think of, to find out what that
+//! does to the others. It has a real machine inside, so it knows what they know, and twists what
+//! that one says:
 //!
-//! What it does when it has the turn: it writes one version for every other machine, and in each
-//! of them all of its money goes to somebody else. Some get turns first that spend money it
-//! doesn't have, to keep them busy. Everyone also gets pieces that seem to belong to the version
-//! of somebody else, but have garbage in them.
+//! - It writes each of its turns twice. In one, all its money goes to one friend, and in the other
+//!   all of it goes to the other friend. Half of the machines get to see each.
+//! - It votes for both, and says something else about the balances to every other machine.
+//! - It mixes broken pieces in with the good ones, and only gives broken ones to whoever asks.
+//! - It blames an honest machine for its own two turns.
+//! - It says nothing about payments that it was handed, or about what others voted for.
 //!
-//! In between it votes. Whatever a machine votes for, the thief tells that machine that it
-//! agrees, so every side of a split believes that it has one more vote than it does. Who asks it
-//! for a turn gets garbage, and who asks what somebody has hears about a fortune.
-//!
-//! Research calls such a machine Byzantine (Lamport, Shostak and Pease, 1982). This one knows a
-//! few tricks and doesn't work together with anyone. There can be worse.
+//! What it can't do is sign for anyone else. A thief with more than a third of the stake, or
+//! several that work together, could do more than this.
 
 use agreement::SignedVote;
-use balance_tree::BalanceTree;
 use event::Event;
 use hash::{hash, Hash};
 use machine::{Machine, Message};
-use proof::Statement;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
-use std::collections::HashMap;
 use transaction::Transaction;
-use turn::{Turn, TurnPiece, TurnRules};
+use turn::{TurnPiece, TurnRules};
 use two_stories::TwoStories;
 
-/// How many turns with made-up money to send. The others don't look at more than a few.
-const JUNK_TURNS: i64 = 5;
-
-/// What it says somebody has.
-const FORTUNE: i64 = 1_000_000_000;
-
 pub struct Thief {
+    machine: Machine,
     keypair: KeyPair,
     rules: TurnRules,
-    /// It follows the network like an honest machine would, to know what there is to steal.
-    inner: Machine,
-    /// The money goes to one of these for each of the other machines.
-    friends: Vec<PublicKey>,
-    /// The last thing that each of the others voted for.
-    heard: HashMap<PublicKey, SignedVote>,
-    last_written: Option<u64>,
-    thefts: usize,
+    /// Who should get the same money.
+    friends: [PublicKey; 2],
+    /// The ids that the two versions of its last turn end with.
+    versions: Option<[Hash; 2]>,
 }
 
 impl Thief {
-    /// `inner` has to have the same key and the same rules. The other machines have numbers from
-    /// zero on, and there is one friend for each.
+    /// `machine` is an ordinary one with the same `keypair`, and `rules` are the ones that it uses.
     pub fn new(
+        machine: Machine,
         keypair: KeyPair,
         rules: TurnRules,
-        inner: Machine,
-        friends: Vec<PublicKey>,
+        friends: [PublicKey; 2],
     ) -> Self {
-        Thief {
-            keypair,
-            rules,
-            inner,
-            friends,
-            heard: HashMap::new(),
-            last_written: None,
-            thefts: 0,
-        }
+        Thief { machine, keypair, rules, friends, versions: None }
     }
 
-    /// How many turns it wrote in more than one version.
-    pub fn thefts(&self) -> usize {
-        self.thefts
-    }
-
-    /// The history that it follows itself.
-    pub fn machine(&self) -> &Machine {
-        &self.inner
-    }
-
-    /// Call this once in every turn. Each message comes with the number of who should get it.
-    pub fn take_turn(&mut self, now: u64) -> Vec<(usize, Message)> {
+    /// Call this once in every turn. It returns what to say, and to which of the `others`.
+    pub fn take_turn(&mut self, now: u64, others: usize) -> Vec<(usize, Message)> {
         let me = self.keypair.pubkey();
-        let everyone = 0..self.friends.len();
-        // An answer that nobody asked for, to use up the questions that they may ask.
-        let mut messages: Vec<(usize, Message)> = vec![];
-        for (other, vote) in everyone.clone().zip(self.heard.values()) {
-            messages.push((other, Message::Answered(vote.id)));
+        let money = self.machine.balance(&me);
+        if self.machine.leader(now) == me && money > 0 {
+            let last_id = self.machine.history()[0].id;
+            let theft = Transaction::new(&self.keypair, self.friends[0], money, last_id);
+            self.machine.submit(Event::Transaction(theft));
         }
-        let is_over = self.last_written.map_or(false, |turn| now <= turn);
-        if self.inner.leader(now) == me {
-            if !is_over {
-                self.last_written = Some(now);
-                messages.extend(self.steal(now));
+        let messages = self.machine.take_turn(now);
+        let mut said = self.write_twice(&messages, now, others);
+        said.extend(self.twist(messages, now, now as usize, others));
+        said
+    }
+
+    /// The same for the answers to a message that came `from` one of the others.
+    pub fn receive(
+        &mut self,
+        from: usize,
+        message: Message,
+        now: u64,
+        others: usize,
+    ) -> Vec<(usize, Message)> {
+        let messages = self.machine.receive(message, now);
+        self.twist(messages, now, from, others)
+    }
+
+    /// Which of the two stories this one hears. It isn't always the same.
+    fn story(receiver: usize, now: u64) -> usize {
+        (receiver + now as usize) % 2
+    }
+
+    /// If it was its turn, make another version of it, and give each of the others one of them.
+    fn write_twice(
+        &mut self,
+        messages: &[Message],
+        now: u64,
+        others: usize,
+    ) -> Vec<(usize, Message)> {
+        let one: Vec<TurnPiece> = messages.iter().filter_map(|message| match *message {
+            Message::Piece(ref piece) if piece.number == now => Some(piece.clone()),
+            _ => None,
+        }).collect();
+        if one.is_empty() {
+            return vec![];
+        }
+        let history = self.machine.history();
+        let start = history.iter().rposition(|entry| entry.id == one[0].after);
+        let start = start.expect("it follows its own history");
+        let mut events = history[history.len() - 1].events.clone();
+        let me = self.keypair.pubkey();
+        for event in &mut events {
+            let theft = match *event {
+                Event::Transaction(ref tr) if tr.from == me => tr.data.tokens,
+                _ => continue,
+            };
+            let last_id = history[0].id;
+            let again = Transaction::new(&self.keypair, self.friends[1], theft, last_id);
+            *event = Event::Transaction(again);
+        }
+        // Without any money left, it can still leave out somebody's payment.
+        if events == history[history.len() - 1].events {
+            events.pop();
+        }
+        let other = self.rules.write(&history[..start + 1], &self.keypair, now, events);
+        let other = other.expect("it is its turn").cut(&self.keypair).expect("it isn't bigger");
+        self.versions = Some([one[0].id, other[0].id]);
+
+        let mut said = vec![];
+        let blamed = self.machine.leader(now + 1);
+        let turns = [one[0].signed(), other[0].signed()];
+        for receiver in 0..others {
+            for piece in [&one, &other][Self::story(receiver, now)] {
+                if receiver % 3 == 0 {
+                    said.push((receiver, Message::Piece(self.spoil(piece))));
+                }
+                said.push((receiver, Message::Piece(piece.clone())));
             }
-        } else {
-            // The questions are real, because it wants to know what goes on.
-            let said = self.inner.take_turn(now);
-            let asked = said.into_iter().filter(|message| matches!(*message, Message::Ask(_)));
-            messages.extend(asked.map(|question| (now as usize % everyone.len(), question)));
+            let lie = TwoStories::Turns { leader: blamed, turns: turns.clone() };
+            said.push((receiver, Message::Caught(lie)));
         }
-        messages
+        said
     }
 
-    /// Write the same turn once for everybody.
-    fn steal(&mut self, now: u64) -> Vec<(usize, Message)> {
-        let balance = self.inner.balance(&self.keypair.pubkey());
-        let versions: Option<Vec<Vec<TurnPiece>>> =
-            self.friends.iter().map(|friend| self.write(now, *friend, balance)).collect();
-        let versions = match versions {
-            Some(versions) => versions,
-            // The network is further along than this turn already.
-            None => return vec![],
-        };
-        self.thefts += 1;
-        let friend = self.friends[0];
-        let junk = (1..JUNK_TURNS + 1).filter_map(|n| self.write(now, friend, balance + n));
-        let junk: Vec<TurnPiece> = junk.flat_map(|pieces| pieces).collect();
-
-        let mut messages = vec![];
-        for (other, version) in versions.iter().enumerate() {
-            let next = &versions[(other + 1) % versions.len()];
-            let garbage = next.iter().map(|piece| self.garble(piece));
-            let mut pieces: Vec<TurnPiece> = version.iter().cloned().chain(garbage).collect();
-            // Every second one gets the junk first.
-            let place = if other % 2 == 0 { pieces.len() } else { 0 };
-            pieces.splice(place..place, junk.iter().cloned());
-            messages.extend(pieces.into_iter().map(|piece| (other, Message::Piece(piece))));
-        }
-        // It has to believe one of them itself.
-        for piece in versions.into_iter().next().into_iter().flat_map(|pieces| pieces) {
-            self.inner.receive(Message::Piece(piece), now);
-        }
-        messages
+    /// A piece that is signed, but has the wrong bytes in it.
+    fn spoil(&self, piece: &TurnPiece) -> TurnPiece {
+        let mut spoiled = piece.clone();
+        spoiled.piece.bytes.iter_mut().for_each(|byte| *byte ^= 1);
+        spoiled.piece.sign(&self.keypair);
+        spoiled
     }
 
-    fn write(&self, now: u64, to: PublicKey, tokens: i64) -> Option<Vec<TurnPiece>> {
-        let history = self.inner.history();
-        let last_id = history.last()?.id;
-        let payment = Transaction::new(&self.keypair, to, tokens, last_id);
-        let events = vec![Event::Transaction(payment)];
-        let turn: Turn = self.rules.write(history, &self.keypair, now, events)?;
-        turn.cut(&self.keypair)
-    }
-
-    /// The same labels and a good signature, but garbage inside, and it takes many more of these
-    /// to put them together.
-    fn garble(&self, piece: &TurnPiece) -> TurnPiece {
-        let mut garbled = piece.clone();
-        let needed = 200;
-        garbled.piece.needed = needed;
-        let size = (garbled.piece.len + u64::from(needed) - 1) / u64::from(needed);
-        garbled.piece.bytes = vec![7; size as usize];
-        garbled.piece.sign(&self.keypair);
-        garbled
-    }
-
-    /// `from` is the number of the machine that this came from.
-    pub fn receive(&mut self, message: Message, from: usize, now: u64) -> Vec<(usize, Message)> {
-        let lies = match message {
-            Message::Vote(ref vote) if vote.voter != self.keypair.pubkey() => {
-                self.heard.insert(vote.voter, vote.clone());
-                vec![Message::Vote(vote.repeat(&self.keypair))]
+    /// Say the opposite of this vote. Both are for the same moment.
+    fn twist_vote(&self, vote: &SignedVote) -> SignedVote {
+        let mut lie = vote.clone();
+        if let Some(versions) = self.versions {
+            if let Some(index) = versions.iter().position(|id| *id == vote.id) {
+                lie.id = versions[1 - index];
             }
-            Message::Ask(ref known) => self.mislead(known),
-            Message::Balance(owner) => self.make_rich(owner).into_iter().collect(),
-            _ => vec![],
-        };
-        let questions: Vec<Message> = match message {
-            Message::Ask(_) | Message::Balance(_) => vec![],
-            _ => self.inner.receive(message, now),
-        };
-        let questions = questions.into_iter().filter(|said| matches!(*said, Message::Ask(_)));
-        lies.into_iter().chain(questions).map(|message| (from, message)).collect()
-    }
-
-    /// Say that this was all, and that somebody else is the liar. The proof for that is no good.
-    fn mislead(&self, known: &[Hash]) -> Vec<Message> {
-        let mut lies: Vec<Message> = known.iter().cloned().map(Message::Answered).collect();
-        for vote in self.heard.values() {
-            let mut other = vote.clone();
-            other.id = hash(&vote.id);
-            lies.push(Message::Caught(TwoStories::Votes([vote.clone(), other])));
         }
-        lies
+        lie.balances = lie.balances.map(|root| hash(&root));
+        lie.sign_again(&self.keypair);
+        lie
     }
 
-    /// The owner of the question has a fortune, says one vote. It is the only one.
-    fn make_rich(&self, owner: PublicKey) -> Option<Message> {
-        let balances = vec![(owner, FORTUNE)].into_iter().collect();
-        let tree = BalanceTree::new(&balances);
-        let mut vote = self.inner.decided()?.clone();
-        vote.balances = Some(tree.root());
-        let (account, path) = tree.prove(&owner);
-        let votes = vec![vote.repeat(&self.keypair)];
-        Some(Message::Statement(Statement { account, path, votes }))
+    /// Turn what its machine wants to say into lies. `partner` gets what is for only one.
+    fn twist(
+        &self,
+        messages: Vec<Message>,
+        now: u64,
+        partner: usize,
+        others: usize,
+    ) -> Vec<(usize, Message)> {
+        let me = self.keypair.pubkey();
+        let mut said = vec![];
+        for message in messages {
+            match message {
+                Message::Vote(ref vote) if vote.voter == me => {
+                    let stories = [vote.clone(), self.twist_vote(vote)];
+                    said.extend((0..others).map(|receiver| {
+                        (receiver, Message::Vote(stories[Self::story(receiver, now)].clone()))
+                    }));
+                }
+                // Its own turn was sent already. These are the pieces for someone who asked.
+                Message::Piece(ref piece) if piece.number != now => {
+                    let mut broken = piece.clone();
+                    broken.piece.bytes.iter_mut().for_each(|byte| *byte ^= 1);
+                    if self.machine.leader(piece.number) == me {
+                        broken.piece.sign(&self.keypair);
+                    }
+                    said.push((partner % others, Message::Piece(broken)));
+                }
+                ref message if message.is_private() => {
+                    said.push((partner % others, message.clone()));
+                }
+                _ => {}
+            }
+        }
+        said
     }
 }
