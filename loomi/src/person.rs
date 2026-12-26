@@ -68,12 +68,11 @@ impl Follower {
             }
             Plan::Coin(CoinAction::Send { to, .. }) => to == self.person,
             Plan::Coin(_) => false,
-            Plan::Program(ProgramAction::Publish { ref code }) => {
-                code.contains(&Op::Push(Value::Person(self.person)))
-            }
-            Plan::Program(ref call) => {
-                let input = call.as_call().map_or(&[][..], |(_, _, input)| input);
+            Plan::Program(ref action) => {
+                let input = action.as_call().map_or(&[][..], |(_, _, input)| input);
+                let code = action.code().unwrap_or(&[]);
                 input.contains(&Value::Person(self.person))
+                    || code.contains(&Op::Push(Value::Person(self.person)))
             }
         }
     }
