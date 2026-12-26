@@ -14,6 +14,9 @@ use user_coin::CoinId;
 /// The signature of the transaction that published the program.
 pub type ProgramId = Signature;
 
+/// How much space there is for what comes along with a call, in the packet it has to fit in.
+const MAX_CALL_BYTES: usize = 268;
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum ProgramAction {
     /// Put a program in the ledger. Nobody can change its steps after that, not even its author.
