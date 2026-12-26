@@ -34,8 +34,10 @@ pub struct Promises {
     pub last_vote: Option<SignedVote>,
     /// The last turn that the machine wrote. It never writes one twice.
     pub last_written: Option<u64>,
-    /// The votes that decided something, because the machine has to stay with that.
-    pub deciding_votes: Vec<SignedVote>,
+    /// The newest pledge. See `agreement` for what that is.
+    pub pledge: Option<SignedVote>,
+    /// The slot of its last vote on a history that it went away from.
+    pub left: u64,
 }
 
 /// Where the promises of one machine are.
