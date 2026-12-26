@@ -6808,6 +6808,61 @@ fn payments_without_money_do_not_hold_up_the_rest() {
 }
 
 #[test]
+fn nobody_can_fill_the_whole_line() {
+    // Nobody checks these in the line. What counts is who signed them, or that nobody did.
+    let people: Vec<PublicKey> = (0..4).map(|_| KeyPair::new().pubkey()).collect();
+    let (greedy, bob, carol, dave) = (people[0], people[1], people[2], people[3]);
+    let sig = |n: u64| {
+        Signature::clone_from_slice(hash(&serialize(&n).unwrap()).repeat(2).as_slice())
+    };
+    let open = |from, n| Event::Signature { from, tx_sig: sig(0), sig: sig(n) };
+    let secret = Event::new_hidden_payment(&[Coin::new(5)], &[Coin::new(5)], hash(b"")).unwrap();
+    let secret = |n: u64| match secret.clone() {
+        Event::HiddenPayment { payment, .. } => {
+            Event::HiddenPayment { payment, last_id: hash(&serialize(&n).unwrap()) }
+        }
+        _ => unreachable!(),
+    };
+    let left = |line: &mut Waiting| -> Vec<Event> {
+        std::iter::from_fn(|| line.pop()).collect()
+    };
+
+    // One person fills the line. The others still get in, and each time it is the last thing of
+    // the greedy one that goes. Nobody who has as much as the others can push them out.
+    let mut line = Waiting::default();
+    assert!((0..6).all(|n| line.push_within(open(greedy, n), 6)));
+    assert!(!line.push_within(open(greedy, 6), 6));
+    assert!(line.push_within(open(greedy, 5), 6), "this one was in line already");
+    assert!(line.push_within(open(bob, 10), 6));
+    assert!(line.push_within(open(carol, 20), 6));
+    assert!(line.push_within(open(bob, 11), 6));
+    assert!(!line.push_within(open(bob, 12), 6));
+    assert!(!line.push_within(open(greedy, 7), 6));
+    assert!(line.push_within(open(dave, 30), 6));
+    let order = vec![
+        open(greedy, 0), open(greedy, 1), open(bob, 10), open(carol, 20), open(bob, 11),
+        open(dave, 30),
+    ];
+    assert_eq!(left(&mut line), order);
+
+    // Private payments always have half of it, and never keep more if others need that.
+    assert!((0..6).all(|n| line.push_within(secret(n), 6)));
+    assert!(!line.push_within(secret(6), 6));
+    assert!((0..3).all(|n| line.push_within(open(greedy, n), 6)));
+    assert!(!line.push_within(open(greedy, 3), 6));
+    assert_eq!(line.len(), 6);
+    assert!((0..3).all(|n| line.contains(&secret(n)) && line.contains(&open(greedy, n))));
+    left(&mut line);
+    assert!((0..6).all(|n| line.push_within(open(greedy, n), 6)));
+    assert!((0..3).all(|n| line.push_within(secret(n), 6)));
+    assert!(!line.push_within(secret(3), 6));
+
+    // Taking out what is hopeless makes room for anyone.
+    line.drop_hopeless(|event| event.signer() == Some(greedy));
+    assert_eq!(left(&mut line), (0..3).map(secret).collect::<Vec<_>>());
+}
+
+#[test]
 fn a_flood_of_junk_does_not_stop_anyone_else() {
     let mint = Mint::new(1_000_000);
     let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
