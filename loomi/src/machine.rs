@@ -70,7 +70,13 @@ pub struct Machine {
     tower: Tower,
     waiting: Vec<Event>,
     pieces: HashMap<TurnKey, Vec<TurnPiece>>,
-    refused: HashSet<TurnKey>,
+    /// The turns that were put together and checked, good or bad.
+    finished: HashSet<TurnKey>,
+    /// The last turn that this machine wrote. It never writes one twice.
+    last_written: Option<u64>,
+    /// The newest vote of each voter.
+    newest_votes: HashMap<PublicKey, SignedVote>,
+    /// Votes for something later than what was decided.
     votes: Vec<SignedVote>,
     decided: Option<SignedVote>,
 }
