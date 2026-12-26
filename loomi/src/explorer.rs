@@ -278,7 +278,8 @@ fn explain_program(
 fn explain_steps(id: &ProgramId, action: &ProgramAction, programs: &mut ProgramBook) -> Vec<String> {
     match programs.write_down(*id, action) {
         Ok(()) => programs.get(id).map_or(vec![], |program| {
-            program_text::write(&program.code).lines().map(String::from).collect()
+            let steps = program_text::write(&program.code);
+            introduce(program).into_iter().chain(steps.lines().map(String::from)).collect()
         }),
         Err(ProgramError::NoSuchProgram) => {
             vec!["the parts before it aren't in these entries".to_string()]
