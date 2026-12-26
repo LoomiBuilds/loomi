@@ -4995,8 +4995,8 @@ fn a_refused_call_leaves_nothing_to_remember() {
     };
 
     // Within the same call it reads what it just wrote.
-    let again = "caller 5 6 remember_".replace("remember_", "remember  caller 5 recall 6 equal require");
-    assert_eq!(call(&again, 0), (None, 1));
+    let again = "caller 5 6 remember  caller 5 recall  6 equal require";
+    assert_eq!(call(again, 0), (None, 1));
     let refused = "caller 5 6 remember  0 require";
     assert_eq!(call(refused, 0), (Some(ProgramError::Refused), 0));
 
