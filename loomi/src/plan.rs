@@ -158,6 +158,30 @@ impl Plan {
             mem::replace(self, Plan::Pay(payment));
         }
     }
+
+    /// What is left of a `Both` once one of the two has signed. None if this isn't that.
+    fn after_first_signature(&self, witness: &Witness) -> Option<Plan> {
+        if let (
+            &Plan::Both {
+                ref signers,
+                ref payment,
+                ref otherwise,
+            },
+            &Witness::Signature(ref from),
+        ) = (self, witness)
+        {
+            let missing = if *from == signers.0 {
+                signers.1
+            } else if *from == signers.1 {
+                signers.0
+            } else {
+                return None;
+            };
+            let agree = (Condition::Signature(missing), payment.clone());
+            return Some(Plan::Race(agree, otherwise.clone()));
+        }
+        None
+    }
 }
 
 #[cfg(test)]
