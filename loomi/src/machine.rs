@@ -1013,7 +1013,7 @@ impl Machine {
         // than before. Without this exception, machines that come from different sides can all
         // be waiting for each other's next vote, and nothing is decided any more.
         let (_, below) = tower.votes().split_last()?;
-        if !self.others_agree(&tower) {
+        if !self.tower.votes().starts_with(below) && !self.others_agree(&tower) {
             return None;
         }
         let promises = Promises {
