@@ -7531,6 +7531,124 @@ fn a_machine_that_stops_halfway_keeps_its_promises() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Give everyone what the others have for them, one at a time, until nobody has more to say. The
+/// thief is the one after the last machine. Answers only go to who asked.
+fn deliver_with_a_thief(
+    machines: &mut [Machine],
+    thief: &mut Thief,
+    first: Vec<(usize, usize, Message)>,
+    now: u64,
+) {
+    let mut line: VecDeque<_> = first.into_iter().collect();
+    let everyone = machines.len() + 1;
+    let mut count = 0;
+    while let Some((from, to, message)) = line.pop_front() {
+        count += 1;
+        assert!(count < 200_000, "they never stop talking");
+        if to == machines.len() {
+            let said = thief.receive(message, from, now);
+            line.extend(said.into_iter().map(|(other, message)| (to, other, message)));
+            continue;
+        }
+        let is_private = matches!(message, Message::Ask(_) | Message::Answered(_));
+        for answer in machines[to].receive(message, now) {
+            if is_private {
+                line.push_back((to, from, answer));
+            } else {
+                let others = (0..everyone).filter(|other| *other != to);
+                line.extend(others.map(|other| (to, other, answer.clone())));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_thief_that_lies_in_every_way_gets_nothing() {
+    // Seven machines, and the last one is the thief. It has to have the turn a few times.
+    let keys: Vec<Mint> = (0..7).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let is_thief = |key: PublicKey| key == keys[6].pubkey();
+    let mint = (0..).map(|_| Mint::new(100_000)).find(|mint| {
+        let schedule = LeaderSchedule::new(&stakes, mint.seed()).unwrap();
+        (2..30).filter(|turn| is_thief(schedule.leader(*turn))).count() >= 4
+            && (30..50).all(|turn| !is_thief(schedule.leader(turn)))
+    }).unwrap();
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let new_machine =
+        |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let new_rules = || TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let mut machines: Vec<Machine> = (0..6).map(&new_machine).collect();
+    let friends: Vec<PublicKey> = (0..6).map(|_| KeyPair::new().pubkey()).collect();
+    let mut thief =
+        Thief::new(keys[6].keypair(), new_rules(), new_machine(6), friends.clone());
+
+    // In every turn Bob gets a payment, and so does the thief, so that it has something to spend.
+    // Each time another machine is handed the two.
+    let bob = KeyPair::new().pubkey();
+    let pay = |to, tokens| {
+        Event::Transaction(Transaction::new(&mint.keypair(), to, tokens, seed))
+    };
+    for now in 0..50 {
+        let mut said = vec![];
+        for (other, message) in thief.take_turn(now) {
+            said.push((6, other, message));
+        }
+        let helper = now as usize % 6;
+        for (i, machine) in machines.iter_mut().enumerate() {
+            let mut messages = vec![];
+            if i == helper && now < 30 {
+                let events = vec![pay(bob, 1 + now as i64), pay(keys[6].pubkey(), 100 + now as i64)];
+                messages.extend(machine.submit_all(events));
+            }
+            messages.extend(machine.take_turn(now));
+            for message in messages {
+                // A question goes to one of the others, and in each turn to another one.
+                let others: Vec<usize> = (0..7).filter(|other| *other != i).collect();
+                let others = match message {
+                    Message::Ask(_) => vec![others[now as usize % 6]],
+                    _ => others,
+                };
+                said.extend(others.into_iter().map(|other| (i, other, message.clone())));
+            }
+        }
+        deliver_with_a_thief(&mut machines, &mut thief, said, now);
+        let states: Vec<_> = machines.iter().map(|machine| {
+            let end = short(&machine.history().last().unwrap().id);
+            (machine.history().len(), end, machine.decided().map_or(0, |vote| vote.slot))
+        }).collect();
+        println!("{} {} {:?}", now, is_thief(machines[0].leader(now)), states);
+    }
+
+    // Everyone has the same history, decided on it, and paid Bob every time.
+    assert!(thief.thefts() >= 4);
+    let end = machines[0].history().last().unwrap().id;
+    for machine in &machines {
+        assert!(machine.history() == machines[0].history());
+        assert_eq!(machine.decided().unwrap().id, end);
+        assert_eq!(machine.balance(&bob), (1..31).sum::<i64>());
+        // They all know who it was, and nobody else got blamed.
+        let liars: Vec<PublicKey> = machine.caught().iter().map(|lie| lie.liar()).collect();
+        assert_eq!(liars, vec![keys[6].pubkey()]);
+    }
+
+    // The thief spent what it was given once, and no money was made or lost.
+    let acc = Accountant::replay(machines[0].history(), &seed, None).unwrap();
+    assert_eq!(acc.balances.values().sum::<i64>(), 100_000);
+    let given: i64 = (100..130).sum();
+    let left = machines[0].balance(&keys[6].pubkey());
+    assert_eq!(friends.iter().map(|friend| machines[0].balance(friend)).sum::<i64>(), given - left);
+
+    // It tells anyone that they are rich, but one vote is not enough.
+    let answers = thief.receive(Message::Balance(bob), 0, 50);
+    match answers[0].1 {
+        Message::Statement(ref statement) => {
+            assert_eq!(statement.account.balance_of(&bob), Some(1_000_000_000));
+            assert_eq!(statement.verify(&bob, &stakes), None);
+        }
+        ref other => panic!("it said {:?}", other),
+    }
+}
+
 #[test]
 fn the_speed_demo_runs_from_start_to_finish() {
     let demo = Command::new(env!("CARGO_BIN_EXE_speed-demo")).output().unwrap();
