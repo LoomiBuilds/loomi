@@ -93,11 +93,30 @@ pub fn split(entries: &[Entry], needed: u8, extra: u8, leader: &KeyPair) -> Opti
 
 /// The same for anything that was turned into bytes already.
 pub fn split_bytes(
-    mut data: Vec<u8>,
+    data: Vec<u8>,
     needed: u8,
     extra: u8,
     leader: &KeyPair,
 ) -> Option<Vec<Piece>> {
+    let (root, mut pieces) = cut(data, needed, extra)?;
+    let sig = sign_root(&root, leader);
+    for piece in &mut pieces {
+        piece.sig = sig;
+    }
+    Some(pieces)
+}
+
+/// The `Piece::root` that these bytes have when they are cut honestly. A leader can also sign
+/// good and broken pieces together. Then it depends on which ones arrive whether they can be put
+/// together, and everyone would believe something else. So whoever has put them together should
+/// cut them again and compare. Then either all pieces of a cut are good, or nobody takes it.
+/// HoneyBadger BFT (Miller and others, 2016) checks it like this.
+pub(crate) fn root_of(data: Vec<u8>, needed: u8, extra: u8) -> Option<Hash> {
+    cut(data, needed, extra).map(|(root, _)| root)
+}
+
+/// Everything about cutting but the signature.
+fn cut(mut data: Vec<u8>, needed: u8, extra: u8) -> Option<(Hash, Vec<Piece>)> {
     let total = u16::from(needed) + u16::from(extra);
     if needed == 0 || total > 256 {
         return None;
