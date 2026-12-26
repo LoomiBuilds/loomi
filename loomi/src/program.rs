@@ -219,7 +219,7 @@ pub fn check_up_to(code: &[Op], max_bytes: usize) -> bool {
         _ => true,
     });
     let bytes = serialize(code).unwrap().len();
-    !code.is_empty() && bytes <= MAX_CODE_BYTES && steps_exist
+    !code.is_empty() && bytes <= max_bytes && steps_exist
 }
 
 /// Run a program from its first step. The same call on the same memory always ends the same way,
