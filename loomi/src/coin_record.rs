@@ -94,6 +94,38 @@ impl CoinRecord {
         self.coins.get(&coin.0).map_or(false, |state| !state.is_spent)
     }
 
+    /// Was this coin ever here, spent or not?
+    pub(crate) fn contains(&self, coin: &Commitment) -> bool {
+        self.coins.contains_key(&coin.0)
+    }
+
+    /// The coin that a payment uses up, for its place in line. None if one of its coins is spent.
+    /// If there are several, the first one stands for all. This doesn't look at the signatures of
+    /// coins with an address, so someone who sent a coin can still get in its new owner's way.
+    pub(crate) fn backing(&self, payment: &HiddenPayment) -> Option<Backing> {
+        let first = payment.inputs.first()?;
+        if payment.inputs.iter().any(|coin| self.contains(coin) && !self.is_unspent(coin)) {
+            return None;
+        }
+        let is_here = payment.inputs.iter().all(|coin| self.contains(coin));
+        Some(Backing::once("coin", &first.0, is_here))
+    }
+
+    /// The same for a payment that doesn't say which coins it uses. Its mark stands for the coin.
+    /// Anyone can make up a ring from coins that aren't theirs, so it only counts if the
+    /// signatures were already found to be good.
+    pub(crate) fn backing_of_ring(&self, payment: &RingPayment, message: &[u8]) -> Option<Backing> {
+        let first = payment.images().next()?;
+        if payment.images().any(|image| self.images.contains(&image)) {
+            return None;
+        }
+        let members = self.ring_members(payment);
+        let is_signed = members.map_or(false, |members| {
+            self.rings.knows(&signed_id(&(payment, message, members)))
+        });
+        Some(Backing::once("mark", &first, is_signed))
+    }
+
     /// These coins with their addresses, to make a ring from. None if one isn't here, or has no
     /// address. Coins that were spent openly are allowed, since that can happen at any moment.
     pub fn members(&self, coins: &[Commitment]) -> Option<Vec<Member>> {
