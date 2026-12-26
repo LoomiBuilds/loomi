@@ -63,7 +63,9 @@ impl Names {
 
     fn put_into(&self, line: &str) -> String {
         let names = self.0.iter();
-        names.fold(line.to_string(), |line, (short, name)| line.replace(short, name))
+        let line = names.fold(line.to_string(), |line, (short, name)| line.replace(short, name));
+        // Its name says what it is already.
+        line.replace("the shop the shop", "the shop").replace("the program the shop", "the shop")
     }
 
     fn print(&self, lines: &[String]) {
