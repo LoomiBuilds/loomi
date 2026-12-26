@@ -222,13 +222,20 @@ impl RangeProof {
 
     /// Check that the amount hidden in `commitment` is in range.
     pub fn verify(&self, commitment: &Commitment) -> bool {
-        self.check(commitment).unwrap_or(false)
+        self.sum(commitment).map_or(false, |sum| sum.is_zero())
     }
 
-    /// None if some part isn't a valid point or number.
-    fn check(&self, whole: &Commitment) -> Option<bool> {
+    /// Would `verify` be true for every one of these? This is much quicker than asking each.
+    pub fn verify_all(proofs: &[(&RangeProof, &Commitment)]) -> bool {
+        let sums: Option<Vec<Sum>> =
+            proofs.iter().map(|(proof, commitment)| proof.sum(commitment)).collect();
+        sums.map_or(false, |sums| Sum::combine(sums).is_zero())
+    }
+
+    /// None if some part is missing, or isn't a valid point or number.
+    fn sum(&self, whole: &Commitment) -> Option<Sum> {
         if self.folds.len() != FOLDS {
-            return Some(false);
+            return None;
         }
         let mut transcript = Transcript::new(whole);
         let y = transcript.challenge(&[&self.bits, &self.blinds]);
