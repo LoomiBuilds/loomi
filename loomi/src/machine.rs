@@ -280,7 +280,7 @@ pub struct Machine {
     first_versions: HashMap<u64, SignedTurn>,
     /// One piece of each new turn that somebody else wrote, to pass on.
     heard: Vec<TurnPiece>,
-    /// Who told two stories, the proof, and how often this machine has passed that on.
+    /// Who told two stories, the proof, and how many turns this machine has known it.
     caught: HashMap<PublicKey, (TwoStories, usize)>,
     /// Where its time goes. Nothing it does depends on this.
     meter: Meter,
