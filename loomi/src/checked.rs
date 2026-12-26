@@ -89,6 +89,12 @@ impl Memory {
     pub fn count(&self) -> usize {
         self.count
     }
+
+    /// Forget all of them, but not how many there were.
+    pub fn forget(&mut self) {
+        self.known.clear();
+        self.order.clear();
+    }
 }
 
 /// Remembers good signatures, for something that comes in many parts under the same one.
