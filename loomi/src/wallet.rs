@@ -48,8 +48,31 @@ impl Wallet {
 
     /// Sign a payment and hand it in. Nothing has happened until `prove` says so.
     pub fn pay(&self, to: PublicKey, tokens: i64) -> Event {
-        let payment = Transaction::new(&self.keypair, to, tokens, self.seed);
-        let event = Event::Transaction(payment);
+        self.submit(Transaction::new(&self.keypair, to, tokens, self.seed))
+    }
+
+    /// Make a coin of your own. The signature of this event is its name.
+    pub fn make_coin(&self, supply: u64) -> Event {
+        self.submit(Transaction::new_coin(&self.keypair, supply, self.seed))
+    }
+
+    pub fn send_coin(&self, coin: CoinId, to: PublicKey, amount: u64) -> Event {
+        self.submit(Transaction::new_coin_payment(&self.keypair, coin, to, amount, self.seed))
+    }
+
+    /// Put a program in the ledger. The signature of this event is its address.
+    pub fn publish(&self, code: Vec<Op>) -> Event {
+        self.submit(Transaction::new_program(&self.keypair, code, self.seed))
+    }
+
+    /// Run a program, and give it `tokens`. If it refuses, nobody writes the call down.
+    pub fn call(&self, program: ProgramId, tokens: i64, input: Vec<Value>) -> Event {
+        let call = Transaction::new_program_call(&self.keypair, program, tokens, input, self.seed);
+        self.submit(call)
+    }
+
+    fn submit(&self, tr: Transaction) -> Event {
+        let event = Event::Transaction(tr);
         self.hand_in(&event);
         event
     }
