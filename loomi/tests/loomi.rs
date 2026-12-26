@@ -6177,7 +6177,7 @@ fn many_payments_are_checked_at_once() {
         assert_eq!(all.count(), one.count() + 1);
     }
 
-    // A machine takes a pile of payments, and only passes on what is good and new.
+    // A machine takes a pile of payments, and only passes on the good ones.
     let stakes = vec![(mint.pubkey(), 10)].into_iter().collect();
     let mut writer = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
     let mut reader = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
