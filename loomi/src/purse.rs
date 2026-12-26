@@ -60,6 +60,12 @@ impl Purse {
         Some(picked).filter(|_| sum >= tokens)
     }
 
+    fn follow(&mut self, payment: &AddressedPayment, keys: &ReceiverKeys) {
+        self.remove(&payment.payment.inputs);
+        let received = payment.coins_for(keys).into_iter();
+        received.for_each(|(coin, _)| self.add(coin));
+    }
+
     fn add(&mut self, coin: Coin) {
         // Change can be nothing at all. There is no use in spending that.
         if coin.tokens > 0 {
