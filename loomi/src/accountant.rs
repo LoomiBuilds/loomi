@@ -53,9 +53,9 @@ pub enum AccountingError {
 pub type Result<T> = result::Result<T, AccountingError>;
 
 /// Commit funds to the 'to' party.
-fn complete_transaction(balances: &mut HashMap<PublicKey, i64>, plan: &Plan) {
+fn complete_transaction(balances: &mut Balances, plan: &Plan) {
     if let Plan::Pay(ref payment) = *plan {
-        *balances.entry(payment.to).or_insert(0) += payment.tokens;
+        balances.give(payment.to, payment.tokens);
     }
 }
 
