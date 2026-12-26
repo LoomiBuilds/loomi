@@ -1238,13 +1238,11 @@ impl Machine {
         if is_old {
             return;
         }
-        // One voter can't fill up the memory. Its oldest vote makes room for the new one.
-        let of_voter = |other: &SignedVote| other.voter == vote.voter;
-        if self.votes.iter().filter(|other| of_voter(other)).count() >= MAX_VOTES_EACH {
-            let oldest = self.votes.iter().position(of_voter).unwrap();
-            self.votes.remove(oldest);
+        Self::make_room_for(&mut self.votes, &vote.voter);
+        self.votes.push(vote.clone());
+        if is_enough_alone(&vote.voter, &self.stakes) {
+            self.add_pledge(vote);
         }
-        self.votes.push(vote);
 
         if let Some(decision) = agreed_by_checked(&self.votes, &self.stakes).cloned() {
             let (old, votes) = mem::replace(&mut self.votes, vec![])
