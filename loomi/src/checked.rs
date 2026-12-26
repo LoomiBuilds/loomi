@@ -5,6 +5,12 @@
 //! Only good events are remembered, and only what `Event::verify` says, which is the same
 //! forever. Whether the coins are still there is up to the ledger, and is always looked up again.
 //! Bitcoin keeps such a memory of signatures. Each machine has its own and trusts no other.
+//!
+//! Whether one event is good has nothing to do with the others, so many can be checked at the
+//! same time, each processor core taking some of them. Solana does this on graphics cards. There
+//! is also a way to add many Ed25519 signatures up and check them in one sum. I don't use it,
+//! because for a few strangely made signatures it can say something else than checking each
+//! alone, and then two machines could disagree about a turn.
 
 use bincode::serialize;
 use event::Event;
