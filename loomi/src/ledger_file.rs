@@ -201,9 +201,10 @@ impl LedgerFile {
     /// After one failure this never succeeds again. The system may have thrown away what it
     /// couldn't write, and then a second try can look fine although a turn is missing. That
     /// happened to PostgreSQL, which now stops as well, as far as I know.
-    pub fn sync(&mut self) -> Result<()> {
+    pub fn sync(&mut self) -> Result<bool> {
         self.check()?;
-        if self.is_ahead {
+        let has_to_wait = self.is_ahead;
+        if has_to_wait {
             if let Err(err) = self.file.sync_data() {
                 self.is_broken = true;
                 return Err(err);
