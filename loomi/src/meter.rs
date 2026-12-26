@@ -41,8 +41,10 @@ pub const ALL_WORK: [Work; 6] = [
     Work::Balances,
     Work::Pieces,
     Work::Voting,
-    Work::Saving,
 ];
+
+/// How many kinds there are. The last one is `Saving`.
+const KINDS: usize = Work::Saving as usize + 1;
 
 pub struct Meter {
     times: [Duration; ALL_WORK.len()],
