@@ -1232,6 +1232,12 @@ impl Machine {
                 break;
             }
             self.append(turn);
+            // People can only get a `Statement` for the balances where the history is settled.
+            // At the end of the path the vote takes care of that.
+            let settled = self.decided.iter().chain(&self.certain);
+            if here != *id && settled.into_iter().any(|vote| vote.id == here) {
+                self.keep_balances();
+            }
         }
         left
     }
