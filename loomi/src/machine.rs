@@ -149,6 +149,15 @@ pub enum Message {
 }
 
 impl Message {
+    /// Is this only between the one who sent it and the one who gets it?
+    pub fn is_private(&self) -> bool {
+        match *self {
+            Message::Event(_) | Message::Events(_) => false,
+            Message::Piece(_) | Message::Vote(_) | Message::Caught(_) => false,
+            _ => true,
+        }
+    }
+
     /// The same messages in fewer packets, with the events put together in groups. The others
     /// come first, because votes and turns shouldn't have to wait.
     pub fn pack(messages: Vec<Message>) -> Vec<Message> {
