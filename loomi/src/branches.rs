@@ -41,6 +41,15 @@ impl Branches {
         *id == self.root() || self.turns.contains_key(id)
     }
 
+    /// The first turn that could follow the one that ends with `id`. None if it isn't known.
+    pub fn next_turn(&self, id: &Hash) -> Option<u64> {
+        match self.turns.get(id) {
+            Some(turn) => Some(turn.number + 1),
+            None if *id == self.root() => TurnRules::next_turn(&self.opening),
+            None => None,
+        }
+    }
+
     /// Add a turn that was checked. What it follows has to be in here already.
     pub fn add(&mut self, turn: Turn) {
         assert!(self.contains(&turn.after), "a turn has to follow a known one");
