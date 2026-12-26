@@ -98,6 +98,13 @@ impl Node {
         self.addr
     }
 
+    fn enter(&self) -> MutexGuard<Machine> {
+        self.visitors.fetch_add(1, Ordering::SeqCst);
+        let machine = self.machine.lock().unwrap();
+        self.visitors.fetch_sub(1, Ordering::SeqCst);
+        machine
+    }
+
     /// Hand in something to be written down. False if it isn't valid or there is no room.
     pub fn submit(&self, event: Event) -> bool {
         self.submit_all(vec![event]) == 1
