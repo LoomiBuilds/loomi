@@ -182,7 +182,8 @@ fn main() {
     // The machines are still writing, so compare up to where the stranger stopped reading.
     let end = history.len();
     let start = Instant::now();
-    while !nodes.iter().all(|node| node.look(|machine| machine.history().get(..end) == Some(&history))) {
+    let agrees = |node: &Node| node.look(|m| m.history().get(..end) == Some(&history[..]));
+    while !nodes.iter().all(agrees) {
         if start.elapsed() > PATIENCE {
             give_up("the machines don't agree");
         }
