@@ -36,6 +36,8 @@ pub enum Event {
         payment: AddressedPayment,
         last_id: Hash,
     },
+    /// Hidden coins turned back into public money.
+    HiddenWithdrawal(HiddenWithdrawal),
 }
 
 impl Event {
