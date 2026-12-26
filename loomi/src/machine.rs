@@ -281,7 +281,10 @@ impl Machine {
                 self.follow()
             }
             Message::Piece(piece) => {
-                if self.keep_piece(piece, now) {
+                let before = self.meter.switch(Some(Work::Pieces));
+                let is_new = self.keep_piece(piece, now);
+                self.meter.switch(before);
+                if is_new {
                     self.add_turns(now)
                 } else {
                     vec![]
