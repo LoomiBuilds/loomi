@@ -431,7 +431,16 @@ impl Machine {
             }
         }
         self.ledger = Some(file);
+        // These go the same way as votes that come in, so whoever changed the file gains nothing.
+        let settled = SettledFile::new(path);
+        if let Some(old) = settled.read(&name)? {
+            old.caught.into_iter().for_each(|stories| self.catch(stories));
+            old.deciding.into_iter().for_each(|vote| self.count_vote(vote));
+            old.proving.into_iter().for_each(|pledge| self.add_pledge(pledge));
+        }
+        self.settled = Some(settled);
         self.go_to_best();
+        self.keep_balances();
         // That is about turns from before, and says nothing about what gets lost now.
         self.had_room = None;
         Ok(Reopened { turns, unfinished: contents.unfinished })
