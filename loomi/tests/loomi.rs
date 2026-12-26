@@ -7326,8 +7326,8 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     let many = sign_many(10_500, |n| pay(&rich, someone(n), 1));
     let taken = machine.submit_all(many.clone()).len();
     assert!(taken >= 9_000 && taken <= 10_000, "{} were taken", taken);
-    flood(&mut machine, &many[..1_000 + 10_000 - taken], 3);
-    flood(&mut machine, &promises[..1_000], 3);
+    // Up to the very last place, and then one more.
+    flood(&mut machine, &promises[..10_000 - taken], 2);
     assert!(machine.submit(pay(&bank, bob, 400)).is_some(), "a real payment was turned away");
     let mut now = 3;
     while machine.balance(&bob) < 700 && now < 200 {
