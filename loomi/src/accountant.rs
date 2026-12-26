@@ -74,6 +74,7 @@ impl Accountant {
             balances: HashMap::new(),
             first_id: start_hash,
             hidden_coins: CoinRecord::new(&[]),
+            coins: CoinBook::default(),
             pending: HashMap::new(),
             time_sources: HashSet::new(),
             last_time: Utc.timestamp(0, 0),
