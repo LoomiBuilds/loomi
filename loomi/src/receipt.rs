@@ -157,7 +157,7 @@ fn leaf(event: &Event) -> Hash {
     hash(&data)
 }
 
-fn pair(left: &Hash, right: &Hash) -> Hash {
+pub(crate) fn pair(left: &Hash, right: &Hash) -> Hash {
     let mut data = vec![1];
     data.extend_from_slice(left);
     data.extend_from_slice(right);

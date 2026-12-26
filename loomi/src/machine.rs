@@ -722,7 +722,7 @@ impl Machine {
     /// roots to vote for.
     fn keep_balances(&mut self) -> (Hash, Hash) {
         let id = self.last_id();
-        let balances = BalanceTree::new(&self.accountant.balances);
+        let balances = self.accountant.balances.tree();
         let holdings = holding::tree(&self.accountant.coins, &self.accountant.programs);
         let roots = (balances.root(), holdings.root());
         self.trees.retain(|trees| trees.id != id);

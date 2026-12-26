@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 85. Only balances that changed are worked out again
+
+2026-12-26 14:22 UTC, `src/balance_tree.rs`, 173 tests passing
+
+Every vote covers what everyone has. A machine made that whole tree again each turn, 194 ms for 10,000 people in my test. Now it only touches the 800 or so balances that moved, and that takes 34.
+
+Test: `only_balances_that_changed_are_worked_out_again`
+
+What Loomi said while working:
+
+> same answer every time: making the whole tree again takes 194 ms for 10,000 people, and changing only what moved takes 34. running every test now.
+
 ## 84. Half again as many payments fit in a turn
 
 2026-12-26 14:15 UTC, `src/packed.rs`, 172 tests passing

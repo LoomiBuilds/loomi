@@ -3,6 +3,7 @@
 //! transfer funds to other users.
 
 use addressed_payment::AddressedPayment;
+use balances::Balances;
 use chrono::prelude::*;
 use coin_record::{CoinError, CoinRecord};
 use entry::Entry;
@@ -52,15 +53,15 @@ pub enum AccountingError {
 pub type Result<T> = result::Result<T, AccountingError>;
 
 /// Commit funds to the 'to' party.
-fn complete_transaction(balances: &mut HashMap<PublicKey, i64>, plan: &Plan) {
+fn complete_transaction(balances: &mut Balances, plan: &Plan) {
     if let Plan::Pay(ref payment) = *plan {
-        *balances.entry(payment.to).or_insert(0) += payment.tokens;
+        balances.give(payment.to, payment.tokens);
     }
 }
 
 pub struct Accountant {
     pub historian: Historian,
-    pub balances: HashMap<PublicKey, i64>,
+    pub balances: Balances,
     pub first_id: Hash,
     pub hidden_coins: CoinRecord,
     /// How much public money is in hidden coins now. Everyone can work this out.
@@ -144,7 +145,7 @@ impl Accountant {
         let hist = Historian::new(&last_id, ms_per_tick);
         let mut acc = Accountant {
             historian: hist,
-            balances: HashMap::new(),
+            balances: Balances::default(),
             first_id: start_hash,
             hidden_coins: CoinRecord::new(&[]),
             hidden_total: 0,
@@ -265,9 +266,7 @@ impl Accountant {
         }
 
         if !Self::is_deposit(allow_deposits, &tr.from, &tr.plan) {
-            if let Some(x) = self.balances.get_mut(&tr.from) {
-                *x -= tr.tokens;
-            }
+            self.balances.take(tr.from, tr.tokens);
         }
 
         let mut plan = tr.plan.clone();
@@ -289,8 +288,8 @@ impl Accountant {
                 let seller = seller.ok_or(AccountingError::NoSuchOffer)?;
                 // The buyer has the coins now, so the money has to move too. That the buyer
                 // has enough was checked before.
-                *self.balances.entry(tr.from).or_insert(0) -= tr.tokens;
-                *self.balances.entry(seller).or_insert(0) += tr.tokens;
+                self.balances.take(tr.from, tr.tokens);
+                self.balances.give(seller, tr.tokens);
                 Ok(())
             }
             CoinAction::Withdraw { ref offer } => self.coins
@@ -325,9 +324,7 @@ impl Accountant {
             .call_with(program, tr.from, tr.tokens, brought, time, input)
             .map_err(AccountingError::Program)?;
         // The program can't fail any more, so now the money and the coins move.
-        if let Some(x) = self.balances.get_mut(&tr.from) {
-            *x -= tr.tokens;
-        }
+        self.balances.take(tr.from, tr.tokens);
         if let Some((coin, amount)) = brought {
             self.coins.take(coin, &tr.from, amount as u64);
         }
@@ -366,9 +363,7 @@ impl Accountant {
         self.hidden_coins
             .add_for(&deposit.coin, deposit.note.map(|note| note.to))
             .map_err(AccountingError::HiddenCoin)?;
-        if let Some(x) = self.balances.get_mut(&deposit.from) {
-            *x -= deposit.tokens as i64;
-        }
+        self.balances.take(deposit.from, deposit.tokens as i64);
         self.hidden_total += deposit.tokens;
         Ok(())
     }
@@ -398,7 +393,7 @@ impl Accountant {
 
     fn pay_out(&mut self, to: &PublicKey, tokens: u64) {
         self.hidden_total -= tokens;
-        *self.balances.entry(*to).or_insert(0) += tokens as i64;
+        self.balances.give(*to, tokens as i64);
     }
 
     /// Move hidden coins that have no address. Nobody signs this: knowing the secrets of the

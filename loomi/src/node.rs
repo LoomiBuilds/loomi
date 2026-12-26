@@ -11,8 +11,8 @@
 //!
 //! Nothing here limits how much a stranger can send. A stranger who asks for turns gets no
 //! answer, but the address on a packet can be made up. Anyone may ask for a `Proof`
-//! , a `Statement` or a `Page`. That is one packet for one packet, but a much bigger one, and it
-//! takes a pass through the whole ledger or all the accounts.
+//! , a `Statement` or a `Page`. That is one packet for one packet, but a much bigger one, and a
+//! `Proof` takes a pass through the whole ledger.
 
 use bincode::{deserialize, serialize};
 use event::Event;
