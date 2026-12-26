@@ -30,7 +30,7 @@ impl Proof {
     /// The history that enough of the stake pledged, if the event is in it. None if this
     /// proves nothing. Look at `receipt.event` too, to see that it is about the right one.
     pub fn verify(&self, stakes: &HashMap<PublicKey, i64>) -> Option<&SignedVote> {
-        let decision = agreed(&self.votes, stakes)?;
+        let decision = certain(&self.votes, stakes)?;
         if self.receipt.verify(&decision.root?) {
             Some(decision)
         } else {
