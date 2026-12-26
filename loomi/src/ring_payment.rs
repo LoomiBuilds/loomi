@@ -96,7 +96,9 @@ impl RingPayment {
     fn is_well_formed(&self) -> bool {
         let count = self.hidden.payment.inputs.len();
         let mut images = HashSet::new();
-        count > 0 && self.rings.len() == count && self.proofs.len() == count
+        // Paying out nothing would only add an empty account.
+        self.payout.as_ref().map_or(true, |payout| payout.tokens > 0)
+            && count > 0 && self.rings.len() == count && self.proofs.len() == count
             && self.rings.iter().all(|ring| ring.len() == RING_SIZE && all_different(ring))
             && self.proofs.iter().all(|proof| images.insert(proof.image))
             && self.hidden.signatures.iter().all(Option::is_none)
