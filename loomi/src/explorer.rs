@@ -68,8 +68,7 @@ pub fn explain_turns(chapter: &Chapter) -> Vec<String> {
 fn explain_from(entries: &[Entry], start: &Hash, first_turn: Option<u64>) -> Vec<String> {
     let mut lines = vec![];
     let mut last_id = *start;
-    let mut programs = ProgramBook::default();
-    let mut clock = Clock::new(if first_turn.is_none() { entries } else { &[] });
+    let mut story = Story::new(if first_turn.is_none() { entries } else { &[] });
     for (i, entry) in entries.iter().enumerate() {
         let (i, mut heading) = match first_turn {
             Some(turn) => (i + 2, format!("turn {}:", turn + i as u64)),
