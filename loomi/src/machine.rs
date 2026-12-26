@@ -785,6 +785,9 @@ impl Machine {
 
     /// See who signed the private payments in here, as far as their coins are known.
     fn check_rings(&mut self, events: &[&Event]) {
+        if self.old_way {
+            return;
+        }
         let before = self.meter.switch(Some(Work::Checking));
         self.accountant.check_rings(events);
         self.meter.switch(before);
