@@ -268,9 +268,11 @@ impl RangeProof {
             .collect();
 
         // Everything goes on one side, and then it has to add up to nothing.
-        let mut numbers = vec![
+        let for_both = [
             w * (product - a * b) + c * (product - known),
             c * product_blinding - scalar(self.lists_blinding)?,
+        ];
+        let mut numbers = vec![
             Scalar::ONE,
             x,
             -c * z * z,
