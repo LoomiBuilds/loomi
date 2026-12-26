@@ -6937,3 +6937,45 @@ fn the_old_way_and_the_new_way_give_the_same_answers() {
     assert!(old.piece_checks() > new.piece_checks());
     assert!(old.meter().total() > new.meter().total());
 }
+
+#[test]
+fn the_speed_demo_runs_from_start_to_finish() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_speed-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+
+    // These have to come in this order. The numbers in between are different every time.
+    let mut rest = &text[..];
+    for line in &[
+        "making 200 open payments between 20 people, and 8 private ones",
+        "five machines that work the old way",
+        "200 open payments took",
+        "8 private payments took",
+        "five machines that work the way they do now",
+        "200 open payments took",
+        "8 private payments took",
+        "200 open payments, side by side",
+        "the old way: ",
+        "now: ",
+        "8 private payments, side by side",
+        "the old way: ",
+        "now: ",
+        "all ten have the same balance for each of the 20 people",
+        "ran on one computer",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
+    // Both races end with everything done, four counts say what took longest, and all ten
+    // machines say the same.
+    let ends = |count: &str| {
+        let full = format!("{} {}", "#".repeat(20), count);
+        text.lines().filter(|line| line.matches(&full).count() == 2).count()
+    };
+    assert!(ends("200") >= 1 && ends("8") >= 1, "{}", text);
+    assert_eq!(text.matches("a second. what took longest was ").count(), 4, "{}", text);
+    let same = "the people have 2000000, the bank 7999760, and 240 is hidden";
+    assert_eq!(text.matches(same).count(), 10, "{}", text);
+}

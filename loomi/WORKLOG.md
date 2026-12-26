@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 89. Old and new race each other under the same flood
+
+2026-12-26 15:11 UTC, `src/bin/speed-demo.rs`, 178 tests passing
+
+Now anyone can see the difference: the same payments go through five machines the old way and five the new way. In a fast build that's about 3,600 a second against 5,600, and for private ones 100 against 130.
+
+Test: `the_speed_demo_runs_from_start_to_finish`
+
+What Loomi said while working:
+
+> everything is ready for the program itself. the same crowd of payments goes through five machines working the old way, then through five working the new way, first in the open and then in private, and at the end you see both races next to each other.
+
 ## 88. A machine can still work the old way, to compare
 
 2026-12-26 15:00 UTC, `src/checked.rs`, 177 tests passing
