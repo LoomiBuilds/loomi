@@ -651,9 +651,7 @@ impl Machine {
             // written on the old branch still has to be written down somewhere.
             let entries = self.history.split_off(start);
             left = entries.into_iter().flat_map(|entry| entry.events).collect();
-            let mut waiting = left.clone();
-            waiting.append(&mut self.waiting);
-            self.waiting = waiting;
+            self.waiting.push_front(&left);
             self.root = RunningRoot::new(&self.history);
             self.accountant.start_again(&self.history);
         }
