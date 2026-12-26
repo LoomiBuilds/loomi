@@ -541,7 +541,9 @@ impl Machine {
         let before = self.last_id();
         let mut left = vec![];
         loop {
+            let work = self.meter.switch(Some(Work::Voting));
             let best = self.branches.heaviest(&self.vote_ids(), &self.stakes);
+            self.meter.switch(work);
             if best == self.last_id() {
                 break;
             }
