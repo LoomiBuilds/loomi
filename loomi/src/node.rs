@@ -172,7 +172,7 @@ fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Mac
                 if !link.others.is_empty() {
                     let someone = now as usize % link.others.len();
                     for question in questions {
-                        link.send_to(question, &link.others[someone..someone + 1]);
+                        link.send_to(&question, &link.others[someone..someone + 1]);
                     }
                 }
             }
