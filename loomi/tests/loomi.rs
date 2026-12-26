@@ -8474,7 +8474,7 @@ fn a_damaged_ledger_does_not_look_like_a_short_one() {
     let mut reader = Machine::new(KeyPair::new(), &opening, &seed, &stakes, 50).unwrap();
     reader.keep_ledger(&path).unwrap();
     for piece in pieces {
-        let piece = TurnPiece { number: 0, after: seed_end(&opening), id, sig: odd.sig, piece };
+        let piece = TurnPiece { number: 0, after: odd.after, id, sig: odd.sig, piece };
         reader.receive(Message::Piece(piece), 0);
     }
     assert_eq!(reader.history().len(), 3);
