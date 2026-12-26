@@ -237,34 +237,28 @@ fn explain_program(
             }
             let time = clock.time;
             let result = programs.call_with(program, tr.from, tr.tokens, brought, time, input);
-            let payout = match result {
-                Ok(payout) => payout,
+            let done = match result {
+                Ok(done) => done,
+                Err(ProgramError::NoSuchProgram) => {
+                    let line = "it calls a program that isn't in these entries, so its work isn't shown";
+                    return (vec![line.to_string()], vec![]);
+                }
                 Err(error) => {
                     let line = format!("(the program refuses this: {:?})", error);
                     return (vec![line], vec![]);
                 }
             };
-            let mut lines = vec![];
-            for payment in &payout.payments {
-                lines.push(format!("it pays {} {}", short(&payment.to), payment.tokens));
+            // Coins only come with the first call.
+            let brought = brought.iter().map(|coins| coins.0).collect();
+            let mut lines = explain_work(&done[0], "it", brought, programs);
+            for work in &done[1..] {
+                let name = format!("the program {}", short(&work.program));
+                lines.extend(explain_work(work, &name, vec![], programs));
             }
-            // The coins that came or went, each once.
-            let mut moved: Vec<CoinId> = brought.iter().map(|coins| coins.0).collect();
-            for payment in &payout.coin_payments {
-                let (to, coin) = (short(&payment.to), short(&payment.coin));
-                lines.push(format!("it pays {} {} of the coin {}", to, payment.amount, coin));
-                if !moved.contains(&payment.coin) {
-                    moved.push(payment.coin);
-                }
-            }
-            let program = programs.get(program).expect("it was just called");
-            lines.push(format!("it holds {} now", program.held));
-            for coin in &moved {
-                let held = program.coins(coin);
-                lines.push(format!("it holds {} of the coin {} now", held, short(coin)));
-            }
-            let receivers = payout.payments.iter().map(|payment| payment.to);
-            let receivers = receivers.chain(payout.coin_payments.iter().map(|payment| payment.to));
+            let receivers = done.iter().flat_map(|work| {
+                let payments = work.payments.iter().map(|payment| payment.to);
+                payments.chain(work.coin_payments.iter().map(|payment| payment.to))
+            });
             (lines, receivers.collect())
         }
         _ => (vec![], vec![]),
