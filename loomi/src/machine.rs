@@ -678,12 +678,12 @@ impl Machine {
     fn choose_events(&mut self) -> Vec<Event> {
         let (mut chosen, mut packed, mut bytes) = (vec![], Packed::default(), 0);
         while let Some(event) = self.waiting.first() {
-            bytes += if self.old_way {
+            let size = if self.old_way {
                 serialized_size(event).unwrap() as usize
             } else {
                 packed.push(event)
             };
-            if bytes > MAX_TURN_BYTES && !chosen.is_empty() {
+            if bytes + size > MAX_TURN_BYTES && !chosen.is_empty() {
                 break;
             }
             let event = self.waiting.pop().expect("somebody is first in line");
