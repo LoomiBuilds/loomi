@@ -69,6 +69,11 @@ impl Tower {
         &self.start_hash
     }
 
+    /// Is the other one for the same ledger, and does it count time in the same way?
+    pub fn is_like(&self, other: &Tower) -> bool {
+        (self.start_hash, self.hashes_per_slot) == (other.start_hash, other.hashes_per_slot)
+    }
+
     pub fn votes(&self) -> &[Vote] {
         &self.votes
     }
