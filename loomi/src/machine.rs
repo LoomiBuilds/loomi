@@ -404,7 +404,7 @@ impl Machine {
 
     /// If the line is too long, send some away. False if it isn't.
     fn make_room(&mut self) -> bool {
-        if self.waiting.len() <= MAX_WAITING {
+        if self.waiting.len() <= 2 * MAX_WAITING {
             return false;
         }
         let accountant = &self.accountant;
