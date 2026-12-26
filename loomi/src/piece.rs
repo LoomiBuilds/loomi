@@ -98,12 +98,26 @@ pub fn split_bytes(
     extra: u8,
     leader: &KeyPair,
 ) -> Option<Vec<Piece>> {
-    let (root, mut pieces) = cut(data, needed, extra)?;
-    let sig = sign_root(&root, leader);
+    let (root, pieces) = cut(data, needed, extra)?;
+    Some(with_sig(pieces, sign_root(&root, leader)))
+}
+
+/// Cut the same bytes the same way as before, without the leader. The signature from then still
+/// fits, because it is for the root, and that comes out the same. This doesn't check it.
+pub(crate) fn split_again(
+    data: Vec<u8>,
+    needed: u8,
+    extra: u8,
+    sig: Signature,
+) -> Option<Vec<Piece>> {
+    cut(data, needed, extra).map(|(_, pieces)| with_sig(pieces, sig))
+}
+
+fn with_sig(mut pieces: Vec<Piece>, sig: Signature) -> Vec<Piece> {
     for piece in &mut pieces {
         piece.sig = sig;
     }
-    Some(pieces)
+    pieces
 }
 
 /// The `Piece::root` that these bytes have when they are cut honestly. A leader can also sign
