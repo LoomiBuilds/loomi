@@ -178,7 +178,7 @@ impl Machine {
             }
             Message::Vote(vote) => {
                 self.count_vote(vote);
-                self.follow().into_iter().collect()
+                self.follow()
             }
             Message::Piece(piece) => {
                 if self.keep_piece(piece, now) {
