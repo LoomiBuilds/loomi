@@ -64,6 +64,7 @@ impl SignedVote {
             slot: vote.slot,
             id: vote.id,
             root: history_root(history),
+            balances,
             sig: Signature::default(),
         };
         signed.sig = Signature::clone_from_slice(keypair.sign(&signed.get_sign_data()).as_ref());
