@@ -482,7 +482,7 @@ impl Machine {
             Message::Event(event) => self.receive(Message::Events(vec![event]), now),
             Message::Events(events) => {
                 for event in self.keep_good(events) {
-                    self.wait(event);
+                    self.waiting.push_within(event, MAX_WAITING);
                 }
                 vec![]
             }
