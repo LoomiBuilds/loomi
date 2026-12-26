@@ -1263,6 +1263,23 @@ fn the_history_can_be_read_in_plain_words() {
     assert_eq!(explain(&ledger, &seed), changed);
 }
 
+#[test]
+fn a_stranger_cannot_set_the_clock() {
+    let alice = Mint::new(1_000);
+    let bob = KeyPair::new();
+    let noon = Utc.ymd(2018, 3, 28).and_hms(12, 0, 0);
+    let mut ledger = alice.create_entries();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    acc.transfer_on_date(300, &alice.keypair(), bob.pubkey(), noon, alice.seed()).unwrap();
+    record(acc, &mut ledger);
+
+    // Bob can't wait, so he is the first to say that it is noon.
+    let last_id = ledger.last().unwrap().id;
+    ledger.push(create_entry(&last_id, 0, vec![Event::new_timestamp(&bob, noon)]));
+    let acc = Accountant::new_from_entries(ledger, None);
+    assert_eq!(acc.get_balance(&bob.pubkey()), None, "bob was believed");
+}
+
 /// Work out whose turn it is from nothing but a copy of the history.
 fn schedule_from(ledger: &[Entry]) -> LeaderSchedule {
     let acc = Accountant::new_from_entries(ledger.to_vec(), None);
