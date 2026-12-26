@@ -85,6 +85,24 @@ impl Plan {
         )
     }
 
+    /// Hold the tokens until both `signers` agree to pay `to`. If they haven't by `dt`, the
+    /// tokens go back to `from`. Needing several signatures is the idea behind multisig
+    /// wallets, and Solana's early payment plans could wait for two conditions as well. The
+    /// way back is there so that one missing person can't lock the tokens up for good.
+    pub fn new_joint_payment(
+        signers: (PublicKey, PublicKey),
+        dt: DateTime<Utc>,
+        from: PublicKey,
+        tokens: i64,
+        to: PublicKey,
+    ) -> Self {
+        Plan::Both {
+            signers,
+            payment: Payment { tokens, to },
+            otherwise: (Condition::Timestamp(dt), Payment { tokens, to: from }),
+        }
+    }
+
     pub fn is_complete(&self) -> bool {
         match *self {
             Plan::Pay(_) | Plan::Coin(_) => true,
