@@ -120,7 +120,7 @@ impl Node {
 
     /// Look at the machine while it runs. It waits in the meantime, so be quick.
     pub fn look<T, F: FnOnce(&Machine) -> T>(&self, question: F) -> T {
-        question(&self.machine.lock().unwrap())
+        question(&self.enter())
     }
 
     /// Switch it off, and get the machine back with everything it knew.
