@@ -79,7 +79,7 @@ impl HiddenPayment {
         let secret = blinding_sum(spent).minus(&blinding_sum(created));
         let balance = BalanceProof::new(&inputs, &and_public(&amounts, public), &secret, message);
         let outputs = created
-            .iter()
+            .par_iter()
             .zip(amounts)
             .map(|(coin, amount)| HiddenOutput {
                 amount,
