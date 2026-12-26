@@ -139,7 +139,7 @@ impl Story {
     /// The lines about an event, and everyone that a program gave something to because of it.
     fn tell(&mut self, event: &Event, entry_index: usize) -> (Vec<String>, Vec<PublicKey>) {
         let mut lines = vec![format!("  {}", explain_event(event, entry_index))];
-        let mut paid = vec![];
+        let mut receivers = vec![];
         match *event {
             Event::Transaction(ref tr) => {
                 let (details, payments) = explain_program(tr, &mut self.programs, &self.clock);
