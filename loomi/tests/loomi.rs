@@ -1350,3 +1350,75 @@ fn a_coin_cannot_be_made_up_or_overspent() {
     record(acc, &mut ledger);
     assert_eq!(ledger.iter().skip(2).map(|entry| entry.events.len()).sum::<usize>(), 4);
 }
+
+#[test]
+fn a_batch_gives_the_same_answers_as_one_at_a_time() {
+    let alice = Mint::new(1_000);
+    let (bob, carol) = (KeyPair::new(), KeyPair::new());
+    let pay = |from: &KeyPair, to: &KeyPair, tokens| {
+        Transaction::new(from, to.pubkey(), tokens, alice.seed())
+    };
+    let ask = |key: &KeyPair| Request::GetBalance { key: key.pubkey() };
+
+    // Bob spends money that only reached him earlier in the same batch, with questions between.
+    let first = pay(&alice.keypair(), &bob, 100);
+    let mut forged = pay(&alice.keypair(), &carol, 500);
+    forged.from = bob.pubkey();
+    let mut requests = vec![
+        ask(&bob),
+        Request::Transaction(pay(&bob, &carol, 60)), // too early, bob has nothing yet
+        Request::Transaction(first.clone()),
+        ask(&bob),
+        Request::Transaction(forged),
+        Request::Transaction(pay(&bob, &carol, 70)),
+        Request::Transaction(pay(&bob, &carol, 40)), // only thirty left
+        Request::Transaction(first),                 // the same payment again
+        ask(&bob),
+        ask(&carol),
+    ];
+    // Enough payments to be shared out between threads, and every third one is forged.
+    // Each builds on a different hash, or they would all be one payment sent 300 times.
+    let mut last_id = alice.seed();
+    for i in 0..300 {
+        last_id = hash(&last_id);
+        let mut payment = Transaction::new(&alice.keypair(), carol.pubkey(), 1, last_id);
+        if i % 3 == 0 {
+            payment.tokens = 2;
+        }
+        requests.push(Request::Transaction(payment));
+    }
+    requests.push(ask(&carol));
+    requests.push(ask(&alice.keypair()));
+
+    let answers = |responses: Vec<Option<Response>>| -> Vec<Option<i64>> {
+        let balance = |response| match response {
+            Response::Balance { val, .. } => val,
+            _ => panic!("not a balance"),
+        };
+        responses.into_iter().filter_map(|response| response.map(&balance)).collect()
+    };
+    let copy: Vec<Request> = deserialize(&serialize(&requests).unwrap()).unwrap();
+    let count = requests.len();
+
+    let mut single = AccountantSkel::new(Accountant::new(&alice, None), sink());
+    let one_by_one = copy.into_iter().map(|request| single.process_request(request)).collect();
+    let mut batched = AccountantSkel::new(Accountant::new(&alice, None), sink());
+    let together = batched.process_requests(requests);
+
+    // One place for every request, so each answer can go back to whoever asked.
+    assert_eq!(together.len(), count);
+    assert!(together[0].is_some() && together[1].is_none() && together[3].is_some());
+    let together = answers(together);
+    assert_eq!(together, vec![None, Some(100), Some(30), Some(70), Some(270), Some(700)]);
+    assert_eq!(together, answers(one_by_one));
+
+    // Both wrote down the same payments in the same order.
+    let events = |skel: AccountantSkel<_>| -> Vec<Event> {
+        let mut ledger = vec![];
+        record(skel.acc, &mut ledger);
+        ledger.into_iter().flat_map(|entry| entry.events).collect()
+    };
+    let written = events(batched);
+    assert_eq!(written.len(), 202);
+    assert_eq!(written, events(single));
+}

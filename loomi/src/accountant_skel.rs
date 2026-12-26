@@ -1,7 +1,8 @@
-use accountant::Accountant;
+use accountant::{Accountant, AccountingError};
 use bincode::{deserialize, serialize};
 use entry::Entry;
 use hash::Hash;
+use rayon::prelude::*;
 use result::Result;
 use serde_json;
 use signature::PublicKey;
@@ -29,6 +30,16 @@ pub enum Request {
     Transaction(Transaction),
     GetBalance { key: PublicKey },
     GetId { is_last: bool },
+}
+
+impl Request {
+    /// Check the parts that don't depend on anyone's balance. Questions have none.
+    fn verify(&self) -> bool {
+        match *self {
+            Request::Transaction(ref tr) => tr.verify(),
+            Request::GetBalance { .. } | Request::GetId { .. } => true,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -65,9 +76,34 @@ impl<W: Write + Send + 'static> AccountantSkel<W> {
     }
 
     pub fn process_request(self: &mut Self, msg: Request) -> Option<Response> {
+        self.process_requests(vec![msg]).pop().unwrap_or(None)
+    }
+
+    /// Handle a batch of requests, with one place in the result for each of them.
+    ///
+    /// Checking a signature is most of the work of a payment, and no signature depends on
+    /// another, so all of them are checked first, on every core. The balances do depend on what
+    /// came before, so after that everything happens one by one in the order it arrived.
+    /// Solana's pipeline has a signature stage ahead of its bank for the same reason.
+    pub fn process_requests(&mut self, msgs: Vec<Request>) -> Vec<Option<Response>> {
+        let valid: Vec<bool> = msgs.par_iter().map(|msg| msg.verify()).collect();
+        msgs.into_iter()
+            .zip(valid)
+            .map(|(msg, valid)| {
+                if valid {
+                    self.process_checked_request(msg)
+                } else {
+                    eprintln!("Transaction error: {:?}", AccountingError::InvalidTransfer);
+                    None
+                }
+            })
+            .collect()
+    }
+
+    fn process_checked_request(&mut self, msg: Request) -> Option<Response> {
         match msg {
             Request::Transaction(tr) => {
-                if let Err(err) = self.acc.process_transaction(tr) {
+                if let Err(err) = self.acc.process_checked_transaction(tr) {
                     eprintln!("Transaction error: {:?}", err);
                 }
                 None
@@ -102,13 +138,18 @@ impl<W: Write + Send + 'static> AccountantSkel<W> {
         {
             let mut num = 0;
             let mut ursps = rsps.write().unwrap();
+            let mut reqs = vec![];
+            let mut addrs = vec![];
             for packet in &msgs.read().unwrap().packets {
                 let sz = packet.meta.size;
-                let req = match deserialize(&packet.data[0..sz]) {
-                    Ok(req) => req,
-                    Err(_) => continue,
-                };
-                if let Some(resp) = obj.lock().unwrap().process_request(req) {
+                if let Ok(req) = deserialize(&packet.data[0..sz]) {
+                    reqs.push(req);
+                    addrs.push(packet.meta.get_addr());
+                }
+            }
+            let resps = obj.lock().unwrap().process_requests(reqs);
+            for (resp, addr) in resps.into_iter().zip(addrs) {
+                if let Some(resp) = resp {
                     if ursps.responses.len() <= num {
                         ursps
                             .responses
@@ -119,7 +160,7 @@ impl<W: Write + Send + 'static> AccountantSkel<W> {
                     let len = v.len();
                     rsp.data[..len].copy_from_slice(&v);
                     rsp.meta.size = len;
-                    rsp.meta.set_addr(&packet.meta.get_addr());
+                    rsp.meta.set_addr(&addr);
                     num += 1;
                 }
             }
