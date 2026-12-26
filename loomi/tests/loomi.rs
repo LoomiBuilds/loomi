@@ -6555,7 +6555,7 @@ fn a_payment_is_found_in_a_long_line_at_once() {
             list.push(event.clone());
         }
     }
-    let written: Vec<Vec<u8>> = old[..300].iter().map(|event| event.seal()).collect();
+    let written: HashSet<Vec<u8>> = old[..300].iter().map(|event| event.seal()).collect();
     list.retain(|event| !written.contains(&event.seal()));
     let slow = start.elapsed();
 
