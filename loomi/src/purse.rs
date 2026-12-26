@@ -1,0 +1,87 @@
+//! The `purse` crate finds somebody's hidden coins in the history. Nobody else can do that, and
+//! nobody can say how much is in there without the keys.
+//!
+//! Everything is worked out again from the ledger and the keys, so there is nothing to lose
+//! besides the key itself. Monero and Zcash wallets read the ledger in the same way.
+//!
+//! What a stranger still sees: who hid public money and how much of it, which coins each
+//! payment uses up, and how many. The coin that a deposit made can be followed to the first
+//! payment that uses it. So the amounts are hidden here, and who was paid, but not who paid.
+
+use commitment::{Blinding, Commitment};
+use entry::Entry;
+use event::Event;
+use hidden_payment::Coin;
+use one_time_address::{Address, ReceiverKeys};
+use signature::PublicKey;
+
+/// The hidden coins that somebody could still spend at the end of a history.
+pub struct Purse {
+    /// Oldest first.
+    coins: Vec<Coin>,
+}
+
+impl Purse {
+    /// Read a whole history. This believes what is in it, so check it before.
+    pub fn new(history: &[Entry], owner: &PublicKey, keys: &ReceiverKeys) -> Self {
+        let mut purse = Purse { coins: vec![] };
+        for event in history.iter().flat_map(|entry| &entry.events) {
+            match *event {
+                Event::HiddenDeposit(ref deposit) if deposit.from == *owner => {
+                    let coin = keys.deposit_coin(deposit.tokens, &deposit.last_id);
+                    // Someone who made the coin in another way knows about it themselves.
+                    if coin.commitment() == deposit.coin {
+                        purse.add(coin);
+                    }
+                }
+                Event::AddressedPayment { ref payment, .. } => {
+                    purse.remove(&payment.payment.inputs);
+                    let received = payment.coins_for(keys).into_iter();
+                    received.for_each(|(coin, _)| purse.add(coin));
+                }
+                Event::HiddenPayment { ref payment, .. } => purse.remove(&payment.inputs),
+                _ => {}
+            }
+        }
+        purse
+    }
+
+    pub fn total(&self) -> u64 {
+        self.coins.iter().map(|coin| coin.tokens).sum()
+    }
+
+    /// Take the oldest coins until there is enough. None if there isn't.
+    pub(crate) fn pick(&self, tokens: u64) -> Option<Vec<Coin>> {
+        let (mut picked, mut sum) = (vec![], 0);
+        for coin in &self.coins {
+            if sum >= tokens {
+                break;
+            }
+            sum += coin.tokens;
+            picked.push(coin.clone());
+        }
+        Some(picked).filter(|_| sum >= tokens)
+    }
+
+    fn add(&mut self, coin: Coin) {
+        // Change can be nothing at all. There is no use in spending that.
+        if coin.tokens > 0 {
+            self.coins.push(coin);
+        }
+    }
+
+    fn remove(&mut self, spent: &[Commitment]) {
+        self.coins.retain(|coin| !spent.contains(&coin.commitment()));
+    }
+}
+
+/// Whom a payment goes to: the receiver, and the sender for the change. There is change even
+/// when it is nothing, and the two are in a random order. So every payment has two new coins,
+/// and nobody can tell from their place which one was the change.
+pub(crate) fn with_change(to: (Address, u64), change: (Address, u64)) -> Vec<(Address, u64)> {
+    if Blinding::random().0.to_bytes()[0] & 1 == 0 {
+        vec![to, change]
+    } else {
+        vec![change, to]
+    }
+}

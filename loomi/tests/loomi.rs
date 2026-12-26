@@ -341,20 +341,21 @@ fn a_changed_range_proof_is_refused() {
     assert!(proof.verify(&hidden));
     assert!(!proof.verify(&Commitment::new(700, &Blinding::random())), "moved to another amount");
 
-    // The shared challenge, a count, then four 32-byte parts for each bit. Touch one of each.
-    for position in &[0, 40, 72, 104, 136] {
+    // Nine parts of 32 bytes, a count, then two parts for each of six folds. Touch all of them.
+    assert_eq!(data.len(), 9 * 32 + 8 + 6 * 64);
+    for position in (0..9).map(|i| i * 32).chain((0..12).map(|i| 296 + i * 32)) {
         let mut changed = data.clone();
-        changed[*position] ^= 1;
+        changed[position + 1] ^= 1;
         let proof: RangeProof = deserialize(&changed).unwrap();
-        assert!(!proof.verify(&hidden), "byte {} was not checked", position);
+        assert!(!proof.verify(&hidden), "byte {} was not checked", position + 1);
     }
 
-    // Leave out the last bit.
+    // Leave out the last fold.
     let mut short = data.clone();
-    short[32] = 63;
-    short.truncate(data.len() - 128);
+    short[288] = 5;
+    short.truncate(data.len() - 64);
     let proof: RangeProof = deserialize(&short).unwrap();
-    assert!(!proof.verify(&hidden), "a bit was dropped");
+    assert!(!proof.verify(&hidden), "a fold was dropped");
 }
 
 #[test]
@@ -4117,6 +4118,84 @@ fn the_same_payment_can_be_made_twice() {
     done(&bank.pay(mint.pubkey(), 1));
     assert_eq!(bank.balance_of(&bob, patience), Some(60));
     node.stop();
+}
+
+#[test]
+fn a_wallet_can_pay_without_showing_the_amount() {
+    let folder = std::env::temp_dir().join(format!("loomi-hidden-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let sockets: Vec<UdpSocket> =
+        (0..4).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let clock = Clock::new(SystemTime::now(), Duration::from_secs(1));
+    let mut nodes = vec![];
+    for (key, socket) in keys.iter().zip(sockets) {
+        let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+        nodes.push(Node::start(machine, socket, &addrs, clock).unwrap());
+    }
+    let open = |name: &str| Wallet::open(&folder.join(name), seed, stakes.clone(), &addrs).unwrap();
+    let (alice, bob, carol) = (open("alice"), open("bob"), open("carol"));
+    let patience = Duration::from_secs(60);
+    let purse = |wallet: &Wallet| wallet.purse(&opening, 50, patience).expect("no history came");
+    // A receiver isn't told about a payment, so they may look before every machine has it.
+    let arrived = |event: &Event| {
+        wait_for(&nodes, "all have decided on a payment", |m| m.find(&event.seal()).is_some());
+    };
+
+    // Alice gets public money and hides most of it. That part everyone can see.
+    let bank = Wallet::new(mint.keypair(), seed, stakes.clone(), &addrs).unwrap();
+    assert!(bank.prove(&bank.pay(alice.pubkey(), 100), patience).is_some());
+    assert!(alice.prove(&alice.hide(80), patience).is_some());
+    assert_eq!(alice.balance_of(&alice.pubkey(), patience), Some(20));
+
+    // Nothing but her key file is needed to find it again.
+    let address = alice.hidden_address();
+    drop(alice);
+    let alice = open("alice");
+    assert_eq!(alice.hidden_address(), address);
+    let before = purse(&alice);
+    assert_eq!(before.total(), 80);
+    assert_eq!(purse(&bob).total(), 0);
+
+    // She pays Bob 30 of it. Every machine writes it down, and only the two of them can tell.
+    assert!(alice.pay_hidden(&before, &bob.hidden_address(), 81).is_none());
+    let paid = alice.pay_hidden(&before, &bob.hidden_address(), 30).unwrap();
+    assert!(alice.prove(&paid, patience).is_some());
+    arrived(&paid);
+    drop(bob);
+    let bob = open("bob");
+    assert_eq!((purse(&alice).total(), purse(&bob).total(), purse(&carol).total()), (50, 30, 0));
+
+    // Bob can use what he got. The change comes back to him.
+    let passed_on = bob.pay_hidden(&purse(&bob), &carol.hidden_address(), 12).unwrap();
+    assert!(bob.prove(&passed_on, patience).is_some());
+    arrived(&passed_on);
+    assert_eq!((purse(&alice).total(), purse(&bob).total(), purse(&carol).total()), (50, 18, 12));
+
+    // The coin in Alice's old purse is spent, so no machine writes down a second payment with it.
+    let twice = alice.pay_hidden(&before, &carol.hidden_address(), 30).unwrap();
+    assert_eq!(alice.prove(&twice, Duration::from_secs(3)), None);
+
+    // The same purse and a payment of everything look just like the first one from outside.
+    let all = alice.pay_hidden(&before, &bob.hidden_address(), 80).unwrap();
+    assert_eq!(serialize(&all).unwrap().len(), serialize(&paid).unwrap().len());
+    let history = nodes[0].look(|machine| machine.history().to_vec());
+    let lines = explain(&history, &seed);
+    let hidden: Vec<_> = lines.iter().filter(|line| line.contains("amounts are hidden")).collect();
+    assert_eq!(hidden.len(), 2, "{:?}", lines);
+    let known = serialize(&bob.hidden_address()).unwrap();
+    let written = serialize(&paid).unwrap();
+    for part in known.chunks(32).chain(Some(&bob.pubkey()[..])) {
+        assert!(written.windows(32).all(|bytes| bytes != part), "the ledger names bob");
+    }
+    for node in nodes {
+        node.stop();
+    }
+    fs::remove_dir_all(&folder).unwrap();
 }
 
 /// Answer questions with what `machine` knows, which never changes, until told to stop.

@@ -34,6 +34,7 @@ pub mod program;
 pub mod program_book;
 pub mod program_text;
 pub mod proof;
+pub mod purse;
 pub mod range_proof;
 pub mod receipt;
 pub mod recorder;

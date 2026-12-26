@@ -229,15 +229,21 @@ impl Visitor {
     {
         let start = Instant::now();
         while start.elapsed() <= patience {
+            // An answer to an earlier question was true then, and could pass for the newest one.
+            self.forget_unread();
             self.send_to_all(question);
-            let (asked, mut answered) = (Instant::now(), HashSet::new());
+            let (mut asked, mut answered) = (Instant::now(), HashSet::new());
             let mut best = None;
             while answered.len() < self.machines.len() {
                 let (message, from) = match self.receive(asked) {
                     Some(received) => received,
                     None => break,
                 };
-                match check(message) {
+                // Checking can take longer than the wait, and the others may have answered by then.
+                let checking = Instant::now();
+                let checked = check(message);
+                asked += checking.elapsed();
+                match checked {
                     Answer::Good(slot, answer) => {
                         if slot >= self.newest.get() {
                             self.newest.set(slot);
@@ -256,6 +262,17 @@ impl Visitor {
             }
         }
         None
+    }
+
+    /// Throw away everything that came in already.
+    fn forget_unread(&self) {
+        if self.socket.set_nonblocking(true).is_err() {
+            return;
+        }
+        // Someone could keep sending, so stop after a while.
+        let start = Instant::now();
+        while start.elapsed() < WAIT && self.socket.recv_from(&mut [0; 1]).is_ok() {}
+        self.socket.set_nonblocking(false).expect("it could be switched on");
     }
 
     /// The next message that makes sense, if it comes within `WAIT` after `start`.

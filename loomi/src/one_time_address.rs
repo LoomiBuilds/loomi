@@ -21,7 +21,10 @@ use commitment::Blinding;
 use curve25519_dalek::constants::RISTRETTO_BASEPOINT_POINT;
 use curve25519_dalek::ristretto::{CompressedRistretto, RistrettoPoint};
 use curve25519_dalek::scalar::Scalar;
+use hash::Hash;
+use hidden_payment::Coin;
 use sha2::{Digest, Sha512};
+use signature::KeyPair;
 
 /// What a receiver keeps to themselves. Like Blinding, it can't be printed or put in the
 /// ledger by accident.
@@ -65,6 +68,31 @@ impl ReceiverKeys {
         ReceiverKeys {
             view: Blinding::random().0,
             spend: Blinding::random().0,
+        }
+    }
+
+    /// The keys that belong to an ordinary key, so that one key file is enough for both.
+    ///
+    /// They come from a signature that nobody else can make, and that is always the same. Some
+    /// wallets for other chains get extra keys in this way too. It means that this message must
+    /// never be signed for anyone: whoever has the signature has the keys.
+    pub fn from_keypair(keypair: &KeyPair) -> Self {
+        let secret = keypair.sign(b"loomi hidden keys, never sign this for anyone");
+        ReceiverKeys {
+            view: number(b"loomi view key", &[secret.as_ref()]),
+            spend: number(b"loomi spend key", &[secret.as_ref()]),
+        }
+    }
+
+    /// The coin for a deposit of your own. Its secret comes from the keys and from things that
+    /// are in the ledger, so it can always be worked out again. Use each `last_id` only once.
+    pub fn deposit_coin(&self, tokens: u64, last_id: &Hash) -> Coin {
+        let view = self.view.to_bytes();
+        let secret = number(b"loomi deposit", &[&view, &tokens.to_le_bytes(), last_id]);
+        Coin {
+            tokens,
+            blinding: Blinding(secret),
+            key: None,
         }
     }
 
@@ -145,6 +173,17 @@ impl OneTimeKey {
 
 fn public(secret: &Scalar) -> [u8; 32] {
     (RISTRETTO_BASEPOINT_POINT * secret).compress().to_bytes()
+}
+
+/// A secret number from other secrets. Each use has its own label. The parts have to have a fixed
+/// length, since nothing shows where one ends.
+fn number(label: &[u8], parts: &[&[u8]]) -> Scalar {
+    let mut hasher = Sha512::default();
+    hasher.input(label);
+    parts.iter().for_each(|part| hasher.input(part));
+    let mut bytes = [0u8; 64];
+    bytes.copy_from_slice(&hasher.result());
+    Scalar::from_bytes_mod_order_wide(&bytes)
 }
 
 pub(crate) fn point(bytes: &[u8; 32]) -> Option<RistrettoPoint> {

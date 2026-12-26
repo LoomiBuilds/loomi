@@ -1,90 +1,162 @@
 //! The `range_proof` crate provides a proof that a hidden amount is between 0 and 2^64 - 1.
 //!
-//! The amount is split into 64 bits and each bit gets its own Pedersen commitment. Added up
-//! with weights 1, 2, 4 and so on, they must give the commitment to the whole amount.
-//! For each bit, the sender proves it is 0 or 1 without saying which. That is an OR of two
-//! Schnorr proofs (Cramer, Damgard and Schoenmakers, 1994): one is real, the other is made
-//! up backwards, and nobody can tell them apart. A hash picks the challenge (Fiat and Shamir, 1986).
-//! The first Confidential Transactions design also proved ranges digit by digit.
+//! These are Bulletproofs (Bünz, Bootle, Boneh, Poelstra, Wuille and Maxwell, 2018), which
+//! Monero used for its hidden amounts too. This is my own version from what I know of the paper,
+//! for one amount at a time, and nobody who knows this field has checked it.
 //!
-//! This is the simple way, and it is big: about 8 KB for each amount. Bulletproofs do the same
-//! job in under 1 KB. Making a proof also branches on the secret bits, so its timing may leak them.
+//! Write the amount as 64 bits a, and let b be a - 1. If every a * b is zero, all of them are
+//! really bits, and if they add up with weights 1, 2, 4 and so on, they are the amount. Random
+//! challenges y and z press all of that into one equation: the inner product of two lists l
+//! and r is a known number. The lists are blinded, so they don't give the bits away.
+//!
+//! The lists would be long to send. So they are folded in half with another random number,
+//! six times, until one number of each is left. Each fold costs two points. In all a proof is
+//! under 700 bytes. The version before this one had a proof for every bit, and took 8 KB.
+//!
+//! The challenges are hashes of everything before them (Fiat and Shamir, 1986), starting with
+//! the hidden amount itself. Leaving something out of such a hash has broken real systems.
 
 use commitment::{blinding_base, Blinding, Commitment};
 use curve25519_dalek::constants::RISTRETTO_BASEPOINT_POINT;
 use curve25519_dalek::ristretto::RistrettoPoint;
 use curve25519_dalek::scalar::Scalar;
-use curve25519_dalek::traits::Identity;
+use curve25519_dalek::traits::{Identity, MultiscalarMul, VartimeMultiscalarMul};
+use one_time_address::point;
 use sha2::{Digest, Sha512};
+use std::iter::once;
+use std::sync::OnceLock;
 
 const BITS: usize = 64;
 
-/// A hidden bit, and the proof that it is 0 or 1. The challenge for the "it is 1" side isn't
-/// stored: the two sides must add up to the shared challenge, so only one can be chosen freely.
-#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
-struct BitProof {
-    commitment: Commitment,
-    zero_challenge: [u8; 32],
-    zero_response: [u8; 32],
-    one_response: [u8; 32],
-}
+/// 64 can be folded in half this many times.
+const FOLDS: usize = 6;
+
+/// A point or a number, as it is sent.
+type Part = [u8; 32];
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct RangeProof {
-    challenge: [u8; 32],
-    bits: Vec<BitProof>,
+    /// The bits and what blinds them.
+    bits: Part,
+    blinds: Part,
+    /// The two parts of the equation that depend on the blinds.
+    middle: Part,
+    last: Part,
+    /// The inner product of l and r, and the blindings that go with it and with the lists.
+    product: Part,
+    product_blinding: Part,
+    lists_blinding: Part,
+    /// What is left of l and r after folding.
+    left: Part,
+    right: Part,
+    folds: Vec<(Part, Part)>,
+}
+
+/// Points that nobody knows a relation between: two for each bit. They are hashed from a label.
+struct Bases {
+    left: Vec<RistrettoPoint>,
+    right: Vec<RistrettoPoint>,
+}
+
+/// Making them is slow, and they are always the same.
+fn bases() -> &'static Bases {
+    static BASES: OnceLock<Bases> = OnceLock::new();
+    BASES.get_or_init(|| {
+        let make = |label: &[u8]| {
+            let base = |i| {
+                let mut hasher = Sha512::default();
+                hasher.input(label);
+                hasher.input(&[i as u8]);
+                let mut bytes = [0u8; 64];
+                bytes.copy_from_slice(&hasher.result());
+                RistrettoPoint::from_uniform_bytes(&bytes)
+            };
+            (0..BITS).map(base).collect()
+        };
+        Bases {
+            left: make(b"loomi range proof left base"),
+            right: make(b"loomi range proof right base"),
+        }
+    })
+}
+
+/// Everything that was said so far, in one hash. Both sides build it, and get the same numbers.
+struct Transcript([u8; 64]);
+
+impl Transcript {
+    fn new(whole: &Commitment) -> Self {
+        let mut transcript = Transcript([0; 64]);
+        transcript.add(b"loomi bulletproof, 64 bits");
+        transcript.add(&whole.0);
+        transcript
+    }
+
+    fn add(&mut self, bytes: &[u8]) {
+        let mut hasher = Sha512::default();
+        hasher.input(&self.0);
+        hasher.input(bytes);
+        self.0.copy_from_slice(&hasher.result());
+    }
+
+    /// Add these, and draw a number that depends on them and on all that came before.
+    fn challenge(&mut self, parts: &[&Part]) -> Scalar {
+        parts.iter().for_each(|part| self.add(&part[..]));
+        self.add(b"challenge");
+        Scalar::from_bytes_mod_order_wide(&self.0)
+    }
 }
 
 impl RangeProof {
     /// Prove the range of `Commitment::new(tokens, blinding)`.
     pub fn new(tokens: u64, blinding: &Blinding) -> Self {
         let base = blinding_base();
-        let keys = split(blinding);
-        let mut commitments = vec![];
-        let mut nonce_points = vec![];
-        let mut secrets = vec![];
-        for (i, key) in keys.iter().enumerate() {
-            let bit = (tokens >> i) & 1;
-            let commitment = Commitment::new(bit, key);
-            let point = base * key.0 + RISTRETTO_BASEPOINT_POINT * Scalar::from(bit);
+        let mut transcript = Transcript::new(&Commitment::new(tokens, blinding));
 
-            // The true side gets a fresh nonce. The false side picks its answer first
-            // and works back to the nonce point that fits.
-            let nonce = Blinding::random().0;
-            let fake_challenge = Blinding::random().0;
-            let fake_response = Blinding::random().0;
-            let real_point = base * nonce;
-            nonce_points.push(if bit == 0 {
-                let fake = point - RISTRETTO_BASEPOINT_POINT;
-                [real_point, base * fake_response - fake * fake_challenge]
-            } else {
-                [base * fake_response - point * fake_challenge, real_point]
-            });
-            commitments.push(commitment);
-            secrets.push((bit, nonce, fake_challenge, fake_response));
-        }
+        // Hide the bits, and hide a random list for each side that will cover them.
+        let ones: Vec<Scalar> = (0..BITS).map(|i| Scalar::from((tokens >> i) & 1)).collect();
+        let less: Vec<Scalar> = ones.iter().map(|bit| bit - Scalar::ONE).collect();
+        let cover_left: Vec<Scalar> = (0..BITS).map(|_| random()).collect();
+        let cover_right: Vec<Scalar> = (0..BITS).map(|_| random()).collect();
+        let (bits_blinding, blinds_blinding) = (random(), random());
+        let bits = hide_lists(&base, &bits_blinding, &ones, &less);
+        let blinds = hide_lists(&base, &blinds_blinding, &cover_left, &cover_right);
+        let y = transcript.challenge(&[&bits, &blinds]);
+        let z = transcript.challenge(&[]);
 
-        let whole = Commitment::new(tokens, blinding);
-        let challenge = challenge(&whole, &commitments, &nonce_points);
-        let mut bits = vec![];
-        for (i, &(bit, nonce, fake_challenge, fake_response)) in secrets.iter().enumerate() {
-            let real_challenge = challenge - fake_challenge;
-            let real_response = nonce + real_challenge * keys[i].0;
-            let (zero_challenge, zero_response, one_response) = if bit == 0 {
-                (real_challenge, real_response, fake_response)
-            } else {
-                (fake_challenge, fake_response, real_response)
-            };
-            bits.push(BitProof {
-                commitment: commitments[i],
-                zero_challenge: zero_challenge.to_bytes(),
-                zero_response: zero_response.to_bytes(),
-                one_response: one_response.to_bytes(),
-            });
-        }
+        // l = ones - z + cover_left * x, and r = y^i * (less + z + cover_right * x) + z^2 * 2^i.
+        // Their inner product is a number, plus something times x, plus something times x^2.
+        let (powers, twos) = (powers(y), powers(Scalar::from(2u64)));
+        let l0: Vec<Scalar> = ones.iter().map(|bit| bit - z).collect();
+        let r0: Vec<Scalar> =
+            (0..BITS).map(|i| powers[i] * (less[i] + z) + z * z * twos[i]).collect();
+        let r1: Vec<Scalar> = (0..BITS).map(|i| powers[i] * cover_right[i]).collect();
+        let (middle_blinding, last_blinding) = (random(), random());
+        let hide = |number: Scalar, blinding: Scalar| {
+            encode(RISTRETTO_BASEPOINT_POINT * number + base * blinding)
+        };
+        let middle = hide(inner(&l0, &r1) + inner(&cover_left, &r0), middle_blinding);
+        let last = hide(inner(&cover_left, &r1), last_blinding);
+        let x = transcript.challenge(&[&middle, &last]);
+
+        let l: Vec<Scalar> = (0..BITS).map(|i| l0[i] + cover_left[i] * x).collect();
+        let r: Vec<Scalar> = (0..BITS).map(|i| r0[i] + r1[i] * x).collect();
+        let product = inner(&l, &r).to_bytes();
+        let product_blinding =
+            (z * z * blinding.0 + x * middle_blinding + x * x * last_blinding).to_bytes();
+        let lists_blinding = (bits_blinding + x * blinds_blinding).to_bytes();
+        let w = transcript.challenge(&[&product, &product_blinding, &lists_blinding]);
+        let (folds, left, right) = fold(l, r, &y, &w, &mut transcript);
         RangeProof {
-            challenge: challenge.to_bytes(),
             bits,
+            blinds,
+            middle,
+            last,
+            product,
+            product_blinding,
+            lists_blinding,
+            left,
+            right,
+            folds,
         }
     }
 
@@ -95,65 +167,164 @@ impl RangeProof {
 
     /// None if some part isn't a valid point or number.
     fn check(&self, whole: &Commitment) -> Option<bool> {
-        if self.bits.len() != BITS {
+        if self.folds.len() != FOLDS {
             return Some(false);
         }
-        let base = blinding_base();
-        let shared = scalar(self.challenge)?;
-        let mut total = RistrettoPoint::identity();
-        let mut commitments = vec![];
-        let mut nonce_points = vec![];
-        // From the highest bit down, doubling the total each time, gives bit i the weight 2^i.
-        for bit in self.bits.iter().rev() {
-            let point = bit.commitment.point()?;
-            total = total + total + point;
-            let zero_challenge = scalar(bit.zero_challenge)?;
-            let one_challenge = shared - zero_challenge;
-            nonce_points.push([
-                base * scalar(bit.zero_response)? - point * zero_challenge,
-                base * scalar(bit.one_response)?
-                    - (point - RISTRETTO_BASEPOINT_POINT) * one_challenge,
-            ]);
-            commitments.push(bit.commitment);
+        let mut transcript = Transcript::new(whole);
+        let y = transcript.challenge(&[&self.bits, &self.blinds]);
+        let z = transcript.challenge(&[]);
+        let x = transcript.challenge(&[&self.middle, &self.last]);
+        let parts = [&self.product, &self.product_blinding, &self.lists_blinding];
+        let w = transcript.challenge(&parts);
+        let us: Vec<Scalar> =
+            self.folds.iter().map(|fold| transcript.challenge(&[&fold.0, &fold.1])).collect();
+        // Two equations have to hold. Multiply one with a number that depends on the whole
+        // proof, and check the sum. Mistakes in both can't cancel out except by luck. It is a
+        // hash and not a random number, so that every machine gets the same answer.
+        let c = transcript.challenge(&[&self.left, &self.right]);
+
+        let (product, product_blinding) = (scalar(self.product)?, scalar(self.product_blinding)?);
+        let (a, b) = (scalar(self.left)?, scalar(self.right)?);
+        let (powers, twos) = (powers(y), powers(Scalar::from(2u64)));
+        let inverse_powers = self::powers(y.invert());
+        let inverses: Vec<Scalar> = us.iter().map(Scalar::invert).collect();
+        let sum = |numbers: &[Scalar]| numbers.iter().sum::<Scalar>();
+        let known = (z - z * z) * sum(&powers) - z * z * z * sum(&twos);
+
+        // How often each base is left over after all the folds. The first fold splits on the
+        // highest bit of the index. Upside down, these are the ones for the right side.
+        let shares: Vec<Scalar> = (0..BITS)
+            .map(|i| {
+                let is_upper = |fold: usize| i >> (FOLDS - 1 - fold) & 1 == 1;
+                (0..FOLDS).map(|f| if is_upper(f) { us[f] } else { inverses[f] }).product()
+            })
+            .collect();
+
+        // Everything goes on one side, and then it has to add up to nothing.
+        let mut numbers = vec![
+            w * (product - a * b) + c * (product - known),
+            c * product_blinding - scalar(self.lists_blinding)?,
+            Scalar::ONE,
+            x,
+            -c * z * z,
+            -c * x,
+            -c * x * x,
+        ];
+        let mut points = vec![
+            RISTRETTO_BASEPOINT_POINT,
+            blinding_base(),
+            point(&self.bits)?,
+            point(&self.blinds)?,
+            point(&whole.0)?,
+            point(&self.middle)?,
+            point(&self.last)?,
+        ];
+        for (fold, (u, inverse)) in self.folds.iter().zip(us.iter().zip(&inverses)) {
+            numbers.extend(&[u * u, inverse * inverse]);
+            points.extend(&[point(&fold.0)?, point(&fold.1)?]);
         }
-        commitments.reverse();
-        nonce_points.reverse();
-        let adds_up = whole.point()? == total;
-        Some(adds_up && challenge(whole, &commitments, &nonce_points) == shared)
+        numbers.extend((0..BITS).map(|i| -z - a * shares[i]));
+        numbers.extend((0..BITS).map(|i| {
+            z + inverse_powers[i] * (z * z * twos[i] - b * shares[BITS - 1 - i])
+        }));
+        points.extend(bases().left.iter().chain(&bases().right));
+        let total = RistrettoPoint::vartime_multiscalar_mul(&numbers, &points);
+        Some(total == RistrettoPoint::identity())
     }
 }
 
-/// Split a secret into one for each bit, so that the weighted sum gives the secret back.
-fn split(blinding: &Blinding) -> Vec<Blinding> {
-    let mut keys: Vec<Blinding> = (0..BITS).map(|_| Blinding::random()).collect();
-    let mut first = blinding.0;
-    for (i, key) in keys.iter().enumerate().skip(1) {
-        first -= key.0 * Scalar::from(1u64 << i);
+/// Fold two lists until one number of each is left, and return the points that let someone
+/// follow along. Nothing here has to stay secret, because the lists are blinded already.
+fn fold(
+    mut l: Vec<Scalar>,
+    mut r: Vec<Scalar>,
+    y: &Scalar,
+    w: &Scalar,
+    transcript: &mut Transcript,
+) -> (Vec<(Part, Part)>, Part, Part) {
+    // The bases are folded too. Adding up points is slow, so only keep track of how much of
+    // each one there is. After a fold, the bases at i and at i + half are in the same place.
+    let mut left_shares = vec![Scalar::ONE; BITS];
+    let mut right_shares = powers(y.invert());
+    let mut folds = vec![];
+    while l.len() > 1 {
+        let (size, half) = (l.len(), l.len() / 2);
+        // The lower half of one list goes with the upper half of the other.
+        let cross = |lower_left: bool| {
+            let (mut numbers, mut points) = (vec![], vec![]);
+            for i in 0..BITS {
+                let (place, is_lower) = (i % half, i % size < half);
+                if is_lower == lower_left {
+                    let number = if lower_left { r[place + half] } else { r[place] };
+                    // The base on the right is in the lower half when r is in the upper one.
+                    numbers.push(number * right_shares[i]);
+                    points.push(bases().right[i]);
+                } else {
+                    let number = if lower_left { l[place] } else { l[place + half] };
+                    numbers.push(number * left_shares[i]);
+                    points.push(bases().left[i]);
+                }
+            }
+            let product = if lower_left {
+                inner(&l[..half], &r[half..])
+            } else {
+                inner(&l[half..], &r[..half])
+            };
+            numbers.push(product * w);
+            points.push(RISTRETTO_BASEPOINT_POINT);
+            encode(RistrettoPoint::vartime_multiscalar_mul(&numbers, &points))
+        };
+        let parts = (cross(true), cross(false));
+        let u = transcript.challenge(&[&parts.0, &parts.1]);
+        let inverse = u.invert();
+        folds.push(parts);
+
+        for i in 0..BITS {
+            let is_lower = i % size < half;
+            left_shares[i] *= if is_lower { inverse } else { u };
+            right_shares[i] *= if is_lower { u } else { inverse };
+        }
+        l = (0..half).map(|i| l[i] * u + l[i + half] * inverse).collect();
+        r = (0..half).map(|i| r[i] * inverse + r[i + half] * u).collect();
     }
-    keys[0] = Blinding(first);
-    keys
+    (folds, l[0].to_bytes(), r[0].to_bytes())
 }
 
-fn scalar(bytes: [u8; 32]) -> Option<Scalar> {
+/// Hide two lists in one point. This takes the same time whatever is in them.
+fn hide_lists(
+    base: &RistrettoPoint,
+    blinding: &Scalar,
+    left: &[Scalar],
+    right: &[Scalar],
+) -> Part {
+    let numbers = once(blinding).chain(left).chain(right);
+    let points = once(base).chain(&bases().left).chain(&bases().right);
+    encode(RistrettoPoint::multiscalar_mul(numbers, points))
+}
+
+/// 1, x, x^2 and so on, one for each bit.
+fn powers(x: Scalar) -> Vec<Scalar> {
+    let mut power = Scalar::ONE;
+    let mut next = || {
+        let this = power;
+        power *= x;
+        this
+    };
+    (0..BITS).map(|_| next()).collect()
+}
+
+fn inner(a: &[Scalar], b: &[Scalar]) -> Scalar {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
+}
+
+fn random() -> Scalar {
+    Blinding::random().0
+}
+
+fn encode(point: RistrettoPoint) -> Part {
+    point.compress().to_bytes()
+}
+
+fn scalar(bytes: Part) -> Option<Scalar> {
     Scalar::from_canonical_bytes(bytes).into()
-}
-
-/// Hash the whole amount's commitment, every bit and every nonce point, so that nothing
-/// can be changed after the challenge is known.
-fn challenge(
-    whole: &Commitment,
-    commitments: &[Commitment],
-    nonce_points: &[[RistrettoPoint; 2]],
-) -> Scalar {
-    let mut hasher = Sha512::default();
-    hasher.input(b"loomi range proof");
-    hasher.input(&whole.0);
-    for (commitment, points) in commitments.iter().zip(nonce_points) {
-        hasher.input(&commitment.0);
-        hasher.input(points[0].compress().as_bytes());
-        hasher.input(points[1].compress().as_bytes());
-    }
-    let mut bytes = [0u8; 64];
-    bytes.copy_from_slice(&hasher.result());
-    Scalar::from_bytes_mod_order_wide(&bytes)
 }

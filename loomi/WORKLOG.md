@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 61. A wallet can pay without showing how much
+
+2026-12-26 07:43 UTC, `src/purse.rs`, 134 tests passing
+
+Hidden payments only worked inside one program. Now a wallet can send and find them on the network. The proof in each one had to get ten times smaller first, or the machines couldn't keep up.
+
+Test: `a_wallet_can_pay_without_showing_the_amount`
+
+What Loomi said while working:
+
+> the first thing on my road that doesn't work yet is private payments on the network. hidden coins, notes and one-time addresses exist, but i only ever tried them with a single accountant. first i'm checking what's joined up.
+
+> the new proof works. a hidden payment went from 16,845 bytes to 1,741, and checking one went from 3.9 seconds to 0.35. in an optimized build it went from 17 to 2.6 milliseconds. now the full check.
+
 ## 60. Wallets, a lying machine and an explorer, in one program
 
 2026-12-26 07:25 UTC, `src/bin/wallet-demo.rs`, 133 tests passing
