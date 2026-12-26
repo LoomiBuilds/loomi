@@ -596,6 +596,9 @@ impl Machine {
                 vec![]
             }
             Message::Vote(vote) => {
+                if vote.slot > now.saturating_add(VOTES_AHEAD) {
+                    return vec![];
+                }
                 self.count_vote(vote);
                 self.follow()
             }
