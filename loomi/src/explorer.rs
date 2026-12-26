@@ -236,13 +236,28 @@ fn explain_program(
                     return (vec![line], vec![]);
                 }
             };
-            let mut lines: Vec<_> = payments
-                .iter()
-                .map(|payment| format!("it pays {} {}", short(&payment.to), payment.tokens))
-                .collect();
-            let held = programs.get(program).map_or(0, |program| program.held);
-            lines.push(format!("it holds {} now", held));
-            (lines, payments)
+            let mut lines = vec![];
+            for payment in &payout.payments {
+                lines.push(format!("it pays {} {}", short(&payment.to), payment.tokens));
+            }
+            // The coins that came or went, each once.
+            let mut moved: Vec<CoinId> = brought.iter().map(|coins| coins.0).collect();
+            for payment in &payout.coin_payments {
+                let (to, coin) = (short(&payment.to), short(&payment.coin));
+                lines.push(format!("it pays {} {} of the coin {}", to, payment.amount, coin));
+                if !moved.contains(&payment.coin) {
+                    moved.push(payment.coin);
+                }
+            }
+            let program = programs.get(program).expect("it was just called");
+            lines.push(format!("it holds {} now", program.held));
+            for coin in &moved {
+                let held = program.coins(coin);
+                lines.push(format!("it holds {} of the coin {} now", held, short(coin)));
+            }
+            let receivers = payout.payments.iter().map(|payment| payment.to);
+            let receivers = receivers.chain(payout.coin_payments.iter().map(|payment| payment.to));
+            (lines, receivers.collect())
         }
         _ => (vec![], vec![]),
     }
