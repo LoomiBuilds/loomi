@@ -833,7 +833,7 @@ impl Machine {
             return;
         }
         let now = self.now;
-        let own = self.handed.iter().filter(|handed| handed.since + TURNS_TO_TRY >= now);
+        let own = self.handed.iter().filter(|handed| now - handed.since.min(now) <= TURNS_TO_TRY);
         let own: HashSet<Vec<u8>> = own.map(|handed| handed.event.seal()).collect();
         let accountant = &self.accountant;
         let early = events.into_iter().filter(|event| {
