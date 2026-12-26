@@ -4119,6 +4119,81 @@ fn the_same_payment_can_be_made_twice() {
     node.stop();
 }
 
+#[test]
+fn a_wallet_can_pay_without_showing_the_amount() {
+    let folder = std::env::temp_dir().join(format!("loomi-hidden-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let sockets: Vec<UdpSocket> =
+        (0..4).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let clock = Clock::new(SystemTime::now(), Duration::from_secs(1));
+    let mut nodes = vec![];
+    for (key, socket) in keys.iter().zip(sockets) {
+        let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+        nodes.push(Node::start(machine, socket, &addrs, clock).unwrap());
+    }
+    let open = |name: &str| Wallet::open(&folder.join(name), seed, stakes.clone(), &addrs).unwrap();
+    let (alice, bob, carol) = (open("alice"), open("bob"), open("carol"));
+    let patience = Duration::from_secs(60);
+    let purse = |wallet: &Wallet| wallet.purse(&opening, 50, patience).expect("no history came");
+
+    // Alice gets public money and hides most of it. That part everyone can see.
+    let bank = Wallet::new(mint.keypair(), seed, stakes.clone(), &addrs).unwrap();
+    assert!(bank.prove(&bank.pay(alice.pubkey(), 100), patience).is_some());
+    assert!(alice.prove(&alice.hide(80), patience).is_some());
+    assert_eq!(alice.balance_of(&alice.pubkey(), patience), Some(20));
+
+    // Nothing but her key file is needed to find it again.
+    let address = alice.hidden_address();
+    drop(alice);
+    let alice = open("alice");
+    assert_eq!(alice.hidden_address(), address);
+    let before = purse(&alice);
+    assert_eq!(before.total(), 80);
+    assert_eq!(purse(&bob).total(), 0);
+
+    // She pays Bob 30 of it. Every machine writes it down, and only the two of them can tell.
+    assert!(alice.pay_hidden(&before, &bob.hidden_address(), 81).is_none());
+    let paid = alice.pay_hidden(&before, &bob.hidden_address(), 30).unwrap();
+    assert!(alice.prove(&paid, patience).is_some());
+    drop(bob);
+    let bob = open("bob");
+    assert_eq!((purse(&alice).total(), purse(&bob).total(), purse(&carol).total()), (50, 30, 0));
+
+    // Bob can use what he got. The change comes back to him.
+    let passed_on = bob.pay_hidden(&purse(&bob), &carol.hidden_address(), 12).unwrap();
+    assert!(bob.prove(&passed_on, patience).is_some());
+    assert_eq!((purse(&alice).total(), purse(&bob).total(), purse(&carol).total()), (50, 18, 12));
+
+    // The coin in Alice's old purse is spent, so no machine writes down a second payment with it.
+    let twice = alice.pay_hidden(&before, &carol.hidden_address(), 30).unwrap();
+    assert_eq!(alice.prove(&twice, Duration::from_secs(3)), None);
+
+    // The same purse and a payment of everything look just like the first one from outside.
+    let all = alice.pay_hidden(&before, &bob.hidden_address(), 80).unwrap();
+    assert_eq!(serialize(&all).unwrap().len(), serialize(&paid).unwrap().len());
+    wait_for(&nodes, "every machine has both payments", |machine| {
+        machine.find(&paid.seal()).is_some() && machine.find(&passed_on.seal()).is_some()
+    });
+    let history = nodes[0].look(|machine| machine.history().to_vec());
+    let lines = explain(&history, &seed);
+    let hidden: Vec<_> = lines.iter().filter(|line| line.contains("amounts are hidden")).collect();
+    assert_eq!(hidden.len(), 2, "{:?}", lines);
+    let known = serialize(&bob.hidden_address()).unwrap();
+    let written = serialize(&paid).unwrap();
+    for part in known.chunks(32).chain(Some(&bob.pubkey()[..])) {
+        assert!(written.windows(32).all(|bytes| bytes != part), "the ledger names bob");
+    }
+    for node in nodes {
+        node.stop();
+    }
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 /// Answer questions with what `machine` knows, which never changes, until told to stop.
 fn answer_from_the_past<F>(machine: Machine, socket: UdpSocket, stop: Arc<AtomicBool>, change: F)
 where
