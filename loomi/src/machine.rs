@@ -886,17 +886,15 @@ impl Machine {
         result.is_ok()
     }
 
-    /// A turn that can be put together, and the first one that the history it follows doesn't have.
-    fn complete_turn(&self, now: u64) -> Option<(TurnKey, u64, Turn)> {
-        let known = self.pieces.iter().filter(|&(key, pieces)| {
+    /// A turn with enough pieces, and the first one that the history it follows doesn't have. There
+    /// is no turn if the pieces don't fit together.
+    fn complete_turn(&self, now: u64) -> Option<(TurnKey, u64, Option<Turn>)> {
+        let (key, incoming) = self.pieces.iter().find(|&(key, incoming)| {
             key.0 <= now && self.branches.contains(&key.1)
-                && pieces.len() >= pieces[0].piece.needed as usize
-        });
-        let mut turns = known.filter_map(|(key, pieces)| {
-            let turn = Turn::rebuild(pieces, &self.leader(key.0))?;
-            Some((*key, self.branches.next_turn(&key.1)?, turn))
-        });
-        turns.next()
+                && incoming.pieces.len() >= incoming.pieces[0].piece.needed as usize
+        })?;
+        let turn = Turn::rebuild(&incoming.pieces, &self.leader(key.0));
+        Some((*key, self.branches.next_turn(&key.1)?, turn))
     }
 
     fn last_id(&self) -> Hash {
