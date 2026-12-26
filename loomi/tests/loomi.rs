@@ -19,6 +19,7 @@ use solana::auction;
 use solana::balance_proof::BalanceProof;
 use solana::balance_tree::BalanceTree;
 use solana::branches::Branches;
+use solana::checked::Checked;
 use solana::coin_note::CoinNote;
 use solana::coin_record::{CoinError, CoinRecord};
 use solana::coin_ring::CoinRing;
