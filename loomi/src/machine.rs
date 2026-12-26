@@ -269,6 +269,8 @@ impl Machine {
             decided: None,
             deciding_votes: vec![],
             trees: vec![],
+            first_versions: HashMap::new(),
+            caught: HashMap::new(),
             meter: Meter::default(),
             old_way: false,
         })
@@ -330,6 +332,33 @@ impl Machine {
     /// machine has heard.
     pub fn decided(&self) -> Option<&SignedVote> {
         self.decided.as_ref()
+    }
+
+    /// Proof against each machine that told two stories, as far as this one knows.
+    pub fn caught(&self) -> Vec<&TwoStories> {
+        self.caught.values().map(|(stories, _)| stories).collect()
+    }
+
+    /// Remember who told two stories. It has to be proven, and about a machine that counts here.
+    /// One proof for each is enough.
+    fn catch(&mut self, stories: TwoStories) {
+        let liar = stories.liar();
+        let is_leader = match stories {
+            TwoStories::Turns { ref turns, .. } => self.leader(turns[0].number) == liar,
+            TwoStories::Votes(_) => self.stakes.get(&liar).map_or(false, |stake| *stake > 0),
+        };
+        if is_leader && !self.caught.contains_key(&liar) && stories.verify() {
+            self.caught.insert(liar, (stories, 0));
+        }
+    }
+
+    /// Pass on what was caught. A message can get lost, so do it a few times.
+    fn tell_on(&mut self) -> Vec<Message> {
+        let news = self.caught.values_mut().filter(|(_, told)| *told < MAX_REPEATS);
+        news.map(|(stories, told)| {
+            *told += 1;
+            Message::Caught(stories.clone())
+        }).collect()
     }
 
     /// Hand in a payment or anything else to be written down. The others need it too, since
