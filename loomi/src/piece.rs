@@ -32,24 +32,46 @@ pub struct Piece {
     /// Where on the curve this piece is. Below `needed`, it is a real piece.
     pub index: u8,
     pub bytes: Vec<u8>,
-    /// Signed by whoever cut it, so a forged piece can be left out before rebuilding.
+    /// From this piece up to the root of all that were cut together.
+    pub path: Vec<Step>,
+    /// Whoever cut it signed that root, so a forged piece can be left out before rebuilding.
     pub sig: Signature,
 }
 
 impl Piece {
-    fn get_sign_data(&self) -> Vec<u8> {
-        serialize(&(&self.batch, self.len, self.needed, self.index, &self.bytes)).unwrap()
+    /// Events start with 0, pairs with 1 and accounts with 2, so none can pass for another.
+    fn leaf(&self) -> Hash {
+        let mut data = vec![3];
+        let parts = (&self.batch, self.len, self.needed, self.index, &self.bytes);
+        data.extend(serialize(&parts).unwrap());
+        hash(&data)
     }
 
+    /// Sign this one alone, as a tree with nothing else in it.
     pub fn sign(&mut self, leader: &KeyPair) {
-        self.sig = Signature::clone_from_slice(leader.sign(&self.get_sign_data()).as_ref());
+        self.path = vec![];
+        self.sig = sign_root(&self.leaf(), leader);
     }
 
     pub fn verify(&self, leader: &PublicKey) -> bool {
+        self.verify_with(leader, &mut Signatures::default())
+    }
+
+    /// The same, for someone who may have seen other pieces with this signature.
+    pub fn verify_with(&self, leader: &PublicKey, signatures: &mut Signatures) -> bool {
         self.needed > 0
             && self.bytes.len() as u64 == piece_size(self.len, self.needed)
-            && self.sig.verify(leader, &self.get_sign_data())
+            && signatures.verify(leader, &sign_data(&top(self.leaf(), &self.path)), &self.sig)
     }
+}
+
+/// The label keeps this signature from being read as one for something else.
+fn sign_data(root: &Hash) -> Vec<u8> {
+    serialize(&("loomi pieces", root)).unwrap()
+}
+
+fn sign_root(root: &Hash, leader: &KeyPair) -> Signature {
+    Signature::clone_from_slice(leader.sign(&sign_data(root)).as_ref())
 }
 
 /// `len` split `needed` ways, rounded up.
