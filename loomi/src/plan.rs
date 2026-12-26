@@ -94,6 +94,7 @@ impl Plan {
             Plan::Race(ref a, ref b) => {
                 a.1.tokens == spendable_tokens && b.1.tokens == spendable_tokens
             }
+            Plan::Coin(ref action) => spendable_tokens == 0 && action.verify(),
         }
     }
 
