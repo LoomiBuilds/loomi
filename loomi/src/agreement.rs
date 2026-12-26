@@ -58,13 +58,13 @@ impl SignedVote {
         tower: &mut Tower,
         keypair: &KeyPair,
         history: &[Entry],
-        balances: Hash,
+        roots: (Hash, Hash),
     ) -> Result<Self, VoteError> {
         let vote = tower.vote_for_checked(history)?;
-        Ok(Self::sign(vote, keypair, history, Some(balances)))
+        Ok(Self::sign(vote, keypair, history, Some(roots)))
     }
 
-    fn sign(vote: Vote, keypair: &KeyPair, history: &[Entry], balances: Option<Hash>) -> Self {
+    fn sign(vote: Vote, keypair: &KeyPair, history: &[Entry], roots: Option<(Hash, Hash)>) -> Self {
         let mut signed = SignedVote {
             voter: keypair.pubkey(),
             slot: vote.slot,
