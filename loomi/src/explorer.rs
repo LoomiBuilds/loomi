@@ -310,7 +310,8 @@ fn explain_value(value: &Value) -> String {
     match *value {
         Value::Number(n) => n.to_string(),
         Value::Person(ref person) => short(person),
-        Value::Coin(ref coin) => format!("the coin {}", short(coin)),
+        // This can be a coin or a program, and only the program it is said to knows which.
+        Value::Coin(ref coin) => short(coin),
     }
 }
 
