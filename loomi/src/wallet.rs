@@ -95,7 +95,7 @@ impl Wallet {
     /// which also lets a payment expire. Here nobody looks at what is in it, so random is enough.
     fn new_id(&self) -> Hash {
         // A blinding is 32 random bytes, and it is used for nothing else.
-        extend_and_hash(&self.seed, &Blinding::random().0.to_bytes())
+        self.seed
     }
 
     fn submit(&self, tr: Transaction) -> Event {
