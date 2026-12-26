@@ -171,7 +171,7 @@ fn main() {
     }
     let open = |key| Wallet::new(key, seed, stakes.clone(), &addrs).unwrap();
     let new_wallet = || open(KeyPair::new());
-    let (alice, bob, carol, dave) = (new_wallet(), new_wallet(), new_wallet(), new_wallet());
+    let (mut alice, mut bob, mut carol, mut dave) = (new_wallet(), new_wallet(), new_wallet(), new_wallet());
     let bank = open(mint.keypair());
     let wallets = [&alice, &bob, &carol, &dave];
     let mut people: Vec<PublicKey> = wallets.iter().map(|wallet| wallet.pubkey()).collect();
