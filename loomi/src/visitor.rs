@@ -6,6 +6,7 @@
 
 use agreement::agreed;
 use bincode::{deserialize, serialize};
+use entry::Entry;
 use hash::Hash;
 use machine::Message;
 use page::{Chapter, Page};
