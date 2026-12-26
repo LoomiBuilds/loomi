@@ -126,12 +126,7 @@ impl CoinRecord {
             }
         }
 
-        // A coin that was ever here can't be created again, even after it was spent.
-        // Otherwise the old payment that spent it would work a second time.
-        let created: Vec<_> = payment.outputs.iter().map(|output| output.amount).collect();
-        if !all_different(&created) || created.iter().any(|coin| self.coins.contains_key(&coin.0)) {
-            return Err(CoinError::AlreadyCreated);
-        }
+        let created = self.new_coins(payment)?;
 
         // The proofs are the slow part, so they come after the lookups.
         if !payment.verify_with_public(public, message) {
