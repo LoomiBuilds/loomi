@@ -7250,6 +7250,47 @@ fn a_machine_that_tells_two_stories_is_caught() {
 }
 
 #[test]
+fn machines_compare_what_a_leader_told_them() {
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut machines: Vec<Machine> = keys[..3].iter()
+        .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
+        .collect();
+    let thief = keys[3].keypair();
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let turn = (0..).find(|turn| rules.schedule.leader(*turn) == thief.pubkey()).unwrap();
+
+    // Each of the first two hears one story, and the third one hears nothing. Nobody votes for
+    // what they heard, as if those votes were lost, so nobody misses anything and asks for it.
+    for machine in &mut machines[..2] {
+        let payment = Transaction::new(&mint.keypair(), KeyPair::new().pubkey(), 900, seed);
+        let turn = rules.write(&opening, &thief, turn, vec![Event::Transaction(payment)]).unwrap();
+        for piece in turn.cut(&thief).unwrap() {
+            machine.receive(Message::Piece(piece), turn.number);
+        }
+        assert!(machine.caught().is_empty());
+    }
+    let mut passed_on = |machine: &mut Machine, now| -> Vec<Message> {
+        let said = machine.take_turn(now).into_iter();
+        said.filter(|message| match *message {
+            Message::Piece(ref piece) => piece.number == turn,
+            _ => false,
+        }).collect()
+    };
+    let said: Vec<Message> = (0..2).flat_map(|i| passed_on(&mut machines[i], turn + 1)).collect();
+    assert_eq!(said.len(), 2, "one piece from each is enough");
+    for machine in &mut machines {
+        said.iter().for_each(|piece| drop(machine.receive(piece.clone(), turn + 1)));
+        assert_eq!(machine.caught().len(), 1, "it never compared the two stories");
+        assert_eq!(machine.caught()[0].liar(), thief.pubkey());
+    }
+    // Once is enough, or the same pieces would go around forever.
+    (0..2).for_each(|i| assert!(passed_on(&mut machines[i], turn + 2).is_empty()));
+}
+
+#[test]
 fn a_machine_that_was_away_hears_who_lied() {
     let mint = Mint::new(1_000);
     let (seed, opening) = (mint.seed(), mint.create_entries());
