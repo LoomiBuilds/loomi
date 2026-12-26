@@ -5780,7 +5780,7 @@ fn the_shop_demo_runs_from_start_to_finish() {
         "machine 5 is switched on again",
         "it has all of it now",
         "this is a shop that kate looks after",
-        "kate gives the shop to the program vote",
+        "the shop belongs to the program vote now",
         "alice orders honey. it is order 1, and 30 is set aside until it arrives",
         "the buyer says that order 1 arrived, so the shop has earned 30",
         "the buyer says that order 3 didn't arrive, so carol gets the 30 back",
