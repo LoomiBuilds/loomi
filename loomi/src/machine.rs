@@ -436,7 +436,7 @@ impl Machine {
         let opening = self.branches.opening().len();
         let (mut start, mut bytes) = (end + 1, 0);
         while start > opening {
-            bytes += serialize(&self.history[start - 1]).unwrap().len();
+            bytes += packed::size(&self.history[start - 1]);
             if bytes > MAX_PAGE_BYTES && start <= end {
                 break;
             }
