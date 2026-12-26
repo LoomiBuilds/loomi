@@ -428,12 +428,10 @@ impl Machine {
     /// If there are turns in it already, check all of them again and go on from there. This is
     /// for a machine that has no turns yet, and it goes together with `keep_promises`.
     ///
-    /// If this fails, don't use the machine. The file is still as it was.
+    /// If this fails, don't use the machine. The file is still as it was. If it is damaged, a new
+    /// machine can try `mend_ledger`.
     pub fn keep_ledger(&mut self, path: &Path) -> io::Result<Reopened> {
-        if self.ledger.is_some() || !self.kept.is_empty() {
-            let problem = "this machine has a ledger already";
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
-        }
+        self.check_no_ledger()?;
         let name = self.ledger_name();
         let (file, contents) = LedgerFile::open(path, &name)?;
         let turns = contents.turns.len();
