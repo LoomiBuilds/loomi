@@ -375,7 +375,7 @@ impl Machine {
     pub fn keep_promises(&mut self, path: &Path) -> io::Result<()> {
         let wrong = |problem| Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
         let me = self.keypair.pubkey();
-        if self.last_written.is_some() || self.newest_votes.contains_key(&me) {
+        if self.promises.is_some() || self.last_written.is_some() || !self.tower.votes().is_empty() {
             return wrong("this machine has made promises already");
         }
         let file = PromiseFile::new(path);
