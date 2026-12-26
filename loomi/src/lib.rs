@@ -7,6 +7,7 @@ pub mod agreement;
 pub mod auction;
 pub mod balance_proof;
 pub mod balance_tree;
+pub mod balances;
 pub mod branches;
 pub mod checked;
 pub mod coin_note;
