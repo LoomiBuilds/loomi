@@ -126,7 +126,7 @@ fn retell_to_members(program: &Program, told: &Told, rules: &members::Rules) -> 
             let proposal = number(told.input.get(1))?;
             let counted = recall(members::counted_for(proposal, *told.caller))?;
             let new = shares.checked_sub(counted)?;
-            let yes = recall(members::yes_for(proposal))? + new;
+            let yes = recall(members::yes_for(proposal))?.checked_add(new)?;
             // The program would have refused if this didn't fit in a number.
             let end = if yes.checked_mul(2)? > rules.supply { ", so it is decided" } else { "" };
             format!(
