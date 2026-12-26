@@ -221,6 +221,15 @@ struct Trees {
     holdings: BalanceTree,
 }
 
+/// What a machine found in its ledger when it started again.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub struct Reopened {
+    /// How many turns were in there, on all branches.
+    pub turns: usize,
+    /// How many bytes there were of a turn that it was still writing when it stopped.
+    pub unfinished: u64,
+}
+
 pub struct Machine {
     keypair: KeyPair,
     rules: TurnRules,
