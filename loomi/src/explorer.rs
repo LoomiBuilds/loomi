@@ -216,9 +216,9 @@ fn explain_program(
                 .collect();
             let held = programs.get(program).map_or(0, |program| program.held);
             lines.push(format!("it holds {} now", held));
-            lines
+            (lines, payments)
         }
-        _ => vec![],
+        _ => (vec![], vec![]),
     }
 }
 
