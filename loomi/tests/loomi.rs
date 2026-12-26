@@ -7630,7 +7630,20 @@ fn live_through_a_bad_day(day: u64) {
             let sum: i64 = everyone.iter().map(|owner| machine.balance(owner)).sum();
             assert_eq!(sum, 10_000, "day {}, turn {}: money is missing", day, now);
             assert!(everyone.iter().all(|owner| machine.balance(owner) >= 0));
-            decisions.extend(machine.decided().map(|vote| vote.id));
+            // How far this one has seen what was decided. If five have seen it, it has to stay.
+            let has_seen = |machine: &Machine, id| {
+                let decided = machine.decided().unwrap().id;
+                let mut entries = machine.history().iter().map(|entry| entry.id);
+                entries.any(|entry| entry == id) && entries.any(|entry| entry == decided)
+                    || id == decided
+            };
+            if let Some(id) = machine.decided().map(|vote| vote.id) {
+                let seen = machines.iter().filter(|other| other.decided().is_some());
+                if seen.filter(|other| has_seen(other, id)).count() >= 5 {
+                    decisions.insert(id);
+                }
+                heard.insert(id);
+            }
             for stories in machine.caught() {
                 assert_eq!(stories.liar(), keys[6].pubkey(), "day {}: an honest one is blamed", day);
             }
