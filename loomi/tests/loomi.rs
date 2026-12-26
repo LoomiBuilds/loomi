@@ -7418,6 +7418,8 @@ fn apart_with_votes(is_caught: bool, slot: &dyn Fn(u64) -> u64) {
         lie(&mut machines[..3], now);
         lie(&mut machines[3..], now);
         play(&mut machines, now);
+        println!("DBG {} leader {:?} {:?}", now, keys.iter().position(|k| k.pubkey() == machines[0].leader(now)),
+            machines.iter().map(|m| (m.history().last().unwrap().id[0], m.history().len(), m.decided().map(|d| d.slot))).collect::<Vec<_>>());
     }
     for machine in &machines {
         assert!(machine.history() == machines[0].history(), "two halves went on without each other");
