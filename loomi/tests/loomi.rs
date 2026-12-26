@@ -3698,6 +3698,148 @@ fn a_stranger_can_read_the_newest_turns_without_a_copy() {
 }
 
 #[test]
+fn a_person_can_be_looked_up_in_the_whole_history() {
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let bank = mint.keypair();
+    let (seller, bob, carol, dave) = (KeyPair::new(), KeyPair::new(), KeyPair::new(), KeyPair::new());
+    let noon = Utc.ymd(2018, 3, 28).and_hms(12, 0, 0);
+
+    // An auction for the seller, which the bank publishes. Bob also sells some of his own coin,
+    // and Dave gets paid once the bank is happy.
+    let code = program_text::parse(&auction::text(&seller.pubkey(), noon)).unwrap();
+    let publish = Transaction::new_program(&bank, code.clone(), seed);
+    let call = |who: &KeyPair, tokens| {
+        Transaction::new_program_call(who, publish.sig, tokens, vec![], seed)
+    };
+    let coin = Transaction::new_coin(&bob, 7, seed);
+    let offer = Transaction::new_offer(&bob, coin.sig, 2, 10, seed);
+    let buy = Transaction::new_offer_payment(&carol, offer.sig, 10, seed);
+    let purchase = Transaction::new_purchase(&bank, dave.pubkey(), 4, seed);
+    let sig = Signature::clone_from_slice(bank.sign(&purchase.sig).as_ref());
+    let happy = Event::Signature { from: bank.pubkey(), tx_sig: purchase.sig, sig };
+    let pay = |to: &KeyPair, tokens| {
+        Event::Transaction(Transaction::new(&bank, to.pubkey(), tokens, seed))
+    };
+    let turns = vec![
+        vec![pay(&bob, 100), pay(&carol, 100), pay(&dave, 5)],
+        vec![Event::Transaction(publish.clone()), Event::Transaction(coin.clone())],
+        vec![
+            Event::Transaction(call(&bob, 30)),
+            Event::Transaction(offer.clone()),
+            Event::Transaction(purchase.clone()),
+        ],
+        vec![Event::Transaction(call(&carol, 50)), Event::Transaction(buy)],
+        vec![happy],
+        vec![Event::new_timestamp(&bank, noon)],
+        vec![Event::Transaction(call(&dave, 0))],
+    ];
+
+    // Five machines write all of that down. Then the first one starts to leave things out.
+    let keys: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut machines: Vec<Machine> = keys.iter()
+        .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
+        .collect();
+    for (now, events) in (0..).zip(&turns) {
+        for event in events {
+            let message = machines[0].submit(event.clone()).unwrap();
+            deliver(&mut machines, vec![message], now);
+        }
+        play(&mut machines, now);
+    }
+    let liar = machines.remove(0);
+    for (entry, events) in liar.history()[2..].iter().zip(&turns) {
+        assert_eq!(entry.events, *events);
+    }
+    let mut sockets: Vec<UdpSocket> =
+        (0..5).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let stop = Arc::new(AtomicBool::new(false));
+    let (liar_socket, liar_stop) = (sockets.remove(0), stop.clone());
+    let liar = spawn(move || {
+        liar_socket.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let (mut buffer, mut lies) = (vec![0; 65_536], 0);
+        while !liar_stop.load(Ordering::Relaxed) {
+            let (len, from) = match liar_socket.recv_from(&mut buffer) {
+                Ok(received) => received,
+                Err(_) => continue,
+            };
+            if let Ok(Message::Read(_)) = deserialize(&buffer[..len]) {
+                let lie = Message::Page(without_a_payment(&liar.page(None).unwrap()));
+                liar_socket.send_to(&serialize(&lie).unwrap(), from).unwrap();
+                lies += 1;
+            }
+        }
+        lies
+    });
+    let start = SystemTime::now() - Duration::from_secs(turns.len() as u64);
+    let clock = Clock::new(start, Duration::from_secs(1));
+    let nodes: Vec<Node> = machines.into_iter()
+        .zip(sockets)
+        .map(|(machine, socket)| Node::start(machine, socket, &addrs, clock).unwrap())
+        .collect();
+
+    // A visitor who knows how the ledger started can read all of it.
+    let patience = Duration::from_secs(60);
+    let visitor = Visitor::new(stakes, &addrs).unwrap();
+    let history = visitor.whole_history(&opening, 50, patience).expect("nobody could show it");
+    let other_opening = Mint::new(1_000).create_entries();
+    assert_eq!(visitor.whole_history(&other_opening, 50, patience), None);
+    for node in nodes {
+        node.stop();
+    }
+    stop.store(true, Ordering::Relaxed);
+    assert!(liar.join().unwrap() > 0, "nobody asked the liar");
+
+    // Bob isn't named where he gets his bid back, or where his offer is bought.
+    let name = |who: &KeyPair| short(&who.pubkey());
+    let (m, s, b, c, d) = (name(&bank), name(&seller), name(&bob), name(&carol), name(&dave));
+    let (p, coin, offer) = (short(&publish.sig), short(&coin.sig), short(&offer.sig));
+    assert_eq!(explain_person(&history, &seed, &bob.pubkey()), vec![
+        "turn 0:".to_string(),
+        format!("  {} pays {} 100", m, b),
+        "turn 1:".to_string(),
+        format!("  {} makes a new coin, {}, and has all 7 of it", b, coin),
+        "turn 2:".to_string(),
+        format!("  {} calls the program {} with 30", b, p),
+        "    it holds 30 now".to_string(),
+        format!("  {} offers 2 of the coin {} for 10, as {}", b, coin, offer),
+        "turn 3:".to_string(),
+        format!("  {} calls the program {} with 50", c, p),
+        format!("    it pays {} 30", b),
+        "    it holds 50 now".to_string(),
+        format!("  {} pays 10 for the offer {}", c, offer),
+    ]);
+
+    // Dave gets his money when the bank signs. The seller gets hers when Dave ends the auction,
+    // and that depends on whose clock counts, which only the start of the ledger tells.
+    let purchase = short(&purchase.sig);
+    let lines = explain_person(&history, &seed, &dave.pubkey());
+    assert_eq!(lines[2], "turn 2:");
+    assert!(lines[3].starts_with(&format!("  {} sets 4 aside as {}: ", m, purchase)), "{:?}", lines);
+    assert_eq!(lines[4..6], ["turn 4:".to_string(), format!("  {} signs for {}", m, purchase)]);
+    let lines = explain_person(&history, &seed, &seller.pubkey());
+    assert_eq!(lines[1], format!("  {} publishes a program with {} steps, {}", m, code.len(), p));
+    assert_eq!(lines[lines.len() - 4..], [
+        "turn 6:".to_string(),
+        format!("  {} calls the program {} with 0", d, p),
+        format!("    it pays {} 50", s),
+        "    it holds 0 now".to_string(),
+    ]);
+    let lines = explain_person(&history, &seed, &bank.pubkey());
+    let first = format!("  {} starts with all the money, 1000", m);
+    assert_eq!(lines[..2], ["at the start:".to_string(), first]);
+
+    // Nothing is said about a stranger, unless somebody changed the history.
+    let stranger = KeyPair::new().pubkey();
+    assert_eq!(explain_person(&history, &seed, &stranger), Vec::<String>::new());
+    let mut changed = history.clone();
+    changed[4].events.remove(0);
+    assert_eq!(explain_person(&changed, &seed, &stranger), ["turn 2: (this doesn't add up)"]);
+}
+
+#[test]
 fn even_a_full_turn_fits_on_a_page() {
     let mint = Mint::new(1_000_000);
     let (seed, bob) = (mint.seed(), KeyPair::new().pubkey());
