@@ -254,7 +254,7 @@ pub fn run_with(
 
         match op {
             Op::Push(value) => stack.push(value),
-            Op::Caller => stack.push(Value::Person(call.caller)),
+            Op::Caller => stack.push(by.map_or(Value::Person(call.caller), Value::Coin)),
             Op::Paid => stack.push(Value::Number(call.paid)),
             Op::Now => stack.push(Value::Number(call.time)),
             Op::Input(index) => stack.push(read(&call.input, index)?),
