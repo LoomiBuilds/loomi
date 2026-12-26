@@ -91,6 +91,7 @@ impl AccountantStub {
                 sigs: sigs.to_vec(),
             };
             let data = serialize(&req).expect("serialize GetAccepted");
+            debug_assert!(data.len() <= PACKET_SIZE, "the question would be cut off");
             self.socket.send_to(&data, &self.addr)?;
         }
 
