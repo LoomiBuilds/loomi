@@ -58,6 +58,7 @@ impl SignedVote {
         tower: &mut Tower,
         keypair: &KeyPair,
         history: &[Entry],
+        root: Option<Hash>,
         roots: (Hash, Hash),
     ) -> Result<Self, VoteError> {
         let vote = tower.vote_for_checked(history)?;
