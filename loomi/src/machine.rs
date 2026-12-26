@@ -811,7 +811,11 @@ impl Machine {
     /// Keep a turn that was checked, and its pieces for anyone who asks.
     fn keep_turn(&mut self, turn: Turn, pieces: Vec<TurnPiece>) {
         let id = turn.entries.last().expect("a checked turn has an entry").id;
-        self.kept.insert(id, pieces);
+        // It has all pieces of its own turns, and some of those may come back to it later.
+        let kept = self.kept.entry(id).or_insert_with(Vec::new);
+        if pieces.len() > kept.len() {
+            *kept = pieces;
+        }
         self.branches.add(turn);
     }
 
