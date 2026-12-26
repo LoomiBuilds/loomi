@@ -239,7 +239,11 @@ impl Visitor {
                     Some(received) => received,
                     None => break,
                 };
-                match check(message) {
+                // Checking can take longer than the wait, and the others may have answered by then.
+                let checking = Instant::now();
+                let checked = check(message);
+                asked += checking.elapsed();
+                match checked {
                     Answer::Good(slot, answer) => {
                         if slot >= self.newest.get() {
                             self.newest.set(slot);
