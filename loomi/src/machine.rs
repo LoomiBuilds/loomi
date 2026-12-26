@@ -616,6 +616,7 @@ impl Machine {
         self.keep_turn(turn.clone(), pieces);
         self.append(turn);
         messages.extend(self.vote());
+        messages.extend(self.make_pledge());
         messages
     }
 
