@@ -7911,6 +7911,10 @@ fn no_money_goes_missing_when_everything_goes_wrong() {
         if !all { arrived = step / STEPS - 39; }
     }
     println!("all arrived after {} calm turns", arrived);
+    let last = storm.machines[0].history();
+    for event in said.iter().filter(|e| !last.iter().any(|entry| entry.events.contains(e))) {
+        println!("MISSING {:?}", &event.seal()[..4]);
+    }
     println!("{:?} thefts {}", mishaps, storm.thefts);
     for machine in &storm.machines {
         assert!(machine.history() == storm.machines[0].history(), "they don't agree");
