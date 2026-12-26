@@ -20,6 +20,7 @@
 
 use accountant::{Accountant, Result};
 use agreement::{agreed_by_checked, SignedVote};
+use balance_tree::BalanceTree;
 use bincode::serialize;
 use branches::Branches;
 use entry::Entry;
