@@ -66,6 +66,7 @@ use solana::shop;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
 use solana::stranger::Stranger;
 use solana::streamer::{self, PACKET_SIZE};
+use solana::thief::Thief;
 use solana::transaction::Transaction;
 use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use solana::two_stories::TwoStories;
