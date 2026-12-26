@@ -18,14 +18,18 @@
 //! processes a hidden payment.
 
 use addressed_payment::AddressedPayment;
+use bincode::serialize;
+use checked::Memory;
 use coin_ring::Member;
 use commitment::Commitment;
+use hash::{hash, Hash};
 use hidden_payment::{all_different, HiddenPayment};
 use hidden_withdrawal::HiddenWithdrawal;
 use one_time_address::OneTimeAddress;
 use ring_payment::RingPayment;
 use ring_signature::KeyImage;
 use std::collections::{HashMap, HashSet};
+use std::mem;
 use std::result;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -60,7 +64,13 @@ pub struct CoinRecord {
     coins: HashMap<[u8; 32], State>,
     /// The marks of all the coins with an address that were ever spent.
     images: HashSet<KeyImage>,
+    /// The payments whose ring signatures were good. Nothing in the record depends on it, it
+    /// only saves time.
+    rings: Memory,
 }
+
+/// A payment, what it was made for, and the coins in its rings with their addresses.
+type Signed<'a> = (&'a RingPayment, &'a [u8], Vec<Vec<Member>>);
 
 impl CoinRecord {
     /// Start with coins that are taken on trust, the way the mint's first deposit is.
@@ -72,6 +82,7 @@ impl CoinRecord {
                 .map(|coin| (coin.0, State::new(None)))
                 .collect(),
             images: HashSet::new(),
+            rings: Memory::default(),
         }
     }
 
@@ -165,20 +176,55 @@ impl CoinRecord {
         payment: &RingPayment,
         message: &[u8],
     ) -> Result<()> {
-        let members: Option<Vec<_>> =
-            payment.rings.iter().map(|ring| self.members(ring)).collect();
-        let members = members.ok_or(CoinError::UnknownCoin)?;
+        let members = self.ring_members(payment).ok_or(CoinError::UnknownCoin)?;
         if payment.images().any(|image| self.images.contains(&image)) {
             return Err(CoinError::AlreadySpent);
         }
         self.new_coins(&payment.hidden.payment)?;
-        if !payment.verify_rings(&members, message) {
+        if !self.are_signed(&[(payment, message, members)])[0] {
             return Err(CoinError::NotSignedByOwner);
         }
 
         self.images.extend(payment.images());
         self.add_with_owners(&payment.hidden);
         Ok(())
+    }
+
+    fn ring_members(&self, payment: &RingPayment) -> Option<Vec<Vec<Member>>> {
+        payment.rings.iter().map(|ring| self.members(ring)).collect()
+    }
+
+    /// Did the owner of one coin in each ring sign? The answer depends on nothing but the
+    /// payment, what it was made for and who owns the coins, so all of that goes into the hash.
+    /// On another branch of the history the same coin could have another address.
+    fn are_signed(&mut self, payments: &[Signed]) -> Vec<bool> {
+        let id = |signed: &Signed| hash(&serialize(signed).unwrap());
+        self.rings.check_all(payments, id, |(payment, message, members)| {
+            payment.verify_rings(members, message)
+        })
+    }
+
+    /// Look at the signatures of many payments at once, before any of them moves a coin. The
+    /// good ones don't have to be looked at when they do. One that uses coins that aren't here
+    /// yet is skipped, and so is one that was spent already.
+    pub(crate) fn check_rings(&mut self, payments: &[(&RingPayment, &Hash)]) {
+        let ready: Vec<Signed> = payments.iter()
+            .filter(|(payment, _)| !payment.images().any(|image| self.images.contains(&image)))
+            .filter_map(|(payment, message)| {
+                Some((*payment, &message[..], self.ring_members(payment)?))
+            })
+            .collect();
+        self.are_signed(&ready);
+    }
+
+    /// How many times it had to look at the ring signatures of a payment.
+    pub(crate) fn ring_checks(&self) -> usize {
+        self.rings.count()
+    }
+
+    /// Take over what another record remembers about signatures, but not its coins.
+    pub(crate) fn learn_rings_from(&mut self, other: &mut CoinRecord) {
+        self.rings = mem::replace(&mut other.rings, Memory::default());
     }
 
     fn add_with_owners(&mut self, addressed: &AddressedPayment) {

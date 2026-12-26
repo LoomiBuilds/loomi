@@ -240,6 +240,11 @@ impl Machine {
         self.checked.count()
     }
 
+    /// How many times it looked at who signed a private payment.
+    pub fn ring_checks(&self) -> usize {
+        self.accountant.hidden_coins.ring_checks()
+    }
+
     /// How long it was busy with each kind of work since it was made.
     pub fn meter(&self) -> &Meter {
         &self.meter
@@ -268,11 +273,13 @@ impl Machine {
         let before = self.meter.switch(Some(Work::Checking));
         let answers = self.checked.verify_all(&events.iter().collect::<Vec<_>>());
         self.meter.switch(before);
+        let good = events.into_iter().zip(answers).filter(|(_, is_good)| *is_good);
+        let events: Vec<Event> = good.map(|(event, _)| event).collect();
+        // Whoever signed for coins that aren't here can't be checked yet. That is no reason to
+        // refuse a payment, because they may be on their way.
+        self.check_rings(&events.iter().collect::<Vec<_>>());
         let mut messages = vec![];
-        for (event, is_good) in events.into_iter().zip(answers) {
-            if !is_good {
-                continue;
-            }
+        for event in events {
             if !self.waiting.contains(&event) {
                 self.waiting.push(event.clone());
             }
@@ -632,7 +639,7 @@ impl Machine {
             let mut waiting = left.clone();
             waiting.append(&mut self.waiting);
             self.waiting = waiting;
-            self.accountant = Accountant::new_from_entries(self.history.clone(), None);
+            self.accountant.start_again(&self.history);
         }
         for &(id, ref turn) in ahead {
             if !self.carry_out(turn) {
@@ -646,13 +653,21 @@ impl Machine {
 
     /// Do what is in someone else's turn. If any of it isn't allowed, none of it happened.
     fn carry_out(&mut self, turn: &Turn) -> bool {
-        let mut events = turn.entries.iter().flat_map(|entry| &entry.events);
-        if events.all(|event| self.accountant.accept_event(event).is_ok()) {
+        let events: Vec<&Event> = turn.entries.iter().flat_map(|entry| &entry.events).collect();
+        self.check_rings(&events);
+        if events.iter().all(|event| self.accountant.accept_event(event).is_ok()) {
             return true;
         }
         // Part of it may have been carried out, so work out the balances again without it.
-        self.accountant = Accountant::new_from_entries(self.history.clone(), None);
+        self.accountant.start_again(&self.history);
         false
+    }
+
+    /// See who signed the private payments in here, as far as their coins are known.
+    fn check_rings(&mut self, events: &[&Event]) {
+        let before = self.meter.switch(Some(Work::Checking));
+        self.accountant.check_rings(events);
+        self.meter.switch(before);
     }
 
     /// Put a turn at the end of the history, after its events were carried out.
