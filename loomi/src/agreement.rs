@@ -41,10 +41,13 @@ impl SignedVote {
     /// Vote for a history and sign it, if the voter's `tower` allows that.
     pub fn new(tower: &mut Tower, keypair: &KeyPair, history: &[Entry]) -> Result<Self, VoteError> {
         let vote = tower.vote(history)?;
-        Ok(Self::sign(vote, keypair, history))
+        let acc = Accountant::replay(history, tower.start_hash(), None).ok();
+        let balances = acc.map(|acc| BalanceTree::new(&acc.balances).root());
+        Ok(Self::sign(vote, keypair, history, balances))
     }
 
-    /// The same for a history whose `verify_slice` already returned true.
+    /// The same for a history whose `verify_slice` already returned true, and that leads to
+    /// these `balances`.
     pub(crate) fn new_for_checked(
         tower: &mut Tower,
         keypair: &KeyPair,
