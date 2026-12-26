@@ -30,9 +30,10 @@ impl Follower {
         }
     }
 
-    /// Show it every event, in order. `paid` is every payment that a program made because of it.
-    pub fn is_about(&mut self, event: &Event, paid: &[Payment]) -> bool {
-        let is_about = self.names(event) || paid.iter().any(|payment| self.gets(payment))
+    /// Show it every event, in order. `receivers` are the people that a program paid or sent
+    /// coins because of it.
+    pub fn is_about(&mut self, event: &Event, receivers: &[PublicKey]) -> bool {
+        let is_about = self.names(event) || receivers.contains(&self.person)
             || earlier(event).map_or(false, |sig| self.known.contains(&sig));
         if let (true, &Event::Transaction(ref tr)) = (is_about, event) {
             self.known.insert(tr.sig);
