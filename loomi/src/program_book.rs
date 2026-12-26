@@ -106,6 +106,7 @@ impl ProgramBook {
             code,
             memory,
             held: 0,
+            coins: HashMap::new(),
         };
         self.programs.insert(id, program);
     }
