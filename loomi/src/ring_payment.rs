@@ -25,6 +25,13 @@ use std::collections::HashSet;
 /// It is the same for everyone, because a payment with a ring of its own size would stand out.
 pub const RING_SIZE: usize = 8;
 
+/// Money that comes out of hiding. Everyone sees who gets it and how much, but not from whom.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Payout {
+    pub to: PublicKey,
+    pub tokens: u64,
+}
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct RingPayment {
     /// Its old coins are the stand-ins. They are in no record, and nobody has to sign for them.
