@@ -11,6 +11,7 @@
 //!
 //! Coins that are set aside in an offer are not in here. For those you still have to read the
 //! history. The whole tree is made again for every turn, so many notes make every turn slower.
+//! Plain balances don't have that problem any more. See `balances`.
 
 use balance_tree::BalanceTree;
 use bincode::serialize;
