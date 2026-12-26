@@ -367,6 +367,17 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             let id = short(&tr.sig);
             return format!("{} publishes a program with {} steps, {}", from, code.len(), id);
         }
+        Plan::Program(ProgramAction::Part { ref code, .. }) => {
+            let id = short(&tr.sig);
+            return format!("{} writes {} steps of a longer program, {}", from, code.len(), id);
+        }
+        Plan::Program(ProgramAction::Finish { ref code, .. }) => {
+            let id = short(&tr.sig);
+            return format!(
+                "{} publishes {} more steps, the last part of a program, {}",
+                from, code.len(), id
+            );
+        }
         Plan::Program(ref action) => {
             let (program, brought, input) = action.as_call().expect("the rest are calls");
             let brought = brought.map_or(String::new(), |(coin, amount)| {
