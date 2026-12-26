@@ -221,7 +221,9 @@ pub fn run(code: &[Op], call: &Call, memory: &[Value]) -> Result<Outcome> {
 }
 
 /// The same for a program that has `belongings`, and a call that may bring coins. The outcome
-/// only names what changed, so a big notebook doesn't have to be copied for every call.
+/// only names what changed, so a big notebook doesn't have to be copied for every call. `by` is
+/// the program that makes this call. If there is one, it is who the caller seems to be, because
+/// a person who called that one didn't agree to anything here.
 pub fn run_with(
     code: &[Op],
     call: &Call,
