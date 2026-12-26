@@ -80,6 +80,8 @@ pub struct Program {
     pub memory: Vec<Value>,
     /// The money it was paid and hasn't paid out.
     pub held: i64,
+    /// The same for coins that people made. One that it has none of isn't in here.
+    pub coins: HashMap<CoinId, u64>,
 }
 
 #[derive(Default)]
