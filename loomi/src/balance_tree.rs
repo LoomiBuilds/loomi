@@ -31,8 +31,16 @@ impl Account {
     /// What this says about someone: the balance if it is theirs, and nothing at all if they
     /// would be between this one and the next. None if it doesn't say anything about them.
     pub fn balance_of(&self, owner: &PublicKey) -> Option<i64> {
+        match self.value_of(owner)? {
+            Value::Number(tokens) => Some(tokens),
+            Value::Person(_) => None,
+        }
+    }
+
+    /// The same for something that can also be a person.
+    pub fn value_of(&self, owner: &PublicKey) -> Option<Value> {
         if self.owner == *owner {
-            return Some(self.tokens);
+            return Some(self.person.map_or(Value::Number(self.tokens), Value::Person));
         }
         let is_before = self.next.map_or(true, |next| owner.as_slice() < next.as_slice());
         if self.owner.as_slice() < owner.as_slice() && is_before {
