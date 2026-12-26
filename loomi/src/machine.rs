@@ -689,11 +689,9 @@ impl Machine {
             }
             let event = self.waiting.pop().expect("somebody is first in line");
             if self.accountant.accept_event(&event).is_ok() {
-                bytes += size;
                 chosen.push(event);
-            } else if !self.old_way {
-                packed.undo();
             }
+            bytes += size;
         }
         chosen
     }
