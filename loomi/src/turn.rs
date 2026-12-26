@@ -113,6 +113,12 @@ impl Turn {
     }
 }
 
+/// How many real pieces to cut this into, and how many extra ones.
+fn piece_counts(data: &[u8]) -> (u8, u8) {
+    let needed = (data.len() / PIECE_BYTES + 1).min(127) as u8;
+    (needed, needed + 2)
+}
+
 fn sign_data(number: u64, after: &Hash, entries: &Hash) -> Vec<u8> {
     serialize(&("loomi turn", number, after, entries)).unwrap()
 }
