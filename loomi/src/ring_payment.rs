@@ -19,6 +19,7 @@ use commitment::Commitment;
 use hidden_payment::{all_different, Coin};
 use one_time_address::Address;
 use ring_signature::KeyImage;
+use signature::PublicKey;
 use std::collections::HashSet;
 
 /// It is the same for everyone, because a payment with a ring of its own size would stand out.
