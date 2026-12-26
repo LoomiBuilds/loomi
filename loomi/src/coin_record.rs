@@ -199,8 +199,11 @@ impl CoinRecord {
     /// On another branch of the history the same coin could have another address.
     fn are_signed(&mut self, payments: &[Signed]) -> Vec<bool> {
         let id = |signed: &Signed| hash(&serialize(signed).unwrap());
-        self.rings.check_all(payments, id, |(payment, message, members)| {
-            payment.verify_rings(members, message)
+        self.rings.check_all(payments, id, |payments| {
+            let payments = payments.par_iter();
+            payments.map(|(payment, message, members)| {
+                payment.verify_rings(members, message)
+            }).collect()
         })
     }
 
