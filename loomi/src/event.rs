@@ -73,6 +73,7 @@ impl Event {
             Event::Transaction(ref tr) => Some(tr.sig),
             Event::Signature { sig, .. } | Event::Timestamp { sig, .. } => Some(sig),
             Event::HiddenPayment { .. } | Event::AddressedPayment { .. } => None,
+            Event::HiddenWithdrawal(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(deposit.sig),
         }
     }
