@@ -6,7 +6,8 @@
 //! others count votes by stake this way.
 //!
 //! A vote also covers the root of the history, so someone without a copy can check a `Receipt`
-//! against it. They do need to know the stakes, from a source they trust.
+//! against it, and the balances at the end of the history, to check a `Statement` against.
+//! They do need to know the stakes, from a source they trust.
 //!
 //! An agreement isn't the end of it. A voter may still switch once the wait in its tower is
 //! over, and nobody is punished here for voting for two histories.
