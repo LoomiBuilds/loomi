@@ -17,6 +17,7 @@ use balance_tree::BalanceTree;
 use bincode::serialize;
 use entry::Entry;
 use hash::Hash;
+use holding;
 use receipt::history_root;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::{HashMap, HashSet};
@@ -34,6 +35,8 @@ pub struct SignedVote {
     pub root: Option<Hash>,
     /// The root of the `BalanceTree`. None if the voter couldn't work out the balances.
     pub balances: Option<Hash>,
+    /// The root of the tree that `holding` makes, for coins and programs.
+    pub holdings: Option<Hash>,
     pub sig: Signature,
 }
 
@@ -42,29 +45,33 @@ impl SignedVote {
     pub fn new(tower: &mut Tower, keypair: &KeyPair, history: &[Entry]) -> Result<Self, VoteError> {
         let vote = tower.vote(history)?;
         let acc = Accountant::replay(history, tower.start_hash(), None).ok();
-        let balances = acc.map(|acc| BalanceTree::new(&acc.balances).root());
-        Ok(Self::sign(vote, keypair, history, balances))
+        let roots = acc.map(|acc| {
+            let holdings = holding::tree(&acc.coins, &acc.programs);
+            (BalanceTree::new(&acc.balances).root(), holdings.root())
+        });
+        Ok(Self::sign(vote, keypair, history, roots))
     }
 
     /// The same for a history whose `verify_slice` already returned true, and that leads to
-    /// these `balances`.
+    /// these roots, of the balances and of the holdings.
     pub(crate) fn new_for_checked(
         tower: &mut Tower,
         keypair: &KeyPair,
         history: &[Entry],
-        balances: Hash,
+        roots: (Hash, Hash),
     ) -> Result<Self, VoteError> {
         let vote = tower.vote_for_checked(history)?;
-        Ok(Self::sign(vote, keypair, history, Some(balances)))
+        Ok(Self::sign(vote, keypair, history, Some(roots)))
     }
 
-    fn sign(vote: Vote, keypair: &KeyPair, history: &[Entry], balances: Option<Hash>) -> Self {
+    fn sign(vote: Vote, keypair: &KeyPair, history: &[Entry], roots: Option<(Hash, Hash)>) -> Self {
         let mut signed = SignedVote {
             voter: keypair.pubkey(),
             slot: vote.slot,
             id: vote.id,
             root: history_root(history),
-            balances,
+            balances: roots.map(|roots| roots.0),
+            holdings: roots.map(|roots| roots.1),
             sig: Signature::default(),
         };
         signed.sig = Signature::clone_from_slice(keypair.sign(&signed.get_sign_data()).as_ref());
@@ -77,8 +84,8 @@ impl SignedVote {
     }
 
     /// Everything that was voted for. Only votes with the same choice are counted together.
-    pub(crate) fn choice(&self) -> (u64, Hash, Option<Hash>, Option<Hash>) {
-        (self.slot, self.id, self.root, self.balances)
+    pub(crate) fn choice(&self) -> (u64, Hash, [Option<Hash>; 3]) {
+        (self.slot, self.id, [self.root, self.balances, self.holdings])
     }
 
     pub fn verify(&self) -> bool {

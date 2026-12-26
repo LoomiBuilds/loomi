@@ -18,6 +18,7 @@ pub mod hash;
 pub mod hidden_deposit;
 pub mod hidden_payment;
 pub mod historian;
+pub mod holding;
 pub mod leader_schedule;
 pub mod ledger;
 pub mod machine;

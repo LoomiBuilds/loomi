@@ -13,6 +13,8 @@
 
 use agreement::{agreed, SignedVote};
 use balance_tree::Account;
+use hash::Hash;
+use holding::Holding;
 use receipt::{Receipt, Step};
 use signature::PublicKey;
 use std::collections::HashMap;
@@ -37,7 +39,7 @@ impl Proof {
 }
 
 /// What someone has at the end of a history that enough of the stake voted for. It was true
-/// then, and says nothing about what came later.
+/// then, and says nothing about what came later. It can also be about a `Holding`.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Statement {
     pub account: Account,
@@ -54,9 +56,32 @@ impl Statement {
         owner: &PublicKey,
         stakes: &HashMap<PublicKey, i64>,
     ) -> Option<(i64, &SignedVote)> {
-        let tokens = self.account.balance_of(owner)?;
+        self.verify_in(owner, stakes, |vote| vote.balances)
+    }
+
+    /// The same for the amount of a `Holding`.
+    pub fn verify_holding(
+        &self,
+        holding: &Holding,
+        stakes: &HashMap<PublicKey, i64>,
+    ) -> Option<(u64, &SignedVote)> {
+        let (amount, decision) = self.verify_in(&holding.key(), stakes, |vote| vote.holdings)?;
+        Some((amount as u64, decision))
+    }
+
+    /// Look in the tree with the root that `root_of` takes from the vote.
+    fn verify_in<F>(
+        &self,
+        key: &PublicKey,
+        stakes: &HashMap<PublicKey, i64>,
+        root_of: F,
+    ) -> Option<(i64, &SignedVote)>
+    where
+        F: Fn(&SignedVote) -> Option<Hash>,
+    {
+        let tokens = self.account.balance_of(key)?;
         let decision = agreed(&self.votes, stakes)?;
-        if self.account.root(&self.path) == decision.balances? {
+        if self.account.root(&self.path) == root_of(decision)? {
             Some((tokens, decision))
         } else {
             None

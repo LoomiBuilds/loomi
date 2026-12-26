@@ -1,0 +1,45 @@
+//! The `holding` crate puts people's own coins, and the money in programs, under one hash. Votes
+//! cover it next to the plain balances, so a wallet can check these amounts in the same way.
+//!
+//! Each amount gets a key of its own, which is a hash of what it is about. Then the same
+//! `BalanceTree` works for it. Solana finds the account for somebody's tokens in a similar way,
+//! from an address worked out from the coin and the owner.
+//!
+//! These keys look like people's keys, and anyone can send plain money to one. So this is a
+//! separate tree, and that money ends up in the other one.
+//!
+//! Two things are not in here: coins that are set aside in an offer, and what a program
+//! remembers. For those you still have to read the history.
+
+use balance_tree::BalanceTree;
+use bincode::serialize;
+use hash::{hash, Hash};
+use program_book::{ProgramBook, ProgramId};
+use signature::PublicKey;
+use user_coin::{CoinBook, CoinId};
+
+/// Something that a wallet can ask the amount of.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub enum Holding {
+    /// How much somebody has of a coin that people made.
+    Coin { coin: CoinId, owner: PublicKey },
+    /// How much money a program holds.
+    Program(ProgramId),
+}
+
+impl Holding {
+    pub fn key(&self) -> Hash {
+        hash(&serialize(&("loomi holding", self)).unwrap())
+    }
+}
+
+/// The tree of everything that isn't a plain balance.
+pub fn tree(coins: &CoinBook, programs: &ProgramBook) -> BalanceTree {
+    // There can be more of a coin than fits in an i64. The bits are the same either way, and
+    // `Statement::verify_holding` turns them back.
+    let coins = coins
+        .iter()
+        .map(|(coin, owner, amount)| (Holding::Coin { coin, owner }.key(), amount as i64));
+    let programs = programs.iter().map(|(id, held)| (Holding::Program(id).key(), held));
+    BalanceTree::new(&coins.chain(programs).collect())
+}

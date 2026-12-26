@@ -8,6 +8,7 @@ use agreement::agreed;
 use bincode::{deserialize, serialize};
 use entry::Entry;
 use hash::Hash;
+use holding::Holding;
 use machine::Message;
 use page::{Chapter, Page};
 use proof::Proof;
@@ -72,6 +73,19 @@ impl Visitor {
             Message::Statement(statement) => {
                 let (tokens, vote) = statement.verify(owner, &self.stakes)?;
                 Some((vote.slot, tokens))
+            }
+            _ => None,
+        })
+    }
+
+    /// How much of a coin does somebody have, or how much money does a program hold? None if
+    /// nobody could prove anything in time.
+    pub fn amount_of(&self, holding: &Holding, patience: Duration) -> Option<u64> {
+        let question = Message::Holding(holding.clone());
+        self.ask_everyone(&question, patience, |message| match message {
+            Message::Statement(statement) => {
+                let (amount, vote) = statement.verify_holding(holding, &self.stakes)?;
+                Some((vote.slot, amount))
             }
             _ => None,
         })

@@ -28,6 +28,7 @@ use solana::explorer::{explain, explain_person, explain_turns};
 use solana::hash::{hash, Hash};
 use solana::hidden_deposit::HiddenDeposit;
 use solana::hidden_payment::{Coin, HiddenOutput, HiddenPayment};
+use solana::holding::{self, Holding};
 use solana::leader_schedule::LeaderSchedule;
 use solana::ledger::{next_ticks, verify_slice};
 use solana::machine::{Machine, Message};
@@ -3835,6 +3836,129 @@ fn a_person_can_be_looked_up_in_the_whole_history() {
     let mut changed = history.clone();
     changed[4].events.remove(0);
     assert_eq!(explain_person(&changed, &seed, &stranger), ["turn 2: (this doesn't add up)"]);
+}
+
+/// Say what somebody has in a ledger where nothing happened after `made`.
+fn old_lie(key: &KeyPair, made: &Event, holding: &Holding) -> Statement {
+    let mint = Mint::new(1_000);
+    let mut history = mint.create_entries();
+    let last = history.last().unwrap().id;
+    history.push(create_entry(&last, 0, vec![made.clone()]));
+    let vote = SignedVote::new(&mut Tower::new(mint.seed(), 1), key, &history).unwrap();
+    let acc = Accountant::replay(&history, &mint.seed(), None).unwrap();
+    let (account, path) = holding::tree(&acc.coins, &acc.programs).prove(&holding.key());
+    let lie = Statement { account, path, votes: vec![vote] };
+
+    // Someone who only listens to this machine would believe it.
+    let alone = vec![(key.pubkey(), 10)].into_iter().collect();
+    assert!(lie.verify_holding(holding, &alone).is_some());
+    lie
+}
+
+#[test]
+fn a_wallet_can_use_coins_and_programs_and_check_them() {
+    let mint = Mint::new(1_000);
+    let (seed, bob, carol) = (mint.seed(), KeyPair::new(), KeyPair::new());
+    let (b, c) = (bob.pubkey(), carol.pubkey());
+    let keys: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut sockets: Vec<UdpSocket> =
+        (0..5).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let clock = Clock::new(SystemTime::now(), Duration::from_secs(1));
+
+    // The first machine only ever talks about the moment when the coin was made.
+    let stop = Arc::new(AtomicBool::new(false));
+    let (liar_key, liar_socket, liar_stop) = (keys[0].keypair(), sockets.remove(0), stop.clone());
+    let liar = spawn(move || {
+        liar_socket.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let (mut buffer, mut made, mut lies) = (vec![0; 65_536], None, 0);
+        while !liar_stop.load(Ordering::Relaxed) {
+            let (len, from) = match liar_socket.recv_from(&mut buffer) {
+                Ok(received) => received,
+                Err(_) => continue,
+            };
+            match (deserialize(&buffer[..len]), &made) {
+                (Ok(Message::Event(Event::Transaction(tr))), &None) => match tr.plan {
+                    Plan::Coin(_) => made = Some(Event::Transaction(tr)),
+                    _ => {}
+                },
+                (Ok(Message::Holding(holding)), &Some(ref made)) => {
+                    let lie = Message::Statement(old_lie(&liar_key, made, &holding));
+                    liar_socket.send_to(&serialize(&lie).unwrap(), from).unwrap();
+                    lies += 1;
+                }
+                _ => {}
+            }
+        }
+        lies
+    });
+    let mut nodes = vec![];
+    for (key, socket) in keys[1..].iter().zip(sockets) {
+        let opening = mint.create_entries();
+        let machine = Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap();
+        nodes.push(Node::start(machine, socket, &addrs, clock).unwrap());
+    }
+    let open = |key| Wallet::new(key, seed, stakes.clone(), &addrs).unwrap();
+    let (bank, bobs, carols) = (open(mint.keypair()), open(bob), open(carol));
+    let patience = Duration::from_secs(60);
+
+    // Bob makes as much of a coin as there can be, and sends some to Carol.
+    let most = u64::max_value();
+    let made = bobs.make_coin(most);
+    let coin = made.get_signature().unwrap();
+    assert!(bobs.prove(&made, patience).is_some());
+    let sent = bobs.send_coin(coin, c, 20);
+    assert!(bobs.prove(&sent, patience).is_some());
+    assert_eq!(bobs.coin_balance(&coin, &b, patience), Some(most - 20));
+    assert_eq!(bobs.coin_balance(&coin, &c, patience), Some(20));
+    assert_eq!(bobs.coin_balance(&coin, &mint.pubkey(), patience), Some(0));
+
+    // Plain money that is sent to the place where Carol's coins are doesn't change them.
+    let hers = Holding::Coin { coin, owner: c };
+    let odd = bank.pay(hers.key(), 7);
+    assert!(bank.prove(&odd, patience).is_some());
+    assert_eq!(bank.balance_of(&hers.key(), patience), Some(7));
+    assert_eq!(bank.coin_balance(&coin, &c, patience), Some(20));
+
+    // The bank publishes a jar. Anyone can put money in, and only Carol gets any out.
+    let hex: String = c.iter().map(|byte| format!("{:02x}", byte)).collect();
+    let text = format!("paid jump-if done  {} input 0 pay  done:", hex);
+    let publish = bank.publish(program_text::parse(&text).unwrap());
+    let jar = publish.get_signature().unwrap();
+    assert!(bank.prove(&publish, patience).is_some());
+    let put_in = bank.call(jar, 30, vec![]);
+    assert!(bank.prove(&put_in, patience).is_some());
+    assert_eq!(bank.held_by(&jar, patience), Some(30));
+    let take_out = carols.call(jar, 0, vec![Value::Number(12)]);
+    assert!(carols.prove(&take_out, patience).is_some());
+    assert_eq!(carols.held_by(&jar, patience), Some(18));
+    assert_eq!(carols.balance_of(&c, patience), Some(12));
+
+    // Nobody writes down what isn't possible, so there is no proof of it.
+    let too_much = carols.send_coin(coin, b, 21);
+    assert_eq!(carols.prove(&too_much, Duration::from_secs(3)), None);
+    let empty_jar = carols.call(jar, 0, vec![Value::Number(19)]);
+    assert_eq!(carols.prove(&empty_jar, Duration::from_secs(3)), None);
+
+    // An answer is only about what it was given for, and it can't be changed.
+    wait_for(&nodes, "every machine can say what the jar holds", |machine| {
+        machine.holding(&Holding::Program(jar)).is_some()
+    });
+    let real = nodes[0].look(|machine| machine.holding(&hers)).unwrap();
+    assert_eq!(real.verify_holding(&hers, &stakes).unwrap().0, 20);
+    assert!(real.verify(&hers.key(), &stakes).is_none());
+    assert!(real.verify_holding(&Holding::Program(jar), &stakes).is_none());
+    let mut changed = real.clone();
+    changed.account.tokens = 21;
+    assert!(changed.verify_holding(&hers, &stakes).is_none());
+
+    for node in nodes {
+        node.stop();
+    }
+    assert_eq!(bobs.coin_balance(&coin, &b, Duration::from_secs(1)), None);
+    stop.store(true, Ordering::Relaxed);
+    assert!(liar.join().unwrap() > 0, "nobody asked the liar");
 }
 
 #[test]

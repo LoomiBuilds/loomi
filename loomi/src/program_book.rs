@@ -50,6 +50,11 @@ impl ProgramBook {
         self.programs.get(id)
     }
 
+    /// Every program, and the money it holds.
+    pub fn iter<'a>(&'a self) -> impl Iterator<Item = (ProgramId, i64)> + 'a {
+        self.programs.iter().map(|(id, program)| (*id, program.held))
+    }
+
     /// Add a program with an empty memory. The caller checks that `id` hasn't been used before.
     pub fn publish(&mut self, id: ProgramId, code: Vec<Op>) {
         let memory = vec![Value::Number(0); MEMORY_SLOTS];

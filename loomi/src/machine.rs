@@ -26,6 +26,7 @@ use branches::Branches;
 use entry::Entry;
 use event::Event;
 use hash::Hash;
+use holding::{self, Holding};
 use leader_schedule::LeaderSchedule;
 use page::Page;
 use proof::{Proof, Statement};
@@ -94,11 +95,20 @@ pub enum Message {
     /// that were decided. This is for anyone too.
     Read(Option<Hash>),
     Page(Page),
+    /// How much is there of this? Anyone may ask, and a `Statement` comes back.
+    Holding(Holding),
 }
 
 /// Pieces that share all of these belong to the same turn: its number, the entry it comes
 /// after, and the hash of what is in it.
 type TurnKey = (u64, Hash, Hash);
+
+/// All amounts at the end of the history whose last entry is `id`.
+struct Trees {
+    id: Hash,
+    balances: BalanceTree,
+    holdings: BalanceTree,
+}
 
 pub struct Machine {
     keypair: KeyPair,
@@ -131,9 +141,9 @@ pub struct Machine {
     decided: Option<SignedVote>,
     /// The votes that `decided` comes from, to show to someone who has no copy of the ledger.
     deciding_votes: Vec<SignedVote>,
-    /// The balances at the end of each history it had, by the id of the last entry. The oldest
-    /// is the one that was decided, if this machine had exactly that.
-    trees: Vec<(Hash, BalanceTree)>,
+    /// One for each history it had. The oldest is the one that was decided, if this machine had
+    /// exactly that.
+    trees: Vec<Trees>,
 }
 
 impl Machine {
@@ -264,6 +274,10 @@ impl Machine {
                 let statement = self.statement(&owner).map(Message::Statement);
                 statement.into_iter().collect()
             }
+            Message::Holding(holding) => {
+                let statement = self.holding(&holding).map(Message::Statement);
+                statement.into_iter().collect()
+            }
             Message::Read(end) => self.page(end).map(Message::Page).into_iter().collect(),
             // These are for visitors. A machine has its own copy of the ledger.
             Message::Found(_) | Message::Statement(_) | Message::Page(_) => vec![],
@@ -287,9 +301,21 @@ impl Machine {
     /// Proof of what someone had at the end of the history that was decided. None if this
     /// machine went past that point without stopping. The next decision isn't far away.
     pub fn statement(&self, owner: &PublicKey) -> Option<Statement> {
+        self.prove_in(&self.decided_trees()?.balances, owner)
+    }
+
+    /// The same for someone's own coins, or for the money in a program.
+    pub fn holding(&self, holding: &Holding) -> Option<Statement> {
+        self.prove_in(&self.decided_trees()?.holdings, &holding.key())
+    }
+
+    fn decided_trees(&self) -> Option<&Trees> {
         let decided = self.decided.as_ref()?;
-        let &(_, ref tree) = self.trees.iter().find(|tree| tree.0 == decided.id)?;
-        let (account, path) = tree.prove(owner);
+        self.trees.iter().find(|trees| trees.id == decided.id)
+    }
+
+    fn prove_in(&self, tree: &BalanceTree, key: &PublicKey) -> Option<Statement> {
+        let (account, path) = tree.prove(key);
         Some(Statement {
             account,
             path,
@@ -534,13 +560,13 @@ impl Machine {
 
     /// Vote for the history as it is now, if the earlier votes allow that.
     fn vote(&mut self) -> Option<Message> {
-        let balances = self.keep_balances();
+        let roots = self.keep_balances();
         // Without a stake a vote counts for nothing, so there is no use in sending it.
         if self.stakes.get(&self.keypair.pubkey()).map_or(true, |stake| *stake <= 0) {
             return None;
         }
         let mut tower = self.tower.clone();
-        let vote = SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, balances);
+        let vote = SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, roots);
         let vote = vote.ok()?;
         if !self.others_agree(&tower) {
             return None;
@@ -550,17 +576,23 @@ impl Machine {
         Some(Message::Vote(vote))
     }
 
-    /// Remember the balances as they are now, in case this is what gets decided. Returns the
-    /// root to vote for.
-    fn keep_balances(&mut self) -> Hash {
-        let (id, tree) = (self.last_id(), BalanceTree::new(&self.accountant.balances));
-        let root = tree.root();
-        self.trees.retain(|tree| tree.0 != id);
+    /// Remember the amounts as they are now, in case this is what gets decided. Returns the
+    /// roots to vote for.
+    fn keep_balances(&mut self) -> (Hash, Hash) {
+        let id = self.last_id();
+        let balances = BalanceTree::new(&self.accountant.balances);
+        let holdings = holding::tree(&self.accountant.coins, &self.accountant.programs);
+        let roots = (balances.root(), holdings.root());
+        self.trees.retain(|trees| trees.id != id);
         if self.trees.len() >= MAX_TREES {
             self.trees.remove(0);
         }
-        self.trees.push((id, tree));
-        root
+        self.trees.push(Trees {
+            id,
+            balances,
+            holdings,
+        });
+        roots
     }
 
     /// Did more than two thirds of the stake go along with the vote this many votes back?
@@ -613,7 +645,7 @@ impl Machine {
             self.votes = votes;
             self.deciding_votes = old;
             self.deciding_votes.retain(|vote| vote.choice() == decision.choice());
-            if let Some(index) = self.trees.iter().position(|tree| tree.0 == decision.id) {
+            if let Some(index) = self.trees.iter().position(|trees| trees.id == decision.id) {
                 self.trees.drain(..index);
             }
             self.decided = Some(decision);

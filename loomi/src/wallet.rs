@@ -7,7 +7,10 @@
 
 use event::Event;
 use hash::Hash;
+use holding::Holding;
 use machine::Message;
+use program::{Op, Value};
+use program_book::ProgramId;
 use proof::Proof;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::HashMap;
@@ -15,6 +18,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 use transaction::Transaction;
+use user_coin::CoinId;
 use visitor::Visitor;
 
 pub struct Wallet {
@@ -44,8 +48,31 @@ impl Wallet {
 
     /// Sign a payment and hand it in. Nothing has happened until `prove` says so.
     pub fn pay(&self, to: PublicKey, tokens: i64) -> Event {
-        let payment = Transaction::new(&self.keypair, to, tokens, self.seed);
-        let event = Event::Transaction(payment);
+        self.submit(Transaction::new(&self.keypair, to, tokens, self.seed))
+    }
+
+    /// Make a coin of your own. The signature of this event is its name.
+    pub fn make_coin(&self, supply: u64) -> Event {
+        self.submit(Transaction::new_coin(&self.keypair, supply, self.seed))
+    }
+
+    pub fn send_coin(&self, coin: CoinId, to: PublicKey, amount: u64) -> Event {
+        self.submit(Transaction::new_coin_payment(&self.keypair, coin, to, amount, self.seed))
+    }
+
+    /// Put a program in the ledger. The signature of this event is its address.
+    pub fn publish(&self, code: Vec<Op>) -> Event {
+        self.submit(Transaction::new_program(&self.keypair, code, self.seed))
+    }
+
+    /// Run a program, and give it `tokens`. If it refuses, nobody writes the call down.
+    pub fn call(&self, program: ProgramId, tokens: i64, input: Vec<Value>) -> Event {
+        let call = Transaction::new_program_call(&self.keypair, program, tokens, input, self.seed);
+        self.submit(call)
+    }
+
+    fn submit(&self, tr: Transaction) -> Event {
+        let event = Event::Transaction(tr);
         self.hand_in(&event);
         event
     }
@@ -76,5 +103,21 @@ impl Wallet {
     /// So after `prove`, the payment is in the balance too.
     pub fn balance_of(&self, owner: &PublicKey, patience: Duration) -> Option<i64> {
         self.visitor.balance_of(owner, patience)
+    }
+
+    /// How much of a coin does this person have? Coins they set aside in an offer don't count.
+    pub fn coin_balance(
+        &self,
+        coin: &CoinId,
+        owner: &PublicKey,
+        patience: Duration,
+    ) -> Option<u64> {
+        let (coin, owner) = (*coin, *owner);
+        self.visitor.amount_of(&Holding::Coin { coin, owner }, patience)
+    }
+
+    /// How much money does this program hold?
+    pub fn held_by(&self, program: &ProgramId, patience: Duration) -> Option<u64> {
+        self.visitor.amount_of(&Holding::Program(*program), patience)
     }
 }
