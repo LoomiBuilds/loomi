@@ -7751,6 +7751,65 @@ fn garbage_with_a_good_signature_changes_nothing() {
 }
 
 #[test]
+fn machines_do_not_wait_for_each_other_forever() {
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let mut machine = Machine::new(keys[0].keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let write = |history: &[Entry], number| {
+        let leader = rules.schedule.leader(number);
+        let key = keys.iter().find(|key| key.pubkey() == leader).unwrap().keypair();
+        let turn = rules.write(history, &key, number, vec![]).unwrap();
+        let next: Vec<Entry> = history.iter().chain(&turn.entries).cloned().collect();
+        let pieces: Vec<_> = turn.cut(&key).unwrap().into_iter().map(Message::Piece).collect();
+        (next, pieces)
+    };
+    let vote = |voter: usize, history: &[Entry]| {
+        let key = keys[voter].keypair();
+        Message::Vote(SignedVote::new(&mut Tower::new(seed, 50), &key, history).unwrap())
+    };
+    let mut tell = |messages: Vec<Message>, now| -> Vec<Hash> {
+        let said = messages.into_iter().flat_map(|message| machine.receive(message, now));
+        said.collect::<Vec<_>>().into_iter().filter_map(|answer| match answer {
+            Message::Vote(vote) => Some(vote.id),
+            _ => None,
+        }).collect()
+    };
+    let end = |history: &[Entry]| history.last().unwrap().id;
+
+    // The machine votes for five turns. The last two only work because the others are with it for
+    // the first two.
+    let mut histories = vec![opening.clone()];
+    for number in 0..5 {
+        let (next, pieces) = write(&histories[number as usize], number);
+        assert_eq!(tell(pieces, number), vec![end(&next)]);
+        if number < 2 {
+            tell((1..5).map(|voter| vote(voter, &next)).collect(), number);
+        }
+        histories.push(next);
+    }
+
+    // Then two of them go to a side that leaves out all but the first turn, and two to one that
+    // leaves out only the fifth. That is the one to follow.
+    let (other, pieces) = write(&histories[1], 6);
+    assert_eq!(tell(pieces, 6), vec![]);
+    assert_eq!(tell(vec![vote(1, &other), vote(2, &other)], 6), vec![]);
+    let (best, pieces) = write(&histories[4], 8);
+    assert_eq!(tell(pieces, 8), vec![]);
+
+    // The second turn has only three of the five behind it now. The machine can vote anyway,
+    // because the vote for the fifth turn ran out, and this one just takes its place.
+    assert_eq!(tell(vec![vote(3, &best), vote(4, &best)], 8), vec![end(&best)]);
+
+    // Another one on top would make it wait longer for a choice that too few agree with.
+    let (next, pieces) = write(&best, 9);
+    assert_eq!(tell(pieces, 9), vec![]);
+    assert_eq!(tell(vec![vote(1, &next)], 9), vec![end(&next)]);
+}
+
+#[test]
 fn the_speed_demo_runs_from_start_to_finish() {
     let demo = Command::new(env!("CARGO_BIN_EXE_speed-demo")).output().unwrap();
     let text = String::from_utf8(demo.stdout).unwrap();
