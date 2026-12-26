@@ -10,7 +10,7 @@
 //!
 //! What still shows: the eight coins, and how many were used. Eight is not much. Someone who
 //! knows that a few of the others were spent elsewhere, or that one coin is far newer than the
-//! rest, can guess better than one in eight. Which others are picked matters a lot.
+//! rest, can guess better than one in eight. Which others are picked matters a lot. See `crowd`.
 
 use addressed_payment::AddressedPayment;
 use bincode::serialize;
