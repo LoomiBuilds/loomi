@@ -224,5 +224,7 @@ fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Mac
             }
         }
     }
+    stop.store(true, Ordering::Relaxed);
+    listener.join().expect("the listener crashed");
     machine
 }
