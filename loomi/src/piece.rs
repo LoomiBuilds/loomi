@@ -142,12 +142,10 @@ fn cut(mut data: Vec<u8>, needed: u8, extra: u8) -> Option<(Hash, Vec<Piece>)> {
         .collect();
 
     let (root, paths) = climb_all(pieces.iter().map(Piece::leaf).collect())?;
-    let sig = sign_root(&root, leader);
     for (piece, path) in pieces.iter_mut().zip(paths) {
         piece.path = path;
-        piece.sig = sig;
     }
-    Some(pieces)
+    Some((root, pieces))
 }
 
 /// Rebuild the history from any `needed` different pieces that `leader` signed. The first good
