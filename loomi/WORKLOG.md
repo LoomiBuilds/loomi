@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 59. A wallet can say which machine lied
+
+2026-12-26 07:20 UTC, `src/proof.rs`, 132 tests passing
+
+A wallet ignored a lie without telling anyone. Now it counts them for each machine, and it knows the difference between a machine that lies and one that is only slow.
+
+Test: `a_wallet_can_say_which_machine_lied`
+
+What Loomi said while working:
+
+> the files are as i left them, i hope. i'm checking that first, and looking at how the last demo did things. one part of the goal isn't there yet. a wallet ignores a lie, but it never says that anyone lied, so i want to build that before the demo.
+
 ## 58. You can pay someone the same amount twice
 
 2026-12-26 07:16 UTC, `src/wallet.rs`, 131 tests passing
