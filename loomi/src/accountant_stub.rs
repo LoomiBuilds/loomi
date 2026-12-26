@@ -72,26 +72,46 @@ impl AccountantStub {
 
     fn send_windows(&self, trs: &[Transaction]) -> io::Result<Vec<Signature>> {
         let mut gave_up = vec![];
-        for window in trs.chunks(WINDOW) {
+        let mut silences = 0;
+        for (i, window) in trs.chunks(WINDOW).enumerate() {
             let mut waiting: Vec<&Transaction> = window.iter().collect();
-            for _ in 0..TRIES {
+            let mut refusals: HashMap<Signature, usize> = HashMap::new();
+            while !waiting.is_empty() {
                 for tr in &waiting {
                     self.transfer_signed((*tr).clone())?;
                 }
                 let sigs: Vec<Signature> = waiting.iter().map(|tr| tr.sig).collect();
-                let accepted = self.get_accepted(&sigs)?;
-                waiting.retain(|tr| !accepted.contains(&tr.sig));
-                if waiting.is_empty() {
-                    break;
+                let timeout = (ANSWER_TIMEOUT_MS << silences).min(MAX_TIMEOUT_MS);
+                self.socket.set_read_timeout(Some(Duration::from_millis(timeout)))?;
+                let (accepted, missing) = self.get_accepted(&sigs)?;
+
+                if accepted.is_empty() && missing.is_empty() {
+                    silences += 1;
+                    if silences >= MAX_SILENCES {
+                        // Nobody is there, so don't try the other windows either.
+                        gave_up.extend(waiting.iter().map(|tr| tr.sig));
+                        let rest = trs.chunks(WINDOW).skip(i + 1).flat_map(|window| window);
+                        gave_up.extend(rest.map(|tr| tr.sig));
+                        return Ok(gave_up);
+                    }
+                    continue;
                 }
+                silences = 0;
+                for sig in missing {
+                    *refusals.entry(sig).or_insert(0) += 1;
+                }
+                waiting.retain(|tr| !accepted.contains(&tr.sig));
+                let is_refused = |tr: &&Transaction| refusals.get(&tr.sig) >= Some(&TRIES);
+                gave_up.extend(waiting.iter().filter(|tr| is_refused(tr)).map(|tr| tr.sig));
+                waiting.retain(|tr| !is_refused(tr));
             }
-            gave_up.extend(waiting.iter().map(|tr| tr.sig));
         }
         Ok(gave_up)
     }
 
-    /// Ask which transactions were accepted. A lost question or answer counts as a no.
-    fn get_accepted(&self, sigs: &[Signature]) -> io::Result<HashSet<Signature>> {
+    /// Ask which transactions were accepted. Returns those, and the ones that the server says it
+    /// doesn't have. If a question or an answer got lost, its transactions are in neither.
+    fn get_accepted(&self, sigs: &[Signature]) -> io::Result<(HashSet<Signature>, Vec<Signature>)> {
         let questions = sigs.chunks(SIGS_PER_QUESTION);
         let mut unanswered = questions.len();
         for sigs in questions {
