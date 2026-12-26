@@ -8,14 +8,6 @@
 //! When there is more than one history, a machine follows the one with the most votes behind it.
 //! Its `Tower` makes it wait before it may vote for a different one than before.
 //!
-//! Once a machine has seen that more than two thirds voted for something, it stays with that,
-//! and tells the others when it has the turn. Only when more than two thirds voted for something
-//! else later does it follow them. That is the lock in Tendermint and HotStuff. They also have a
-//! second round, in which everyone says that they have seen the first. That part is missing here.
-//! So a decision can still be undone, when enough machines voted for something else before they
-//! heard of it. I made up thousands of bad days, with a thief and up to 57 of 100 messages lost.
-//! It happened on about one day in 250 without the lock, and on about one in 900 with it.
-//!
 //! A machine that was away, or lost a turn, sees votes for a history it doesn't have. Then it
 //! says which turns it knows, and whoever it asks sends what comes after those. Solana calls
 //! this repair. The way to describe what you know, a few turns that lie further and further
@@ -157,15 +149,6 @@ pub enum Message {
 }
 
 impl Message {
-    /// Is this only between the one who sent it and the one who gets it?
-    pub fn is_private(&self) -> bool {
-        match *self {
-            Message::Event(_) | Message::Events(_) => false,
-            Message::Piece(_) | Message::Vote(_) | Message::Caught(_) => false,
-            _ => true,
-        }
-    }
-
     /// The same messages in fewer packets, with the events put together in groups. The others
     /// come first, because votes and turns shouldn't have to wait.
     pub fn pack(messages: Vec<Message>) -> Vec<Message> {
@@ -351,8 +334,7 @@ impl Machine {
                 self.tower = old.tower;
                 self.last_written = old.last_written;
                 // It may have stopped before anyone got this one.
-                let votes = old.deciding_votes.into_iter().chain(old.last_vote);
-                votes.for_each(|vote| self.count_vote(vote));
+                old.last_vote.into_iter().for_each(|vote| self.count_vote(vote));
             }
             // See now whether it can be written, and not only when it's time to vote.
             None => file.write(&self.promised())?,
@@ -368,7 +350,6 @@ impl Machine {
             tower: self.tower.clone(),
             last_vote: self.newest_votes.get(&me).cloned(),
             last_written: self.last_written,
-            deciding_votes: self.deciding_votes.clone(),
         }
     }
 
@@ -409,6 +390,11 @@ impl Machine {
 
     pub fn balance(&self, owner: &PublicKey) -> i64 {
         self.accountant.get_balance(owner).unwrap_or(0)
+    }
+
+    /// Where all the money is, at the end of its history.
+    pub fn tally(&self) -> Tally {
+        self.accountant.tally()
     }
 
     /// How many events it had to check in full, good or bad. Seeing one again doesn't count.
@@ -468,8 +454,7 @@ impl Machine {
         }).collect()
     }
 
-    /// What the others voted for last, as far as this machine heard, and the votes that decided
-    /// something, because not everyone may have got enough of them. Only the one that has the
+    /// What the others voted for last, as far as this machine heard. Only the one that has the
     /// turn says so, because it is the same news from everyone.
     fn pass_on_votes(&self, now: u64) -> Vec<Message> {
         let me = self.keypair.pubkey();
@@ -478,14 +463,7 @@ impl Machine {
         }
         let votes = self.newest_votes.values();
         let votes = votes.filter(|vote| vote.voter != me && vote.slot + RECENT_TURNS >= now);
-        let mut votes: Vec<SignedVote> = votes.cloned().collect();
-        for vote in &self.deciding_votes {
-            // The ones from the turn just before may still be on their way.
-            if vote.slot < now && !votes.contains(vote) {
-                votes.push(vote.clone());
-            }
-        }
-        votes.into_iter().map(Message::Vote).collect()
+        votes.cloned().map(Message::Vote).collect()
     }
 
     /// Hand in a payment or anything else to be written down. The others need it too, since
@@ -948,12 +926,7 @@ impl Machine {
         let mut left = vec![];
         loop {
             let work = self.meter.switch(Some(Work::Voting));
-            let decided = self.decided.as_ref().map(|decided| decided.id);
-            let votes = self.vote_ids();
-            let best = match decided.filter(|id| self.branches.contains(id)) {
-                Some(id) => self.branches.heaviest_after(id, &votes, &self.stakes),
-                None => self.branches.heaviest(&votes, &self.stakes),
-            };
+            let best = self.branches.heaviest(&self.vote_ids(), &self.stakes);
             self.meter.switch(work);
             if best == self.last_id() {
                 break;
@@ -1040,19 +1013,13 @@ impl Machine {
         self.history.extend(turn.entries);
     }
 
-    /// Is what was decided in the history that this machine follows? It may not have come in yet.
-    fn has_decided(&self) -> bool {
-        let decided = self.decided.as_ref();
-        decided.map_or(true, |vote| self.history.iter().rev().any(|entry| entry.id == vote.id))
-    }
-
-    /// Vote for the history as it is now, if the earlier votes and what was decided allow that.
+    /// Vote for the history as it is now, if the earlier votes allow that.
     fn vote(&mut self) -> Option<Message> {
         let before = self.meter.switch(Some(Work::Balances));
         let roots = self.keep_balances();
         self.meter.switch(before);
         // Without a stake a vote counts for nothing, so there is no use in sending it.
-        if !self.has_decided() || self.stakes.get(&self.keypair.pubkey()).map_or(true, |stake| *stake <= 0) {
+        if self.stakes.get(&self.keypair.pubkey()).map_or(true, |stake| *stake <= 0) {
             return None;
         }
         let mut tower = self.tower.clone();
