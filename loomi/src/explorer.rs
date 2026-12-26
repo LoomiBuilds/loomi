@@ -16,7 +16,7 @@ use page::Chapter;
 use person::Follower;
 use plan::{Condition, Payment, Plan};
 use program::{Op, Value};
-use program_book::{ProgramAction, ProgramBook};
+use program_book::{ProgramAction, ProgramBook, ProgramId};
 use program_text;
 use signature::PublicKey;
 use transaction::Transaction;
