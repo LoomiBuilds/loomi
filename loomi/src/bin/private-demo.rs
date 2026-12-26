@@ -26,7 +26,7 @@ use solana::wallet::Wallet;
 use std::collections::HashMap;
 use std::net::UdpSocket;
 use std::process::exit;
-use std::thread::sleep;
+use std::thread::{scope, sleep};
 use std::time::{Duration, Instant, SystemTime};
 
 const NAMES: [&str; 5] = ["alice", "bob", "carol", "dave", "the bank"];
