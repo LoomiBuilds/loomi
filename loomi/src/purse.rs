@@ -27,6 +27,8 @@ pub struct Purse {
     coins: Vec<(Option<KeyImage>, Coin)>,
     /// The marks of all coins that were ever in here.
     seen: HashSet<KeyImage>,
+    /// Everybody's coins, to hide among.
+    crowd: Crowd,
 }
 
 impl Purse {
