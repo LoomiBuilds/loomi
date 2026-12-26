@@ -30,10 +30,9 @@ impl Follower {
         }
     }
 
-    /// Show it every event, in order. `receivers` are the people that a program paid or sent
-    /// coins because of it.
-    pub fn is_about(&mut self, event: &Event, receivers: &[PublicKey]) -> bool {
-        let is_about = self.names(event) || receivers.contains(&self.person)
+    /// Show it every event, in order. `paid` is everyone whom a program paid because of it.
+    pub fn is_about(&mut self, event: &Event, paid: &[PublicKey]) -> bool {
+        let is_about = self.names(event) || paid.contains(&self.person)
             || earlier(event).map_or(false, |sig| self.known.contains(&sig));
         if let (true, &Event::Transaction(ref tr)) = (is_about, event) {
             self.known.insert(tr.sig);
@@ -72,8 +71,7 @@ impl Follower {
             Plan::Program(ProgramAction::Publish { ref code }) => {
                 code.contains(&Op::Push(Value::Person(self.person)))
             }
-            Plan::Program(ProgramAction::Call { ref input, .. })
-            | Plan::Program(ProgramAction::CallWith { ref input, .. }) => {
+            Plan::Program(ProgramAction::Call { ref input, .. }) => {
                 input.contains(&Value::Person(self.person))
             }
         }
