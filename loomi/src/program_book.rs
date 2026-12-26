@@ -272,7 +272,8 @@ impl ProgramBook {
             let paid_out: i64 = payments.iter().map(|payment| payment.tokens).sum();
             let handed_on: i64 = calls.iter().map(|call| call.tokens).sum();
             let held = held - paid_out - handed_on;
-            waiting.extend(calls.iter().cloned().map(|call| (call, Some(next.program))));
+            let by = Some(next.program);
+            waiting.extend(calls.iter().cloned().map(|call| (call, by)));
             done.push(Work {
                 program: next.program,
                 payments,
