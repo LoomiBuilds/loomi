@@ -4,8 +4,9 @@
 //! a contract has its code and its memory together at one address, and that is closer to this.
 //! The address here is the signature of the transaction that published it, as with a `CoinId`.
 
-use program::{check, Op, Value, MEMORY_SLOTS};
-use signature::Signature;
+use plan::Payment;
+use program::{check, run, Call, Op, ProgramError, Result, Value, MAX_INPUTS, MEMORY_SLOTS};
+use signature::{PublicKey, Signature};
 use std::collections::HashMap;
 
 /// The signature of the transaction that published the program.
