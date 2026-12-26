@@ -34,17 +34,17 @@ pub(crate) struct Memory {
 }
 
 impl Memory {
-    /// Is each of these good? `id` hashes one, and `is_good` checks one in full. They run on
-    /// all processor cores at once, and what is in here twice is checked once.
-    pub fn check_all<T, I, G>(&mut self, items: &[T], id: I, is_good: G) -> Vec<bool>
+    /// Is each of these good? `id` hashes one, and `are_good` checks some in full and answers
+    /// for each. What is in here twice is checked once.
+    pub fn check_all<T, I, G>(&mut self, items: &[T], id: I, are_good: G) -> Vec<bool>
     where
         T: Sync,
         I: Fn(&T) -> Hash + Sync,
-        G: Fn(&T) -> bool + Sync,
+        G: Fn(&[&T]) -> Vec<bool>,
     {
         // For a single one, handing it to another core takes longer than it saves.
         if items.len() == 1 {
-            return vec![self.check(id(&items[0]), || is_good(&items[0]))];
+            return vec![self.check(id(&items[0]), || are_good(&[&items[0]])[0])];
         }
         let ids: Vec<Hash> = items.par_iter().map(|item| id(item)).collect();
         let mut seen = HashSet::new();
