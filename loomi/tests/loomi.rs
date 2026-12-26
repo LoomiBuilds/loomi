@@ -1159,3 +1159,93 @@ fn a_forged_piece_does_not_spoil_the_history() {
         assert!(join(&nonsense, &leader.pubkey()).is_none());
     }
 }
+
+/// Continue a history with something only this branch has, then with empty slots of ten hashes.
+fn branch(shared: &[Entry], slots: usize) -> Vec<Entry> {
+    let mut history = shared.to_vec();
+    let event = Event::new_timestamp(&KeyPair::new(), Utc::now());
+    let first = create_entry(&shared.last().unwrap().id, 0, vec![event]);
+    let ticks = next_ticks(&first.id, 10, slots);
+    history.push(first);
+    history.extend(ticks);
+    history
+}
+
+#[test]
+fn a_voter_has_to_wait_before_switching_histories() {
+    let zero = Hash::default();
+    let shared = next_ticks(&zero, 10, 2);
+    let (left, right) = (branch(&shared, 10), branch(&shared, 10));
+    // Entries 0 and 1 are shared and entry 2 is the event, so slot n ends at entry n for n > 2.
+    let until = |history: &[Entry], slot: usize| history[..slot + 1].to_vec();
+
+    // One vote for the left holds through slot 5. After that the voter may switch.
+    let mut voter = Tower::new(zero, 10);
+    assert_eq!(voter.vote(&until(&left, 3)).unwrap().slot, 3);
+    let refused = Err(VoteError::LockedOut { until: 5 });
+    assert_eq!(voter.vote(&until(&right, 5)), refused);
+    assert_eq!(voter.vote(&until(&right, 6)).unwrap().slot, 6);
+
+    // Three votes in a row for the left hold it through slot 11.
+    let mut voter = Tower::new(zero, 10);
+    voter.vote(&shared).unwrap();
+    for slot in 3..6 {
+        voter.vote(&until(&left, slot)).unwrap();
+    }
+    let before = voter.clone();
+    let refused = Err(VoteError::LockedOut { until: 11 });
+    assert_eq!(voter.vote(&until(&right, 6)), refused);
+    assert_eq!(voter.vote(&until(&right, 11)), refused);
+    assert_eq!(voter, before, "a refused vote left something behind");
+
+    // Staying is always allowed, and switching is too once the wait is over.
+    let mut loyal = voter.clone();
+    loyal.vote(&until(&left, 6)).unwrap();
+    assert_eq!(voter.vote(&until(&right, 12)).unwrap().slot, 12);
+
+    // The vote for the shared part was never in conflict, so it is still there.
+    let slots: Vec<u64> = voter.votes().iter().map(|vote| vote.slot).collect();
+    assert_eq!(slots, vec![2, 12]);
+}
+
+#[test]
+fn a_voter_refuses_a_history_that_does_not_add_up() {
+    let zero = Hash::default();
+    let history = next_ticks(&zero, 10, 4);
+    let mut voter = Tower::new(zero, 10);
+    voter.vote(&history[..3]).unwrap();
+    let before = voter.clone();
+
+    // Claiming more hashes than were done would make the wait look over.
+    let mut hurried = history.clone();
+    hurried[3].num_hashes = 1_000;
+    assert_eq!(voter.vote(&hurried), Err(VoteError::BadHistory));
+    assert_eq!(voter.vote(&history[1..]), Err(VoteError::BadHistory));
+    assert_eq!(voter.vote(&[]), Err(VoteError::BadHistory));
+
+    // The same slot can't be voted on twice, and there is no voting backwards.
+    assert_eq!(voter.vote(&history[..3]), Err(VoteError::NotNewer));
+    assert_eq!(voter.vote(&history[..2]), Err(VoteError::NotNewer));
+    assert_eq!(voter, before);
+    voter.vote(&history).unwrap();
+}
+
+#[test]
+fn a_vote_becomes_permanent_after_enough_votes_on_top() {
+    let zero = Hash::default();
+    let history = next_ticks(&zero, 10, 33);
+    let mut voter = Tower::new(zero, 10);
+    for len in 1..32 {
+        voter.vote(&history[..len]).unwrap();
+        assert!(voter.settled().is_none());
+    }
+    voter.vote(&history[..32]).unwrap();
+    assert_eq!(voter.settled().unwrap().slot, 1);
+    assert_eq!(voter.votes().len(), 31);
+
+    // A history without the settled vote is refused, whatever its length.
+    let other = branch(&next_ticks(&zero, 5, 1), 40);
+    assert_eq!(voter.vote(&other), Err(VoteError::Settled));
+    voter.vote(&history).unwrap();
+    assert_eq!(voter.settled().unwrap().slot, 2);
+}
