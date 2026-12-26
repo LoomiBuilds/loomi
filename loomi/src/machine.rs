@@ -488,7 +488,7 @@ impl Machine {
         for event in &events {
             // If it is in line already, it came from somebody else, who looks after it.
             if self.wait(event.clone()) {
-                self.handed.push_back(Handed { event: event.clone(), said: self.now, repeats: 0 });
+                self.look_after(event.clone(), 0);
             }
         }
         if self.make_room() {
