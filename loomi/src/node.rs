@@ -9,8 +9,9 @@
 //! sent again.
 //!
 //! Nothing here limits how much a stranger can send. A stranger who asks for turns gets no
-//! answer, but the address on a packet can be made up. Anyone may ask for a `Proof`. That is
-//! one packet for one packet, but a bigger one, and it takes a pass through the whole ledger.
+//! answer, but the address on a packet can be made up. Anyone may ask for a `Proof`
+//! or a `Statement`. That is one packet for one packet, but a bigger one, and it takes a pass
+//! through the whole ledger or all the accounts.
 
 use bincode::{deserialize, serialize};
 use event::Event;
@@ -142,8 +143,8 @@ impl Link {
 /// Is this only between the one who sent it and the one who gets it?
 fn is_private(message: &Message) -> bool {
     match *message {
-        Message::Ask(_) | Message::Answered(_) | Message::Find(_) | Message::Found(_) => true,
-        _ => false,
+        Message::Event(_) | Message::Piece(_) | Message::Vote(_) => false,
+        _ => true,
     }
 }
 
@@ -178,7 +179,7 @@ fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Mac
         if let Ok(message) = deserialize(&buffer[..len]) {
             let is_private = is_private(&message);
             let is_for_anyone = match message {
-                Message::Find(_) => true,
+                Message::Find(_) | Message::Balance(_) => true,
                 _ => false,
             };
             if is_private && !is_for_anyone && !link.others.contains(&from) {

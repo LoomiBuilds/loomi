@@ -20,13 +20,14 @@
 
 use accountant::{Accountant, Result};
 use agreement::{agreed_by_checked, SignedVote};
+use balance_tree::BalanceTree;
 use bincode::serialize;
 use branches::Branches;
 use entry::Entry;
 use event::Event;
 use hash::Hash;
 use leader_schedule::LeaderSchedule;
-use proof::Proof;
+use proof::{Proof, Statement};
 use receipt::Receipt;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::{HashMap, HashSet};
@@ -62,6 +63,9 @@ const MAX_ASKS: usize = 16;
 /// A vote from this many turns ago no longer keeps a machine from writing.
 const RECENT_TURNS: u64 = 8;
 
+/// How many sets of balances to keep while nothing is decided.
+const MAX_TREES: usize = 32;
+
 /// What machines send each other, and what a wallet asks them.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum Message {
@@ -78,6 +82,9 @@ pub enum Message {
     /// it isn't in what was decided, as far as this machine knows.
     Find(Vec<u8>),
     Found(Proof),
+    /// What does this person have? Anyone may ask this too.
+    Balance(PublicKey),
+    Statement(Statement),
 }
 
 /// Pieces that share all of these belong to the same turn: its number, the entry it comes
@@ -115,6 +122,9 @@ pub struct Machine {
     decided: Option<SignedVote>,
     /// The votes that `decided` comes from, to show to someone who has no copy of the ledger.
     deciding_votes: Vec<SignedVote>,
+    /// The balances at the end of each history it had, by the id of the last entry. The oldest
+    /// is the one that was decided, if this machine had exactly that.
+    trees: Vec<(Hash, BalanceTree)>,
 }
 
 impl Machine {
@@ -149,6 +159,7 @@ impl Machine {
             votes: vec![],
             decided: None,
             deciding_votes: vec![],
+            trees: vec![],
         })
     }
 
@@ -240,8 +251,12 @@ impl Machine {
                 }
             }
             Message::Find(seal) => self.find(&seal).map(Message::Found).into_iter().collect(),
-            // This is for wallets. A machine has its own copy of the ledger.
-            Message::Found(_) => vec![],
+            Message::Balance(owner) => {
+                let statement = self.statement(&owner).map(Message::Statement);
+                statement.into_iter().collect()
+            }
+            // These are for wallets. A machine has its own copy of the ledger.
+            Message::Found(_) | Message::Statement(_) => vec![],
         }
     }
 
@@ -255,6 +270,19 @@ impl Machine {
         let event = events.find(|event| event.seal() == seal)?;
         Some(Proof {
             receipt: Receipt::new(entries, event)?,
+            votes: self.deciding_votes.clone(),
+        })
+    }
+
+    /// Proof of what someone had at the end of the history that was decided. None if this
+    /// machine went past that point without stopping. The next decision isn't far away.
+    pub fn statement(&self, owner: &PublicKey) -> Option<Statement> {
+        let decided = self.decided.as_ref()?;
+        let &(_, ref tree) = self.trees.iter().find(|tree| tree.0 == decided.id)?;
+        let (account, path) = tree.prove(owner);
+        Some(Statement {
+            account,
+            path,
             votes: self.deciding_votes.clone(),
         })
     }
@@ -468,18 +496,33 @@ impl Machine {
 
     /// Vote for the history as it is now, if the earlier votes allow that.
     fn vote(&mut self) -> Option<Message> {
+        let balances = self.keep_balances();
         // Without a stake a vote counts for nothing, so there is no use in sending it.
         if self.stakes.get(&self.keypair.pubkey()).map_or(true, |stake| *stake <= 0) {
             return None;
         }
         let mut tower = self.tower.clone();
-        let vote = SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history).ok()?;
+        let vote = SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, balances);
+        let vote = vote.ok()?;
         if !self.others_agree(&tower) {
             return None;
         }
         self.tower = tower;
         self.count_vote(vote.clone());
         Some(Message::Vote(vote))
+    }
+
+    /// Remember the balances as they are now, in case this is what gets decided. Returns the
+    /// root to vote for.
+    fn keep_balances(&mut self) -> Hash {
+        let (id, tree) = (self.last_id(), BalanceTree::new(&self.accountant.balances));
+        let root = tree.root();
+        self.trees.retain(|tree| tree.0 != id);
+        if self.trees.len() >= MAX_TREES {
+            self.trees.remove(0);
+        }
+        self.trees.push((id, tree));
+        root
     }
 
     /// Did more than two thirds of the stake go along with the vote this many votes back?
@@ -526,13 +569,15 @@ impl Machine {
         self.votes.push(vote);
 
         if let Some(decision) = agreed_by_checked(&self.votes, &self.stakes).cloned() {
-            let what = |vote: &SignedVote| (vote.slot, vote.id, vote.root);
             let (old, votes) = mem::replace(&mut self.votes, vec![])
                 .into_iter()
                 .partition(|vote| vote.slot <= decision.slot);
             self.votes = votes;
             self.deciding_votes = old;
-            self.deciding_votes.retain(|vote| what(vote) == what(&decision));
+            self.deciding_votes.retain(|vote| vote.choice() == decision.choice());
+            if let Some(index) = self.trees.iter().position(|tree| tree.0 == decision.id) {
+                self.trees.drain(..index);
+            }
             self.decided = Some(decision);
         }
     }

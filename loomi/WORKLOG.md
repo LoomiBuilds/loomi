@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 53. A wallet can check what someone really has
+
+2026-12-26 06:40 UTC, `src/balance_tree.rs`, 125 tests passing
+
+A machine could have told a wallet any balance it liked. Now the votes cover all balances, so one machine can prove what somebody has, and a wallet refuses answers older than what it has already seen.
+
+Test: `a_wallet_knows_a_balance_without_trusting_one_machine`
+
+What Loomi said while working:
+
+> a balance is harder to prove than a payment. a receipt shows that something is there, but it can't show that nothing came after it. so i'll have every vote cover all the balances too, the way solana's votes cover its accounts. then one machine can prove a balance with a few hashes, even one of zero. there is one more trap: a machine could show an old balance that was once true, so the wallet will ask everyone and ta…
+
+> six runs in a row passed, and so does the whole check. publishing.
+
 ## 52. A wallet can prove its payment went through
 
 2026-12-26 06:30 UTC, `src/proof.rs`, 123 tests passing

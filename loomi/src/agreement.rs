@@ -6,11 +6,14 @@
 //! others count votes by stake this way.
 //!
 //! A vote also covers the root of the history, so someone without a copy can check a `Receipt`
-//! against it. They do need to know the stakes, from a source they trust.
+//! against it, and the balances at the end of the history, to check a `Statement` against.
+//! They do need to know the stakes, from a source they trust.
 //!
 //! An agreement isn't the end of it. A voter may still switch once the wait in its tower is
 //! over, and nobody is punished here for voting for two histories.
 
+use accountant::Accountant;
+use balance_tree::BalanceTree;
 use bincode::serialize;
 use entry::Entry;
 use hash::Hash;
@@ -29,6 +32,8 @@ pub struct SignedVote {
     pub id: Hash,
     /// What receipts are checked against. None if nothing has happened yet.
     pub root: Option<Hash>,
+    /// The root of the `BalanceTree`. None if the voter couldn't work out the balances.
+    pub balances: Option<Hash>,
     pub sig: Signature,
 }
 
@@ -36,25 +41,30 @@ impl SignedVote {
     /// Vote for a history and sign it, if the voter's `tower` allows that.
     pub fn new(tower: &mut Tower, keypair: &KeyPair, history: &[Entry]) -> Result<Self, VoteError> {
         let vote = tower.vote(history)?;
-        Ok(Self::sign(vote, keypair, history))
+        let acc = Accountant::replay(history, tower.start_hash(), None).ok();
+        let balances = acc.map(|acc| BalanceTree::new(&acc.balances).root());
+        Ok(Self::sign(vote, keypair, history, balances))
     }
 
-    /// The same for a history whose `verify_slice` already returned true.
+    /// The same for a history whose `verify_slice` already returned true, and that leads to
+    /// these `balances`.
     pub(crate) fn new_for_checked(
         tower: &mut Tower,
         keypair: &KeyPair,
         history: &[Entry],
+        balances: Hash,
     ) -> Result<Self, VoteError> {
         let vote = tower.vote_for_checked(history)?;
-        Ok(Self::sign(vote, keypair, history))
+        Ok(Self::sign(vote, keypair, history, Some(balances)))
     }
 
-    fn sign(vote: Vote, keypair: &KeyPair, history: &[Entry]) -> Self {
+    fn sign(vote: Vote, keypair: &KeyPair, history: &[Entry], balances: Option<Hash>) -> Self {
         let mut signed = SignedVote {
             voter: keypair.pubkey(),
             slot: vote.slot,
             id: vote.id,
             root: history_root(history),
+            balances,
             sig: Signature::default(),
         };
         signed.sig = Signature::clone_from_slice(keypair.sign(&signed.get_sign_data()).as_ref());
@@ -63,7 +73,12 @@ impl SignedVote {
 
     /// The label keeps this signature from being read as one for something else.
     fn get_sign_data(&self) -> Vec<u8> {
-        serialize(&("loomi vote", self.slot, &self.id, &self.root)).unwrap()
+        serialize(&("loomi vote", self.choice())).unwrap()
+    }
+
+    /// Everything that was voted for. Only votes with the same choice are counted together.
+    pub(crate) fn choice(&self) -> (u64, Hash, Option<Hash>, Option<Hash>) {
+        (self.slot, self.id, self.root, self.balances)
     }
 
     pub fn verify(&self) -> bool {
@@ -101,9 +116,9 @@ where
     let mut seen = HashSet::new();
     let mut tally = HashMap::new();
     for vote in votes {
-        let history = (vote.slot, vote.id, vote.root);
-        if stake_of(&vote.voter) > 0 && seen.insert((vote.voter, history)) {
-            let count = tally.entry(history).or_insert((0, vote));
+        let choice = vote.choice();
+        if stake_of(&vote.voter) > 0 && seen.insert((vote.voter, choice)) {
+            let count = tally.entry(choice).or_insert((0, vote));
             count.0 += stake_of(&vote.voter);
         }
     }

@@ -1,0 +1,101 @@
+//! The `balance_tree` crate puts all balances under one hash, so that a vote can cover them.
+//! Then one machine can show what somebody has, and nobody has to believe it.
+//!
+//! It is the same kind of tree as in `receipt`, over the accounts in the order of their keys.
+//! Each account also names the next one. So the one before a gap shows that there is nobody in
+//! the gap, and "this person has nothing" can be proven too. The names for that are a sorted
+//! or indexed Merkle tree. DNSSEC shows in the same way that a name doesn't exist.
+//!
+//! In Solana a vote covers a hash of the accounts too, as far as I know. How it gets that hash
+//! is different. Here the whole tree is made again for every turn, which is slow when there are
+//! many accounts. Only plain balances are in it, not people's own coins or what programs hold.
+
+use bincode::serialize;
+use hash::{hash, Hash};
+use receipt::{climb, top, Step};
+use signature::PublicKey;
+use std::collections::HashMap;
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Account {
+    pub owner: PublicKey,
+    pub tokens: i64,
+    /// The next owner in order. None for the last one.
+    pub next: Option<PublicKey>,
+}
+
+impl Account {
+    /// What this says about someone: the balance if it is theirs, and nothing at all if they
+    /// would be between this one and the next. None if it doesn't say anything about them.
+    pub fn balance_of(&self, owner: &PublicKey) -> Option<i64> {
+        if self.owner == *owner {
+            return Some(self.tokens);
+        }
+        let is_before = self.next.map_or(true, |next| owner.as_slice() < next.as_slice());
+        if self.owner.as_slice() < owner.as_slice() && is_before {
+            Some(0)
+        } else {
+            None
+        }
+    }
+
+    /// The root of the tree that has this account at the end of `path`.
+    pub fn root(&self, path: &[Step]) -> Hash {
+        top(self.leaf(), path)
+    }
+
+    /// Events start with 0 and pairs with 1. See `receipt`.
+    fn leaf(&self) -> Hash {
+        let mut data = vec![2];
+        data.extend(serialize(self).unwrap());
+        hash(&data)
+    }
+}
+
+/// All accounts at one point in the history.
+pub struct BalanceTree {
+    accounts: Vec<Account>,
+    root: Hash,
+}
+
+impl BalanceTree {
+    pub fn new(balances: &HashMap<PublicKey, i64>) -> Self {
+        // An account with nothing in it is left out, so it doesn't matter if it ever existed.
+        let mut owners: Vec<(PublicKey, i64)> = balances
+            .iter()
+            .filter(|&(_, tokens)| *tokens != 0)
+            .map(|(owner, tokens)| (*owner, *tokens))
+            .collect();
+        owners.sort_by(|a, b| a.0.as_slice().cmp(b.0.as_slice()));
+
+        // The gap before the first account needs one in front of it, with the lowest key.
+        let lowest = PublicKey::default();
+        if owners.first().map(|first| first.0) != Some(lowest) {
+            owners.insert(0, (lowest, 0));
+        }
+        let nexts = owners.iter().skip(1).map(|next| Some(next.0)).chain(Some(None));
+        let accounts: Vec<Account> = owners
+            .iter()
+            .zip(nexts)
+            .map(|(&(owner, tokens), next)| Account { owner, tokens, next })
+            .collect();
+        let leaves = accounts.iter().map(Account::leaf).collect();
+        let (root, _) = climb(leaves, 0).expect("there is always one account");
+        BalanceTree { accounts, root }
+    }
+
+    pub fn root(&self) -> Hash {
+        self.root
+    }
+
+    /// The account that shows what someone has, and the way from there to the root.
+    pub fn prove(&self, owner: &PublicKey) -> (Account, Vec<Step>) {
+        let index = self.accounts
+            .iter()
+            .rposition(|account| account.owner.as_slice() <= owner.as_slice())
+            .expect("nobody comes before the lowest key");
+        let leaves = self.accounts.iter().map(Account::leaf).collect();
+        let (_, path) = climb(leaves, index).expect("there is always one account");
+        (self.accounts[index].clone(), path)
+    }
+}

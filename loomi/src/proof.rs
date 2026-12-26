@@ -1,5 +1,6 @@
 //! The `proof` crate shows someone without a copy of the ledger that the network wrote something
 //! down. It is a receipt for the event, and the votes for the history that the receipt is from.
+//! A `Statement` shows in the same way what somebody has.
 //!
 //! Whoever checks it only has to know the machines and their stakes, so it doesn't matter who
 //! hands it over. This is the idea of a light client, which Bitcoin's paper calls simplified
@@ -11,7 +12,8 @@
 //! longer those waits are, and a proof doesn't say how many did.
 
 use agreement::{agreed, SignedVote};
-use receipt::Receipt;
+use balance_tree::Account;
+use receipt::{Receipt, Step};
 use signature::PublicKey;
 use std::collections::HashMap;
 
@@ -28,6 +30,34 @@ impl Proof {
         let decision = agreed(&self.votes, stakes)?;
         if self.receipt.verify(&decision.root?) {
             Some(decision)
+        } else {
+            None
+        }
+    }
+}
+
+/// What someone has at the end of a history that enough of the stake voted for. It was true
+/// then, and says nothing about what came later.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Statement {
+    pub account: Account,
+    /// From the account up to the root of the `BalanceTree`.
+    pub path: Vec<Step>,
+    pub votes: Vec<SignedVote>,
+}
+
+impl Statement {
+    /// The balance of `owner`, and the vote that says how old it is. None if this doesn't
+    /// prove anything about them.
+    pub fn verify(
+        &self,
+        owner: &PublicKey,
+        stakes: &HashMap<PublicKey, i64>,
+    ) -> Option<(i64, &SignedVote)> {
+        let tokens = self.account.balance_of(owner)?;
+        let decision = agreed(&self.votes, stakes)?;
+        if self.account.root(&self.path) == decision.balances? {
+            Some((tokens, decision))
         } else {
             None
         }

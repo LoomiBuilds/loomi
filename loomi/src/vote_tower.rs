@@ -65,6 +65,10 @@ impl Tower {
         }
     }
 
+    pub fn start_hash(&self) -> &Hash {
+        &self.start_hash
+    }
+
     pub fn votes(&self) -> &[Vote] {
         &self.votes
     }
