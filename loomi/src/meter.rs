@@ -28,8 +28,12 @@ pub enum Work {
     Pieces,
     /// Counting votes, and picking the history to follow.
     Voting,
+    /// Writing to the disk, and waiting until it has everything. Only a machine that keeps its
+    /// ledger or its promises in a file does this.
+    Saving,
 }
 
+/// What every machine does. `Work::Saving` isn't in here, because some keep nothing on disk.
 pub const ALL_WORK: [Work; 6] = [
     Work::Checking,
     Work::Hashing,
@@ -39,8 +43,11 @@ pub const ALL_WORK: [Work; 6] = [
     Work::Voting,
 ];
 
+/// How many kinds there are. The last one is `Saving`.
+const KINDS: usize = Work::Saving as usize + 1;
+
 pub struct Meter {
-    times: [Duration; ALL_WORK.len()],
+    times: [Duration; KINDS],
     /// What it is busy with. None while it waits for something to do.
     now: Option<Work>,
     since: Instant,
@@ -49,7 +56,7 @@ pub struct Meter {
 impl Default for Meter {
     fn default() -> Self {
         Meter {
-            times: [Duration::from_secs(0); ALL_WORK.len()],
+            times: [Duration::from_secs(0); KINDS],
             now: None,
             since: Instant::now(),
         }
@@ -81,6 +88,7 @@ impl Meter {
 
     /// The kind of work that took the longest. That is the one to make faster.
     pub fn slowest(&self) -> Work {
-        *ALL_WORK.iter().max_by_key(|work| self.time(**work)).expect("there is work")
+        let work = ALL_WORK.iter().chain(&[Work::Saving]);
+        *work.max_by_key(|work| self.time(**work)).expect("there is work")
     }
 }

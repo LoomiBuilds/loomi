@@ -8586,6 +8586,91 @@ fn what_was_settled_stays_settled_after_a_restart() {
 }
 
 #[test]
+fn a_machine_waits_for_the_disk_no_more_than_it_has_to() {
+    let folder = std::env::temp_dir().join(format!("loomi-waits-{}", std::process::id()));
+    fs::create_dir_all(folder.join("gone")).unwrap();
+    let bob = KeyPair::new().pubkey();
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let new_machine =
+        |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let start = |i: usize| {
+        let mut machine = new_machine(i);
+        machine.keep_ledger(&folder.join(format!("ledger-{}", i))).unwrap();
+        machine.keep_promises(&folder.join(format!("promises-{}", i))).unwrap();
+        machine
+    };
+    let mut machines: Vec<Machine> = (0..4).map(&start).collect();
+
+    // One wait for the turn, two for the vote and two for the pledge, whoever writes it.
+    for now in 0..20 {
+        let payment = Transaction::new(&mint.keypair(), bob, 1 + now as i64, seed);
+        let message = machines[0].submit(Event::Transaction(payment)).unwrap();
+        deliver(&mut machines, vec![message], now);
+        let before: Vec<usize> = machines.iter().map(Machine::disk_waits).collect();
+        let said = play(&mut machines, now);
+        for (machine, before) in machines.iter().zip(before) {
+            let waits = machine.disk_waits() - before;
+            assert!(waits <= 5, "one machine waited {} times in turn {}", waits, now);
+            assert_eq!(machine.history().len() as u64, 3 + now);
+            assert_eq!(machine.certain().unwrap().slot, now + 1);
+        }
+        // Hearing the same again is no reason to wait.
+        let before: Vec<usize> = machines.iter().map(Machine::disk_waits).collect();
+        deliver(&mut machines, said, now);
+        assert_eq!(machines.iter().map(Machine::disk_waits).collect::<Vec<_>>(), before);
+    }
+    for machine in &machines {
+        let (saving, all) = (machine.meter().time(Work::Saving), machine.meter().total());
+        println!("{} waits, {:?} of {:?} went to the disk", machine.disk_waits(), saving, all);
+        assert!(saving > Duration::from_secs(0) && saving < all);
+    }
+    drop(machines);
+
+    // A machine that can't write down its turn doesn't show it to anyone, also not when asked.
+    let mut machine = new_machine(0);
+    machine.keep_ledger(&folder.join("another")).unwrap();
+    machine.keep_promises(&folder.join("gone").join("promises")).unwrap();
+    fs::remove_dir_all(folder.join("gone")).unwrap();
+    let own = (0..).find(|turn| machine.leader(*turn) == keys[0].pubkey()).unwrap();
+    machine.submit(Event::Transaction(Transaction::new(&mint.keypair(), bob, 5, seed))).unwrap();
+    let mut said = machine.take_turn(own);
+    said.extend(machine.receive(Message::Ask(vec![]), own));
+    said.extend(machine.take_turn(own + 1));
+    let is_quiet = |message: &Message| match *message {
+        Message::Piece(_) | Message::Vote(_) | Message::Pledge(_) => false,
+        _ => true,
+    };
+    assert!(said.iter().all(&is_quiet), "it said something that it couldn't promise");
+    assert_eq!((machine.history().len(), machine.balance(&bob)), (2, 0));
+    drop(machine);
+
+    // It can also stop between the ledger and the promise. Then it finds its own turn in the
+    // ledger, and that is as good as a promise not to write another one.
+    let start_alone = || {
+        let mut machine = new_machine(0);
+        machine.keep_ledger(&folder.join("alone")).unwrap();
+        machine.keep_promises(&folder.join("alone-promises")).unwrap();
+        machine
+    };
+    let mut machine = start_alone();
+    let old = fs::read(folder.join("alone-promises")).unwrap();
+    machine.take_turn(own);
+    drop(machine);
+    fs::write(folder.join("alone-promises"), &old).unwrap();
+    let mut machine = start_alone();
+    let promised = PromiseFile::new(&folder.join("alone-promises")).read().unwrap().unwrap();
+    assert_eq!(promised.last_written, Some(own));
+    assert!(!machine.take_turn(own).iter().any(|message| match *message {
+        Message::Piece(ref piece) => piece.number == own,
+        _ => false,
+    }));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_damaged_ledger_is_made_whole_again() {
     let folder = std::env::temp_dir().join(format!("loomi-mend-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();

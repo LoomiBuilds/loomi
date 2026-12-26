@@ -53,7 +53,7 @@ use ledger_file::{Damage, LedgerFile, SavedTurn};
 use meter::{Meter, Work};
 use packed::{self, Packed};
 use page::Page;
-use promises::{PromiseFile, Promises};
+use promises::{PromiseFile, Promises, WAITS};
 use proof::{Proof, Statement};
 use receipt::{history_root, Receipt, RunningRoot};
 use settled::{with_end, Settled, SettledFile};
@@ -287,6 +287,8 @@ pub struct Machine {
     last_written: Option<u64>,
     /// Where it writes down its votes and turns before it sends them, if anywhere.
     promises: Option<PromiseFile>,
+    /// See `disk_waits`.
+    disk_waits: usize,
     /// Where it writes down the turns that it has checked, if anywhere.
     ledger: Option<LedgerFile>,
     /// Good turns from a damaged ledger, by the entry that they come after, which is missing. The
@@ -362,6 +364,7 @@ impl Machine {
             answered: None,
             last_written: None,
             promises: None,
+            disk_waits: 0,
             ledger: None,
             loose: HashMap::new(),
             settled: None,
@@ -402,7 +405,10 @@ impl Machine {
                     return wrong("these promises are from another machine or for another ledger");
                 }
                 self.tower = old.tower;
-                self.last_written = old.last_written;
+                // It may have stopped after a turn went into the ledger, and before this file knew.
+                let own = self.last_own_turn();
+                let is_behind = own > old.last_written;
+                self.last_written = own.max(old.last_written);
                 self.left = old.left;
                 self.pledge = old.pledge.clone();
                 old.pledge.into_iter().for_each(|pledge| self.add_pledge(pledge));
@@ -411,6 +417,9 @@ impl Machine {
                 // If it has a ledger, there can be more than one history in it. This picks one.
                 self.go_to_best();
                 self.keep_balances();
+                if is_behind {
+                    file.write(&self.promised())?;
+                }
             }
             // Going on as if it was new could break a promise that somebody else has seen.
             None if self.has_spoken() => {
@@ -553,26 +562,33 @@ impl Machine {
     /// Is there anything from this machine in the ledger or in the votes that it kept?
     fn has_spoken(&self) -> bool {
         let me = self.keypair.pubkey();
-        let mut numbers = self.kept.values().flat_map(|pieces| pieces.first());
-        self.newest_votes.contains_key(&me) || numbers.any(|piece| self.leader(piece.number) == me)
+        self.newest_votes.contains_key(&me) || self.last_own_turn().is_some()
+    }
+
+    /// The last turn of this machine that is in the ledger, on any branch.
+    fn last_own_turn(&self) -> Option<u64> {
+        let me = self.keypair.pubkey();
+        let numbers = self.kept.values().flat_map(|pieces| pieces.first()).map(|piece| piece.number);
+        numbers.filter(|number| self.leader(*number) == me).max()
     }
 
     /// Write down what settled the history, and who was caught. If that goes wrong, no promise is
     /// broken. It only has to ask again after a restart.
-    fn save_settled(&self) {
-        let file = match self.settled {
-            Some(ref file) => file,
-            None => return,
-        };
+    fn save_settled(&mut self) {
+        if self.settled.is_none() {
+            return;
+        }
+        let before = self.meter.switch(Some(Work::Saving));
         let settled = Settled {
             ledger: self.ledger_name(),
             deciding: self.deciding_votes.clone(),
             proving: self.proving.clone(),
             caught: self.caught.values().map(|(stories, _)| stories.clone()).collect(),
         };
-        if let Err(err) = file.write(&settled) {
+        if let Some(Err(err)) = self.settled.as_ref().map(|file| file.write(&settled)) {
             warn!("could not write down the votes that settled the history: {}", err);
         }
+        self.meter.switch(before);
     }
 
     /// Stands for everything that has to be the same on all machines.
@@ -611,7 +627,13 @@ impl Machine {
 
     /// False if the turns that it has checked may not be on the disk. Then it mustn't vote.
     fn is_saved(&mut self) -> bool {
-        match self.ledger.as_mut().map(|ledger| ledger.sync()) {
+        let before = self.meter.switch(Some(Work::Saving));
+        let result = self.ledger.as_mut().map(|ledger| ledger.sync());
+        self.meter.switch(before);
+        if let Some(Ok(true)) = result {
+            self.disk_waits += 1;
+        }
+        match result {
             Some(Err(err)) => {
                 warn!("could not write down the ledger, so this machine doesn't vote: {}", err);
                 false
@@ -633,8 +655,12 @@ impl Machine {
     }
 
     /// False if this couldn't be written down. Then it must not be said either.
-    fn promise(&self, promises: &Promises) -> bool {
-        match self.promises.as_ref().map(|file| file.write(promises)) {
+    fn promise(&mut self, promises: &Promises) -> bool {
+        let before = self.meter.switch(Some(Work::Saving));
+        let result = self.promises.as_ref().map(|file| file.write(promises));
+        self.meter.switch(before);
+        self.disk_waits += self.promises.as_ref().map_or(0, |_| WAITS);
+        match result {
             Some(Err(err)) => {
                 warn!("could not write down a promise, so it isn't made: {}", err);
                 false
@@ -689,6 +715,18 @@ impl Machine {
     /// How many signatures on pieces of turns it had to check in full, good or bad.
     pub fn piece_checks(&self) -> usize {
         self.signatures.count()
+    }
+
+    /// How many times it waited until something was really on the disk. How long one takes depends
+    /// on the disk, and can be a hundred times longer on one than on another, so this says more
+    /// than the time does.
+    ///
+    /// It takes five in a turn: one for the turn itself, two for the promise to vote for it, and
+    /// two for the pledge. The vote has to be on the disk before others count it, and the pledge
+    /// comes after their votes, so those can't share. Whoever writes the turn promises that
+    /// together with its vote.
+    pub fn disk_waits(&self) -> usize {
+        self.disk_waits
     }
 
     /// How long it was busy with each kind of work since it was made.
@@ -867,10 +905,6 @@ impl Machine {
             return messages;
         }
         self.last_written = Some(now);
-        if !self.promise(&self.promised()) {
-            return messages;
-        }
-
         let before = self.meter.switch(Some(Work::Moving));
         let events = self.choose_events();
         self.meter.switch(Some(Work::Hashing));
@@ -880,7 +914,8 @@ impl Machine {
         self.meter.switch(Some(Work::Pieces));
         let pieces = turn.cut(&self.keypair).expect("a turn is small enough to cut");
         self.meter.switch(before);
-        messages.extend(pieces.iter().cloned().map(Message::Piece));
+        let id = pieces[0].id;
+        let said: Vec<Message> = pieces.iter().cloned().map(Message::Piece).collect();
         // The others may send some of these back. Without this, it would put its own turn together
         // again and check it, and that takes as long as writing it.
         if !self.old_way {
@@ -889,7 +924,18 @@ impl Machine {
         }
         self.keep_turn(turn.clone(), pieces);
         self.append(turn);
-        messages.extend(self.vote());
+        // Nobody hears of the turn before this is over. So the promise to write no other one can
+        // go to the disk together with the vote. It only has to go alone if there is no vote.
+        let vote = self.vote();
+        let promises = self.promised();
+        if vote.is_none() && !self.promise(&promises) {
+            // Then it never wrote it. Otherwise somebody who asks could still get to see it.
+            self.branches.remove(&id);
+            self.go_to_best();
+            return messages;
+        }
+        messages.extend(said);
+        messages.extend(vote);
         messages.extend(self.make_pledge());
         messages
     }
@@ -1093,12 +1139,14 @@ impl Machine {
         let id = turn.entries.last().expect("a checked turn has an entry").id;
         let is_new = !self.branches.contains(&id);
         if let Some(ledger) = self.ledger.as_mut().filter(|_| is_new) {
+            let before = self.meter.switch(Some(Work::Saving));
             let cut = &pieces[0].piece;
             let saved = SavedTurn { turn: turn.clone(), needed: cut.needed, cut_sig: cut.sig };
             // From then on, `is_saved` is false.
             if let Err(err) = ledger.add(&saved) {
                 warn!("could not write turn {} to the ledger: {}", turn.number, err);
             }
+            self.meter.switch(before);
         }
         // It has all pieces of its own turns, and some of those may come back to it later.
         let kept = self.kept.entry(id).or_insert_with(Vec::new);
@@ -1488,7 +1536,8 @@ impl Machine {
             return None;
         }
         let pledge = decided.pledge(&self.keypair);
-        if !self.is_saved() || !self.promise(&Promises { pledge: Some(pledge.clone()), ..self.promised() }) {
+        let promises = Promises { pledge: Some(pledge.clone()), ..self.promised() };
+        if !self.is_saved() || !self.promise(&promises) {
             return None;
         }
         self.pledge = Some(pledge.clone());

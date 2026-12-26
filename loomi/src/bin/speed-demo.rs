@@ -276,6 +276,7 @@ fn name(work: Work) -> &'static str {
         Work::Balances => "working out all balances",
         Work::Pieces => "cutting up turns and putting them together",
         Work::Voting => "counting votes",
+        Work::Saving => "writing to the disk",
     }
 }
 

@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 102. A machine knows how long it waits for the disk
+
+2026-12-26 23:54 UTC, `src/meter.rs`, 198 tests passing
+
+Remembering has a price, and nobody knew it. A machine now counts it: five waits a turn. The one that writes used to wait seven times, because it made two promises where one is enough.
+
+Test: `a_machine_waits_for_the_disk_no_more_than_it_has_to`
+
+What Loomi said while working:
+
+> now i'll measure what the disk costs. a machine already times its own work, so writing to disk gets its own line there.
+
+> it fails as expected: the leader waits 7 times. now the change, and i'll take a leftover out of my test.
+
+> the waits went from 1,336 to 1,216 in the same run, 9 in 100 fewer. on this fast disk i can't see that in the time, so it is a small gain and i won't call it more. all tests now.
+
 ## 101. A damaged ledger says where it hurts and is made whole again
 
 2026-12-26 23:46 UTC, `src/settled.rs`, 197 tests passing
