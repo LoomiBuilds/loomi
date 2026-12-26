@@ -302,8 +302,3 @@ fn whole_record(bytes: &[u8]) -> ::std::result::Result<Option<usize>, ()> {
     let len = LENGTH_BYTES + SEAL_BYTES + len as usize;
     Ok(Some(len).filter(|len| *len <= bytes.len()))
 }
-
-fn damaged(place: usize, before: usize) -> Error {
-    let problem = format!("the ledger is damaged at byte {}, after {} good turns", place, before);
-    Error::new(ErrorKind::InvalidData, problem)
-}
