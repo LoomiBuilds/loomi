@@ -229,8 +229,10 @@ impl Visitor {
     {
         let start = Instant::now();
         while start.elapsed() <= patience {
+            // An answer to an earlier question was true then, and could pass for the newest one.
+            self.forget_unread();
             self.send_to_all(question);
-            let (asked, mut answered) = (Instant::now(), HashSet::new());
+            let (mut asked, mut answered) = (Instant::now(), HashSet::new());
             let mut best = None;
             while answered.len() < self.machines.len() {
                 let (message, from) = match self.receive(asked) {
