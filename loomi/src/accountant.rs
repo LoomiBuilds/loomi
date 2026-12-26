@@ -90,6 +90,12 @@ impl Accountant {
         let entry1 = entries.next().unwrap();
         acc.process_verified_event(&entry1.events[0], true).unwrap();
 
+        // Whoever signed that also gets to tell the time. Believing the first person to state
+        // one would let anybody release the payments that wait for a date.
+        if let Event::Transaction(ref tr) = entry1.events[0] {
+            acc.time_sources.insert(tr.from);
+        }
+
         for entry in entries {
             for event in entry.events {
                 acc.process_verified_event(&event, false).unwrap();
