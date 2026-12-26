@@ -41,6 +41,9 @@ pub enum Value {
 /// their balances like this, in what Solidity calls a mapping.
 pub type Notebook = HashMap<(Value, Value), Value>;
 
+/// How many programs can run because of one transaction.
+pub const MAX_CALLS: usize = 4;
+
 /// Some of a coin that people made. A call can bring this along.
 pub type SomeCoins = (CoinId, i64);
 
