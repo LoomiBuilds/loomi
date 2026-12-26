@@ -208,16 +208,17 @@ fn explain_program(
     tr: &Transaction,
     programs: &mut ProgramBook,
     clock: &Clock,
-) -> (Vec<String>, Vec<Payment>) {
-    match tr.plan {
-        Plan::Program(ProgramAction::Publish { ref code }) => {
-            programs.publish(tr.sig, code.clone());
-            (program_text::write(code).lines().map(String::from).collect(), vec![])
-        }
-        Plan::Program(ProgramAction::Call {
-            ref program,
-            ref input,
-        }) => {
+) -> (Vec<String>, Vec<PublicKey>) {
+    let action = match tr.plan {
+        Plan::Program(ref action) => action,
+        _ => return (vec![], vec![]),
+    };
+    if let ProgramAction::Publish { ref code } = *action {
+        programs.publish(tr.sig, code.clone());
+        return (program_text::write(code).lines().map(String::from).collect(), vec![]);
+    }
+    match action.as_call() {
+        Some((program, input, came)) => {
             let needs_clock = programs.get(program).map(|program| program.code.contains(&Op::Now));
             let missing = match needs_clock {
                 None => Some("the program isn't in these entries, so its work isn't shown"),
