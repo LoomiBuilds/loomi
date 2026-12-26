@@ -49,7 +49,6 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::mem;
 use std::path::Path;
-use tally::Tally;
 use turn::{SignedTurn, Turn, TurnPiece, TurnRules};
 use two_stories::TwoStories;
 use vote_tower::Tower;
@@ -85,11 +84,6 @@ const MAX_SAID_AGAIN: usize = 800;
 
 /// How often to say the same event again. If nobody wrote it by then, it may not be possible.
 const MAX_REPEATS: usize = 5;
-
-/// For how many turns to go on trying a payment that isn't possible yet. After that it is given
-/// up, so that nobody is surprised by it much later. On Solana, as far as I know, a payment has
-/// about 150 blocks before it is too old.
-const TURNS_TO_TRY: u64 = 100;
 
 /// How many votes to remember from one voter while nothing is decided.
 const MAX_VOTES_EACH: usize = 32;
@@ -198,12 +192,9 @@ struct Heap {
     touched: u64,
 }
 
-/// An event that this machine has to look after. Either somebody handed it in here, or it was
-/// written in a turn that this machine left behind.
+/// An event that somebody handed to this machine, so it has to make sure that others get it.
 struct Handed {
     event: Event,
-    /// The turn in which that happened.
-    since: u64,
     /// The turn in which it was last said.
     said: u64,
     repeats: usize,
@@ -230,7 +221,7 @@ pub struct Machine {
     accountant: Accountant,
     tower: Tower,
     waiting: Waiting,
-    /// The ones of those that nobody else may look after, the longest ago first.
+    /// The ones of those that nobody else may know of, the longest ago first.
     handed: VecDeque<Handed>,
     /// The newest turn of somebody else that could have had more in it.
     had_room: Option<u64>,
@@ -401,11 +392,6 @@ impl Machine {
         self.accountant.get_balance(owner).unwrap_or(0)
     }
 
-    /// Where all the money is, at the end of its history.
-    pub fn tally(&self) -> Tally {
-        self.accountant.tally()
-    }
-
     /// How many events it had to check in full, good or bad. Seeing one again doesn't count.
     pub fn checks(&self) -> usize {
         self.checked.count()
@@ -488,7 +474,7 @@ impl Machine {
         for event in &events {
             // If it is in line already, it came from somebody else, who looks after it.
             if self.wait(event.clone()) {
-                self.look_after(event.clone(), 0);
+                self.handed.push_back(Handed { event: event.clone(), said: self.now, repeats: 0 });
             }
         }
         if self.make_room() {
@@ -500,11 +486,6 @@ impl Machine {
             self.handed.retain(|handed| waiting.contains(&handed.event));
         }
         messages
-    }
-
-    fn look_after(&mut self, event: Event, repeats: usize) {
-        let now = self.now;
-        self.handed.push_back(Handed { event, since: now, said: now, repeats });
     }
 
     /// Put an event in line. False if it was there already.
@@ -549,11 +530,11 @@ impl Machine {
             None => return vec![],
         };
         let waiting = &self.waiting;
-        self.handed.retain(|handed| waiting.contains(&handed.event));
-        // Something said in the turn just before may still have been on its way.
-        let lost = self.handed.iter_mut().filter(|handed| {
-            handed.repeats < MAX_REPEATS && handed.said + 1 < had_room
+        self.handed.retain(|handed| {
+            handed.repeats < MAX_REPEATS && waiting.contains(&handed.event)
         });
+        // Something said in the turn just before may still have been on its way.
+        let lost = self.handed.iter_mut().filter(|handed| handed.said + 1 < had_room);
         let lost = lost.take(MAX_SAID_AGAIN).map(|handed| {
             handed.said = now;
             handed.repeats += 1;
@@ -796,10 +777,9 @@ impl Machine {
     }
 
     /// Carry out the waiting events, first come first served, until the turn is full. The ones
-    /// that aren't possible are dropped, unless it is this machine that looks after them. They take
-    /// up no room in the turn, or a crowd without money could make it come out empty.
+    /// that aren't possible are dropped, but the next leader may still have them. They take up no
+    /// room in the turn, or a crowd without money could make it come out empty.
     fn choose_events(&mut self) -> Vec<Event> {
-        let mut early = vec![];
         let (mut chosen, mut packed, mut bytes) = (vec![], Packed::default(), 0);
         while let Some(event) = self.waiting.first() {
             let size = if self.old_way {
@@ -814,34 +794,11 @@ impl Machine {
             if self.accountant.accept_event(&event).is_ok() {
                 bytes += size;
                 chosen.push(event);
-            } else {
-                early.push(event);
-                if !self.old_way {
-                    packed.undo();
-                }
+            } else if !self.old_way {
+                packed.undo();
             }
         }
-        self.keep_early(early);
         chosen
-    }
-
-    /// Some of these may only have come too soon. The money for a payment can be in a turn that
-    /// isn't here yet, or in one that got lost. If everyone dropped it, it would be gone for good,
-    /// though somebody was told that it was accepted. So whoever looks after it tries again.
-    fn keep_early(&mut self, events: Vec<Event>) {
-        if events.is_empty() {
-            return;
-        }
-        let now = self.now;
-        let own = self.handed.iter().filter(|handed| now - handed.since.min(now) <= TURNS_TO_TRY);
-        let own: HashSet<Vec<u8>> = own.map(|handed| handed.event.seal()).collect();
-        let accountant = &self.accountant;
-        let early = events.into_iter().filter(|event| {
-            own.contains(&event.seal()) && accountant.backing(event).is_some()
-        });
-        for event in early.take(MAX_UNSURE) {
-            self.waiting.push(event);
-        }
     }
 
     /// Keep a piece if it is of use. Clocks differ a little, so it may be one turn early.
@@ -964,7 +921,11 @@ impl Machine {
         let mut left = vec![];
         loop {
             let work = self.meter.switch(Some(Work::Voting));
-            let best = self.branches.heaviest(&self.vote_ids(), &self.stakes);
+            // What was decided stays, whatever the votes say after that.
+            let decided = self.decided.as_ref().map(|decided| decided.id);
+            let start = decided.filter(|id| self.branches.contains(id));
+            let start = start.unwrap_or_else(|| self.branches.root());
+            let best = self.branches.heaviest_after(&start, &self.vote_ids(), &self.stakes);
             self.meter.switch(work);
             if best == self.last_id() {
                 break;
@@ -981,8 +942,6 @@ impl Machine {
         // Tell the others what still has to be written down. They may never have seen it, and
         // it can take long until this machine has a turn.
         left.retain(|event| self.waiting.contains(event));
-        // Everyone who leaves this branch says so once. After that, only try to write them.
-        left.iter().for_each(|event| self.look_after(event.clone(), MAX_REPEATS));
         let mut messages: Vec<Message> = left.into_iter().map(Message::Event).collect();
         messages.extend(self.vote());
         messages
