@@ -6268,8 +6268,10 @@ fn payments_travel_in_groups() {
     }
     assert!(reader.receive(Message::Events(group), 0).is_empty());
     assert_eq!(reader.checks(), 5);
+    // All 60 open payments are written. Four of them it knew already, and the hidden ones are
+    // left out, because their coins don't exist.
     for message in writer.take_turn(0) {
         reader.receive(message, 0);
     }
-    assert_eq!((reader.balance(&bob), reader.checks()), (30 * 61, 5 + 61 - 5 + 0));
+    assert_eq!((reader.balance(&bob), reader.checks()), (30 * 61, 5 + 56));
 }
