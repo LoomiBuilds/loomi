@@ -31,6 +31,7 @@ use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, Receiv
 use solana::piece::{join, split, Piece};
 use solana::plan::Plan;
 use solana::range_proof::RangeProof;
+use solana::receipt::{history_root, Receipt};
 use solana::recorder::Signal;
 use solana::ring_signature::RingSignature;
 use solana::signature::{KeyPair, KeyPairUtil, Signature};
@@ -1330,6 +1331,77 @@ fn a_payment_arrives_when_its_date_comes() {
     tell(&mut acc, &alice.keypair(), two).unwrap();
     assert_eq!(acc.get_balance(&bob.pubkey()), Some(500));
     assert_eq!(acc.get_balance(&alice.pubkey()), Some(500));
+}
+
+/// A history with payments of 1, 2, 3 and so on in it, at most seven to an entry.
+fn many_payments(count: i64) -> (Vec<Entry>, Vec<Event>) {
+    let (alice, bob) = (KeyPair::new(), KeyPair::new().pubkey());
+    let mut last_id = Hash::default();
+    let pay = |n| Event::Transaction(Transaction::new(&alice, bob, n, last_id));
+    let events: Vec<_> = (1..count + 1).map(pay).collect();
+    let mut ledger = vec![];
+    for some in events.chunks(7) {
+        ledger.push(create_entry(&last_id, 0, some.to_vec()));
+        last_id = ledger.last().unwrap().id;
+    }
+    (ledger, events)
+}
+
+#[test]
+fn a_small_receipt_shows_that_a_payment_happened() {
+    let (ledger, events) = many_payments(1_000);
+    let root = history_root(&ledger).unwrap();
+
+    // Bob gets a receipt for payment 700. It is tiny next to the history.
+    let receipt = Receipt::new(&ledger, &events[699]).unwrap();
+    let bytes = serialize(&receipt).unwrap();
+    let whole = serialize(&ledger).unwrap().len();
+    assert!(bytes.len() * 200 < whole, "{} bytes out of {}", bytes.len(), whole);
+
+    // Whoever he shows it to needs the root, and none of the history.
+    let shown: Receipt = deserialize(&bytes).unwrap();
+    assert!(shown.verify(&root));
+    assert_eq!(shown.event, events[699]);
+
+    // It doesn't work for another payment, even a real one, or for another history.
+    let mut changed = shown.clone();
+    changed.event = events[698].clone();
+    assert!(!changed.verify(&root), "moved to another payment");
+    let (other_ledger, other_events) = many_payments(1_000);
+    assert!(!shown.verify(&history_root(&other_ledger).unwrap()));
+    assert!(Receipt::new(&ledger, &other_events[699]).is_none(), "it never happened");
+
+    // Every part of the path counts.
+    for i in 0..shown.path.len() {
+        let mut changed = shown.clone();
+        changed.path.remove(i);
+        assert!(!changed.verify(&root), "step {} was not checked", i);
+    }
+}
+
+#[test]
+fn every_payment_can_have_a_receipt() {
+    // Try many sizes, because most of them don't split evenly into pairs.
+    let mut roots = vec![];
+    for count in 1..18 {
+        let (mut ledger, events) = many_payments(count);
+        let root = history_root(&ledger).unwrap();
+        for event in &events {
+            let receipt = Receipt::new(&ledger, event).unwrap();
+            assert!(receipt.verify(&root), "no good receipt in a history of {}", count);
+        }
+
+        // Repeating the last payment gives another root, and so does leaving it out.
+        ledger.last_mut().unwrap().events.push(events.last().unwrap().clone());
+        assert!(history_root(&ledger).unwrap() != root);
+        ledger.last_mut().unwrap().events.truncate((count as usize - 1) % 7);
+        assert!(history_root(&ledger) != Some(root));
+        roots.push(root);
+    }
+
+    // With nothing in the history there is no root.
+    assert!(history_root(&[]).is_none());
+    assert!(history_root(&next_ticks(&Hash::default(), 1, 3)).is_none());
 }
 
 /// Work out whose turn it is from nothing but a copy of the history.
