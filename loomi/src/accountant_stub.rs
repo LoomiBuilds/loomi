@@ -22,11 +22,17 @@ const WINDOW: usize = 64;
 /// length, and a packet holds 512.
 const SIGS_PER_QUESTION: usize = 6;
 
-/// How often to send a payment before giving up on it.
-const TRIES: usize = 20;
+/// Give up on a payment when the server said this many times that it doesn't have it.
+const TRIES: usize = 16;
 
 /// How long to wait for an answer before treating it as lost.
 const ANSWER_TIMEOUT_MS: u64 = 300;
+
+/// The wait doubles after each silence, up to this.
+const MAX_TIMEOUT_MS: u64 = 2_400;
+
+/// Give up on everything after this many silences in a row. That takes about 45 seconds.
+const MAX_SILENCES: usize = 20;
 
 pub struct AccountantStub {
     pub addr: String,
