@@ -112,7 +112,7 @@ impl Node {
 
     /// The same for many at once, which is faster. Returns how many of them were valid.
     pub fn submit_all(&self, events: Vec<Event>) -> usize {
-        let messages = self.machine.lock().unwrap().submit_all(events);
+        let messages = self.enter().submit_all(events);
         let count = messages.len();
         self.link.send(messages);
         count
