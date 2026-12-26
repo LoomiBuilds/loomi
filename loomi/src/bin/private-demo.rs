@@ -107,7 +107,7 @@ fn main() {
         prove(&[who], &who.hide(*tokens), &format!("{} hides {}", name, tokens));
     }
 
-    println!("\nnow the secret part. the amounts here come from this program, not from the ledger.");
+    println!("\nnow the secret part. this program knows the amounts, but the ledger doesn't say.");
     let old_purse = purse(alice);
     let first = alice.pay_hidden(&old_purse, &bob.hidden_address(), 12);
     let first = first.unwrap_or_else(|| give_up("alice couldn't pay"));
