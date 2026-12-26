@@ -258,7 +258,7 @@ pub struct Machine {
     /// Votes for something later than what was decided.
     votes: Vec<SignedVote>,
     decided: Option<SignedVote>,
-    /// The votes that `decided` comes from, to show to someone who has no copy of the ledger.
+    /// The votes that `decided` comes from, to show to a machine that didn't hear them.
     deciding_votes: Vec<SignedVote>,
     /// This machine's newest pledge.
     pledge: Option<SignedVote>,
