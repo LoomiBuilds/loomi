@@ -88,15 +88,27 @@ impl Turn {
     pub fn cut(&self, leader: &KeyPair) -> Option<Vec<TurnPiece>> {
         let data = pack(&self.entries);
         let needed = (data.len() / PIECE_BYTES + 1).min(127) as u8;
-        let pieces = split_bytes(data, needed, needed + SPARE_PIECES, leader)?;
+        Some(self.label(split_bytes(data, needed, needed + SPARE_PIECES, leader)?))
+    }
+
+    /// Cut a turn again that came in pieces, to pass it on. `needed` and `sig` are what those
+    /// pieces had. A leader may cut its turn into more pieces than `cut` does, so that number
+    /// can't be worked out from the turn. If either is wrong, the pieces won't `verify`.
+    pub fn cut_again(&self, needed: u8, sig: Signature) -> Option<Vec<TurnPiece>> {
+        let total = needed.checked_add(SPARE_PIECES)?;
+        Some(self.label(split_again(pack(&self.entries), needed, total, sig)?))
+    }
+
+    fn label(&self, pieces: Vec<Piece>) -> Vec<TurnPiece> {
+        let id = self.id();
         let label = |piece| TurnPiece {
             number: self.number,
             after: self.after,
-            id: self.id(),
+            id,
             sig: self.sig,
             piece,
         };
-        Some(pieces.into_iter().map(label).collect())
+        pieces.into_iter().map(label).collect()
     }
 
     /// Put a turn back together. None if there aren't enough pieces of it yet, or if it wasn't
