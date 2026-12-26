@@ -106,7 +106,7 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
 
 /// The steps of a program that is published, or what a program does when it is called.
 /// `programs` has to have seen every earlier transaction. Empty if this isn't about a program.
-fn explain_program(tr: &Transaction, programs: &mut ProgramBook) -> Vec<String> {
+fn explain_program(tr: &Transaction, programs: &mut ProgramBook, clock: &Clock) -> Vec<String> {
     match tr.plan {
         Plan::Program(ProgramAction::Publish { ref code }) => {
             programs.publish(tr.sig, code.clone());
