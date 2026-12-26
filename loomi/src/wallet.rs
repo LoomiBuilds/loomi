@@ -91,6 +91,20 @@ impl Wallet {
         self.submit(Transaction::new_program(&self.keypair, code, self.new_id()))
     }
 
+    /// Put a program in the ledger that may be too long for one message. A part only counts once
+    /// the one before it is there, so this waits for proof of each. The signature of the last
+    /// event is the address. None if it took too long, or if the program can't work.
+    pub fn publish_long(&self, code: &[Op], patience: Duration) -> Option<Event> {
+        let start = Instant::now();
+        let mut last = None;
+        for tr in Transaction::new_long_program(&self.keypair, code, self.new_id()) {
+            let event = self.submit(tr);
+            self.prove(&event, patience.checked_sub(start.elapsed())?)?;
+            last = Some(event);
+        }
+        last
+    }
+
     /// Run a program, and give it `tokens`. If it refuses, nobody writes the call down.
     pub fn call(&self, program: ProgramId, tokens: i64, input: Vec<Value>) -> Event {
         let id = self.new_id();
