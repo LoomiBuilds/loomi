@@ -132,6 +132,25 @@ impl Visitor {
         })
     }
 
+    /// Everything that was decided, from the start of the ledger. `opening` is what every
+    /// machine starts with, and it has to come from somebody who can be trusted.
+    ///
+    /// Nothing can be missing in here, up to the end that was voted for. The price is that all
+    /// of it is sent and checked, so this gets slower as the ledger grows. None if nobody could
+    /// show it all in time, or if it doesn't follow from this opening.
+    pub fn whole_history(
+        &self,
+        opening: &[Entry],
+        hashes_per_turn: u64,
+        patience: Duration,
+    ) -> Option<Vec<Entry>> {
+        let turns = self.newest_turns(usize::max_value(), hashes_per_turn, patience)?;
+        if opening.last()?.id != turns.after {
+            return None;
+        }
+        Some(opening.iter().cloned().chain(turns.entries).collect())
+    }
+
     /// Ask one machine for the page that ends with this entry.
     fn page_before(&self, end: &Hash, hashes_per_turn: u64, machine: &SocketAddr) -> Option<Page> {
         self.send(&Message::Read(Some(*end)), machine);
