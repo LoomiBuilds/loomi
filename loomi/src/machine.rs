@@ -1263,7 +1263,9 @@ impl Machine {
         }
         Self::make_room_for(&mut self.votes, &vote.voter);
         self.votes.push(vote.clone());
-        self.add_pledge(vote);
+        if is_enough_alone(&vote.voter, &self.stakes) {
+            self.add_pledge(vote);
+        }
 
         if let Some(decision) = agreed_by_checked(&self.votes, &self.stakes).cloned() {
             let (old, votes) = mem::replace(&mut self.votes, vec![])
