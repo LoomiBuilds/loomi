@@ -7953,8 +7953,8 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
         if slot + 5 < END {
             problems.push(format!("machine {} decided nothing after {}", i, slot));
         }
-        let of = |who| machine.balance(who);
-        let paid = (of(&bob), of(&carol), of(&mallory.pubkey()));
+        let of = |who: PublicKey| machine.balance(&who);
+        let paid = (of(bob), of(carol), of(mallory.pubkey()));
         if ![(900, 0, 0), (0, 900, 0), (0, 0, 900)].contains(&paid) {
             problems.push(format!("machine {} says that bob, carol and mallory have {:?}", i, paid));
         }
