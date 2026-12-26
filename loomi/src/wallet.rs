@@ -144,8 +144,8 @@ impl Wallet {
         let sum: u64 = spent.iter().map(|(coin, _)| coin.tokens).sum();
         let to = with_change((*to, tokens), (self.hidden_address(), sum - tokens));
         let last_id = self.new_id();
-        let payment = AddressedPayment::new(&spent, &to, &last_id)?;
-        Some(self.submit_event(Event::AddressedPayment { payment, last_id }))
+        let payment = RingPayment::new(&spent, &to, &last_id)?;
+        Some(self.submit_event(Event::RingPayment { payment, last_id }))
     }
 
     /// Take money out of hiding and give it to `to`, which may be yourself. Everyone sees who gets
