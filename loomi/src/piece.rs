@@ -8,10 +8,17 @@
 //! Take the first byte of each real piece as the heights of a curve at 0, 1, 2 and so on. An
 //! extra piece holds the height further along. With `needed` real pieces, any `needed` points
 //! are enough to draw the same curve again. Do the same for every other byte.
+//!
+//! Checking a signature takes much longer than hashing. So the leader doesn't sign each piece,
+//! but the root of a tree of all of them, the same kind as in `receipt`. Each piece brings its
+//! path to that root, so it can still be checked alone, and the signature only once for all.
+//! As far as I know, Solana's shreds went from one signature each to such a tree too.
 
 use bincode::{deserialize, serialize};
+use checked::Signatures;
 use entry::Entry;
 use hash::{hash, Hash};
+use receipt::{climb_all, top, Step};
 use signature::{KeyPair, PublicKey, Signature, SignatureUtil};
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
