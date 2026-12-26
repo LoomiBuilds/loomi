@@ -9,6 +9,7 @@
 
 use balance_proof::BalanceProof;
 use bincode::serialize;
+use coin_note::CoinNote;
 use commitment::{Blinding, Commitment};
 use curve25519_dalek::scalar::Scalar;
 use hash::Hash;
