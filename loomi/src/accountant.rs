@@ -47,6 +47,8 @@ pub struct Accountant {
     pub balances: HashMap<PublicKey, i64>,
     pub first_id: Hash,
     pub hidden_coins: CoinRecord,
+    /// The coins that people made themselves.
+    pub coins: CoinBook,
     pending: HashMap<Signature, Plan>,
     time_sources: HashSet<PublicKey>,
     last_time: DateTime<Utc>,
