@@ -90,6 +90,10 @@ pub enum Message {
     /// What does this person have? Anyone may ask this too.
     Balance(PublicKey),
     Statement(Statement),
+    /// Which turns come before this entry, and what is in it? None asks for the newest ones
+    /// that were decided. This is for anyone too.
+    Read(Option<Hash>),
+    Page(Page),
 }
 
 /// Pieces that share all of these belong to the same turn: its number, the entry it comes
