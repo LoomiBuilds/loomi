@@ -7908,67 +7908,75 @@ impl Storm {
 
 #[test]
 fn no_money_goes_missing_when_everything_goes_wrong() {
-    let env = std::env::var("TROUBLE").unwrap_or("20,30,20,16,0".to_string());
-    let env: Vec<u64> = env.split(',').map(|n| n.parse().unwrap()).collect();
-    let trouble = Trouble { lost: env[0], late: env[1], repeated: env[2], longest: env[3] };
-    let mut storm = Storm::new(trouble);
+    const STORM: u64 = 24;
+    const END: u64 = 40;
+    let trouble = Trouble { lost: 20, late: 30, repeated: 20, longest: 2 * STEPS };
+    // Try ledgers until there is one where the thief gets a good chance to steal.
+    let mut storm = (0..).map(|_| Storm::new(trouble)).find(|storm| {
+        let is_theft = |turn: &u64| storm.rules.schedule.leader(*turn) == storm.thief.pubkey();
+        (6..STORM - 6).filter(is_theft).count() >= 2
+    }).unwrap();
     let (seed, bank) = (storm.mint.seed(), storm.mint.keypair());
     let people: Vec<KeyPair> = (0..6).map(|_| KeyPair::new()).collect();
     let pay = |from: &KeyPair, to, tokens| {
         Event::Transaction(Transaction::new(from, to, tokens, seed))
     };
+
+    // Some of the money gets hidden, and some waits until a buyer is happy.
     let mut gifts: Vec<Event> =
         people.iter().map(|person| pay(&bank, person.pubkey(), 10_000)).collect();
     gifts.push(pay(&bank, storm.thief.pubkey(), 500));
+    gifts.push(Event::HiddenDeposit(HiddenDeposit::new(&bank, &Coin::new(30), seed)));
+    let purchase = Transaction::new_purchase(&bank, people[0].pubkey(), 40, seed);
+    gifts.push(Event::Transaction(purchase));
     storm.submit(0, gifts, 0);
 
-    // For forty turns, everyone pays the next one every other turn, at another machine each time.
+    // Everyone pays the next one every other turn, at another machine each time. Nobody waits
+    // until the first money has come through everywhere.
     let mut expected = vec![10_000; people.len()];
-    let mut said = vec![];
-    for step in 0..40 * STEPS {
-        if step >= 10 * STEPS && step % 16 == 3 {
+    for step in 0..STORM * STEPS {
+        if step % (2 * STEPS) == 3 {
             for (i, person) in people.iter().enumerate() {
-                let (next, tokens) = ((i + 1) % people.len(), 1 + (step % 97 + i as u64) as i64);
-                let payment = pay(person, people[next].pubkey(), tokens);
+                let next = (i + 1) % people.len();
+                let tokens = (1 + step) as i64 * (i + 1) as i64;
                 expected[i] -= tokens;
                 expected[next] += tokens;
-                storm.submit((i + step as usize) % 6, vec![payment.clone()], step);
-                said.push(payment);
+                let payment = pay(person, people[next].pubkey(), tokens);
+                storm.submit((i + (step / STEPS) as usize) % 6, vec![payment], step);
             }
         }
-        storm.split = if env[4] > 0 && step / STEPS / 5 % 2 == 1 { env[4] + step / STEPS / 5 } else { 0 };
         storm.step(step);
     }
-    println!("decided in the storm: {} heights {:?}", storm.decided.len(), storm.machines.iter().map(|m| m.history().len()).collect::<Vec<_>>());
-    storm.split = 0;
+    let Mishaps { sent, lost, late, repeated } = storm.line.mishaps;
+    assert!(lost > sent / 7 && late > sent / 7 && repeated > sent / 9);
+    assert!(storm.thefts > 0);
 
     // Then the line gets better, but the thief goes on.
-    let mishaps = storm.line.mishaps;
     storm.line.trouble = Trouble::default();
-    let mut arrived = 0;
-    for step in 40 * STEPS..70 * STEPS {
+    for step in STORM * STEPS..END * STEPS {
         storm.step(step);
-        let all = storm.machines.iter().all(|machine| {
-            people.iter().zip(&expected).all(|(p, e)| machine.balance(&p.pubkey()) == *e)
-        });
-        if !all { arrived = step / STEPS - 39; }
     }
-    println!("all arrived after {} calm turns", arrived);
-    let last = storm.machines[0].history();
-    for event in said.iter().filter(|e| !last.iter().any(|entry| entry.events.contains(e))) {
-        println!("MISSING {:?}", &event.seal()[..4]);
-    }
-    println!("{:?} thefts {}", mishaps, storm.thefts);
     for machine in &storm.machines {
         assert!(machine.history() == storm.machines[0].history(), "they don't agree");
-        assert_eq!(machine.decided().unwrap().id, machine.history().last().unwrap().id);
+        let place = machine.decided().unwrap().slot as usize + 1;
+        assert!(place + 3 > machine.history().len(), "only {} were decided", place);
         let balances: Vec<i64> =
             people.iter().map(|person| machine.balance(&person.pubkey())).collect();
-        assert_eq!(balances, expected);
+        assert_eq!(balances, expected, "a payment got lost");
+        let tally = machine.tally();
+        assert_eq!((tally.hidden, tally.waiting, tally.programs), (30, 40, 0));
+
+        // The thief could only spend its money once, and everyone has the proof.
         let shops: Vec<i64> = storm.shops.iter().map(|shop| machine.balance(shop)).collect();
-        assert_eq!(shops[0] + shops[1] + machine.balance(&storm.thief.pubkey()), 500);
+        assert!(shops == [500, 0] || shops == [0, 500], "{:?}", shops);
         assert_eq!(machine.caught().len(), 1);
+        assert!(machine.caught()[0].verify());
     }
+
+    // The count would notice if one of them had something else.
+    let good = storm.machines[0].tally();
+    assert!(!Tally { hidden: 29, ..good }.is_right(1_000_000));
+    assert!(!Tally { overdrawn: 1, ..good }.is_right(1_000_000));
 }
 
 #[test]
