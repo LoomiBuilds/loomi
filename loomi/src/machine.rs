@@ -1341,7 +1341,8 @@ impl Machine {
             return true;
         }
         let vote = &votes[votes.len() - 1 - MAX_VOTES_ALONE];
-        let support = self.branches.support(&vote.id, &self.vote_ids(), &self.stakes);
+        let turn = self.branches.turn_with(&vote.id, &self.last_id()).unwrap_or(vote.id);
+        let support = self.branches.support(&turn, &self.vote_ids(), &self.stakes);
         support * 3 > self.total_stake() * 2
     }
 
