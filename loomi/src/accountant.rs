@@ -11,6 +11,7 @@ use hash::Hash;
 use hidden_deposit::HiddenDeposit;
 use hidden_payment::HiddenPayment;
 use historian::Historian;
+use ledger::verify_slice;
 use mint::Mint;
 use plan::{Plan, Witness};
 use program::ProgramError;
