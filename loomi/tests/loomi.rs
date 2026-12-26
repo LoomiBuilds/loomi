@@ -1371,7 +1371,7 @@ fn a_batch_gives_the_same_answers_as_one_at_a_time() {
         ask(&bob),
         Request::Transaction(forged),
         Request::Transaction(pay(&bob, &carol, 70)),
-        Request::Transaction(pay(&bob, &carol, 70)), // only thirty left
+        Request::Transaction(pay(&bob, &carol, 40)), // only thirty left
         Request::Transaction(first),                 // the same payment again
         ask(&bob),
         ask(&carol),
