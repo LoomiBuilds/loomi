@@ -82,9 +82,13 @@ impl Purse {
     }
 
     fn add(&mut self, coin: Coin) {
+        // Someone can send two coins to the same one-time address. They leave the same mark, so
+        // only one can ever be spent, and the other is worth nothing. Count the first.
+        let image = coin.key.as_ref().map(KeyImage::new);
+        let is_new = image.map_or(true, |image| self.seen.insert(image));
         // Change can be nothing at all. There is no use in spending that.
-        if coin.tokens > 0 {
-            self.coins.push(coin);
+        if is_new && coin.tokens > 0 {
+            self.coins.push((image, coin));
         }
     }
 
