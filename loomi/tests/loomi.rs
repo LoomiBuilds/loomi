@@ -7454,7 +7454,12 @@ fn a_machine_stays_with_what_was_decided() {
     let leader = |turn| keys.iter().find(|key| key.pubkey() == rules.schedule.leader(turn)).unwrap();
     let mut turns = (0..).filter(|turn| rules.schedule.leader(*turn) != keys[0].pubkey());
     let (one, other) = (turns.next().unwrap(), turns.nth(3).unwrap());
-    let write = |number| rules.write(&opening, &leader(number).keypair(), number, vec![]).unwrap();
+    let bob = KeyPair::new().pubkey();
+    let write = |number, tokens| {
+        let payment = Transaction::new(&mint.keypair(), bob, tokens, seed);
+        let events = vec![Event::Transaction(payment)];
+        rules.write(&opening, &leader(number).keypair(), number, events).unwrap()
+    };
     let say = |machine: &mut Machine, turn: &Turn, voters: std::ops::Range<usize>| {
         let history: Vec<Entry> = opening.iter().chain(&turn.entries).cloned().collect();
         for piece in turn.cut(&leader(turn.number).keypair()).unwrap() {
