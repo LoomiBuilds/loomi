@@ -15,7 +15,7 @@ use program::{Op, Value};
 use program_book::ProgramId;
 use program_text::{parse_long, read_form};
 use shop::SPEND;
-use signature::PublicKey;
+use signature::{PublicKey, Signature};
 use user_coin::CoinId;
 
 /// What the first input says to do.
