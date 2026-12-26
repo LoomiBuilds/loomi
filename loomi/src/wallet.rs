@@ -72,7 +72,8 @@ impl Wallet {
     }
 
     pub fn send_coin(&self, coin: CoinId, to: PublicKey, amount: u64) -> Event {
-        self.submit(Transaction::new_coin_payment(&self.keypair, coin, to, amount, self.seed))
+        let id = self.new_id();
+        self.submit(Transaction::new_coin_payment(&self.keypair, coin, to, amount, id))
     }
 
     /// Put a program in the ledger. The signature of this event is its address.
