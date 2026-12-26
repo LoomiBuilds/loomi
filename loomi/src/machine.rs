@@ -28,6 +28,7 @@ use event::Event;
 use hash::Hash;
 use leader_schedule::LeaderSchedule;
 use page::Page;
+use page::Page;
 use proof::{Proof, Statement};
 use receipt::Receipt;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
