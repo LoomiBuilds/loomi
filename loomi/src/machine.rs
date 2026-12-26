@@ -30,7 +30,6 @@ use hash::Hash;
 use holding::{self, Holding};
 use leader_schedule::LeaderSchedule;
 use meter::{Meter, Work};
-use meter::{Meter, Work};
 use page::Page;
 use proof::{Proof, Statement};
 use receipt::Receipt;
@@ -202,11 +201,6 @@ impl Machine {
     /// How many events it had to check in full, good or bad. Seeing one again doesn't count.
     pub fn checks(&self) -> usize {
         self.checked.count()
-    }
-
-    /// How long it was busy with each kind of work since it was made.
-    pub fn meter(&self) -> &Meter {
-        &self.meter
     }
 
     /// How long it was busy with each kind of work since it was made.
@@ -564,9 +558,7 @@ impl Machine {
             // This can end early, at a turn that isn't allowed. That one is gone afterwards,
             // so there is something else to pick the next time.
             let work = self.meter.switch(Some(Work::Moving));
-            let work = self.meter.switch(Some(Work::Moving));
             left.extend(self.go_to(&best));
-            self.meter.switch(work);
             self.meter.switch(work);
         }
         if self.last_id() == before {
@@ -633,9 +625,7 @@ impl Machine {
     /// Vote for the history as it is now, if the earlier votes allow that.
     fn vote(&mut self) -> Option<Message> {
         let before = self.meter.switch(Some(Work::Balances));
-        let before = self.meter.switch(Some(Work::Balances));
         let roots = self.keep_balances();
-        self.meter.switch(before);
         self.meter.switch(before);
         // Without a stake a vote counts for nothing, so there is no use in sending it.
         if self.stakes.get(&self.keypair.pubkey()).map_or(true, |stake| *stake <= 0) {
@@ -692,12 +682,6 @@ impl Machine {
     }
 
     fn count_vote(&mut self, vote: SignedVote) {
-        let before = self.meter.switch(Some(Work::Voting));
-        self.add_vote(vote);
-        self.meter.switch(before);
-    }
-
-    fn add_vote(&mut self, vote: SignedVote) {
         let before = self.meter.switch(Some(Work::Voting));
         self.add_vote(vote);
         self.meter.switch(before);
