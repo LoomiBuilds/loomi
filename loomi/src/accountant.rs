@@ -110,6 +110,29 @@ impl Accountant {
         Ok(acc)
     }
 
+    /// Work out everything again from a history that was checked before. What is remembered about
+    /// signatures stays, so the private payments in it don't take long.
+    pub(crate) fn start_again(&mut self, entries: &[Entry]) {
+        let mut acc = Self::open(entries, None);
+        acc.hidden_coins.learn_rings_from(&mut self.hidden_coins);
+        for event in entries[2..].iter().flat_map(|entry| &entry.events) {
+            acc.process_verified_event(event, false).unwrap();
+        }
+        *self = acc;
+    }
+
+    /// Look at who signed the private payments among these, many at once. That is the slow part
+    /// of moving hidden coins, and it doesn't have to wait until they move.
+    pub(crate) fn check_rings(&mut self, events: &[&Event]) {
+        let payments: Vec<(&RingPayment, &Hash)> = events.iter()
+            .filter_map(|event| match **event {
+                Event::RingPayment { ref payment, ref last_id } => Some((payment, last_id)),
+                _ => None,
+            })
+            .collect();
+        self.hidden_coins.check_rings(&payments);
+    }
+
     /// Set up the accounts from the first two entries. New entries will follow the last one.
     fn open(entries: &[Entry], ms_per_tick: Option<u64>) -> Self {
         let last_id = entries.last().unwrap().id;
