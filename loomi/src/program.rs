@@ -85,7 +85,7 @@ pub enum ProgramError {
     TooManySteps,
     /// It reached for a value, a slot or a step that doesn't exist.
     NothingThere,
-    /// It used a person as a number, or a number as a person.
+    /// It used a person as a number, for example, or a number as a coin.
     WrongKind,
     /// The result doesn't fit in a number.
     TooBig,
