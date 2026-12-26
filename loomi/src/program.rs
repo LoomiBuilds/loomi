@@ -153,6 +153,7 @@ pub fn run(code: &[Op], call: &Call, memory: &[Value]) -> Result<Outcome> {
             Op::Push(value) => stack.push(value),
             Op::Caller => stack.push(Value::Person(call.caller)),
             Op::Paid => stack.push(Value::Number(call.paid)),
+            Op::Now => stack.push(Value::Number(call.time)),
             Op::Input(index) => stack.push(read(&call.input, index)?),
             Op::Load(slot) => stack.push(read(&memory, slot)?),
             Op::Store(slot) => {
