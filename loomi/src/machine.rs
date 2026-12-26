@@ -49,6 +49,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::mem;
 use std::path::Path;
+use tally::Tally;
 use turn::{SignedTurn, Turn, TurnPiece, TurnRules};
 use two_stories::TwoStories;
 use vote_tower::Tower;
