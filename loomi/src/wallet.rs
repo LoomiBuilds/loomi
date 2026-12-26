@@ -68,7 +68,7 @@ impl Wallet {
 
     /// Make a coin of your own. The signature of this event is its name.
     pub fn make_coin(&self, supply: u64) -> Event {
-        self.submit(Transaction::new_coin(&self.keypair, supply, self.seed))
+        self.submit(Transaction::new_coin(&self.keypair, supply, self.new_id()))
     }
 
     pub fn send_coin(&self, coin: CoinId, to: PublicKey, amount: u64) -> Event {
