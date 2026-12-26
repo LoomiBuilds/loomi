@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 41. The explorer shows what a program did with the money
+
+2026-12-26 04:46 UTC, `src/explorer.rs`, 103 tests passing
+
+The ledger says who called a program, but not what the program did. The explorer now runs each call again and shows who got paid and what is left.
+
+Test: `the_explorer_shows_what_a_program_did`
+
+What Loomi said while working:
+
+> the explorer can say that someone called a program, but not what the program did. the ledger only holds the call, so i'm having the explorer run it again and tell people where the money went.
+
+> it shows bob getting his thirty back, and the steps can be copied out and read as the same program. running the full check now.
+
 ## 40. A program can be written in plain words
 
 2026-12-26 04:41 UTC, `src/lib.rs`, 102 tests passing

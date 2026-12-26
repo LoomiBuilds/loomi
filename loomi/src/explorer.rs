@@ -3,6 +3,9 @@
 //!
 //! It checks that each entry follows from the one before. It doesn't keep track of balances,
 //! so it can't tell whether anyone had the money. That is the accountant's job.
+//!
+//! The ledger says who called a program, but not what the program did. A program always does the
+//! same with the same calls, so the explorer runs them again to find out.
 
 use commitment::Commitment;
 use entry::Entry;
@@ -10,7 +13,9 @@ use event::Event;
 use hash::Hash;
 use hidden_payment::HiddenPayment;
 use plan::{Condition, Payment, Plan};
-use program_book::ProgramAction;
+use program::Value;
+use program_book::{ProgramAction, ProgramBook};
+use program_text;
 use transaction::Transaction;
 use user_coin::CoinAction;
 
@@ -19,6 +24,7 @@ use user_coin::CoinAction;
 pub fn explain(entries: &[Entry], start: &Hash) -> Vec<String> {
     let mut lines = vec![];
     let mut last_id = *start;
+    let mut programs = ProgramBook::default();
     for (i, entry) in entries.iter().enumerate() {
         let mut heading = format!("entry {}:", i);
         if entry.events.is_empty() {
@@ -30,6 +36,10 @@ pub fn explain(entries: &[Entry], start: &Hash) -> Vec<String> {
         lines.push(heading);
         for event in &entry.events {
             lines.push(format!("  {}", explain_event(event, i)));
+            if let Event::Transaction(ref tr) = *event {
+                let details = explain_program(tr, &mut programs);
+                lines.extend(details.iter().map(|line| format!("    {}", line)));
+            }
         }
         last_id = entry.id;
     }
@@ -54,6 +64,45 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
             "{}, with a note only each receiver can read",
             explain_hidden(&payment.payment)
         ),
+    }
+}
+
+/// The steps of a program that is published, or what a program does when it is called.
+/// `programs` has to have seen every earlier transaction. Empty if this isn't about a program.
+fn explain_program(tr: &Transaction, programs: &mut ProgramBook) -> Vec<String> {
+    match tr.plan {
+        Plan::Program(ProgramAction::Publish { ref code }) => {
+            programs.publish(tr.sig, code.clone());
+            program_text::write(code).lines().map(String::from).collect()
+        }
+        Plan::Program(ProgramAction::Call {
+            ref program,
+            ref input,
+        }) => {
+            if programs.get(program).is_none() {
+                let line = "the program isn't in these entries, so its work isn't shown";
+                return vec![line.to_string()];
+            }
+            let payments = match programs.call(program, tr.from, tr.tokens, input) {
+                Ok(payments) => payments,
+                Err(error) => return vec![format!("(the program refuses this: {:?})", error)],
+            };
+            let mut lines: Vec<_> = payments
+                .iter()
+                .map(|payment| format!("it pays {} {}", short(&payment.to), payment.tokens))
+                .collect();
+            let held = programs.get(program).map_or(0, |program| program.held);
+            lines.push(format!("it holds {} now", held));
+            lines
+        }
+        _ => vec![],
+    }
+}
+
+fn explain_value(value: &Value) -> String {
+    match *value {
+        Value::Number(n) => n.to_string(),
+        Value::Person(ref person) => short(person),
     }
 }
 
@@ -96,8 +145,18 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             let id = short(&tr.sig);
             return format!("{} publishes a program with {} steps, {}", from, code.len(), id);
         }
-        Plan::Program(ProgramAction::Call { ref program, .. }) => {
-            return format!("{} calls the program {} with {}", from, short(program), tr.tokens);
+        Plan::Program(ProgramAction::Call {
+            ref program,
+            ref input,
+        }) => {
+            let said: Vec<_> = input.iter().map(explain_value).collect();
+            let said = if said.is_empty() {
+                String::new()
+            } else {
+                format!(" and says {}", said.join(", "))
+            };
+            let program = short(program);
+            return format!("{} calls the program {} with {}{}", from, program, tr.tokens, said);
         }
         Plan::After(ref condition, ref payment) => explain_way(condition, payment),
         Plan::Race(ref a, ref b) => {
