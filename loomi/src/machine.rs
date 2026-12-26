@@ -566,7 +566,7 @@ impl Machine {
             let before = self.meter.switch(Some(Work::Pieces));
             let complete = self.complete_turn(now);
             self.meter.switch(before);
-            let (key, history, turn) = match complete {
+            let (key, next, turn) = match complete {
                 Some(complete) => complete,
                 None => return messages,
             };
