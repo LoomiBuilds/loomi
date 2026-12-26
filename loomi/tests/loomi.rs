@@ -7697,11 +7697,13 @@ fn garbage_with_a_good_signature_changes_nothing() {
     assert_eq!(Turn::rebuild(&pieces, &liar.pubkey()), Some(real));
 
     // A turn that no page has room for is refused, though each payment in it is fine.
-    let payments: Vec<Event> = (1..431).map(|_| pay(1)).collect();
-    let payments: Vec<Event> = payments.into_iter().zip(1..).map(|(_, n)| {
-        Event::Transaction(Transaction::new(&mint.keypair(), hash(&[1, n as u8, (n >> 8) as u8]), 1, seed))
+    let payments: Vec<Event> = (0..430).map(|_| {
+        let someone = KeyPair::new().pubkey();
+        Event::Transaction(Transaction::new(&mint.keypair(), someone, 1, seed))
     }).collect();
-    let size = |count: usize| packed::size(write(payments[..count].to_vec()).entries.last().unwrap());
+    let size = |count: usize| {
+        packed::size(write(payments[..count].to_vec()).entries.last().unwrap())
+    };
     assert!(size(400) < 57 * 1024 && size(430) > 57 * 1024);
     assert_eq!(after(write(payments[..400].to_vec()).cut(&liar).unwrap()).history().len(), 3);
     assert_eq!(after(write(payments).cut(&liar).unwrap()).history().len(), 2);
