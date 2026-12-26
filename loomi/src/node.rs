@@ -177,7 +177,11 @@ fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Mac
         // Anyone can send anything here. What doesn't make sense is skipped.
         if let Ok(message) = deserialize(&buffer[..len]) {
             let is_private = is_private(&message);
-            if is_private && !link.others.contains(&from) {
+            let is_for_anyone = match message {
+                Message::Find(_) => true,
+                _ => false,
+            };
+            if is_private && !is_for_anyone && !link.others.contains(&from) {
                 continue;
             }
             let now = clock.turn().unwrap_or(0);
