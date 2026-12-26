@@ -819,6 +819,28 @@ impl Machine {
         true
     }
 
+    /// Is there a reason to look at yet another version of a turn? If so, and there are too many
+    /// already, forget the one that was left alone for the longest. In an `Inbox` the senders take
+    /// turns, so a liar can't push one out while somebody else is still sending it.
+    fn has_room_for(&mut self, key: &TurnKey, leader: &PublicKey, now: u64) -> bool {
+        let open: Vec<(u64, TurnKey)> = self.pieces.iter()
+            .filter(|(other, _)| other.0 == key.0)
+            .map(|(other, incoming)| (incoming.heard, *other))
+            .collect();
+        let finished = self.finished.iter().filter(|other| other.0 == key.0).count();
+        if open.len() + finished < MAX_VERSIONS {
+            return true;
+        }
+        if self.missed_votes(now).all(|vote| vote.voter == *leader) {
+            return false;
+        }
+        if open.len() >= MAX_VERSIONS {
+            let (_, oldest) = open.into_iter().min().expect("there are some");
+            self.pieces.remove(&oldest);
+        }
+        true
+    }
+
     /// Add every turn that is complete and follows one that is known. One can make room for the
     /// next, so go on until there are no more.
     fn add_turns(&mut self, now: u64) -> Vec<Message> {
