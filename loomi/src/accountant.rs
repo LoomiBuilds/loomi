@@ -415,19 +415,7 @@ impl Accountant {
         if !event.verify() {
             return Err(AccountingError::InvalidTransferSignature);
         }
-        if !self.time_sources.contains(&from) {
-            return Err(AccountingError::UntrustedClock);
-        }
-        // This also stops anyone from sending an old reading a second time.
-        if dt <= self.last_time {
-            return Err(AccountingError::OldTime);
-        }
-
-        self.process_verified_timestamp(from, dt)?;
-        self.historian
-            .sender
-            .send(Signal::Event(event))
-            .map_err(|_| AccountingError::SendError)
+        self.accept_and_record(event)
     }
 
     fn process_verified_timestamp(&mut self, from: PublicKey, dt: DateTime<Utc>) -> Result<()> {
