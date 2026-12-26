@@ -31,6 +31,7 @@ use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, Receiv
 use solana::piece::{join, split, Piece};
 use solana::plan::Plan;
 use solana::range_proof::RangeProof;
+use solana::receipt::{history_root, Receipt};
 use solana::recorder::Signal;
 use solana::ring_signature::RingSignature;
 use solana::signature::{KeyPair, KeyPairUtil, Signature};
