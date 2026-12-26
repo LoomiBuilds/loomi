@@ -647,6 +647,7 @@ impl Machine {
         let before = self.meter.switch(Some(Work::Saving));
         let result = self.promises.as_ref().map(|file| file.write(promises));
         self.meter.switch(before);
+        self.disk_waits += self.promises.as_ref().map_or(0, |_| WAITS);
         match result {
             Some(Err(err)) => {
                 warn!("could not write down a promise, so it isn't made: {}", err);
