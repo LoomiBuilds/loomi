@@ -5743,7 +5743,7 @@ fn the_explorer_tells_orders_and_votes_in_plain_words() {
     let (keeper, real_id) = (all.shop.keeper.keypair(), all.shop.shop);
     let calls = [i64::max_value(), 1].iter().map(|more| {
         let input = shop::stock(BREAD, 1, *more);
-        let call = Transaction::new_program_call(&keeper, all.shop.shop, 0, input, id);
+        let call = Transaction::new_program_call(&keeper, real_id, 0, input, id);
         Event::Transaction(call)
     });
     ledger.push(create_entry(&last, 0, calls.collect()));
