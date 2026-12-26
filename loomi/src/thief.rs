@@ -110,7 +110,8 @@ impl Thief {
             None => return vec![],
         };
         self.thefts += 1;
-        let junk = (1..JUNK_TURNS + 1).filter_map(|n| self.write(now, self.friends[0], balance + n));
+        let friend = self.friends[0];
+        let junk = (1..JUNK_TURNS + 1).filter_map(|n| self.write(now, friend, balance + n));
         let junk: Vec<TurnPiece> = junk.flat_map(|pieces| pieces).collect();
 
         let mut messages = vec![];
