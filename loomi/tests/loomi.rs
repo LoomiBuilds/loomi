@@ -2886,22 +2886,22 @@ fn machines_that_split_up_come_back_together() {
 
 #[test]
 fn a_leader_who_writes_two_turns_does_not_split_the_network() {
-    let mint = Mint::new(1_000);
-    let (seed, opening) = (mint.seed(), mint.create_entries());
     let (bob, carol) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
 
-    // The fourth one is the cheat. It signs two different turns with the same number. Try keys
-    // until the first machine has no turn for a while after that, so it can't write down itself
-    // what only it was told.
-    let (keys, stakes, turn) = loop {
+    // The fourth one is the cheat. It signs two different turns with the same number. Try
+    // ledgers and keys until the first machine has no turn for a while after that, so it can't
+    // write down itself what only it was told.
+    let (mint, keys, stakes, turn) = loop {
+        let mint = Mint::new(1_000);
         let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
         let stakes = keys.iter().map(|key| (key.pubkey(), 10)).collect();
-        let schedule = LeaderSchedule::new(&stakes, seed).unwrap();
+        let schedule = LeaderSchedule::new(&stakes, mint.seed()).unwrap();
         let turn = (0..).find(|turn| schedule.leader(*turn) == keys[3].pubkey()).unwrap();
         if (turn..turn + 12).all(|turn| schedule.leader(turn) != keys[0].pubkey()) {
-            break (keys, stakes, turn);
+            break (mint, keys, stakes, turn);
         }
     };
+    let (seed, opening) = (mint.seed(), mint.create_entries());
     let mut machines: Vec<Machine> = keys[..3].iter()
         .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
         .collect();
