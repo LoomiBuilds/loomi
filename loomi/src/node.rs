@@ -155,7 +155,8 @@ fn run(machine: Arc<Mutex<Machine>>, link: &Link, clock: Clock) -> Arc<Mutex<Mac
             if turn != last_turn {
                 last_turn = turn;
                 let messages = machine.lock().unwrap().take_turn(now);
-                let (questions, rest): (Vec<_>, Vec<_>) = messages.iter().partition(|m| is_private(m));
+                let (questions, rest): (Vec<_>, Vec<_>) =
+                    messages.iter().partition(|message| is_private(message));
                 link.send(rest);
                 // One answer is enough, so ask someone else each turn.
                 if !link.others.is_empty() {
