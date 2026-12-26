@@ -2821,6 +2821,158 @@ fn machines_build_one_history_together() {
     assert_eq!(machines[3].balance(&bob.pubkey()), 100);
 }
 
+/// Let every machine take its turn, and give everyone what they say.
+fn play(machines: &mut [Machine], now: u64) -> Vec<Message> {
+    let sent: Vec<Message> = machines.iter_mut().flat_map(|m| m.take_turn(now)).collect();
+    deliver(machines, sent.clone(), now);
+    sent
+}
+
+#[test]
+fn machines_that_split_up_come_back_together() {
+    let mint = Mint::new(1_000);
+    let seed = mint.seed();
+    let (bob, carol) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut machines: Vec<Machine> = keys.iter()
+        .map(|key| Machine::new(key.keypair(), &mint.create_entries(), &seed, &stakes, 50).unwrap())
+        .collect();
+    let leads = |machines: &[Machine], half: usize, turn| {
+        let leader = machines[0].leader(turn);
+        keys[2 * half..2 * half + 2].iter().any(|key| key.pubkey() == leader)
+    };
+    for now in 0..3 {
+        play(&mut machines, now);
+    }
+
+    // The two halves stop hearing each other. Each is given a payment the other doesn't know,
+    // and goes on until both have written for a while.
+    let first = |half| (3..).filter(|turn| leads(&machines, half, *turn)).nth(2).unwrap();
+    let end = first(0).max(first(1)) + 1;
+    let mut late = vec![];
+    for (half, (to, tokens)) in vec![(bob, 5), (carol, 7)].into_iter().enumerate() {
+        let half = &mut machines[2 * half..2 * half + 2];
+        let payment = Transaction::new(&mint.keypair(), to, tokens, seed);
+        let message = half[0].submit(Event::Transaction(payment)).unwrap();
+        deliver(half, vec![message], 3);
+        for now in 3..end {
+            late.extend(play(half, now));
+        }
+    }
+    let balances = |m: &Machine| (m.balance(&bob), m.balance(&carol));
+    assert_eq!(balances(&machines[0]), (5, 0));
+    assert_eq!(balances(&machines[3]), (0, 7));
+    assert!(machines[0].history().last() != machines[3].history().last());
+    assert!(machines.iter().all(|m| m.decided().map_or(0, |vote| vote.slot) <= 3));
+
+    // What they wrote gets through in the end, last turn first. They have to wait out their
+    // votes, and then it is one network again. The payment in the lost half was not lost.
+    deliver(&mut machines, late, end);
+    for now in end..end + 25 {
+        play(&mut machines, now);
+    }
+    let last = machines[0].history().last().unwrap().id;
+    for machine in &machines {
+        assert!(machine.history() == machines[0].history());
+        assert_eq!(machine.decided().unwrap().id, last);
+        assert_eq!(balances(machine), (5, 7));
+    }
+    let acc = Accountant::replay(machines[0].history(), &seed, None).unwrap();
+    assert_eq!(acc.get_balance(&mint.pubkey()), Some(988));
+}
+
+#[test]
+fn a_leader_who_writes_two_turns_does_not_split_the_network() {
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let (bob, carol) = (KeyPair::new().pubkey(), KeyPair::new().pubkey());
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut machines: Vec<Machine> = keys[..3].iter()
+        .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
+        .collect();
+
+    // The fourth one is the cheat. It signs two different turns with the same number.
+    let cheat = keys[3].keypair();
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let turn = (0..).find(|turn| rules.schedule.leader(*turn) == cheat.pubkey()).unwrap();
+    let versions = vec![bob, carol].into_iter().map(|to| {
+        let payment = Event::Transaction(Transaction::new(&mint.keypair(), to, 5, seed));
+        let turn = rules.write(&opening, &cheat, turn, vec![payment]).unwrap();
+        turn.cut(&cheat).unwrap().into_iter().map(Message::Piece).collect()
+    });
+    let versions: Vec<Vec<Message>> = versions.collect();
+
+    // One machine gets one version first, and two get the other.
+    deliver(&mut machines[..1], versions[0].clone(), turn);
+    deliver(&mut machines[1..], versions[1].clone(), turn);
+    assert!(machines[0].history() != machines[1].history());
+    assert_eq!(machines[1].history(), machines[2].history());
+    for version in versions {
+        deliver(&mut machines, version, turn);
+    }
+    for now in turn + 1..turn + 12 {
+        play(&mut machines, now);
+    }
+
+    // Only one of the two is in the history that all of them ended with. The honest machines
+    // have written down the payment from the other one themselves.
+    let history = machines[0].history();
+    assert_eq!(history[2 + turn as usize].events.len(), 1);
+    for machine in &machines {
+        assert!(machine.history() == history);
+        assert_eq!(machine.decided().unwrap().id, history.last().unwrap().id);
+        assert_eq!((machine.balance(&bob), machine.balance(&carol)), (5, 5));
+    }
+}
+
+#[test]
+fn the_branch_with_the_most_votes_is_followed() {
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let leader = mint.keypair();
+    let voters: Vec<_> = (0..3).map(|_| KeyPair::new().pubkey()).collect();
+    let stakes: HashMap<_, _> = voters.iter().cloned().zip(vec![10, 10, 15]).collect();
+    let alone = vec![(leader.pubkey(), 1)].into_iter().collect();
+    let rules = TurnRules::new(LeaderSchedule::new(&alone, seed).unwrap(), 10);
+    let id = |turn: &Turn| turn.entries.last().unwrap().id;
+
+    // Turns 0 and 1 both follow the opening. Turns 2 and 3 both follow turn 1.
+    let zero = rules.write(&opening, &leader, 0, vec![]).unwrap();
+    let pay = Event::Transaction(Transaction::new(&leader, voters[0], 5, seed));
+    let one = rules.write(&opening, &leader, 1, vec![pay]).unwrap();
+    let mut history = opening.clone();
+    history.extend(one.entries.clone());
+    let two = rules.write(&history, &leader, 2, vec![]).unwrap();
+    let pay = Event::Transaction(Transaction::new(&leader, voters[0], 6, seed));
+    let three = rules.write(&history, &leader, 3, vec![pay]).unwrap();
+    let mut branches = Branches::new(opening.clone());
+    for turn in &[&zero, &one, &two, &three] {
+        branches.add((*turn).clone());
+    }
+
+    // Without votes the earliest turn goes first. The biggest voter alone wins, until the
+    // two others vote after turn 1. They differ about what follows it, but not about turn 1.
+    let mut votes = HashMap::new();
+    assert_eq!(branches.heaviest(&votes, &stakes), id(&zero));
+    votes.insert(voters[2], id(&zero));
+    votes.insert(voters[0], id(&three));
+    assert_eq!(branches.heaviest(&votes, &stakes), id(&zero));
+    votes.insert(voters[1], id(&two));
+    assert_eq!(branches.support(&id(&one), &votes, &stakes), 20);
+    assert_eq!(branches.heaviest(&votes, &stakes), id(&two));
+    votes.insert(voters[1], id(&three));
+    assert_eq!(branches.heaviest(&votes, &stakes), id(&three));
+    history.extend(three.entries.clone());
+    assert_eq!(branches.history(&id(&three)), Some(history));
+
+    // A turn that is thrown out takes along what was written after it.
+    branches.remove(&id(&one));
+    assert_eq!(branches.heaviest(&votes, &stakes), id(&zero));
+    assert_eq!(branches.history(&id(&three)), None);
+}
+
 #[test]
 fn a_machine_refuses_what_a_lying_leader_sends() {
     let mint = Mint::new(1_000);
