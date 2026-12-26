@@ -21,7 +21,10 @@ use commitment::Blinding;
 use curve25519_dalek::constants::RISTRETTO_BASEPOINT_POINT;
 use curve25519_dalek::ristretto::{CompressedRistretto, RistrettoPoint};
 use curve25519_dalek::scalar::Scalar;
+use hash::Hash;
+use hidden_payment::Coin;
 use sha2::{Digest, Sha512};
+use signature::KeyPair;
 
 /// What a receiver keeps to themselves. Like Blinding, it can't be printed or put in the
 /// ledger by accident.
