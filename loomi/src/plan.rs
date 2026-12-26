@@ -113,6 +113,15 @@ impl Plan {
         }
     }
 
+    /// The tokens that wait in this plan. Whichever way it goes, all of them are paid out.
+    pub fn held(&self) -> i64 {
+        match *self {
+            Plan::Pay(ref payment) | Plan::After(_, ref payment) => payment.tokens,
+            Plan::Race((_, ref payment), _) | Plan::Both { ref payment, .. } => payment.tokens,
+            Plan::Coin(_) | Plan::Program(_) => 0,
+        }
+    }
+
     pub fn verify(&self, spendable_tokens: i64) -> bool {
         match *self {
             Plan::Pay(ref payment) | Plan::After(_, ref payment) => {
