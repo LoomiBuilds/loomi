@@ -16,6 +16,7 @@ use hidden_payment::Coin;
 use one_time_address::{Address, ReceiverKeys};
 use ring_signature::KeyImage;
 use signature::PublicKey;
+use std::collections::HashSet;
 
 /// The hidden coins that somebody could still spend at the end of a history.
 pub struct Purse {
