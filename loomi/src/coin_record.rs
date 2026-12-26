@@ -209,19 +209,21 @@ impl CoinRecord {
         let proof_message = addressed
             .proof_message(message)
             .ok_or(CoinError::InvalidPayment)?;
-        let sign_data = addressed.get_sign_data(message);
-        self.process(&addressed.payment, public, &proof_message, |i, owner| {
-            match (owner, &addressed.signatures[i]) {
-                (&Some(ref owner), &Some(ref sig)) => owner.verify(&sign_data, sig),
-                (&None, &None) => true,
-                _ => false,
+        // Two coins at the same address have the same mark, so only one of them can be spent.
+        let mut images = HashSet::new();
+        for proof in addressed.images.iter().flatten() {
+            if self.images.contains(&proof.image) || !images.insert(proof.image) {
+                return Err(CoinError::AlreadySpent);
             }
+        }
+        let sign_data = addressed.get_sign_data(message);
+        self.process(&addressed.payment, public, &proof_message, |i, owner| match *owner {
+            Some(ref owner) => addressed.is_signed_by(i, owner, &sign_data),
+            None => addressed.signatures[i].is_none() && addressed.images[i].is_none(),
         })?;
 
-        for (output, note) in addressed.payment.outputs.iter().zip(&addressed.notes) {
-            let owner = Some(note.to);
-            self.coins.insert(output.amount.0, State::Unspent(owner));
-        }
+        self.images.extend(images);
+        self.add_with_owners(addressed);
         Ok(())
     }
 }
