@@ -574,7 +574,10 @@ impl Machine {
                 .partition(|vote| vote.slot <= decision.slot);
             self.votes = votes;
             self.deciding_votes = old;
-            self.deciding_votes.retain(|vote| what(vote) == what(&decision));
+            self.deciding_votes.retain(|vote| vote.choice() == decision.choice());
+            if let Some(index) = self.trees.iter().position(|tree| tree.0 == decision.id) {
+                self.trees.drain(..index);
+            }
             self.decided = Some(decision);
         }
     }
