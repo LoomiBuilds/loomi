@@ -121,6 +121,7 @@ impl AddressedPayment {
     pub(crate) fn proof_message(&self, message: &[u8]) -> Option<Vec<u8>> {
         if self.notes.len() != self.payment.outputs.len()
             || self.signatures.len() != self.payment.inputs.len()
+            || self.images.len() != self.payment.inputs.len()
         {
             return None;
         }
