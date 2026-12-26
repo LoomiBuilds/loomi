@@ -13,7 +13,8 @@
 //! A person is written as the 64 hex digits of their public key, and a coin or a program
 //! as the 128 hex digits of the signature that made it.
 
-use program::{check, Op, Value, MAX_INPUTS, MEMORY_SLOTS};
+use program::{check_up_to, Op, Value, MAX_CODE_BYTES, MAX_INPUTS, MAX_LONG_CODE_BYTES,
+              MEMORY_SLOTS};
 use signature::PublicKey;
 use std::collections::HashMap;
 use std::fmt;
