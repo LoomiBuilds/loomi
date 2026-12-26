@@ -33,7 +33,8 @@ pub enum Work {
     Saving,
 }
 
-pub const ALL_WORK: [Work; 7] = [
+/// What every machine does. `Work::Saving` isn't in here, because some keep nothing on disk.
+pub const ALL_WORK: [Work; 6] = [
     Work::Checking,
     Work::Hashing,
     Work::Moving,
