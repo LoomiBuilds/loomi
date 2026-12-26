@@ -4173,6 +4173,7 @@ fn a_wallet_can_pay_without_showing_the_amount() {
     // Bob can use what he got. The change comes back to him.
     let passed_on = bob.pay_hidden(&purse(&bob), &carol.hidden_address(), 12).unwrap();
     assert!(bob.prove(&passed_on, patience).is_some());
+    arrived(&passed_on);
     assert_eq!((purse(&alice).total(), purse(&bob).total(), purse(&carol).total()), (50, 18, 12));
 
     // The coin in Alice's old purse is spent, so no machine writes down a second payment with it.
