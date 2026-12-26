@@ -5,7 +5,8 @@
 //! The address here is the signature of the transaction that published it, as with a `CoinId`.
 
 use plan::Payment;
-use program::{check, run, Call, Op, ProgramError, Result, Value, MAX_INPUTS, MEMORY_SLOTS};
+use program::{check, run_with_notes, Call, Notebook, Op, ProgramError, Result, Value, MAX_INPUTS,
+              MEMORY_SLOTS};
 use signature::{PublicKey, Signature};
 use std::collections::HashMap;
 
@@ -38,6 +39,19 @@ pub struct Program {
     pub memory: Vec<Value>,
     /// The money it was paid and hasn't paid out.
     pub held: i64,
+    notebook: Notebook,
+}
+
+impl Program {
+    /// The note that is filed under these two values, or zero if there is none.
+    pub fn recall(&self, first: Value, second: Value) -> Value {
+        self.notebook.get(&(first, second)).cloned().unwrap_or(Value::Number(0))
+    }
+
+    /// How many notes it has.
+    pub fn notes(&self) -> usize {
+        self.notebook.len()
+    }
 }
 
 #[derive(Default)]
@@ -62,6 +76,7 @@ impl ProgramBook {
             code,
             memory,
             held: 0,
+            notebook: Notebook::new(),
         };
         self.programs.insert(id, program);
     }
@@ -87,12 +102,21 @@ impl ProgramBook {
             time,
             input: input.to_vec(),
         };
-        let outcome = run(&program.code, &call, &program.memory)?;
+        let (outcome, written) =
+            run_with_notes(&program.code, &call, &program.memory, &program.notebook)?;
 
         // `run` made sure that the payments don't add up to more than `held`.
         let paid_out: i64 = outcome.payments.iter().map(|payment| payment.tokens).sum();
         program.held = held - paid_out;
         program.memory = outcome.memory;
+        for (place, value) in written {
+            // No note reads as zero too, so a zero doesn't have to be kept.
+            if value == Value::Number(0) {
+                program.notebook.remove(&place);
+            } else {
+                program.notebook.insert(place, value);
+            }
+        }
         Ok(outcome.payments)
     }
 }

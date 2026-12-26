@@ -6,6 +6,7 @@
 use bincode::serialize;
 use plan::Payment;
 use signature::PublicKey;
+use std::collections::HashMap;
 use std::result;
 
 /// How many values a program can remember.
@@ -21,11 +22,20 @@ pub const MAX_CODE_BYTES: usize = 340;
 /// How many values a caller can send along. They have to fit in a packet too.
 pub const MAX_INPUTS: usize = 5;
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
+/// How many notes one call may write. Every machine has to keep them. Nothing limits how many a
+/// program collects over time, and nobody pays for them. On Solana, storage costs a deposit.
+pub const MAX_NOTES: usize = 16;
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Hash, Clone, Copy)]
 pub enum Value {
     Number(i64),
     Person(PublicKey),
 }
+
+/// What a program remembers besides its slots. Each note is filed under two values, such as a
+/// number that says what it is about and the person it is about. Contracts on Ethereum keep
+/// their balances like this, in what Solidity calls a mapping.
+pub type Notebook = HashMap<(Value, Value), Value>;
 
 /// One step. Steps take their values from the top of the stack and put the result back there.
 /// Where two are taken, the one that was put down first is on the left.
@@ -60,6 +70,10 @@ pub enum Op {
     /// has to see the same time, so it can't be the time on their own machine. Solana gives
     /// its programs a clock for the same reason.
     Now,
+    /// Take the two values that a note is filed under, and read it. Without a note it is zero.
+    Recall,
+    /// Take the two values to file a note under, and then what to write in it.
+    Remember,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -76,6 +90,8 @@ pub enum ProgramError {
     /// The result doesn't fit in a number.
     TooBig,
     NotEnoughMoney,
+    /// It wrote more notes than one call may.
+    TooMuchToRemember,
 }
 
 pub type Result<T> = result::Result<T, ProgramError>;
@@ -136,6 +152,18 @@ pub fn check(code: &[Op]) -> bool {
 /// Run a program from its first step. The same call on the same memory always ends the same way,
 /// so everyone who replays the ledger gets the same answer.
 pub fn run(code: &[Op], call: &Call, memory: &[Value]) -> Result<Outcome> {
+    run_with_notes(code, call, memory, &Notebook::new()).map(|(outcome, _)| outcome)
+}
+
+/// The same for a program that has a notebook. Also returns the notes that it wrote. The others
+/// stay as they are, so a big notebook doesn't have to be copied for every call.
+pub fn run_with_notes(
+    code: &[Op],
+    call: &Call,
+    memory: &[Value],
+    notebook: &Notebook,
+) -> Result<(Outcome, Notebook)> {
+    let mut written = Notebook::new();
     let mut memory = memory.to_vec();
     let mut payments = vec![];
     let mut held = call.held;
@@ -144,7 +172,7 @@ pub fn run(code: &[Op], call: &Call, memory: &[Value]) -> Result<Outcome> {
 
     for _ in 0..MAX_STEPS {
         if next == code.len() {
-            return Ok(Outcome { memory, payments });
+            return Ok((Outcome { memory, payments }, written));
         }
         let op = *code.get(next).ok_or(ProgramError::NothingThere)?;
         next += 1;
@@ -195,6 +223,20 @@ pub fn run(code: &[Op], call: &Call, memory: &[Value]) -> Result<Outcome> {
                 }
                 held -= tokens;
                 payments.push(Payment { tokens, to });
+            }
+            Op::Recall => {
+                let second = pop(&mut stack)?;
+                let place = (pop(&mut stack)?, second);
+                let note = written.get(&place).or_else(|| notebook.get(&place));
+                stack.push(note.cloned().unwrap_or(Value::Number(0)));
+            }
+            Op::Remember => {
+                let value = pop(&mut stack)?;
+                let second = pop(&mut stack)?;
+                written.insert((pop(&mut stack)?, second), value);
+                if written.len() > MAX_NOTES {
+                    return Err(ProgramError::TooMuchToRemember);
+                }
             }
         }
     }

@@ -79,6 +79,8 @@ pub fn parse(text: &str) -> Result<Vec<Op>, Mistake> {
             "equal" => Op::Equal,
             "require" => Op::Require,
             "pay" => Op::Pay,
+            "recall" => Op::Recall,
+            "remember" => Op::Remember,
             // The place may come later in the text, so fill in the step at the end.
             "jump" | "jump-if" => {
                 jumps.push((code.len(), line, after()?));
@@ -176,6 +178,8 @@ fn write_op(op: &Op) -> String {
         Op::Equal => "equal",
         Op::Require => "require",
         Op::Pay => "pay",
+        Op::Recall => "recall",
+        Op::Remember => "remember",
     };
     word.to_string()
 }
