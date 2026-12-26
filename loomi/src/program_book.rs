@@ -187,7 +187,7 @@ impl ProgramBook {
             if value == Value::Number(0) {
                 notebook.remove(&place);
             } else {
-                program.notebook.insert(place, value);
+                notebook.insert(place, value);
             }
         }
         Ok(outcome.payments)
