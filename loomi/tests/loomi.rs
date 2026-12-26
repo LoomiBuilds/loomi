@@ -5777,6 +5777,7 @@ fn the_shop_demo_runs_from_start_to_finish() {
         "carol has 100 again",
         "40 of 100 shares have said yes, and the baker has 0",
         "bob says yes with 35. the baker has 20",
+        "the shop holds 15. 15 of it is earned, and 0 is set aside for open orders",
         "machine 5 is switched on again",
         "it has all of it now",
         "this is a shop that kate looks after",
