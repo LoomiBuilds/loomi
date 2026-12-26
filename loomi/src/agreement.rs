@@ -97,6 +97,23 @@ impl SignedVote {
         serialize(&("loomi vote", self.choice())).unwrap()
     }
 
+    /// Pledge what this vote is for, with another label, so neither can pass for the other. When
+    /// that is allowed is up to the `machine`.
+    pub(crate) fn pledge(&self, keypair: &KeyPair) -> Self {
+        let mut pledge = SignedVote { voter: keypair.pubkey(), ..self.clone() };
+        pledge.sig = Signature::clone_from_slice(keypair.sign(&self.get_pledge_data()).as_ref());
+        pledge
+    }
+
+    fn get_pledge_data(&self) -> Vec<u8> {
+        serialize(&("loomi pledge", self.choice())).unwrap()
+    }
+
+    /// Did the voter sign this as a pledge?
+    pub fn is_pledge(&self) -> bool {
+        self.sig.verify(&self.voter, &self.get_pledge_data())
+    }
+
     /// Everything that was voted for. Only votes with the same choice are counted together.
     pub(crate) fn choice(&self) -> (u64, Hash, [Option<Hash>; 3]) {
         (self.slot, self.id, [self.root, self.balances, self.holdings])
