@@ -82,19 +82,76 @@ fn explain_from(entries: &[Entry], start: &Hash, first_turn: Option<u64>) -> Vec
         }
         lines.push(heading);
         for event in &entry.events {
-            lines.push(format!("  {}", explain_event(event, i)));
-            match *event {
-                Event::Transaction(ref tr) => {
-                    let details = explain_program(tr, &mut programs, &clock);
-                    lines.extend(details.iter().map(|line| format!("    {}", line)));
-                }
-                Event::Timestamp { ref from, dt, .. } => clock.hear(from, dt.timestamp()),
-                _ => {}
-            }
+            lines.extend(story.tell(event, i).0);
         }
         last_id = entry.id;
     }
     lines
+}
+
+/// Describe what is about one person, in a whole history that starts at `start`. Entries that
+/// were changed are marked here too, since something about them may be missing. See `Follower`
+/// for what can't be found.
+pub fn explain_person(entries: &[Entry], start: &Hash, person: &PublicKey) -> Vec<String> {
+    let mut lines = vec![];
+    let mut last_id = *start;
+    let mut story = Story::new(entries);
+    let mut follower = Follower::new(*person);
+    for (i, entry) in entries.iter().enumerate() {
+        let mut heading = match i.checked_sub(2) {
+            Some(turn) => format!("turn {}:", turn),
+            None => "at the start:".to_string(),
+        };
+        let is_good = entry.verify(&last_id);
+        if !is_good {
+            heading += " (this doesn't add up)";
+        }
+        let mut found = vec![];
+        for event in &entry.events {
+            // Tell all of it, because a program remembers what others did.
+            let (told, paid) = story.tell(event, i);
+            if follower.is_about(event, &paid) {
+                found.extend(told);
+            }
+        }
+        if !found.is_empty() || !is_good {
+            lines.push(heading);
+            lines.extend(found);
+        }
+        last_id = entry.id;
+    }
+    lines
+}
+
+/// What has to be remembered from one event to the next.
+struct Story {
+    programs: ProgramBook,
+    clock: Clock,
+}
+
+impl Story {
+    fn new(entries: &[Entry]) -> Self {
+        Story {
+            programs: ProgramBook::default(),
+            clock: Clock::new(entries),
+        }
+    }
+
+    /// The lines about an event, and what a program paid because of it.
+    fn tell(&mut self, event: &Event, entry_index: usize) -> (Vec<String>, Vec<Payment>) {
+        let mut lines = vec![format!("  {}", explain_event(event, entry_index))];
+        let mut paid = vec![];
+        match *event {
+            Event::Transaction(ref tr) => {
+                let (details, payments) = explain_program(tr, &mut self.programs, &self.clock);
+                lines.extend(details.iter().map(|line| format!("    {}", line)));
+                paid = payments;
+            }
+            Event::Timestamp { ref from, dt, .. } => self.clock.hear(from, dt.timestamp()),
+            _ => {}
+        }
+        (lines, paid)
+    }
 }
 
 fn explain_event(event: &Event, entry_index: usize) -> String {
