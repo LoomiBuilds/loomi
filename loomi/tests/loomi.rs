@@ -6852,6 +6852,51 @@ fn a_flood_of_junk_does_not_stop_anyone_else() {
 }
 
 #[test]
+fn senders_take_turns_in_an_inbox() {
+    let mint = Mint::new(1_000);
+    let vote = SignedVote::new(&mut Tower::new(mint.seed(), 50), &mint.keypair(),
+                               &mint.create_entries()).unwrap();
+    let vote = Message::Vote(vote);
+    let pay = |tokens| {
+        let payment = Transaction::new(&mint.keypair(), mint.pubkey(), tokens, mint.seed());
+        Message::Event(Event::Transaction(payment))
+    };
+    let address = |port: u16| format!("127.0.0.1:{}", port).parse().unwrap();
+    let (machine, flooder, person) = (address(1), address(2), address(3));
+    let none = Duration::from_millis(0);
+
+    // Somebody fills up the pile, and then two others come with something small. There is room
+    // for them, because the one who has the most loses something. That one can't get it back.
+    let (inbox, part) = (Inbox::new(&[machine]), MAX_PILE_BYTES / 4);
+    for tokens in 1..5 {
+        assert!(inbox.add(pay(tokens), flooder, part));
+    }
+    assert!(!inbox.add(pay(5), flooder, 1));
+    assert!(inbox.add(pay(6), person, 2_000));
+    assert!(inbox.add(pay(7), address(4), 2_000));
+    assert!(!inbox.add(pay(8), flooder, part));
+
+    // Everyone gets a turn, so nobody waits for all of the junk. The newest of it is gone.
+    let order = vec![(1, flooder), (6, person), (7, address(4)), (2, flooder), (3, flooder)];
+    for (tokens, from) in order {
+        assert_eq!(inbox.take(none), Some((pay(tokens), from)));
+    }
+    assert_eq!(inbox.take(none), None);
+
+    // One bad machine that never stops sending votes can't keep a person waiting forever, and
+    // votes from a stranger don't go before those from a machine.
+    assert!(inbox.add(pay(9), person, 300));
+    assert!(inbox.add(vote.clone(), flooder, 300));
+    for _ in 0..100 {
+        assert!(inbox.add(vote.clone(), machine, 300));
+    }
+    let order: Vec<_> = (0..102).map(|_| inbox.take(none).unwrap().1).collect();
+    assert!(order[..8].iter().all(|from| *from == machine));
+    assert!(order[..20].contains(&person) && order[..20].contains(&flooder));
+    assert_eq!(inbox.take(none), None);
+}
+
+#[test]
 fn an_inbox_keeps_room_for_votes() {
     let mint = Mint::new(1_000);
     let vote = SignedVote::new(&mut Tower::new(mint.seed(), 50), &mint.keypair(),
