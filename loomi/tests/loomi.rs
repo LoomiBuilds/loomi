@@ -7760,9 +7760,10 @@ impl Post {
     fn send(&mut self, from: usize, to: usize, message: &Message) {
         let (mut copies, mut slowest) = (1, 1);
         if self.is_stormy {
-            copies = match self.dice.roll(100) { 0..=29 => 0, 30..=39 => 2, _ => 1 };
-            // Most take less than a turn, and some take a few.
-            slowest = if self.dice.roll(10) == 0 { 4 * TICKS } else { 3 };
+            let is_cut_off = self.sides[from] != self.sides[to];
+            copies = if is_cut_off || self.dice.roll(100) < self.lost { 0 } else { 1 };
+            copies += copies * (self.dice.roll(10) == 0) as u64;
+            slowest = if self.dice.roll(100) < self.slow { 4 * TICKS } else { 3 };
         }
         for _ in 0..copies {
             let at = self.tick + 1 + self.dice.roll(slowest);
