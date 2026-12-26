@@ -383,7 +383,7 @@ impl Machine {
         }
         self.votes.push(vote);
 
-        if let Some(decision) = agreed(&self.votes, &self.stakes).cloned() {
+        if let Some(decision) = agreed_by_checked(&self.votes, &self.stakes).cloned() {
             self.votes.retain(|vote| vote.slot > decision.slot);
             self.decided = Some(decision);
         }
