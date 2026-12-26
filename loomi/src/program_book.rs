@@ -17,6 +17,9 @@ use user_coin::CoinId;
 /// How long a call may be. The transaction around it has to fit in one packet.
 const MAX_CALL_BYTES: usize = 310;
 
+/// How long one part of a program may be, for the same reason.
+const MAX_PART_BYTES: usize = 264;
+
 /// The signature of the transaction that published the program.
 pub type ProgramId = Signature;
 
