@@ -7,7 +7,7 @@ use bincode::{deserialize, serialize, serialized_size};
 use entry::Entry;
 use hash::Hash;
 use signature::{KeyPair, PublicKey, Signature};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, ErrorKind, Read};
 use std::net::{TcpStream, UdpSocket};
 use std::time::Duration;
@@ -22,11 +22,17 @@ const WINDOW: usize = 64;
 /// length, and a packet holds 512.
 const SIGS_PER_QUESTION: usize = 6;
 
-/// How often to send a payment before giving up on it.
-const TRIES: usize = 20;
+/// Give up on a payment when the server said this many times that it doesn't have it.
+const TRIES: usize = 16;
 
 /// How long to wait for an answer before treating it as lost.
 const ANSWER_TIMEOUT_MS: u64 = 300;
+
+/// The wait doubles after each silence, up to this.
+const MAX_TIMEOUT_MS: u64 = 2_400;
+
+/// Give up on everything after this many silences in a row. That takes about 45 seconds.
+const MAX_SILENCES: usize = 20;
 
 pub struct AccountantStub {
     pub addr: String,
@@ -51,13 +57,14 @@ impl AccountantStub {
 
     /// Send many payments over a connection that may lose some. After each window of them, ask
     /// which were accepted and send the others again. A repeat is harmless, because the
-    /// accountant takes each signature only once. Returns the signatures it gave up on.
+    /// accountant takes each signature only once. Returns the signatures it gave up on. After a
+    /// long silence those may still go through, if the server was only slow.
     ///
     /// Stopping to hear back before sending more is the sliding window idea from TCP, in its
-    /// simplest form.
+    /// simplest form. Waiting longer after each silence is from TCP too. A busy server only
+    /// gets further behind if everything is sent again before it could answer.
     pub fn transfer_all(&self, trs: &[Transaction]) -> io::Result<Vec<Signature>> {
         let timeout = self.socket.read_timeout()?;
-        self.socket.set_read_timeout(Some(Duration::from_millis(ANSWER_TIMEOUT_MS)))?;
         let result = self.send_windows(trs);
         self.socket.set_read_timeout(timeout)?;
         result
@@ -65,26 +72,46 @@ impl AccountantStub {
 
     fn send_windows(&self, trs: &[Transaction]) -> io::Result<Vec<Signature>> {
         let mut gave_up = vec![];
-        for window in trs.chunks(WINDOW) {
+        let mut silences = 0;
+        for (i, window) in trs.chunks(WINDOW).enumerate() {
             let mut waiting: Vec<&Transaction> = window.iter().collect();
-            for _ in 0..TRIES {
+            let mut refusals: HashMap<Signature, usize> = HashMap::new();
+            while !waiting.is_empty() {
                 for tr in &waiting {
                     self.transfer_signed((*tr).clone())?;
                 }
                 let sigs: Vec<Signature> = waiting.iter().map(|tr| tr.sig).collect();
-                let accepted = self.get_accepted(&sigs)?;
-                waiting.retain(|tr| !accepted.contains(&tr.sig));
-                if waiting.is_empty() {
-                    break;
+                let timeout = (ANSWER_TIMEOUT_MS << silences).min(MAX_TIMEOUT_MS);
+                self.socket.set_read_timeout(Some(Duration::from_millis(timeout)))?;
+                let (accepted, missing) = self.get_accepted(&sigs)?;
+
+                if accepted.is_empty() && missing.is_empty() {
+                    silences += 1;
+                    if silences >= MAX_SILENCES {
+                        // Nobody is there, so don't try the other windows either.
+                        gave_up.extend(waiting.iter().map(|tr| tr.sig));
+                        let rest = trs.chunks(WINDOW).skip(i + 1).flat_map(|window| window);
+                        gave_up.extend(rest.map(|tr| tr.sig));
+                        return Ok(gave_up);
+                    }
+                    continue;
                 }
+                silences = 0;
+                for sig in missing {
+                    *refusals.entry(sig).or_insert(0) += 1;
+                }
+                waiting.retain(|tr| !accepted.contains(&tr.sig));
+                let is_refused = |tr: &&Transaction| refusals.get(&tr.sig) >= Some(&TRIES);
+                gave_up.extend(waiting.iter().filter(|tr| is_refused(tr)).map(|tr| tr.sig));
+                waiting.retain(|tr| !is_refused(tr));
             }
-            gave_up.extend(waiting.iter().map(|tr| tr.sig));
         }
         Ok(gave_up)
     }
 
-    /// Ask which transactions were accepted. A lost question or answer counts as a no.
-    fn get_accepted(&self, sigs: &[Signature]) -> io::Result<HashSet<Signature>> {
+    /// Ask which transactions were accepted. Returns those, and the ones that the server says it
+    /// doesn't have. If a question or an answer got lost, its transactions are in neither.
+    fn get_accepted(&self, sigs: &[Signature]) -> io::Result<(HashSet<Signature>, Vec<Signature>)> {
         let questions = sigs.chunks(SIGS_PER_QUESTION);
         let mut unanswered = questions.len();
         for sigs in questions {
@@ -96,7 +123,7 @@ impl AccountantStub {
             self.socket.send_to(&data, &self.addr)?;
         }
 
-        let mut accepted = HashSet::new();
+        let (mut accepted, mut missing) = (HashSet::new(), vec![]);
         let mut buf = vec![0u8; 1024];
         while unanswered > 0 {
             let size = match self.socket.recv_from(&mut buf) {
@@ -110,12 +137,13 @@ impl AccountantStub {
                 Err(err) => return Err(err),
             };
             // An answer names its signatures, so a late one from before does no harm.
-            if let Ok(Response::Accepted { sigs }) = deserialize(&buf[..size]) {
+            if let Ok(Response::Accepted { sigs, missing: not_there }) = deserialize(&buf[..size]) {
                 accepted.extend(sigs);
+                missing.extend(not_there);
                 unanswered -= 1;
             }
         }
-        Ok(accepted)
+        Ok((accepted, missing))
     }
 
     pub fn transfer(
