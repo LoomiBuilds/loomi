@@ -843,10 +843,10 @@ impl Machine {
                 Some(complete) => complete,
                 None => return messages,
             };
-            let pieces = self.pieces.remove(&key).expect("it was made from these");
+            let heap = self.pieces.remove(&key).expect("it was made from these");
             self.finished.insert(key);
-            if self.check_turn(next, &turn, now) {
-                self.keep_turn(turn, pieces);
+            if let Some(turn) = turn.filter(|turn| self.check_turn(next, turn, now)) {
+                self.keep_turn(turn, heap.pieces);
                 messages.extend(self.follow());
             }
         }
