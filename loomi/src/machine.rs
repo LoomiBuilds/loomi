@@ -56,6 +56,7 @@ use page::Page;
 use promises::{PromiseFile, Promises};
 use proof::{Proof, Statement};
 use receipt::{history_root, Receipt, RunningRoot};
+use settled::{Settled, SettledFile};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
@@ -228,6 +229,9 @@ pub struct Reopened {
     pub turns: usize,
     /// How many bytes there were of a turn that it was still writing when it stopped.
     pub unfinished: u64,
+    /// The last turn that is settled, going by the votes that it kept. None if it has none. If
+    /// this turn isn't in the history, some are missing from the end of the ledger.
+    pub settled: Option<u64>,
 }
 
 pub struct Machine {
@@ -272,6 +276,8 @@ pub struct Machine {
     promises: Option<PromiseFile>,
     /// Where it writes down the turns that it has checked, if anywhere.
     ledger: Option<LedgerFile>,
+    /// Where it keeps the votes that settled its history. It goes with the ledger.
+    settled: Option<SettledFile>,
     /// The newest vote of each voter.
     newest_votes: HashMap<PublicKey, SignedVote>,
     /// Votes for something later than what was decided.
@@ -341,6 +347,7 @@ impl Machine {
             last_written: None,
             promises: None,
             ledger: None,
+            settled: None,
             newest_votes: HashMap::new(),
             votes: vec![],
             decided: None,
@@ -362,11 +369,13 @@ impl Machine {
     /// From now on, write down every vote and every turn in this file before anyone hears of it.
     /// If there is something in it already, keep to that. So a machine that stopped can start
     /// again with the same key. It can ask the others for the ledger, as long as one of them is
-    /// on, or have its own from `keep_ledger`. This is for a machine that hasn't said anything yet.
+    /// on, or have its own from `keep_ledger`. This is for a machine that hasn't said anything yet. If it
+    /// has a ledger, open that one first. The votes and turns in there can show that this file is
+    /// missing.
     pub fn keep_promises(&mut self, path: &Path) -> io::Result<()> {
         let wrong = |problem| Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
         let me = self.keypair.pubkey();
-        if self.last_written.is_some() || self.newest_votes.contains_key(&me) {
+        if self.promises.is_some() || self.last_written.is_some() || !self.tower.votes().is_empty() {
             return wrong("this machine has made promises already");
         }
         let file = PromiseFile::new(path);
@@ -384,6 +393,12 @@ impl Machine {
                 old.last_vote.into_iter().for_each(|vote| self.count_vote(vote));
                 // If it has a ledger, there can be more than one history in it. This picks one.
                 self.go_to_best();
+                self.keep_balances();
+            }
+            // Going on as if it was new could break a promise that somebody else has seen.
+            None if self.has_spoken() => {
+                let problem = "this machine has voted or written before, but its promises are gone";
+                return Err(io::Error::new(io::ErrorKind::NotFound, problem));
             }
             // See now whether it can be written, and not only when it's time to vote.
             None => file.write(&self.promised())?,
@@ -402,7 +417,8 @@ impl Machine {
             let problem = "this machine has a ledger already";
             return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
         }
-        let (file, contents) = LedgerFile::open(path, &self.ledger_name())?;
+        let name = self.ledger_name();
+        let (file, contents) = LedgerFile::open(path, &name)?;
         let turns = contents.turns.len();
         for (place, saved) in contents.turns {
             let number = saved.turn.number;
@@ -415,10 +431,46 @@ impl Machine {
             }
         }
         self.ledger = Some(file);
+        // These go the same way as votes that come in, so whoever changed the file gains nothing.
+        let settled = SettledFile::new(path);
+        if let Some(old) = settled.read(&name)? {
+            old.caught.into_iter().for_each(|stories| self.catch(stories));
+            old.deciding.into_iter().for_each(|vote| self.count_vote(vote));
+            old.proving.into_iter().for_each(|pledge| self.add_pledge(pledge));
+        }
+        self.settled = Some(settled);
         self.go_to_best();
+        self.keep_balances();
         // That is about turns from before, and says nothing about what gets lost now.
         self.had_room = None;
-        Ok(Reopened { turns, unfinished: contents.unfinished })
+        // A turn's own vote has a slot that is one higher.
+        let settled = self.certain.as_ref().map(|vote| vote.slot - 1);
+        Ok(Reopened { turns, unfinished: contents.unfinished, settled })
+    }
+
+    /// Is there anything from this machine in the ledger or in the votes that it kept?
+    fn has_spoken(&self) -> bool {
+        let me = self.keypair.pubkey();
+        let mut numbers = self.kept.values().flat_map(|pieces| pieces.first());
+        self.newest_votes.contains_key(&me) || numbers.any(|piece| self.leader(piece.number) == me)
+    }
+
+    /// Write down what settled the history, and who was caught. If that goes wrong, no promise is
+    /// broken. It only has to ask again after a restart.
+    fn save_settled(&self) {
+        let file = match self.settled {
+            Some(ref file) => file,
+            None => return,
+        };
+        let settled = Settled {
+            ledger: self.ledger_name(),
+            deciding: self.deciding_votes.clone(),
+            proving: self.proving.clone(),
+            caught: self.caught.values().map(|(stories, _)| stories.clone()).collect(),
+        };
+        if let Err(err) = file.write(&settled) {
+            warn!("could not write down the votes that settled the history: {}", err);
+        }
     }
 
     /// Stands for everything that has to be the same on all machines.
@@ -573,6 +625,7 @@ impl Machine {
         };
         if is_leader && !self.caught.contains_key(&liar) && stories.verify() {
             self.caught.insert(liar, (stories, 0));
+            self.save_settled();
         }
     }
 
@@ -1173,12 +1226,18 @@ impl Machine {
             self.root = RunningRoot::new(&self.history);
             self.accountant.start_again(&self.history);
         }
-        for (id, turn) in ahead {
+        for (here, turn) in ahead {
             if !self.carry_out(&turn) {
-                self.branches.remove(&id);
+                self.branches.remove(&here);
                 break;
             }
             self.append(turn);
+            // People can only get a `Statement` for the balances where the history is settled.
+            // At the end of the path the vote takes care of that.
+            let settled = self.decided.iter().chain(&self.certain);
+            if here != *id && settled.into_iter().any(|vote| vote.id == here) {
+                self.keep_balances();
+            }
         }
         left
     }
@@ -1282,7 +1341,8 @@ impl Machine {
             return true;
         }
         let vote = &votes[votes.len() - 1 - MAX_VOTES_ALONE];
-        let support = self.branches.support(&vote.id, &self.vote_ids(), &self.stakes);
+        let turn = self.branches.turn_with(&vote.id, &self.last_id()).unwrap_or(vote.id);
+        let support = self.branches.support(&turn, &self.vote_ids(), &self.stakes);
         support * 3 > self.total_stake() * 2
     }
 
@@ -1352,6 +1412,7 @@ impl Machine {
                 self.trees.drain(..index);
             }
             self.certain = Some(certain);
+            self.save_settled();
         }
     }
 
@@ -1418,6 +1479,7 @@ impl Machine {
             self.deciding_votes = old;
             self.deciding_votes.retain(|vote| vote.choice() == decision.choice());
             self.decided = Some(decision);
+            self.save_settled();
         }
     }
 }

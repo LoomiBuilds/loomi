@@ -10,7 +10,8 @@
 //! that is the only thing that ever gets thrown away. Nobody was told that it was safe, because
 //! a machine calls `sync` before it votes. Anything else that is wrong is damage. A reader that
 //! just stopped there would make a damaged ledger look like a short one, so `open` fails and
-//! says where it is. If whole turns are gone from the end, nothing in here can show that.
+//! says where it is. If whole turns are gone from the end, nothing in here can show that, but the
+//! votes in `settled` can.
 //!
 //! What is in the file is what everyone on the network can read anyway: turns, with their leader's
 //! signatures. It never says who handed in a payment, from which address, or when. Payments

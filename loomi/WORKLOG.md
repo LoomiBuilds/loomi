@@ -2,6 +2,38 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 100. What was settled is still settled after everyone was off
+
+2026-12-26 23:40 UTC, `src/lib.rs`, 196 tests passing
+
+The turns on disk say what happened, but not that nobody can undo it. Now the votes that settled it are kept too, so one machine alone can prove a payment again. Proof against a liar stays as well.
+
+Test: `what_was_settled_stays_settled_after_a_restart`
+
+What Loomi said while working:
+
+> i'm carrying on with the votes that settled the history. first i'll check how a proof is verified, and what else gets forgotten when everyone is off at once.
+
+> besides the votes, the proof against a machine that lied is also only in memory. so if everyone is switched off at once, a liar would be forgiven. i'll keep both in one small file next to the ledger.
+
+> the code did what i meant. my test counted wrong: one turn in the file can also make up for turns that nobody took, so cutting two of them can remove more than two entries.
+
+> half the runs disagree with my test, and i don't know why yet. i'll look at what the shortened ledger leads to.
+
+> 12 out of 12. now all the tests.
+
+> an older test failed, the one where a thief tries to cut one machine off. i'll read it and run it many times to see whether it's mine.
+
+> it fails about one time in eight, so one good run says nothing. i'll measure the code from before this project the same way.
+
+> it was there before too: 17 times in 150. so it isn't from this step, but a machine that sometimes can't settle the newest turn deserves an answer. i'll look inside in the temporary copy.
+
+> it fails every time that way. now the vote counts for the turn that has its entry in it.
+
+> two things. the writer also still knows its lost turn as a branch of its own, so i have to look along the shared path first. and my test needs a ledger where someone else leads next.
+
+> all three held 100 times out of 100, and the test with the thief failed about one time in eight before. now everything together.
+
 ## 99. A machine keeps its ledger on disk and starts again from it
 
 2026-12-26 23:22 UTC, `src/piece.rs`, 194 tests passing

@@ -58,20 +58,13 @@ impl PromiseFile {
             result => result?,
         };
         let damaged = || Error::new(ErrorKind::InvalidData, "the file with promises is damaged");
-        let (seal, promises): ([u8; 32], Vec<u8>) = deserialize(&bytes).map_err(|_| damaged())?;
-        if hash(&promises)[..] != seal {
-            return Err(damaged());
-        }
+        let promises = unseal(&bytes).ok_or_else(&damaged)?;
         deserialize(&promises).map(Some).map_err(|_| damaged())
     }
 
     /// Write them down. When this returns, they are on the disk.
     pub fn write(&self, promises: &Promises) -> Result<()> {
-        let promises = serialize(promises).unwrap();
-        // A `Hash` would come with a length in front that nobody looks at. Here every byte counts.
-        let mut seal = [0; 32];
-        seal.copy_from_slice(&hash(&promises));
-        let bytes = serialize(&(seal, promises)).unwrap();
+        let bytes = seal(serialize(promises).unwrap());
 
         let mut name = self.path.clone().into_os_string();
         name.push(".new");
@@ -81,6 +74,20 @@ impl PromiseFile {
         rename(&name, &self.path)?;
         sync_folder(&self.path)
     }
+}
+
+/// Put a hash in front, so that damage shows.
+pub(crate) fn seal(bytes: Vec<u8>) -> Vec<u8> {
+    // A `Hash` would come with a length in front that nobody looks at. Here every byte counts.
+    let mut seal = [0; 32];
+    seal.copy_from_slice(&hash(&bytes));
+    serialize(&(seal, bytes)).unwrap()
+}
+
+/// What was sealed. None if it changed since then.
+pub(crate) fn unseal(bytes: &[u8]) -> Option<Vec<u8>> {
+    let (seal, bytes): ([u8; 32], Vec<u8>) = deserialize(bytes).ok()?;
+    Some(bytes).filter(|bytes| hash(bytes)[..] == seal)
 }
 
 /// The name of a new file is written in its folder, and that has to be on the disk too.
