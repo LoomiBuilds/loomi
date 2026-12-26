@@ -458,8 +458,8 @@ impl Day {
             }
             if !has_told && theft.map_or(false, |turn| now > turn) {
                 has_told = true;
-                self.start.say(&format!("who believed which story by then? bob's: machines {}. \
-                    carol's: machines {}.", list(&for_bob), list(&for_carol)));
+                self.start.say(&format!("who believed which story by then? bob's: {}. \
+                    carol's: {}.", list(&for_bob), list(&for_carol)));
                 is_struck.store(true, Ordering::SeqCst);
             }
 
