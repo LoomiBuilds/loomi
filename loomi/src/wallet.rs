@@ -14,6 +14,7 @@ use hidden_deposit::HiddenDeposit;
 use holding::Holding;
 use key_file;
 use machine::Message;
+use one_time_address::{Address, ReceiverKeys};
 use program::{Op, Value};
 use program_book::ProgramId;
 use proof::Proof;
