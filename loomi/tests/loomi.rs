@@ -6939,6 +6939,87 @@ fn the_old_way_and_the_new_way_give_the_same_answers() {
 }
 
 #[test]
+fn many_hidden_amounts_are_checked_in_one_sum() {
+    let amounts = [0, 1, 700, u64::max_value(), 5, 6, 7, 8, 9, 10, 11, 12];
+    let hide = |tokens: &u64| {
+        let key = Blinding::random();
+        (RangeProof::new(*tokens, &key), Commitment::new(*tokens, &key))
+    };
+    let mut proofs: Vec<_> = amounts.iter().map(hide).collect();
+    let all_good = |proofs: &[(RangeProof, Commitment)]| {
+        RangeProof::verify_all(&proofs.iter().map(|(a, b)| (a, b)).collect::<Vec<_>>())
+    };
+    assert!(all_good(&proofs) && all_good(&proofs[..1]) && all_good(&[]));
+    let start = Instant::now();
+    assert!(proofs.iter().all(|(proof, amount)| proof.verify(amount)));
+    let alone = start.elapsed();
+    let start = Instant::now();
+    assert!(all_good(&proofs));
+    println!("{} amounts: {:?} one by one, {:?} in one sum", proofs.len(), alone, start.elapsed());
+
+    // One wrong amount among good ones is enough, wherever it is. So are two at once, also when
+    // they are off by the same number in both directions.
+    let good = proofs.clone();
+    for place in vec![0, 5, 11] {
+        proofs[place].1 = hide(&3).1;
+        assert!(!all_good(&proofs), "a wrong amount at {} got through", place);
+        proofs = good.clone();
+    }
+    let (one, other) = (Blinding::random(), Blinding::random());
+    let two = |first, second| vec![
+        (RangeProof::new(500, &one), Commitment::new(first, &one)),
+        (RangeProof::new(500, &other), Commitment::new(second, &other)),
+    ];
+    assert!(all_good(&two(500, 500)));
+    assert!(!all_good(&two(501, 499)));
+    // A real proof doesn't cover its neighbour's amount, and every byte counts.
+    let mut swapped = good.clone();
+    let first = swapped[0].1;
+    swapped[0].1 = swapped[1].1;
+    swapped[1].1 = first;
+    assert!(!all_good(&swapped));
+    let data = serialize(&good[2].0).unwrap();
+    for position in (0..9).map(|i| i * 32).chain((0..12).map(|i| 296 + i * 32)) {
+        let mut changed = data.clone();
+        changed[position + 1] ^= 1;
+        proofs[2].0 = deserialize(&changed).unwrap();
+        assert!(!all_good(&proofs), "byte {} was not checked", position + 1);
+    }
+    // An amount below zero has no proof, whatever the sender claims.
+    proofs = good.clone();
+    proofs[4] = (RangeProof::new(500, &one), hide_negative(500, &one));
+    assert!(!all_good(&proofs));
+
+    // Every kind of event with hidden amounts, and one bad range in the middle. Only that one is
+    // refused, even though it was in the same sum as the others.
+    let seed = hash(b"a ledger");
+    let pay = |tokens| {
+        Event::new_hidden_payment(&[Coin::new(tokens)], &[Coin::new(tokens)], seed).unwrap()
+    };
+    let owner = ReceiverKeys::new();
+    let (coin, note) = CoinNote::new(&owner.address(), 30).unwrap();
+    let coin = note.open(&owner, &coin.commitment()).unwrap().0;
+    let to = [(owner.address(), 30)];
+    let addressed = AddressedPayment::new(&[coin.clone()], &to, &seed).unwrap();
+    let bob = KeyPair::new().pubkey();
+    let out = HiddenWithdrawal::new(&[coin], &owner.address(), bob, 10, seed).unwrap();
+    let mut bad = pay(9);
+    if let Event::HiddenPayment { ref mut payment, .. } = bad {
+        payment.outputs[0].range = RangeProof::new(8, &Blinding::random());
+    }
+    let events = vec![
+        pay(1),
+        Event::AddressedPayment { payment: addressed, last_id: seed },
+        bad,
+        Event::HiddenWithdrawal(out),
+        Event::new_timestamp(&KeyPair::new(), Utc.ymd(2018, 3, 28).and_hms(12, 0, 0)),
+    ];
+    let answers = Checked::default().verify_all(&events.iter().collect::<Vec<_>>());
+    assert_eq!(answers, vec![true, true, false, true, true]);
+    assert_eq!(events.iter().map(|event| event.verify()).collect::<Vec<_>>(), answers);
+}
+
+#[test]
 fn the_speed_demo_runs_from_start_to_finish() {
     let demo = Command::new(env!("CARGO_BIN_EXE_speed-demo")).output().unwrap();
     let text = String::from_utf8(demo.stdout).unwrap();
