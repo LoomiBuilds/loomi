@@ -330,6 +330,31 @@ impl Accountant {
         if let Some(x) = self.balances.get_mut(&deposit.from) {
             *x -= deposit.tokens as i64;
         }
+        self.hidden_total += deposit.tokens;
+        Ok(())
+    }
+
+    /// Use up hidden coins and add what they pay for to a public balance.
+    pub fn process_hidden_withdrawal(&mut self, withdrawal: HiddenWithdrawal) -> Result<()> {
+        self.record_hidden_withdrawal(&withdrawal)?;
+        self.historian
+            .sender
+            .send(Signal::Event(Event::HiddenWithdrawal(withdrawal)))
+            .map_err(|_| AccountingError::SendError)
+    }
+
+    /// The coin record checks the proofs. If they are ever broken, someone could make up hidden
+    /// money and nobody would see it. So whatever they say, no more comes out than went in.
+    /// Zcash has such a limit too, and calls it a turnstile.
+    fn record_hidden_withdrawal(&mut self, withdrawal: &HiddenWithdrawal) -> Result<()> {
+        if withdrawal.tokens > self.hidden_total {
+            return Err(AccountingError::MoreThanWasHidden);
+        }
+        self.hidden_coins
+            .process_withdrawal(withdrawal)
+            .map_err(AccountingError::HiddenCoin)?;
+        self.hidden_total -= withdrawal.tokens;
+        *self.balances.entry(withdrawal.to).or_insert(0) += withdrawal.tokens as i64;
         Ok(())
     }
 
