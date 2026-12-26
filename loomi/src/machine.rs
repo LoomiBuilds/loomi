@@ -853,8 +853,13 @@ impl Machine {
                 Some(complete) => complete,
                 None => return messages,
             };
-            let pieces = self.pieces.remove(&key).expect("it was made from these");
+            let pieces = self.pieces.remove(&key).expect("it was made from these").pieces;
             self.finished.insert(key);
+            // If they don't fit together, then no other pieces from the same cut will.
+            let turn = match turn {
+                Some(turn) => turn,
+                None => continue,
+            };
             if self.check_turn(next, &turn, now) {
                 self.keep_turn(turn, pieces);
                 messages.extend(self.follow());
