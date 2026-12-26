@@ -81,6 +81,7 @@ impl CoinRecord {
                 .map(|coin| (coin.0, State::new(None)))
                 .collect(),
             images: HashSet::new(),
+            rings: Memory::default(),
         }
     }
 
