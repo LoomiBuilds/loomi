@@ -7255,12 +7255,12 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
     // Nobody has to own these, and making a real key takes longer.
     let someone = |n: i64| hash(&serialize(&n).unwrap());
     // Signing thousands of payments takes long too, so every core does some.
-    fn sign_many<F: Fn(i64) -> Event + Sync>(sign: F) -> Vec<Event> {
+    fn sign_many<F: Fn(i64) -> Event + Sync>(count: i64, sign: F) -> Vec<Event> {
         std::thread::scope(|scope| {
             let sign = &sign;
-            let threads: Vec<_> = (0..15)
+            let threads: Vec<_> = (0..4)
                 .map(|part| scope.spawn(move || {
-                    (part * 700..(part + 1) * 700).map(sign).collect::<Vec<_>>()
+                    (part * count / 4..(part + 1) * count / 4).map(sign).collect::<Vec<_>>()
                 }))
                 .collect();
             threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
