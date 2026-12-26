@@ -212,10 +212,16 @@ impl Machine {
     /// Keep a piece if it is of use. Clocks differ a little, so it may be one turn early.
     fn keep_piece(&mut self, piece: TurnPiece, now: u64) -> bool {
         let key = (piece.number, piece.after, piece.piece.batch);
-        if piece.number < self.next_turn() || piece.number > now.saturating_add(1)
-            || self.refused.contains(&key) || !piece.verify(&self.leader(piece.number))
+        if piece.number > now.saturating_add(1) || self.finished.contains(&key)
+            || !piece.verify(&self.leader(piece.number))
         {
             return false;
+        }
+        if !self.pieces.contains_key(&key) {
+            let others = self.pieces.keys().chain(&self.finished);
+            if others.filter(|other| other.0 == key.0).count() >= MAX_VERSIONS {
+                return false;
+            }
         }
         let pieces = self.pieces.entry(key).or_insert_with(Vec::new);
         if pieces.iter().any(|other| other.piece.index == piece.piece.index) {
