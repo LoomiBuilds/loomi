@@ -116,9 +116,9 @@ where
     let mut seen = HashSet::new();
     let mut tally = HashMap::new();
     for vote in votes {
-        let history = (vote.slot, vote.id, vote.root);
-        if stake_of(&vote.voter) > 0 && seen.insert((vote.voter, history)) {
-            let count = tally.entry(history).or_insert((0, vote));
+        let choice = vote.choice();
+        if stake_of(&vote.voter) > 0 && seen.insert((vote.voter, choice)) {
+            let count = tally.entry(choice).or_insert((0, vote));
             count.0 += stake_of(&vote.voter);
         }
     }
