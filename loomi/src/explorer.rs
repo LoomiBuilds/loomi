@@ -16,7 +16,7 @@ use page::Chapter;
 use person::Follower;
 use plan::{Condition, Payment, Plan};
 use program::{Op, ProgramError, Value};
-use program_book::{Program, ProgramAction, ProgramBook, Work};
+use program_book::{Program, ProgramAction, ProgramBook, ProgramId, Work};
 use program_text;
 use signature::PublicKey;
 use transaction::Transaction;
@@ -210,12 +210,11 @@ fn explain_program(
     clock: &Clock,
 ) -> (Vec<String>, Vec<PublicKey>) {
     match tr.plan {
-        Plan::Program(ProgramAction::Publish { ref code }) => {
-            programs.publish(tr.sig, code.clone());
-            (program_text::write(code).lines().map(String::from).collect(), vec![])
-        }
         Plan::Program(ref action) => {
-            let (program, brought, input) = action.as_call().expect("the rest are calls");
+            let (program, brought, input) = match action.as_call() {
+                Some(call) => call,
+                None => return (explain_steps(&tr.sig, action, programs), vec![]),
+            };
             let has_clock = |program: &Program| program.code.contains(&Op::Now);
             // It may call another one that needs the clock. Which one can depend on the call.
             let needs_clock = programs.get(program).map(|program| {
@@ -262,6 +261,20 @@ fn explain_program(
             (lines, receivers.collect())
         }
         _ => (vec![], vec![]),
+    }
+}
+
+/// The steps of a program that was published. A part isn't shown, since its jumps may go to steps
+/// that come later. All of them are shown once it is whole.
+fn explain_steps(id: &ProgramId, action: &ProgramAction, programs: &mut ProgramBook) -> Vec<String> {
+    match programs.write_down(*id, action) {
+        Ok(()) => programs.get(id).map_or(vec![], |program| {
+            program_text::write(&program.code).lines().map(String::from).collect()
+        }),
+        Err(ProgramError::NoSuchProgram) => {
+            vec!["the parts before it aren't in these entries".to_string()]
+        }
+        Err(error) => vec![format!("(these steps can't work: {:?})", error)],
     }
 }
 
@@ -353,6 +366,17 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
         Plan::Program(ProgramAction::Publish { ref code }) => {
             let id = short(&tr.sig);
             return format!("{} publishes a program with {} steps, {}", from, code.len(), id);
+        }
+        Plan::Program(ProgramAction::Part { ref code, .. }) => {
+            let id = short(&tr.sig);
+            return format!("{} writes {} steps of a longer program, {}", from, code.len(), id);
+        }
+        Plan::Program(ProgramAction::Finish { ref code, .. }) => {
+            let id = short(&tr.sig);
+            return format!(
+                "{} publishes {} more steps, the last part of a program, {}",
+                from, code.len(), id
+            );
         }
         Plan::Program(ref action) => {
             let (program, brought, input) = action.as_call().expect("the rest are calls");

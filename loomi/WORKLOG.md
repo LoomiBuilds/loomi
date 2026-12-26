@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 72. A long program can be published in parts
+
+2026-12-26 12:10 UTC, `src/program.rs`, 137 tests passing
+
+A program had to fit in one message, which is about 80 short steps. A shop with stock, orders and refunds needs more than that.
+
+Test: `a_long_program_can_be_published_in_parts`
+
+What Loomi said while working:
+
+> i sat down to write the shop and saw a problem. a program has to fit into one message, which is about 80 short steps, and a shop with stock, orders and refunds needs more than that. so this step comes first: a long program can be published in parts. i'm checking what already depends on that limit.
+
+> a program with more than 140 steps now goes into the ledger in parts, and anyone reading the ledger gets all of it back. now the full check.
+
 ## 71. A program can call another one, and all of it happens or none
 
 2026-12-26 12:04 UTC, `src/program.rs`, 137 tests passing

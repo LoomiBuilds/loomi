@@ -20,6 +20,9 @@ pub const MAX_STEPS: usize = 1_000;
 /// How long a program may be. The transaction that publishes it has to fit in one packet.
 pub const MAX_CODE_BYTES: usize = 340;
 
+/// How long it may be if it is published in parts.
+pub const MAX_LONG_CODE_BYTES: usize = 2_000;
+
 /// How many values a caller can send along. They have to fit in a packet too.
 pub const MAX_INPUTS: usize = 5;
 
@@ -204,6 +207,11 @@ fn read(values: &[Value], index: u8) -> Result<Value> {
 /// there. Solana also checks a program before it can be used, and looks at far more.
 /// Passing this doesn't mean the program works. `run` still checks every step.
 pub fn check(code: &[Op]) -> bool {
+    check_up_to(code, MAX_CODE_BYTES)
+}
+
+/// The same for a program that may have another length.
+pub fn check_up_to(code: &[Op], max_bytes: usize) -> bool {
     let steps_exist = code.iter().all(|op| match *op {
         Op::Load(slot) | Op::Store(slot) => (slot as usize) < MEMORY_SLOTS,
         Op::Jump(step) | Op::JumpIf(step) => step as usize <= code.len(),
@@ -211,7 +219,7 @@ pub fn check(code: &[Op]) -> bool {
         _ => true,
     });
     let bytes = serialize(code).unwrap().len();
-    !code.is_empty() && bytes <= MAX_CODE_BYTES && steps_exist
+    !code.is_empty() && bytes <= max_bytes && steps_exist
 }
 
 /// Run a program from its first step. The same call on the same memory always ends the same way,

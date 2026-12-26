@@ -6,8 +6,9 @@
 
 use plan::Payment;
 use bincode::serialize;
-use program::{check, run_with, Belongings, Call, CoinPayment, NextCall, Notebook, Op, Outcome,
-              ProgramError, Result, SomeCoins, Value, MAX_CALLS, MAX_INPUTS, MEMORY_SLOTS};
+use program::{check, check_up_to, run_with, Belongings, Call, CoinPayment, NextCall, Notebook, Op,
+              Outcome, ProgramError, Result, SomeCoins, Value, MAX_CALLS, MAX_INPUTS,
+              MAX_LONG_CODE_BYTES, MEMORY_SLOTS};
 use signature::{PublicKey, Signature};
 use std::collections::{HashMap, VecDeque};
 use std::mem;
@@ -15,6 +16,9 @@ use user_coin::CoinId;
 
 /// How long a call may be. The transaction around it has to fit in one packet.
 const MAX_CALL_BYTES: usize = 310;
+
+/// How long one part of a program may be, for the same reason.
+const MAX_PART_BYTES: usize = 264;
 
 /// The signature of the transaction that published the program.
 pub type ProgramId = Signature;
@@ -34,6 +38,39 @@ pub enum ProgramAction {
         coins: SomeCoins,
         input: Vec<Value>,
     },
+    /// Write down some steps that go on from an earlier part, or from nothing. They can't be
+    /// called yet. A part never changes, so whoever goes on from it knows what they get.
+    /// On Solana a program doesn't fit in one transaction either. There, as far as I know, the
+    /// pieces are written into an account first, and the program is made from that.
+    Part {
+        after: Option<ProgramId>,
+        code: Vec<Op>,
+    },
+    /// Publish a program that is made of an earlier part and these steps.
+    Finish { after: ProgramId, code: Vec<Op> },
+}
+
+/// Cut a program into parts that are short enough. Put together again they are the same.
+pub fn cut(code: &[Op]) -> Vec<Vec<Op>> {
+    let mut parts: Vec<Vec<Op>> = vec![];
+    for op in code {
+        let fits = parts.last_mut().map_or(false, |part| {
+            part.push(*op);
+            let fits = is_part(part);
+            if !fits {
+                part.pop();
+            }
+            fits
+        });
+        if !fits {
+            parts.push(vec![*op]);
+        }
+    }
+    parts
+}
+
+fn is_part(code: &[Op]) -> bool {
+    !code.is_empty() && serialize(code).unwrap().len() <= MAX_PART_BYTES
 }
 
 impl ProgramAction {
@@ -44,6 +81,9 @@ impl ProgramAction {
             ProgramAction::Call { ref input, .. } => tokens >= 0 && self.is_short(input),
             ProgramAction::CallWithCoins { coins, ref input, .. } => {
                 tokens >= 0 && coins.1 > 0 && self.is_short(input)
+            }
+            ProgramAction::Part { ref code, .. } | ProgramAction::Finish { ref code, .. } => {
+                tokens == 0 && is_part(code)
             }
         }
     }
@@ -56,10 +96,21 @@ impl ProgramAction {
     pub fn as_call(&self) -> Option<(&ProgramId, Option<SomeCoins>, &[Value])> {
         match *self {
             ProgramAction::Publish { .. } => None,
+            ProgramAction::Part { .. } | ProgramAction::Finish { .. } => None,
             ProgramAction::Call { ref program, ref input } => Some((program, None, input)),
             ProgramAction::CallWithCoins { ref program, coins, ref input } => {
                 Some((program, Some(coins), input))
             }
+        }
+    }
+
+    /// The steps that this writes down. None if it is a call.
+    pub fn code(&self) -> Option<&[Op]> {
+        match *self {
+            ProgramAction::Publish { ref code }
+            | ProgramAction::Part { ref code, .. }
+            | ProgramAction::Finish { ref code, .. } => Some(code),
+            ProgramAction::Call { .. } | ProgramAction::CallWithCoins { .. } => None,
         }
     }
 }
@@ -165,6 +216,8 @@ impl Program {
 #[derive(Default)]
 pub struct ProgramBook {
     programs: HashMap<ProgramId, Program>,
+    /// The steps up to the end of each part. Nothing removes a part that nobody goes on from.
+    parts: HashMap<ProgramId, Vec<Op>>,
 }
 
 impl ProgramBook {
@@ -175,6 +228,40 @@ impl ProgramBook {
     /// Every program and its address.
     pub fn iter<'a>(&'a self) -> impl Iterator<Item = (&'a ProgramId, &'a Program)> + 'a {
         self.programs.iter()
+    }
+
+    /// Carry out an action that writes down steps. A call does nothing here. The caller checks
+    /// the action, and that `id` hasn't been used before.
+    pub fn write_down(&mut self, id: ProgramId, action: &ProgramAction) -> Result<()> {
+        match *action {
+            ProgramAction::Publish { ref code } => self.publish(id, code.clone()),
+            ProgramAction::Part { ref after, ref code } => {
+                let code = self.go_on(after.as_ref(), code)?;
+                self.parts.insert(id, code);
+            }
+            ProgramAction::Finish { ref after, ref code } => {
+                let code = self.go_on(Some(after), code)?;
+                // It isn't too long, so a slot or a step must be missing.
+                if !check_up_to(&code, MAX_LONG_CODE_BYTES) {
+                    return Err(ProgramError::NothingThere);
+                }
+                self.publish(id, code);
+            }
+            ProgramAction::Call { .. } | ProgramAction::CallWithCoins { .. } => {}
+        }
+        Ok(())
+    }
+
+    fn go_on(&self, after: Option<&ProgramId>, code: &[Op]) -> Result<Vec<Op>> {
+        let mut whole = match after {
+            Some(id) => self.parts.get(id).cloned().ok_or(ProgramError::NoSuchProgram)?,
+            None => vec![],
+        };
+        whole.extend(code);
+        if serialize(&whole).unwrap().len() > MAX_LONG_CODE_BYTES {
+            return Err(ProgramError::TooBig);
+        }
+        Ok(whole)
     }
 
     /// Add a program with an empty memory. The caller checks that `id` hasn't been used before.

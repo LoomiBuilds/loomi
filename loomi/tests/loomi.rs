@@ -46,7 +46,7 @@ use solana::plan::{Payment, Plan};
 use solana::purse::Purse;
 use solana::program::{run, Call, Op, ProgramError, Value, MAX_CODE_BYTES, MAX_INPUTS, MAX_NOTES,
                       MEMORY_SLOTS};
-use solana::program_book::ProgramBook;
+use solana::program_book::{ProgramAction, ProgramBook};
 use solana::program_text;
 use solana::proof::{Proof, Statement};
 use solana::range_proof::RangeProof;
@@ -5218,6 +5218,111 @@ fn a_program_can_call_another_one() {
         let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, told));
         rest = &rest[place + line.len()..];
     }
+}
+
+/// It adds up the numbers from 1 to 70, which takes far more steps than fit in one message. If
+/// it is called with a zero it jumps to a place in another part.
+fn long_text() -> String {
+    let sums: String = (1..71).map(|n| format!("{} add\n", n)).collect();
+    format!("input 0  0  equal  jump-if far\n0\n{}store 0  jump done\nfar: 5 store 1\ndone:", sums)
+}
+
+#[test]
+fn a_long_program_can_be_published_in_parts() {
+    let mint = Mint::new(1_000);
+    let (seed, bob) = (mint.seed(), KeyPair::new());
+    let too_long = program_text::parse(&long_text()).unwrap_err();
+    assert_eq!(too_long.problem, "the program is too long");
+    let code = program_text::parse_long(&long_text()).unwrap();
+    assert!(serialize(&code).unwrap().len() > 4 * MAX_CODE_BYTES);
+
+    // One machine has all the stake, so what it writes is decided.
+    let key = Mint::new(10);
+    let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addrs = [socket.local_addr().unwrap()];
+    let machine =
+        Machine::new(key.keypair(), &mint.create_entries(), &seed, &stakes, 50).unwrap();
+    let clock = Clock::new(SystemTime::now(), Duration::from_millis(300));
+    let node = Node::start(machine, socket, &addrs, clock).unwrap();
+    let wallet = Wallet::new(bob, seed, stakes.clone(), &addrs).unwrap();
+    let patience = Duration::from_secs(60);
+    let last = wallet.publish_long(&code, patience).expect("it wasn't published");
+    let program = last.get_signature().unwrap();
+    for number in 0..2 {
+        let call = wallet.call(program, 0, vec![Value::Number(number)]);
+        assert!(wallet.prove(&call, patience).is_some());
+    }
+    assert_eq!(wallet.read_slot(&program, 0, patience), Some(Value::Number(70 * 71 / 2)));
+    assert_eq!(wallet.read_slot(&program, 1, patience), Some(Value::Number(5)));
+
+    // The whole program is in the ledger, for anyone to read.
+    let machine = node.stop();
+    let acc = Accountant::replay(machine.history(), &seed, None).unwrap();
+    assert_eq!(acc.programs.get(&program).unwrap().code, code);
+    let told = explain(machine.history(), &seed).join("\n");
+    assert!(told.contains(&format!("the last part of a program, {}", short(&program))), "{}", told);
+    let steps: Vec<String> =
+        program_text::write(&code).lines().map(|line| format!("    {}", line)).collect();
+    assert!(told.contains(&steps.join("\n")), "{}", told);
+}
+
+#[test]
+fn parts_that_make_no_program_are_refused() {
+    let alice = Mint::new(1_000);
+    let mut acc = Accountant::new(&alice, None);
+    let code = program_text::parse_long(&long_text()).unwrap();
+    let whole = Transaction::new_long_program(&alice.keypair(), &code, alice.seed());
+    for tr in &whole {
+        let data = serialize(&Request::Transaction(tr.clone())).unwrap();
+        assert!(data.len() <= PACKET_SIZE, "{} bytes", data.len());
+    }
+
+    // Without the parts before it, a part is nothing.
+    let refused = |error| Err(AccountingError::Program(error));
+    let last = whole.last().unwrap().clone();
+    assert_eq!(acc.process_transaction(last.clone()), refused(ProgramError::NoSuchProgram));
+    // A part alone can't be called.
+    acc.process_transaction(whole[0].clone()).unwrap();
+    let call = Transaction::new_program_call(&alice.keypair(), whole[0].sig, 0, vec![], alice.seed());
+    assert_eq!(acc.process_transaction(call), refused(ProgramError::NoSuchProgram));
+    // The first part jumps to a step that has to be there at the end.
+    let early = |code| ProgramAction::Finish { after: whole[0].sig, code };
+    let publish = |action| {
+        let mut tr = last.clone();
+        tr.plan = Plan::Program(action);
+        tr.sign(&alice.keypair());
+        tr
+    };
+    let broken = publish(early(vec![Op::Add]));
+    assert_eq!(acc.process_transaction(broken), refused(ProgramError::NothingThere));
+    // Nothing went wrong for good, so the real parts can still follow.
+    for tr in &whole[1..] {
+        acc.process_transaction(tr.clone()).unwrap();
+    }
+    assert_eq!(acc.programs.get(&last.sig).unwrap().code, code);
+
+    // Nobody can go on forever, and each part has to be small.
+    let endless = vec![Op::Add; 60];
+    let mut after = None;
+    let mut parts = 0;
+    let error = loop {
+        let part = publish(ProgramAction::Part { after, code: endless.clone() });
+        after = Some(part.sig);
+        match acc.process_transaction(part) {
+            Ok(()) => parts += 1,
+            Err(error) => break error,
+        }
+    };
+    assert_eq!(error, AccountingError::Program(ProgramError::TooBig));
+    assert_eq!(parts, 8);
+    let invalid = Err(AccountingError::InvalidTransfer);
+    let big = publish(ProgramAction::Part { after: None, code: vec![Op::Add; 90] });
+    assert_eq!(acc.process_transaction(big), invalid);
+    let empty = publish(ProgramAction::Part { after: None, code: vec![] });
+    assert_eq!(acc.process_transaction(empty), invalid);
+    let text = "add ".repeat(600);
+    assert_eq!(program_text::parse_long(&text).unwrap_err().problem, "the program is too long");
 }
 
 #[test]

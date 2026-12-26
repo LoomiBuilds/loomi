@@ -4,8 +4,8 @@ use bincode::serialize;
 use chrono::prelude::*;
 use hash::Hash;
 use plan::{Condition, Payment, Plan};
-use program::{Op, SomeCoins, Value};
-use program_book::{ProgramAction, ProgramId};
+use program::{check, Op, SomeCoins, Value};
+use program_book::{cut, ProgramAction, ProgramId};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use user_coin::{CoinAction, CoinId};
 
@@ -163,6 +163,25 @@ impl Transaction {
     /// Publish a program. The signature of this transaction becomes its address.
     pub fn new_program(from_keypair: &KeyPair, code: Vec<Op>, last_id: Hash) -> Self {
         Self::new_program_action(from_keypair, ProgramAction::Publish { code }, 0, last_id)
+    }
+
+    /// Publish a program that may be too long for one message. The transactions have to be
+    /// written down in this order. The signature of the last one becomes its address.
+    pub fn new_long_program(from_keypair: &KeyPair, code: &[Op], last_id: Hash) -> Vec<Self> {
+        if check(code) {
+            return vec![Self::new_program(from_keypair, code.to_vec(), last_id)];
+        }
+        let parts = cut(code);
+        let count = parts.len();
+        let mut trs: Vec<Self> = vec![];
+        for (i, code) in parts.into_iter().enumerate() {
+            let action = match trs.last().map(|tr| tr.sig) {
+                Some(after) if i + 1 == count => ProgramAction::Finish { after, code },
+                after => ProgramAction::Part { after, code },
+            };
+            trs.push(Self::new_program_action(from_keypair, action, 0, last_id));
+        }
+        trs
     }
 
     /// Run a program that is in the ledger, and give it `tokens`. If it fails, they stay

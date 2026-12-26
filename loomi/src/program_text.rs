@@ -13,7 +13,8 @@
 //! A person is written as the 64 hex digits of their public key, and a coin or a program
 //! as the 128 hex digits of the signature that made it.
 
-use program::{check, Op, Value, MAX_INPUTS, MEMORY_SLOTS};
+use program::{check_up_to, Op, Value, MAX_CODE_BYTES, MAX_INPUTS, MAX_LONG_CODE_BYTES,
+              MEMORY_SLOTS};
 use signature::PublicKey;
 use std::collections::HashMap;
 use std::fmt;
@@ -34,6 +35,15 @@ impl fmt::Display for Mistake {
 
 /// Read a program. What comes back always passes `program::check`, so it can be published.
 pub fn parse(text: &str) -> Result<Vec<Op>, Mistake> {
+    parse_up_to(text, MAX_CODE_BYTES)
+}
+
+/// The same for a program that may be published in parts. See `Transaction::new_long_program`.
+pub fn parse_long(text: &str) -> Result<Vec<Op>, Mistake> {
+    parse_up_to(text, MAX_LONG_CODE_BYTES)
+}
+
+fn parse_up_to(text: &str, max_bytes: usize) -> Result<Vec<Op>, Mistake> {
     let mut words = text.lines().enumerate().flat_map(|(i, line)| {
         let line = line.split('#').next().unwrap_or("");
         line.split_whitespace().map(move |word| (i + 1, word))
@@ -119,7 +129,7 @@ pub fn parse(text: &str) -> Result<Vec<Op>, Mistake> {
         return Err(whole("there are no steps"));
     }
     // The slots are fine and the jumps don't go anywhere yet, so only its length can be wrong.
-    if !check(&code) {
+    if !check_up_to(&code, max_bytes) {
         return Err(whole("the program is too long"));
     }
 

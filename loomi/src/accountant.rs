@@ -287,11 +287,9 @@ impl Accountant {
         let (program, brought, input) = match action.as_call() {
             Some(call) => call,
             None => {
-                if let ProgramAction::Publish { ref code } = *action {
-                    // The signature was never used before, so no other program has this address.
-                    self.programs.publish(tr.sig, code.clone());
-                }
-                return Ok(());
+                // The signature was never used before, so no other program has this address.
+                let written = self.programs.write_down(tr.sig, action);
+                return written.map_err(AccountingError::Program);
             }
         };
         if let Some((coin, amount)) = brought {
