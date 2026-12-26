@@ -22,8 +22,8 @@ use machine::{Machine, Message};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread::{spawn, JoinHandle};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::{sleep, spawn, JoinHandle};
 use std::time::{Duration, SystemTime};
 
 /// More than the biggest UDP packet there can be.
