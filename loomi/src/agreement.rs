@@ -32,6 +32,8 @@ pub struct SignedVote {
     pub id: Hash,
     /// What receipts are checked against. None if nothing has happened yet.
     pub root: Option<Hash>,
+    /// The root of the `BalanceTree`. None if the voter couldn't work out the balances.
+    pub balances: Option<Hash>,
     pub sig: Signature,
 }
 
