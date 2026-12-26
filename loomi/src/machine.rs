@@ -659,9 +659,10 @@ impl Machine {
             let mut waiting = left.clone();
             waiting.append(&mut self.waiting);
             self.waiting = waiting;
+            self.root = RunningRoot::new(&self.history);
             self.accountant.start_again(&self.history);
         }
-        for &(id, ref turn) in ahead {
+        for (id, turn) in ahead {
             if !self.carry_out(turn) {
                 self.branches.remove(&id);
                 break;
