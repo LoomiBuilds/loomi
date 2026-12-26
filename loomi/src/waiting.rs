@@ -5,9 +5,16 @@
 //! already, and to take one out of the middle once somebody else has written it. Every event gets
 //! a number, and an index says which numbers belong to a seal. So nobody has to walk past the
 //! whole line. Bitcoin's nodes call this place the mempool, and look things up in it by hash too.
+//!
+//! The line can only get so long. When it is full, whoever has the most in it makes room for
+//! someone who has less, by losing what they put in last. Nobody can tell who made a private
+//! payment, so those can't be shared out like that. Instead, half of the line is theirs: they
+//! can always have that much, and open payments can always have the other half. That keeps
+//! the two apart, but one person can still fill up the private half for all others.
 
 use event::Event;
-use std::collections::{BTreeMap, HashMap};
+use signature::PublicKey;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Default)]
 pub struct Waiting {
