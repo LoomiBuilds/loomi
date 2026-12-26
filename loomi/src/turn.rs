@@ -29,6 +29,9 @@ const OPENING_ENTRIES: usize = 2;
 /// room for 1,472 bytes, and the signatures and the path to the root need some of it too.
 const PIECE_BYTES: usize = 850;
 
+/// How many more pieces there are than it takes.
+const SPARE_PIECES: u8 = 2;
+
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum TurnError {
     /// It was written after a different history than this one.
