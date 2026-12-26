@@ -7311,7 +7311,10 @@ fn payments_that_cannot_be_paid_do_not_take_up_the_line() {
 
     // This one can pay for all of it, so most of it stays in line. But not all the room is theirs.
     let many: Vec<Event> = (0..10_500).map(|_| pay(&rich, KeyPair::new().pubkey(), 1)).collect();
-    flood(&mut machine, &many, 3);
+    let taken = machine.submit_all(many.clone()).len();
+    assert!(taken >= 9_000 && taken <= 10_000, "{} were taken", taken);
+    flood(&mut machine, &many[..1_000 + 10_000 - taken], 3);
+    flood(&mut machine, &promises[..1_000], 3);
     assert!(machine.submit(pay(&bank, bob, 400)).is_some(), "a real payment was turned away");
     let mut now = 3;
     while machine.balance(&bob) < 700 && now < 200 {
