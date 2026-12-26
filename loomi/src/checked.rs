@@ -12,6 +12,9 @@
 //! is also a way to add many Ed25519 signatures up and check them in one sum. I don't use it,
 //! because for a few strangely made signatures it can say something else than checking each
 //! alone, and then two machines could disagree about a turn.
+//!
+//! The range proofs of hidden payments are added up. The points in those are of another kind,
+//! Ristretto, which was made to have no such strange cases. See `range_proof`.
 
 use bincode::serialize;
 use event::Event;
