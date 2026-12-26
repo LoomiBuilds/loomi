@@ -34,7 +34,7 @@ use page::Page;
 use proof::{Proof, Statement};
 use receipt::{Receipt, RunningRoot};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem;
 use turn::{Turn, TurnPiece, TurnRules};
 use vote_tower::Tower;
@@ -54,6 +54,15 @@ const MAX_GROUP_BYTES: usize = 8 * 1024;
 
 /// How many events may wait to be written.
 const MAX_WAITING: usize = 10_000;
+
+/// A turn with this many bytes left had room for nearly any event.
+const ROOM: usize = 4 * 1024;
+
+/// How many events to say again at the start of one turn. All at once would get lost again.
+const MAX_SAID_AGAIN: usize = 800;
+
+/// How often to say the same event again. If nobody wrote it by then, it may not be possible.
+const MAX_REPEATS: usize = 5;
 
 /// How many votes to remember from one voter while nothing is decided.
 const MAX_VOTES_EACH: usize = 32;
@@ -146,6 +155,14 @@ impl Message {
 /// after, and the hash of what is in it.
 type TurnKey = (u64, Hash, Hash);
 
+/// An event that somebody handed to this machine, so it has to make sure that others get it.
+struct Handed {
+    event: Event,
+    /// The turn in which it was last said.
+    said: u64,
+    repeats: usize,
+}
+
 /// All amounts at the end of the history whose last entry is `id`.
 struct Trees {
     id: Hash,
@@ -167,6 +184,12 @@ pub struct Machine {
     accountant: Accountant,
     tower: Tower,
     waiting: Waiting,
+    /// The ones of those that nobody else may know of, the longest ago first.
+    handed: VecDeque<Handed>,
+    /// The newest turn of somebody else that could have had more in it.
+    had_room: Option<u64>,
+    /// The turn it was when it last heard something.
+    now: u64,
     /// The events it has checked, so that it doesn't do that every time they come by.
     checked: Checked,
     /// The signatures on pieces that it has checked. All pieces of a turn have the same two.
@@ -220,6 +243,9 @@ impl Machine {
             accountant,
             tower: Tower::new(*seed, hashes_per_turn),
             waiting: Waiting::default(),
+            handed: VecDeque::new(),
+            had_room: None,
+            now: 0,
             checked: Checked::default(),
             signatures: Signatures::default(),
             pieces: HashMap::new(),
@@ -283,7 +309,32 @@ impl Machine {
 
     /// The same for many at once, which is faster. Returns the ones that were valid, to send to
     /// the others. If there isn't room for all of them, the last ones are left out.
-    pub fn submit_all(&mut self, mut events: Vec<Event>) -> Vec<Message> {
+    pub fn submit_all(&mut self, events: Vec<Event>) -> Vec<Message> {
+        let events = self.keep_good(events);
+        let mut messages = vec![];
+        for event in events {
+            // If it is in line already, it came from somebody else, who looks after it.
+            if self.wait(event.clone()) {
+                self.handed.push_back(Handed { event: event.clone(), said: self.now, repeats: 0 });
+            }
+            messages.push(Message::Event(event));
+        }
+        if self.handed.len() > MAX_WAITING {
+            let waiting = &self.waiting;
+            self.handed.retain(|handed| waiting.contains(&handed.event));
+        }
+        messages
+    }
+
+    /// Put an event in line. False if it was there already.
+    fn wait(&mut self, event: Event) -> bool {
+        let before = self.waiting.len();
+        self.waiting.push(event);
+        self.waiting.len() > before
+    }
+
+    /// The events that there is room for and that are valid.
+    fn keep_good(&mut self, mut events: Vec<Event>) -> Vec<Event> {
         events.truncate(MAX_WAITING.saturating_sub(self.waiting.len()));
         let before = self.meter.switch(Some(Work::Checking));
         let answers = self.checked.verify_all(&events.iter().collect::<Vec<_>>());
@@ -293,18 +344,38 @@ impl Machine {
         // Whoever signed for coins that aren't here can't be checked yet. That is no reason to
         // refuse a payment, because they may be on their way.
         self.check_rings(&events.iter().collect::<Vec<_>>());
-        let mut messages = vec![];
-        for event in events {
-            self.waiting.push(event.clone());
-            messages.push(Message::Event(event));
-        }
-        messages
+        events
+    }
+
+    /// Say it again if an event got lost on its way to the others. A machine can tell: somebody
+    /// else had room to spare in a turn, and still left it out. Without this, it waits until this
+    /// machine has a turn. Solana hands payments to whoever leads next for the same reason, and
+    /// also tries again, as far as I know.
+    fn say_again(&mut self, now: u64) -> Vec<Message> {
+        let had_room = match self.had_room.take() {
+            Some(turn) => turn,
+            None => return vec![],
+        };
+        let waiting = &self.waiting;
+        self.handed.retain(|handed| {
+            handed.repeats < MAX_REPEATS && waiting.contains(&handed.event)
+        });
+        // Something said in the turn just before may still have been on its way.
+        let lost = self.handed.iter_mut().filter(|handed| handed.said + 1 < had_room);
+        let lost = lost.take(MAX_SAID_AGAIN).map(|handed| {
+            handed.said = now;
+            handed.repeats += 1;
+            Message::Event(handed.event.clone())
+        });
+        lost.collect()
     }
 
     /// Call this once in every turn. If it is this machine's own, it writes it.
     pub fn take_turn(&mut self, now: u64) -> Vec<Message> {
+        self.now = now;
         // Something may have come in before its time, by this machine's clock.
         let mut messages = self.add_turns(now);
+        messages.extend(self.say_again(now));
         let me = self.keypair.pubkey();
         // If it had nothing new to vote for, its last vote may be one that got lost.
         if let Some(vote) = self.newest_votes.get(&me).filter(|vote| vote.slot < now) {
@@ -335,14 +406,14 @@ impl Machine {
     }
 
     pub fn receive(&mut self, message: Message, now: u64) -> Vec<Message> {
+        self.now = now;
         match message {
             // Whoever it was handed to sent it to everyone, so there is no need to pass it on.
-            Message::Event(event) => {
-                self.submit(event);
-                vec![]
-            }
+            Message::Event(event) => self.receive(Message::Events(vec![event]), now),
             Message::Events(events) => {
-                self.submit_all(events);
+                for event in self.keep_good(events) {
+                    self.wait(event);
+                }
                 vec![]
             }
             Message::Vote(vote) => {
@@ -689,6 +760,10 @@ impl Machine {
 
     /// Put a turn at the end of the history, after its events were carried out.
     fn append(&mut self, turn: Turn) {
+        let written = turn.entries.last().map_or(0, packed::size);
+        if written + ROOM < MAX_TURN_BYTES && self.leader(turn.number) != self.keypair.pubkey() {
+            self.had_room = Some(turn.number);
+        }
         for event in turn.entries.iter().flat_map(|entry| &entry.events) {
             self.waiting.remove(&event.seal());
         }
