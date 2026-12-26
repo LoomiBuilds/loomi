@@ -62,6 +62,8 @@ pub struct Accountant {
     pub balances: HashMap<PublicKey, i64>,
     pub first_id: Hash,
     pub hidden_coins: CoinRecord,
+    /// How much public money is in hidden coins now. Everyone can work this out.
+    pub hidden_total: u64,
     /// The coins that people made themselves.
     pub coins: CoinBook,
     /// The programs that people published.
