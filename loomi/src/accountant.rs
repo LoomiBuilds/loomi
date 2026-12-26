@@ -137,12 +137,6 @@ impl Accountant {
         if let Event::Transaction(ref tr) = entry1.events[0] {
             acc.time_sources.insert(tr.from);
         }
-
-        for entry in entries {
-            for event in entry.events {
-                acc.process_verified_event(&event, false).unwrap();
-            }
-        }
         acc
     }
 
