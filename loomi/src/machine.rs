@@ -82,6 +82,9 @@ pub enum Message {
     /// it isn't in what was decided, as far as this machine knows.
     Find(Vec<u8>),
     Found(Proof),
+    /// What does this person have? Anyone may ask this too.
+    Balance(PublicKey),
+    Statement(Statement),
 }
 
 /// Pieces that share all of these belong to the same turn: its number, the entry it comes
