@@ -7798,7 +7798,6 @@ impl Storm {
             line: BadLine::new(seed, trouble),
             rules: TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 20),
             shops: [KeyPair::new().pubkey(), KeyPair::new().pubkey()],
-            decided: HashMap::new(),
             thefts: 0,
             mint,
             thief,
