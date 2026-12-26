@@ -185,7 +185,7 @@ impl ProgramBook {
         for (place, value) in outcome.written {
             // No note reads as zero too, so a zero doesn't have to be kept.
             if value == Value::Number(0) {
-                program.notebook.remove(&place);
+                notebook.remove(&place);
             } else {
                 program.notebook.insert(place, value);
             }
