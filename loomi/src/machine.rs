@@ -155,6 +155,14 @@ impl Message {
 /// after, and the hash of what is in it.
 type TurnKey = (u64, Hash, Hash);
 
+/// An event that somebody handed to this machine, so it has to make sure that others get it.
+struct Handed {
+    event: Event,
+    /// The turn in which it was last said.
+    said: u64,
+    repeats: usize,
+}
+
 /// All amounts at the end of the history whose last entry is `id`.
 struct Trees {
     id: Hash,
