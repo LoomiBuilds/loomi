@@ -29,6 +29,7 @@ use event::Event;
 use hash::Hash;
 use holding::{self, Holding};
 use leader_schedule::LeaderSchedule;
+use meter::{Meter, Work};
 use page::Page;
 use proof::{Proof, Statement};
 use receipt::Receipt;
@@ -147,6 +148,8 @@ pub struct Machine {
     /// One for each history it had. The oldest is the one that was decided, if this machine had
     /// exactly that.
     trees: Vec<Trees>,
+    /// Where its time goes. Nothing it does depends on this.
+    meter: Meter,
 }
 
 impl Machine {
@@ -183,6 +186,7 @@ impl Machine {
             decided: None,
             deciding_votes: vec![],
             trees: vec![],
+            meter: Meter::default(),
         })
     }
 
@@ -199,6 +203,11 @@ impl Machine {
         self.checked.count()
     }
 
+    /// How long it was busy with each kind of work since it was made.
+    pub fn meter(&self) -> &Meter {
+        &self.meter
+    }
+
     pub fn leader(&self, turn: u64) -> PublicKey {
         self.rules.schedule.leader(turn)
     }
@@ -212,7 +221,13 @@ impl Machine {
     /// Hand in a payment or anything else to be written down. The others need it too, since
     /// any of them may have the next turn. None if it isn't valid or there is no room.
     pub fn submit(&mut self, event: Event) -> Option<Message> {
-        if self.waiting.len() >= MAX_WAITING || !self.checked.verify(&event) {
+        if self.waiting.len() >= MAX_WAITING {
+            return None;
+        }
+        let before = self.meter.switch(Some(Work::Checking));
+        let is_good = self.checked.verify(&event);
+        self.meter.switch(before);
+        if !is_good {
             return None;
         }
         if !self.waiting.contains(&event) {
@@ -237,11 +252,15 @@ impl Machine {
             return messages;
         }
 
+        let before = self.meter.switch(Some(Work::Moving));
         let events = self.choose_events();
+        self.meter.switch(Some(Work::Hashing));
         let turn = self.rules
             .write(&self.history, &self.keypair, now, events)
             .expect("it is this machine's turn");
+        self.meter.switch(Some(Work::Pieces));
         let pieces = turn.cut(&self.keypair).expect("a turn is small enough to cut");
+        self.meter.switch(before);
         messages.extend(pieces.iter().cloned().map(Message::Piece));
         self.last_written = Some(now);
         self.keep_turn(turn.clone(), pieces);
@@ -262,7 +281,10 @@ impl Machine {
                 self.follow()
             }
             Message::Piece(piece) => {
-                if self.keep_piece(piece, now) {
+                let before = self.meter.switch(Some(Work::Pieces));
+                let is_new = self.keep_piece(piece, now);
+                self.meter.switch(before);
+                if is_new {
                     self.add_turns(now)
                 } else {
                     vec![]
@@ -465,17 +487,36 @@ impl Machine {
     /// next, so go on until there are no more.
     fn add_turns(&mut self, now: u64) -> Vec<Message> {
         let mut messages = vec![];
-        while let Some((key, history, turn)) = self.complete_turn(now) {
+        loop {
+            let before = self.meter.switch(Some(Work::Pieces));
+            let complete = self.complete_turn(now);
+            self.meter.switch(before);
+            let (key, history, turn) = match complete {
+                Some(complete) => complete,
+                None => return messages,
+            };
             let pieces = self.pieces.remove(&key).expect("it was made from these");
             self.finished.insert(key);
-            let checked = &mut self.checked;
-            let is_good = |event: &Event| checked.verify(event);
-            if self.rules.check_with(&history, &turn, now, is_good).is_ok() {
+            if self.check_turn(&history, &turn, now) {
                 self.keep_turn(turn, pieces);
                 messages.extend(self.follow());
             }
         }
-        messages
+    }
+
+    /// Everything about a turn that can be checked without knowing who has how much.
+    fn check_turn(&mut self, history: &[Entry], turn: &Turn, now: u64) -> bool {
+        let before = self.meter.switch(Some(Work::Hashing));
+        let (checked, meter) = (&mut self.checked, &mut self.meter);
+        let is_good = |event: &Event| {
+            let before = meter.switch(Some(Work::Checking));
+            let is_good = checked.verify(event);
+            meter.switch(before);
+            is_good
+        };
+        let result = self.rules.check_with(history, turn, now, is_good);
+        self.meter.switch(before);
+        result.is_ok()
     }
 
     /// A turn that can be put together, and the history that it follows.
@@ -500,13 +541,17 @@ impl Machine {
         let before = self.last_id();
         let mut left = vec![];
         loop {
+            let work = self.meter.switch(Some(Work::Voting));
             let best = self.branches.heaviest(&self.vote_ids(), &self.stakes);
+            self.meter.switch(work);
             if best == self.last_id() {
                 break;
             }
             // This can end early, at a turn that isn't allowed. That one is gone afterwards,
             // so there is something else to pick the next time.
+            let work = self.meter.switch(Some(Work::Moving));
             left.extend(self.go_to(&best));
+            self.meter.switch(work);
         }
         if self.last_id() == before {
             return vec![];
@@ -571,7 +616,9 @@ impl Machine {
 
     /// Vote for the history as it is now, if the earlier votes allow that.
     fn vote(&mut self) -> Option<Message> {
+        let before = self.meter.switch(Some(Work::Balances));
         let roots = self.keep_balances();
+        self.meter.switch(before);
         // Without a stake a vote counts for nothing, so there is no use in sending it.
         if self.stakes.get(&self.keypair.pubkey()).map_or(true, |stake| *stake <= 0) {
             return None;
@@ -627,6 +674,12 @@ impl Machine {
     }
 
     fn count_vote(&mut self, vote: SignedVote) {
+        let before = self.meter.switch(Some(Work::Voting));
+        self.add_vote(vote);
+        self.meter.switch(before);
+    }
+
+    fn add_vote(&mut self, vote: SignedVote) {
         let is_old = self.decided.as_ref().map_or(false, |decided| vote.slot <= decided.slot);
         let has_stake = self.stakes.get(&vote.voter).map_or(false, |stake| *stake > 0);
         // A tower only votes for something later than before, so the highest slot is the newest.
