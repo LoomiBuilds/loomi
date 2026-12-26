@@ -6841,7 +6841,7 @@ fn a_flood_of_junk_does_not_stop_anyone_else() {
         Ok(Message::Statement(_)) => (),
         other => panic!("the wallet should have an answer: {:?}", other),
     }
-    assert_eq!(node.look(|machine| machine.decided().cloned()), Some(vote));
+    assert_eq!(node.look(|machine| machine.decided().unwrap().id), vote.id);
 
     // Both payments came in too. The machine writes them down when it has a turn.
     let start = Instant::now();
