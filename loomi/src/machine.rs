@@ -1009,7 +1009,11 @@ impl Machine {
         let vote =
             SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, root, roots);
         let vote = vote.ok()?;
-        if !self.others_agree(&tower) {
+        // If all it does is take the place of votes that ran out, nobody has to wait any longer
+        // than before. Without this exception, machines that come from different sides can all
+        // be waiting for each other's next vote, and nothing is decided any more.
+        let (_, below) = tower.votes().split_last()?;
+        if !self.tower.votes().starts_with(below) && !self.others_agree(&tower) {
             return None;
         }
         let promises = Promises {
