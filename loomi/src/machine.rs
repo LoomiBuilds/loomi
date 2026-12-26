@@ -726,6 +726,12 @@ impl Machine {
         let pieces = turn.cut(&self.keypair).expect("a turn is small enough to cut");
         self.meter.switch(before);
         messages.extend(pieces.iter().cloned().map(Message::Piece));
+        // The others may send some of these back. Without this, it would put its own turn together
+        // again and check it, and that takes as long as writing it.
+        if !self.old_way {
+            let first = &pieces[0];
+            self.finished.insert((now, first.after, first.id, first.piece.root()));
+        }
         self.keep_turn(turn.clone(), pieces);
         self.append(turn);
         messages.extend(self.vote());
