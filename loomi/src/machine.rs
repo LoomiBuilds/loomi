@@ -29,6 +29,7 @@ use event::Event;
 use hash::Hash;
 use holding::{self, Holding};
 use leader_schedule::LeaderSchedule;
+use meter::{Meter, Work};
 use page::Page;
 use proof::{Proof, Statement};
 use receipt::Receipt;
