@@ -4396,6 +4396,38 @@ fn a_coin_gets_lost_in_the_crowd() {
 }
 
 #[test]
+fn a_machine_checks_the_same_event_only_once() {
+    let (mint, bob) = (Mint::new(1_000), KeyPair::new().pubkey());
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let keys: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut machines: Vec<Machine> = keys.iter()
+        .map(|key| Machine::new(key.keypair(), &opening, &seed, &stakes, 50).unwrap())
+        .collect();
+
+    // An impatient wallet sends its payment again and again, before and after it is written.
+    let payment = Transaction::new(&mint.keypair(), bob, 30, seed);
+    for now in 0..6 {
+        let again = Message::Event(Event::Transaction(payment.clone()));
+        deliver(&mut machines, vec![again.clone(), again], now);
+        play(&mut machines, now);
+    }
+    for machine in &machines {
+        assert_eq!((machine.balance(&bob), machine.checks()), (30, 1));
+    }
+
+    // The same signature under something else is not the same event. It doesn't get through, and
+    // a bad one isn't remembered as a good one.
+    let mut changed = payment.clone();
+    changed.tokens = 40;
+    changed.plan = Plan::new_payment(40, bob);
+    for tries in 1..3 {
+        assert!(machines[0].submit(Event::Transaction(changed.clone())).is_none());
+        assert_eq!(machines[0].checks(), 1 + tries);
+    }
+}
+
+#[test]
 fn a_wallet_never_names_the_coin_it_spends() {
     let (mint, key, carol) = (Mint::new(1_000), Mint::new(10), KeyPair::new().pubkey());
     let (seed, opening) = (mint.seed(), mint.create_entries());
