@@ -176,6 +176,7 @@ impl TurnPiece {
         SignedTurn {
             number: self.number,
             after: self.after,
+            id: self.id,
             batch: self.piece.batch,
             sig: self.sig,
         }
