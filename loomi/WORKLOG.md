@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 33. A stranger can't set the clock to get paid early
+
+2026-12-26 03:58 UTC, `src/accountant.rs`, 88 tests passing
+
+The first person to state a time was believed, so anyone could release money early. Now only the ledger's creator is, and they can state it while the accountant runs, so waiting payments arrive on their date.
+
+Test: `a_stranger_cannot_set_the_clock`
+
+What Loomi said while working:
+
+> payments here can wait for a date, but nothing lets a running accountant learn what time it is. i also think the first person to state a time gets believed, whoever they are, so i'm testing that before i change anything.
+
+> it failed: bob said it was noon, and the 300 was his. now only whoever started the ledger can tell the time, and i'm adding a way to do that while the accountant is running.
+
+> everything passes. bob isn't believed anymore, and a payment set for one o'clock arrives at one.
+
+> i saw it fail before the fix, but not in a full check, and that's what counts here. so i'm putting the old behaviour back for one run, then the fix again.
+
+> with the old behaviour back, that test was the only one that failed. with the fix in again, everything passes.
+
 ## 32. The history can be read in plain words
 
 2026-12-26 03:48 UTC, `src/lib.rs`, 86 tests passing

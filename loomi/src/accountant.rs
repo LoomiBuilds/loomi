@@ -29,6 +29,10 @@ pub enum AccountingError {
     InvalidTransferSignature,
     /// No payment is waiting for a signature from this person.
     NothingToSign,
+    /// This person doesn't get to say what time it is.
+    UntrustedClock,
+    /// The clock already shows this time or a later one.
+    OldTime,
     HiddenCoin(CoinError),
     SendError,
 }
@@ -85,6 +89,12 @@ impl Accountant {
         // transfer to oneself.
         let entry1 = entries.next().unwrap();
         acc.process_verified_event(&entry1.events[0], true).unwrap();
+
+        // Whoever signed that also gets to tell the time. Believing the first person to state
+        // one would let anybody release the payments that wait for a date.
+        if let Event::Transaction(ref tr) = entry1.events[0] {
+            acc.time_sources.insert(tr.from);
+        }
 
         for entry in entries {
             for event in entry.events {
@@ -285,13 +295,35 @@ impl Accountant {
         Ok(())
     }
 
-    fn process_verified_timestamp(&mut self, from: PublicKey, dt: DateTime<Utc>) -> Result<()> {
-        // If this is the first timestamp we've seen, it probably came from the genesis block,
-        // so we'll trust it.
-        if self.last_time == Utc.timestamp(0, 0) {
-            self.time_sources.insert(from);
+    /// Take a clock reading, write it down, and finish the payments that waited for it.
+    /// Bitcoin and Ethereum let whoever writes a block state the time. Here one person's word is
+    /// enough, so a wrong time from them can't be undone: the clock only moves forward.
+    pub fn process_timestamp(
+        &mut self,
+        from: PublicKey,
+        dt: DateTime<Utc>,
+        sig: Signature,
+    ) -> Result<()> {
+        let event = Event::Timestamp { from, dt, sig };
+        if !event.verify() {
+            return Err(AccountingError::InvalidTransferSignature);
+        }
+        if !self.time_sources.contains(&from) {
+            return Err(AccountingError::UntrustedClock);
+        }
+        // This also stops anyone from sending an old reading a second time.
+        if dt <= self.last_time {
+            return Err(AccountingError::OldTime);
         }
 
+        self.process_verified_timestamp(from, dt)?;
+        self.historian
+            .sender
+            .send(Signal::Event(event))
+            .map_err(|_| AccountingError::SendError)
+    }
+
+    fn process_verified_timestamp(&mut self, from: PublicKey, dt: DateTime<Utc>) -> Result<()> {
         if self.time_sources.contains(&from) {
             if dt > self.last_time {
                 self.last_time = dt;
