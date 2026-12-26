@@ -481,8 +481,8 @@ impl Machine {
         }).collect()
     }
 
-    /// What the others voted for last, as far as this machine heard. Only the one that has the
-    /// turn says so, because it is the same news from everyone.
+    /// What the others voted for last, as far as this machine heard, and what decided and proved
+    /// things. Only the one that has the turn says so, because it is the same news from everyone.
     fn pass_on_votes(&self, now: u64) -> Vec<Message> {
         let me = self.keypair.pubkey();
         if self.leader(now) != me {
