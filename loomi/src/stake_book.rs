@@ -278,10 +278,6 @@ impl StakeBook {
             (part.owner, part.tokens)
         }));
         self.parts.retain(|part| part.free > now);
-        let next = self.work_out(now + AHEAD - 1);
-        if self.fixed[self.fixed.len() - 1].1 != next {
-            self.fixed.push((now + AHEAD - 1, next));
-        }
         paid
     }
 }
