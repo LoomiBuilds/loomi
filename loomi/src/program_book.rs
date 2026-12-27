@@ -240,6 +240,8 @@ pub struct ProgramBook {
     programs: HashMap<ProgramId, Program>,
     /// The steps up to the end of each part. Nothing removes a part that nobody goes on from.
     parts: HashMap<ProgramId, Vec<Op>>,
+    /// What calls changed since `take_changed`. A new program has nothing yet, so it isn't in here.
+    changed: HashSet<Holding>,
 }
 
 impl ProgramBook {
