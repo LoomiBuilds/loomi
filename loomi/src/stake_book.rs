@@ -195,6 +195,29 @@ impl StakeBook {
         }
     }
 
+    /// How many turns it has seen.
+    pub(crate) fn turns(&self) -> u64 {
+        self.turns
+    }
+
+    /// Read the next turn without knowing who has how much money. That is enough to follow the
+    /// voters: a stake that nobody could pay for is never confirmed, because honest machines don't
+    /// vote for a history that has it. False if this can't be in an honest history. The signatures of
+    /// everything that `is_about_stakes` have to be checked before.
+    pub(crate) fn read(&mut self, entry: &Entry) -> bool {
+        let is_good = entry.events.iter().all(|event| match *event {
+            Event::Here(ref vote) => self.count(vote),
+            Event::Transaction(ref tr) => match tr.plan {
+                Plan::Stake(StakeAction::Put) => self.put(tr.from, tr.tokens as u64),
+                Plan::Stake(StakeAction::Take(tokens)) => self.take(&tr.from, tokens),
+                _ => true,
+            },
+            _ => true,
+        });
+        self.end_turn(entry);
+        is_good
+    }
+
     /// All that is in here, also what doesn't count yet or any more.
     pub fn total(&self) -> u64 {
         self.parts.iter().map(|part| part.tokens).sum()
