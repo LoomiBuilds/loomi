@@ -112,7 +112,6 @@ impl Visitor {
     pub fn lock(&mut self, network: &Hash, machines: &[Card]) {
         self.wire.lock(Me::nobody(network));
         self.keys = machines.iter().map(|card| (card.address, card.key)).collect();
-        Ok(())
     }
 
     /// How many answers from this machine had a proof that doesn't fit. An old answer isn't
