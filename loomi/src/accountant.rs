@@ -184,7 +184,7 @@ impl Accountant {
             pending: HashMap::new(),
             time_sources: HashSet::new(),
             last_time: Utc.timestamp(0, 0),
-            price: 0,
+            prices: Prices::new(&entries[1]),
             burned: 0,
         };
 
