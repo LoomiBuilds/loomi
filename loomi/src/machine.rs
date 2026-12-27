@@ -2252,6 +2252,9 @@ impl Machine {
                 .into_iter()
                 .partition(|pledge| pledge.slot <= certain.slot);
             self.pledges = new;
+            if self.certain.as_ref().map_or(false, |last| self.branches.contains(&last.id)) {
+                self.proven_here = mem::replace(&mut self.proving, vec![]);
+            }
             self.proving = old;
             self.proving.retain(|pledge| pledge.choice() == certain.choice());
             if let Some(index) = self.trees.iter().position(|trees| trees.id == certain.id) {
