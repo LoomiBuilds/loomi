@@ -126,6 +126,7 @@ impl Neighbour {
     fn new(address: SocketAddr) -> Self {
         Neighbour {
             address,
+            key: None,
             card: None,
             is_given: false,
             has_stake: false,
