@@ -59,6 +59,7 @@ use solana::home::{Card, Home, Invitation};
 use solana::key_file;
 use solana::machine::Machine;
 use solana::password;
+use solana::road::Sky;
 use solana::spelled;
 use solana::signature::KeyPair;
 use solana::stake_book::stakes_in;
