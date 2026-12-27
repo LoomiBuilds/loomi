@@ -102,8 +102,13 @@ impl Network {
         if price > 0 {
             start.push(Event::Price(price));
         }
-        if price > 0 && period != PERIOD {
+        if (price > 0 || reward.is_some()) && period != PERIOD {
             start.push(Event::Period(period));
+        }
+        if let Some(reward) = reward {
+            let mut stakes: Vec<_> = stakes.iter().map(|(owner, stake)| (*owner, *stake)).collect();
+            stakes.sort();
+            start.push(Event::FirstStakes { stakes, reward });
         }
         let second = create_entry(&first.id, 0, start);
         let network = Self::new(seed, vec![first, second], stakes, HASHES_PER_TURN);
