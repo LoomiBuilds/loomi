@@ -51,6 +51,9 @@ impl Follower {
                 stakes.iter().any(|(owner, _)| *owner == self.person)
             }
             Event::Here(ref vote) => vote.voter == self.person,
+            Event::Caught { ref stories, by } => {
+                stories.liar() == self.person || by == self.person
+            }
             Event::RingPayment { ref payment, .. } => {
                 payment.payout.as_ref().map_or(false, |payout| payout.to == self.person)
             }
