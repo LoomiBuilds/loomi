@@ -453,7 +453,7 @@ fn main() {
     };
     let (before, after) = (books(place), books(place + 1));
     let lost = before.staked() - after.staked();
-    // Rounding down, a machine gets its stake as one sum, so this is exact.
+    // What isn't gone for good went to whoever showed it.
     let reward = lost - (after.destroyed() - before.destroyed());
     println!("    {} of its {} are gone at once. {} go to machine {} for showing it, and {} to nobody.",
         lost, STAKE, reward, catcher + 1, lost - reward);
