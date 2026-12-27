@@ -215,6 +215,12 @@ impl<'a> SecondBooks<'a> {
         self.lumps.iter().map(|lump| lump.tokens).sum()
     }
 
+    /// Everyone who ever counted or has something at stake.
+    pub fn owners(&self) -> BTreeSet<PublicKey> {
+        let counted = self.voters.iter().flat_map(|(_, voters)| voters.keys().cloned());
+        counted.chain(self.lumps.iter().map(|lump| lump.owner)).collect()
+    }
+
     /// What this one put up and didn't get back yet, also if it asked for it.
     pub fn staked_by(&self, owner: &PublicKey) -> i128 {
         self.lumps.iter().filter(|lump| lump.owner == *owner).map(|lump| lump.tokens).sum()
