@@ -1505,7 +1505,19 @@ impl Machine {
         if piece.number > now.saturating_add(1) || self.finished.contains(&key) {
             return false;
         }
-        let leader = self.leader(piece.number);
+        let is_known = self.branches.contains(&piece.after);
+        let leader = if is_known {
+            self.leader_after(&piece.after, piece.number)
+        } else if self.is_too_far(piece.number + 1) {
+            // Whoever has this turn depends on turns that aren't here yet. Ask for those first.
+            None
+        } else {
+            Some(self.leader(piece.number))
+        };
+        let leader = match leader {
+            Some(leader) => leader,
+            None => return false,
+        };
         if self.old_way {
             self.signatures.forget();
         }
