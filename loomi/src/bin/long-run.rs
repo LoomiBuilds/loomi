@@ -10,10 +10,8 @@
 //! Every machine and every wallet is the real program, a process of its own with its own folder. Machines are killed
 //! without warning, and so are some wallets while they pay. Every machine has a bad line, see `weather`.
 //!
-//! Two of the people get a machine of their own some time after the start. It joins while everything goes on. They can
-//! put up stake for it, and then it counts like the others, and is missed like them when it is off.
-//!
-//! What nobody does in here yet: make coins, use programs, lie, or change the rules.
+//! People pay in secret and openly, make coins of their own, and keep money in a jar, which is a program in the
+//! ledger. What nobody does in here yet: put up stake, join later, lie, or change the rules.
 //!
 //! If the checker finds something, or if a payment ran out before it was settled, the folder stays where it is, and this ends with an error.
 
@@ -30,7 +28,7 @@ use solana::dice::Dice;
 use solana::event::Event;
 use solana::hard_day::Plan;
 use solana::home::{Home, Invitation};
-use solana::judge::{judge, who_counts, Claim, Evidence, Sighting};
+use solana::judge::{judge, Claim, Evidence, Sighting};
 use solana::key_file;
 use solana::network_file::Network;
 use solana::node::Clock;
@@ -52,19 +50,16 @@ use std::sync::Mutex;
 use std::thread::{scope, sleep};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// The first machines have a say from the start. The others belong to people. They come later, and are guests until
-/// their owner puts up stake.
+/// The first machines have a say. The others belong to people, and are guests.
 const VOTERS: usize = 4;
 const GUESTS: usize = 2;
 const MACHINES: usize = VOTERS + GUESTS;
 
-/// The first of these get a machine of their own. The rest use the ones of the network.
+/// The first of these have a machine of their own. The rest use the ones of the network.
 const NAMES: [&str; 5] = ["ann", "bob", "cat", "dan", "eve"];
 
 const TURN: Duration = Duration::from_secs(1);
 const TOKENS: i64 = 1_000_000;
-/// What each of the first machines has put up. It is little enough that what people have makes a difference.
-const STAKE: i64 = 1_000;
 const PRICE: u64 = 2;
 const GIFT: u64 = 500;
 const REWARD: u64 = 40;
@@ -133,8 +128,6 @@ struct Machines<'a> {
     running: Vec<Option<Child>>,
     /// The last turn in which each stopped by itself.
     stopped: Vec<Option<u64>>,
-    /// The turn in which each was started for the first time.
-    joined: Vec<Option<u64>>,
     /// At first this one hands out test money.
     has_tap: bool,
     turn: u64,
@@ -202,9 +195,7 @@ impl<'a> Machines<'a> {
                 println!("turn {}: machine {} is killed", turn, i + 1);
             } else if is_on && self.running[i].is_none() && self.stopped[i] != Some(turn) {
                 self.start(i);
-                let is_new = self.plan.joins[i] > 0 && self.joined[i].is_none();
-                self.joined[i] = self.joined[i].or(Some(turn));
-                println!("turn {}: machine {} {}", turn, i + 1, if is_new { "joins the network" } else { "is started" });
+                println!("turn {}: machine {} is started", turn, i + 1);
             }
             let ended = self.running[i].as_mut().and_then(|machine| good(machine.try_wait()));
             if ended.is_some() {
@@ -243,7 +234,6 @@ struct Town<'a> {
     clock: Clock,
     turns: u64,
     folder: &'a Path,
-    plan: &'a Plan,
     /// The name of each, their hidden address and their open one.
     people: Vec<(&'static str, String, String)>,
     counts: Mutex<BTreeMap<String, usize>>,
@@ -270,9 +260,10 @@ enum Ending {
 struct Person<'a> {
     i: usize,
     town: &'a Town<'a>,
+    /// Their own machine, or the invitation.
+    place: PathBuf,
     dice: Dice,
     has_asked: bool,
-    has_staked: bool,
     /// What the wallet signed and has no proof of yet, and what it has proof of.
     pending: Vec<Vec<Event>>,
     proven: Vec<Vec<u8>>,
@@ -282,25 +273,16 @@ struct Person<'a> {
 
 impl<'a> Person<'a> {
     fn new(i: usize, town: &'a Town<'a>, number: u64) -> Self {
+        let place = match i < GUESTS {
+            true => town.folder.join(format!("machine-{}", VOTERS + i + 1)),
+            false => town.folder.join("invitation"),
+        };
         let dice = Dice::new(number, NAMES[i]);
-        Person { i, town, dice, has_asked: false, has_staked: false, pending: vec![], proven: vec![], says: None }
+        Person { i, town, place, dice, has_asked: false, pending: vec![], proven: vec![], says: None }
     }
 
     fn wallet(&self) -> PathBuf {
         self.town.folder.join(NAMES[self.i])
-    }
-
-    /// Do they have a machine of their own by now?
-    fn has_machine(&self) -> bool {
-        self.i < GUESTS && self.town.turn() >= self.town.plan.joins[VOTERS + self.i]
-    }
-
-    /// Their own machine, or the invitation.
-    fn place(&self) -> PathBuf {
-        match self.has_machine() {
-            true => self.town.folder.join(format!("machine-{}", VOTERS + self.i + 1)),
-            false => self.town.folder.join("invitation"),
-        }
     }
 
     /// The payments that this wallet has to send again if it stops now.
@@ -315,7 +297,7 @@ impl<'a> Person<'a> {
         let mut gone = 0;
         let start = Instant::now();
         let mut command = Command::new(good(current_exe()));
-        command.args(&["wallet", what]).arg(self.wallet()).arg(self.place()).args(more);
+        command.args(&["wallet", what]).arg(self.wallet()).arg(&self.place).args(more);
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut wallet = good(command.spawn());
         if let Some(mut way) = wallet.stdin.take() {
@@ -373,22 +355,11 @@ impl<'a> Person<'a> {
             let wait = self.dice.between(1, 8_000);
             let (choice, other) = (self.dice.below(100), self.dice.below(NAMES.len() as u64 - 1) as usize);
             let amount = self.dice.between(1, 60).to_string();
-            let (owner_choice, stake) = (self.dice.below(100), (self.dice.between(1, 5) * 100).to_string());
             let (is_hasty, haste) = (self.dice.below(4) == 0, self.dice.between(100, 8_000));
             sleep(Duration::from_millis(wait));
             let (friend, hidden, open) = &self.town.people[(self.i + 1 + other) % NAMES.len()];
-            let is_first = !self.has_staked;
             let (what, more, words) = match choice {
                 _ if !self.has_asked => ("ask", vec![], "asks for test money".to_string()),
-                // Whoever has a machine does something for it now and then.
-                _ if self.has_machine() && (is_first && owner_choice < 60 || owner_choice < 10) =>
-                    ("stake", vec![&stake[..]], format!("puts up {} for machine {}", stake, VOTERS + self.i + 1)),
-                _ if self.has_machine() && owner_choice < 14 =>
-                    ("unstake", vec![&stake[..]], format!("asks for {} of the stake back", stake)),
-                _ if self.has_machine() && owner_choice < 17 =>
-                    ("unstake", vec!["all"], "asks for all of the stake back".to_string()),
-                _ if self.has_machine() && owner_choice < 24 =>
-                    ("collect", vec![], "collects what the machine has".to_string()),
                 0..=44 => ("pay", vec![&hidden[..], &amount[..]], format!("pays {} {} in secret", friend, amount)),
                 45..=59 => ("pay-openly", vec![&open[..], &amount[..]], format!("pays {} {} openly", friend, amount)),
                 60..=71 => ("unhide", vec![&amount[..]], format!("takes {} out of hiding", amount)),
@@ -403,13 +374,10 @@ impl<'a> Person<'a> {
             let result = match ending {
                 Ending::Done(_) => {
                     self.has_asked |= what == "ask";
-                    self.has_staked |= what == "stake";
                     self.town.count(format!("{} worked", what));
                     "that worked".to_string()
                 }
                 Ending::Closed(last) => {
-                    // The next time, the wallet goes on with it.
-                    self.has_staked |= what == "stake";
                     self.town.count(format!("{} was closed halfway", what));
                     let last: String = last.chars().take(60).collect();
                     format!("the wallet is closed halfway. it said last: {}", last)
@@ -477,7 +445,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         (*name, hidden, spelled::open(&key.pubkey()))
     }).collect();
     let cards: Vec<_> = homes[..VOTERS].iter().map(|home| home.card().clone()).collect();
-    let stakes = cards.iter().map(|card| (card.key, STAKE)).collect();
+    let stakes = cards.iter().map(|card| (card.key, TOKENS)).collect();
     let network = Network::open_with_stakes(&bank, TOKENS, &stakes, PRICE, PERIOD, REWARD).with_rules(VERSION);
     let invitation = good(Invitation::new(network, TURN, cards).with_gift(GIFT));
     good(invitation.write(&folder.join("invitation")));
@@ -496,7 +464,6 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         clock,
         running: (0..MACHINES).map(|_| None).collect(),
         stopped: vec![None; MACHINES],
-        joined: vec![None; MACHINES],
         has_tap: true,
         turn: u64::max_value(),
         since: Instant::now(),
@@ -509,7 +476,6 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         clock,
         turns,
         folder,
-        plan: &plan,
         people,
         counts: Mutex::default(),
     };
@@ -542,15 +508,9 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     let proven = people.iter()
         .flat_map(|person| person.proven.iter().map(move |seal| (NAMES[person.i].to_string(), seal.clone())))
         .collect::<Vec<_>>();
-    let network = &invitation.network;
-    let changes = who_counts(network, &ledgers);
-    let keys: Vec<_> = homes.iter().map(|home| home.card().key).collect();
-    let stakes = |turn: u64| -> Vec<u64> {
-        let now = changes.iter().rev().find(|(from, _)| *from <= turn);
-        keys.iter().map(|key| now.and_then(|(_, voters)| voters.get(key)).cloned().unwrap_or(0)).collect()
-    };
-    let (sightings, awake) = (machines.sightings.clone(), plan.awake_with(end, stakes));
+    let (sightings, awake) = (machines.sightings.clone(), plan.awake(end));
     let (looks, proofs) = (sightings.len(), proven.len());
+    let network = &invitation.network;
     let verdict = judge(&Evidence { network, ledgers, sightings, proven, claims, awake, patience: PATIENCE });
 
     println!("this is what people did:");
@@ -558,11 +518,8 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         println!("  {}: {}", what, count);
     }
     println!("machines were killed {} times, and the network was cut in two {} times. enough machines were there \
-        in {} of {} turns", machines.kills, plan.splits.len(),
-        (0..=end).filter(|turn| plan.is_enough_with(*turn, &stakes(*turn))).count(), end + 1);
-    for (from, _) in &changes {
-        println!("from turn {} on, the stakes of machines 1 to {} are {:?}", from, MACHINES, stakes(*from));
-    }
+        in {} of {} turns", machines.kills, plan.splits.len(), (0..=end).filter(|turn| plan.is_enough(*turn)).count(),
+        end + 1);
     println!("\nthe checker reads all {} ledgers. it also knows {} things that somebody had proof of, and what was \
         settled at {} moments:\n", MACHINES, proofs, looks);
     verdict.explain().iter().for_each(|line| println!("  {}", line));
