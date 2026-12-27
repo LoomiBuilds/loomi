@@ -32,8 +32,10 @@ pub struct Purse {
     seen: HashSet<KeyImage>,
     /// Everybody's coins, to hide among.
     crowd: Crowd,
-    /// See `price`.
-    price: u64,
+    /// None if everything is free, or if it doesn't have the whole history.
+    prices: Option<Prices>,
+    /// The turn it is now, see `it_is`.
+    now: u64,
 }
 
 impl Purse {
