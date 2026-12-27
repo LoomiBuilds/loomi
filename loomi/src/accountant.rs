@@ -19,7 +19,7 @@ use mint::Mint;
 use plan::{Plan, Witness};
 use price::Prices;
 use program::ProgramError;
-use program_book::{ProgramAction, ProgramBook};
+use program_book::{ProgramAction, ProgramBook, Work};
 use recorder::Signal;
 use ring_payment::RingPayment;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
