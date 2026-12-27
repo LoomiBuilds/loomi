@@ -490,9 +490,14 @@ impl Neighbours {
             }
         }
         // Whoever is behind a router can be somewhere else for each of the others. So if it was here a short
-        // while ago, what the others say doesn't count.
-        let is_near = |i: usize| self.list[i].is_met && self.list[i].heard + 2 * KNOCK_AGAIN >= now;
-        if !is_here && known.map_or(false, is_near) {
+        // while ago, what the others say doesn't count. But it may just have moved, so knock there once.
+        let is_near = |i: &usize| self.list[*i].is_met && self.list[*i].heard + 2 * KNOCK_AGAIN >= now;
+        if let Some(i) = known.filter(is_near).filter(|_| !is_here) {
+            let other = &mut self.list[i];
+            if other.address != card.address && other.hint.map_or(true, |hint| hint < card.number) {
+                other.hint = Some(card.number);
+                self.hints.push(card.address);
+            }
             return false;
         }
         let there = self.at(&card.address);
