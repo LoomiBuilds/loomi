@@ -628,7 +628,30 @@ impl Accountant {
         Ok(())
     }
 
+    /// Carry it out, and take the fee for it. What fails isn't written down, so it costs nothing.
     fn process_verified_event(self: &mut Self, event: &Event, allow_deposits: bool) -> Result<()> {
+        let fee = self.fee(event)?;
+        let payer = fee::payer(event).filter(|_| fee > 0);
+        if let Some(from) = payer {
+            let tokens = match *event {
+                Event::Transaction(ref tr) => tr.tokens.max(0) as u64,
+                Event::HiddenDeposit(ref deposit) => deposit.tokens,
+                _ => 0,
+            };
+            let balance = self.get_balance(&from).unwrap_or(0).max(0) as u64;
+            if tokens.saturating_add(fee) > balance {
+                return Err(AccountingError::InsufficientFunds);
+            }
+        }
+        self.carry_out(event, allow_deposits)?;
+        if let Some(from) = payer {
+            self.balances.take(from, fee as i64);
+        }
+        self.burned += fee;
+        Ok(())
+    }
+
+    fn carry_out(&mut self, event: &Event, allow_deposits: bool) -> Result<()> {
         match *event {
             Event::Transaction(ref tr) => self.process_verified_transaction(tr, allow_deposits),
             Event::Signature { from, tx_sig, .. } => self.process_verified_sig(from, tx_sig),
