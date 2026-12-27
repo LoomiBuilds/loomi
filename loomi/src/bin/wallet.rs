@@ -402,6 +402,8 @@ fn settle(
         let problem = problem.to_string() + if invitation.network.is_stamped { &end } else { "" };
         return Err(Error::new(ErrorKind::TimedOut, problem));
     }
+    // From here on it only takes a ledger that has this in it. That comes first, see `seen`.
+    seen.note(&invitation.network.seed, wallet.turns_seen())?;
     unsent.clear()
 }
 
