@@ -214,7 +214,7 @@ struct Ways {
 
 impl Ways {
     /// `members` are the ones to pick from. If one that was picked isn't among them any more, this
-        /// picks another in its place, and leaves the other one as it is.
+    /// picks another in its place, and leaves the other one as it is.
     fn pick(&mut self, now: u64, members: &[SocketAddr]) {
         let period = Some(now / SAME_WAY);
         if self.picked_at != period {
