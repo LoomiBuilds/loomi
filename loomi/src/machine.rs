@@ -1680,7 +1680,9 @@ impl Machine {
             let decided = self.decided.as_ref().map(|decided| decided.id);
             let start = decided.filter(|id| self.branches.contains(id));
             let start = start.unwrap_or_else(|| self.branches.root());
-            let best = self.branches.heaviest_after(&start, &self.vote_ids(), &self.stakes);
+            let voters = self.voters_at(self.next_turn());
+            let best = self.branches.heaviest_after(&start, &self.vote_ids(), &voters);
+            drop(voters);
             self.meter.switch(work);
             if best == self.last_id() {
                 return left;
