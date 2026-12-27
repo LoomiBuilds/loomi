@@ -57,8 +57,6 @@
 //!
 //! What this doesn't solve: a proof is public, so whoever has the next turn can put its own name on
 //! it and take the reward. The liar loses the same in any case.
-//!
-//! What is missing: being off costs nothing but the reward.
 
 use agreement::SignedVote;
 use entry::Entry;
