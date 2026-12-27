@@ -364,6 +364,9 @@ impl Wallet {
     /// send the same payment again, use `hand_in`, since a second one would give the coin away.
     pub fn pay_hidden(&self, purse: &Purse, to: &Address, tokens: u64) -> Option<Event> {
         // One new coin for them, and one for the change.
+        if self.too_old().is_some() {
+            return None;
+        }
         let last_id = self.new_id();
         let (spent, fee) = purse.pick_for(&last_id, tokens, 2)?;
         let sum: u64 = spent.iter().map(|(coin, _)| coin.tokens).sum();
