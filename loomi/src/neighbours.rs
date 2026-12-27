@@ -391,7 +391,7 @@ impl Neighbours {
                     let other = &mut self.list[i];
                     other.token = Some(token);
                     other.got_token = Some(now);
-                    vec![(Message::Knock(self.own.clone(), Some(token)), from)]
+                    vec![(Message::Knock(other.own_card(&self.own).clone(), Some(token)), from)]
                 }
                 _ => vec![],
             },
