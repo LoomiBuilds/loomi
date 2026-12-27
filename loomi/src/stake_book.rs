@@ -130,9 +130,41 @@ impl StakeBook {
         self.turns / self.period
     }
 
+    /// Do the stakes in the ledger decide who counts?
+    pub(crate) fn is_open(&self) -> bool {
+        self.is_open
+    }
+
     /// Whose stake counts in this period, and how much it is. It is final up to the next period from
-    /// now. After that it can still change.
+    /// now. After that, this is how it will be if nobody writes anything until then.
     pub fn voters(&self, period: u64) -> HashMap<PublicKey, i64> {
+        self.voters_in(period).into_owned()
+    }
+
+    fn voters_in(&self, period: u64) -> Cow<HashMap<PublicKey, i64>> {
+        if period < self.now() + AHEAD {
+            let found = self.fixed.iter().rev().find(|(from, _)| *from <= period);
+            return Cow::Borrowed(&found.expect("the first ones count from the start").1);
+        }
+        Cow::Owned(self.work_out(period))
+    }
+
+    /// The same by the number of a turn.
+    pub(crate) fn voters_at(&self, turn: u64) -> Cow<HashMap<PublicKey, i64>> {
+        self.voters_in(turn / self.period)
+    }
+
+    /// Is it final who counts in this turn?
+    pub(crate) fn is_fixed(&self, turn: u64) -> bool {
+        turn / self.period < self.now() + AHEAD
+    }
+
+    /// This many turns decide who counts in this one. What is written after them comes too late.
+    pub(crate) fn turns_before(&self, turn: u64) -> u64 {
+        (turn / self.period + 1).saturating_sub(AHEAD) * self.period
+    }
+
+    fn work_out(&self, period: u64) -> HashMap<PublicKey, i64> {
         let mut voters = HashMap::new();
         for part in self.parts.iter().filter(|part| part.from <= period && period < part.until) {
             *voters.entry(part.owner).or_insert(0) += part.tokens as i64;
