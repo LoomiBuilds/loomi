@@ -9,6 +9,9 @@
 //!
 //!     cargo run --bin machine open <invitation> <wallet> <money> <card> <card> ...
 //!
+//! With the word `aloud` after it, `start` makes a machine that tells everyone at once what its
+//! wallets hand in, so that all of them know where it came from. That is only there to compare.
+//!
 //! An address is where the others can reach it, such as 127.0.0.1:4001. It runs until somebody
 //! stops it. That can be done at any moment and in any way, and `start` goes on from there.
 
