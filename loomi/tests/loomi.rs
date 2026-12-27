@@ -13105,7 +13105,7 @@ fn a_hard_day_can_be_played_again() {
     let addrs: Vec<SocketAddr> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
     let at_turn = |turn: u64| Clock::new(SystemTime::now() - Duration::from_secs(1_000 * turn), Duration::from_secs(1_000));
     for (turn, is_cut) in vec![(29, false), (30, true), (39, true), (40, false)] {
-        let road = calm(day.weather(0, &addrs)).over(sockets[0].clone(), at_turn(turn));
+        let road = written_and_read(&day.weather(0, &addrs)).over(sockets[0].clone(), at_turn(turn));
         // What arrives has to be from this turn. If it should come, say it again until it does.
         let hears = |i: usize, patience: Duration| {
             let hello = [turn as u8];
