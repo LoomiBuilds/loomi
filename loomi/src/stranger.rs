@@ -155,7 +155,15 @@ impl Stranger {
 }
 
 /// Take coins out of rings until nothing more can be ruled out.
-fn narrow_down(history: &[Entry]) -> HashMap<KeyImage, Vec<Commitment>> {
+fn narrow_down(
+    history: &[Entry],
+    own: &HashMap<KeyImage, Commitment>,
+) -> HashMap<KeyImage, Vec<Commitment>> {
+    let own_coins: HashSet<[u8; 32]> = own.values().map(|coin| coin.0).collect();
+    let look = |image: KeyImage, ring: &[Commitment]| match own.get(&image) {
+        Some(coin) => vec![*coin],
+        None => ring.iter().filter(|coin| !own_coins.contains(&coin.0)).cloned().collect(),
+    };
     let (mut rings, mut named) = (vec![], HashSet::new());
     for event in history.iter().flat_map(|entry| &entry.events) {
         match *event {
