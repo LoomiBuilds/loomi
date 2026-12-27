@@ -127,10 +127,20 @@ impl Accountant {
         }
 
         let mut acc = Self::open(entries, ms_per_tick);
-        for event in entries[2..].iter().flat_map(|entry| &entry.events) {
-            acc.accept_event(event)?;
-        }
+        entries[2..].iter().try_for_each(|entry| acc.accept_entry(entry))?;
         Ok(acc)
+    }
+
+    /// Carry out what somebody else wrote in one turn, if all of it is allowed.
+    pub(crate) fn accept_entry(&mut self, entry: &Entry) -> Result<()> {
+        entry.events.iter().try_for_each(|event| self.accept_event(event))?;
+        self.end_turn(entry);
+        Ok(())
+    }
+
+    /// This entry is over, and its events were carried out. How full it was can change the price.
+    pub(crate) fn end_turn(&mut self, entry: &Entry) {
+        self.prices.end_turn(entry);
     }
 
     /// Work out everything again from a history that was checked before. What is remembered about
