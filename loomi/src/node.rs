@@ -301,8 +301,9 @@ impl Link {
     fn send_to(&self, message: &Message, receivers: &[SocketAddr]) {
         let bytes = serialize(message).unwrap();
         for receiver in receivers {
+            let who = self.neighbours.read().unwrap().key_of(receiver);
             // The other one may be switched off. That is no reason to stop.
-            if let Err(err) = self.socket.send_to(&bytes, receiver) {
+            if let Err(err) = self.wire.send(&bytes, *receiver, who) {
                 debug!("could not send to {}: {}", receiver, err);
             }
         }
