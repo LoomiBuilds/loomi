@@ -283,7 +283,8 @@ impl Wallet {
     }
 
     /// Ask one machine after another until there is proof that `event` was written down. It
-    /// may have been lost, so hand it in again each time that all of them were asked.
+    /// may have been lost, so hand it in again each time that all of them were asked. After
+    /// `hand_to_one` this only asks that one.
     ///
     /// None doesn't mean that it won't happen. Somebody may still write it down later.
     pub fn prove(&self, event: &Event, patience: Duration) -> Option<Proof> {
