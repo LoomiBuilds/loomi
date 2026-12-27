@@ -1417,7 +1417,28 @@ impl Machine {
             handed.repeats += 1;
             Message::Event(handed.event.clone())
         });
-        lost.collect()
+        let mut lost: Vec<Message> = lost.collect();
+        lost.extend(self.say_overheard(had_room, now));
+        lost
+    }
+
+    /// Whoever told everyone about a payment looks after it. But that machine can be killed right then, and
+    /// if the network was cut in two, only those have it who never get a turn. So everyone who has
+    /// it says it again after a while. When that is comes from chance, and it is the same for all of them, so it
+    /// says nothing about whose wallet it came from. What nobody could pay stays where it is.
+    fn say_overheard(&mut self, had_room: u64, now: u64) -> Vec<Message> {
+        let (waiting, rules) = (&self.waiting, &self.rules);
+        self.overheard.retain(|other| {
+            other.repeats < MAX_REPEATS && rules.allows(&other.event, now) && waiting.contains(&other.event)
+        });
+        let accountant = &self.accountant;
+        let due = self.overheard.iter_mut().filter(|other| other.said < had_room);
+        let due = due.filter(|other| accountant.backing(&other.event).map_or(false, |backing| backing.is_enough()));
+        due.take(MAX_SAID_AGAIN).map(|other| {
+            other.repeats += 1;
+            other.said = now + long_wait(other.repeats);
+            Message::Event(other.event.clone())
+        }).collect()
     }
 
     /// Have its last vote written down, if nobody did that in this period yet. It earns something for
