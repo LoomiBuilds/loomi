@@ -348,7 +348,11 @@ fn run(
                 let members = link.members();
                 inbox.know(&members);
                 ways.pick(now, &members);
-                let messages = machine.lock().unwrap().take_turn(now);
+                let (messages, findings) = {
+                    let mut machine = machine.lock().unwrap();
+                    (machine.take_turn(now), machine.take_findings())
+                };
+                link.report(findings, None, now);
                 let messages = ways.send(link, messages, true);
                 let (questions, rest): (Vec<_>, Vec<_>) =
                     messages.into_iter().partition(|message| is_private(message));
