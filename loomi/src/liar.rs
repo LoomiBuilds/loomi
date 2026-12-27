@@ -91,7 +91,7 @@ where
             }
         }
         // What the others say doesn't matter now, but without their answers there is no line to them.
-        let again = ::std::time::Instant::now();
+        let again = Instant::now();
         while again.elapsed() < SAY_AGAIN {
             let _ = wire.receive(&mut buffer);
         }
