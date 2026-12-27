@@ -160,6 +160,11 @@ impl Neighbour {
         }
     }
 
+    /// The first is what this machine tells everyone.
+    fn own_card<'a>(&'a self, usual: &'a SignedCard) -> &'a SignedCard {
+        self.own.as_ref().unwrap_or(usual)
+    }
+
     fn is_guest(&self) -> bool {
         !self.is_given && !self.has_stake
     }
