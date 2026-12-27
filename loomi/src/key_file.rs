@@ -4,13 +4,18 @@
 //! its keys like that too, but the numbers here are in another format (PKCS#8), the one that a
 //! `Mint` uses. It has the public key next to the secret one, so damage to either shows.
 //!
-//! The key is not encrypted. Whoever can read the file can spend the money, and if the file is
-//! gone, so is the money. There is no other copy.
+//! Without a password the key is not encrypted, and whoever can read the file can spend the money.
+//! With one, see `password`, they have to guess it first. A locked file also doesn't say whose it
+//! is. If the file is gone or the password forgotten, so is the money. There is no other copy.
 
+use commitment::random_bytes;
+use password::Locked;
+use promises::sync_folder;
 use ring::rand::SystemRandom;
 use serde_json;
+use settled::with_end;
 use signature::KeyPair;
-use std::fs::{remove_file, File, OpenOptions};
+use std::fs::{remove_file, rename, File, OpenOptions};
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::path::Path;
 use untrusted::Input;
@@ -25,30 +30,120 @@ pub fn open_or_create(path: &Path) -> Result<KeyPair> {
 }
 
 pub fn open(path: &Path) -> Result<KeyPair> {
+    keypair(&read_plain(path)?)
+}
+
+/// The same for a file that is locked with a password. A new one is locked from the start, so the
+/// key never touches the disk without it.
+pub fn open_or_create_locked(path: &Path, password: &str) -> Result<KeyPair> {
+    match open_locked(path, password) {
+        Err(ref err) if err.kind() == ErrorKind::NotFound => {
+            let pkcs8 = new_pkcs8()?;
+            write_new(path, &locked_text(&pkcs8, password)?)?;
+            keypair(&pkcs8)
+        }
+        result => result,
+    }
+}
+
+pub fn open_locked(path: &Path, password: &str) -> Result<KeyPair> {
+    keypair(&read_locked(path, password)?)
+}
+
+/// Put a password on a file that has none. The bytes from before may still be somewhere on the
+/// disk, and in backups. If somebody could have seen those, a new wallet is better.
+pub fn lock(path: &Path, password: &str) -> Result<()> {
+    let pkcs8 = read_plain(path)?;
+    // Don't lock something that is broken, because after that it is harder to repair.
+    keypair(&pkcs8)?;
+    replace(path, &locked_text(&pkcs8, password)?)
+}
+
+/// An old copy of the file still opens with the old password.
+pub fn change_password(path: &Path, old: &str, new: &str) -> Result<()> {
+    let pkcs8 = read_locked(path, old)?;
+    replace(path, &locked_text(&pkcs8, new)?)
+}
+
+fn read_text(path: &Path) -> Result<Vec<u8>> {
     let mut file = File::open(path)?;
     check_private(&file)?;
     let mut text = vec![];
     file.read_to_end(&mut text)?;
-    keypair(&read(&text)?)
+    Ok(text)
+}
+
+fn read_plain(path: &Path) -> Result<Vec<u8>> {
+    let text = read_text(path)?;
+    if serde_json::from_slice::<Locked>(&text).is_ok() {
+        return Err(Error::new(ErrorKind::PermissionDenied, "this key is locked with a password"));
+    }
+    read(&text)
+}
+
+fn read_locked(path: &Path, password: &str) -> Result<Vec<u8>> {
+    let text = read_text(path)?;
+    if read(&text).is_ok() {
+        // Going on would let somebody believe that their key is locked.
+        let problem = "this key isn't locked with a password yet";
+        return Err(Error::new(ErrorKind::InvalidInput, problem));
+    }
+    let locked: Locked = serde_json::from_slice(&text).map_err(|_| damaged())?;
+    if !locked.is_intact() {
+        return Err(damaged());
+    }
+    let wrong = || Error::new(ErrorKind::PermissionDenied, "this isn't the right password");
+    locked.open(password).ok_or_else(wrong)
+}
+
+fn locked_text(pkcs8: &[u8], password: &str) -> Result<Vec<u8>> {
+    if password.is_empty() {
+        return Err(Error::new(ErrorKind::InvalidInput, "an empty password locks nothing"));
+    }
+    let mut salt = [0; 32];
+    random_bytes(&mut salt);
+    Ok(serde_json::to_vec(&Locked::new(pkcs8, password, salt))?)
+}
+
+/// Whatever happens in between, there is a whole file with the key at `path`.
+fn replace(path: &Path, text: &[u8]) -> Result<()> {
+    let new = with_end(path, ".new");
+    match remove_file(&new) {
+        // This is from an earlier try that never got as far as taking the place of the real one.
+        Err(ref err) if err.kind() == ErrorKind::NotFound => {}
+        result => result?,
+    }
+    write_new(&new, text)?;
+    rename(&new, path)?;
+    sync_folder(path)
 }
 
 /// Make a new key and write it down. If there is a file already, this leaves it alone and fails.
 pub fn create(path: &Path) -> Result<KeyPair> {
-    let pkcs8 = KeyPair::generate_pkcs8(&SystemRandom::new())
-        .map_err(|_| Error::new(ErrorKind::Other, "there was nothing random to make a key from"))?;
-    let text = serde_json::to_vec(&pkcs8.to_vec())?;
+    let pkcs8 = new_pkcs8()?;
+    write_new(path, &serde_json::to_vec(&pkcs8)?)?;
+    keypair(&pkcs8)
+}
 
+fn new_pkcs8() -> Result<Vec<u8>> {
+    let pkcs8 = KeyPair::generate_pkcs8(&SystemRandom::new());
+    let problem = "there was nothing random to make a key from";
+    pkcs8.map(|pkcs8| pkcs8.to_vec()).map_err(|_| Error::new(ErrorKind::Other, problem))
+}
+
+/// Write a file that only its owner can read. Fails if there is one already.
+fn write_new(path: &Path, text: &[u8]) -> Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     only_for_owner(&mut options);
     let mut file = options.open(path)?;
     // Wait until it is really on the disk. Someone may send money to this key right after.
-    if let Err(err) = file.write_all(&text).and_then(|_| file.sync_all()) {
-        // Nobody has seen this key yet, so nothing is lost with it.
+    if let Err(err) = file.write_all(text).and_then(|_| file.sync_all()) {
+        // Nobody has seen a new key yet, and an old one still has its file, so nothing is lost.
         let _ = remove_file(path);
         return Err(err);
     }
-    keypair(&pkcs8)
+    sync_folder(path)
 }
 
 /// The bytes that the numbers in a key file stand for.

@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 104. A wallet's file can be locked with a password
+
+2026-12-27 00:03 UTC, `src/password.rs`, 201 tests passing
+
+Whoever found a wallet's file could spend the money in it. With a password they have to guess it first, each guess costs time and memory, and the file doesn't even say whose wallet it is.
+
+Test: `a_wallet_can_be_locked_with_a_password`
+
+What Loomi said while working:
+
+> now the password. first i'll look at how wallets open their file, where randomness comes from, and what i can check my own code against here.
+
+> all published answers came out right at the first run, and a try takes about 0.7 seconds here in the slow test build. now everything.
+
 ## 103. Anyone can check a saved ledger without running a machine
 
 2026-12-26 23:58 UTC, `src/network_file.rs`, 199 tests passing

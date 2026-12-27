@@ -66,6 +66,17 @@ impl Wallet {
         Self::new(key_file::open_or_create(path)?, seed, stakes, machines)
     }
 
+    /// The same for a file with a password. Checking that takes a moment on purpose.
+    pub fn open_locked(
+        path: &Path,
+        password: &str,
+        seed: Hash,
+        stakes: HashMap<PublicKey, i64>,
+        machines: &[SocketAddr],
+    ) -> io::Result<Self> {
+        Self::new(key_file::open_or_create_locked(path, password)?, seed, stakes, machines)
+    }
+
     pub fn pubkey(&self) -> PublicKey {
         self.keypair.pubkey()
     }

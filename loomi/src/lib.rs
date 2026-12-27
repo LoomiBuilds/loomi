@@ -39,6 +39,7 @@ pub mod node;
 pub mod one_time_address;
 pub mod packed;
 pub mod page;
+pub mod password;
 pub mod person;
 pub mod piece;
 pub mod plan;

@@ -49,6 +49,7 @@ use solana::node::{Clock, Node};
 use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, ReceiverKeys};
 use solana::packed::{self, pack, unpack, Packed};
 use solana::page::Page;
+use solana::password::{chacha20, hmac, scrypt};
 use solana::piece::{join, split, split_bytes, Piece};
 use solana::plan::{Payment, Plan};
 use solana::purse::Purse;
@@ -4149,6 +4150,110 @@ fn a_wallet_is_still_there_when_it_is_opened_again() {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
         assert_eq!(open(&path).err().unwrap().kind(), ErrorKind::PermissionDenied);
     }
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn the_lock_of_a_wallet_gives_the_published_answers() {
+    let hex = |bytes: &[u8]| -> String { bytes.iter().map(|byte| format!("{:02x}", byte)).collect() };
+    // From RFC 4231, RFC 7914 and RFC 8439. Python and OpenSSL say the same.
+    assert_eq!(hex(&hmac(b"Jefe", b"what do ya want for nothing?")),
+               "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+    assert_eq!(hex(&scrypt(b"", b"", 4, 1, 1)),
+               "77d6576238657b203b19ca42c18a0497f16b4844e3074ae8dfdffa3fede21442\
+                fcd0069ded0948f8326a753a0fc81f17e8d3e0fb2e0d3628cf35e20c38d18906");
+    assert_eq!(hex(&scrypt(b"password", b"NaCl", 10, 8, 16)),
+               "fdbabe1c9d3472007856e7190d01e9fe7c6ad7cbc8237830e77376634b373162\
+                2eaf30d92e22a3886ff109279d9830dac727afb94a83ee6d8360cbdfa2cc0640");
+    let mut key = [0; 32];
+    key.iter_mut().zip(0..).for_each(|(byte, i)| *byte = i);
+    let nonce = [0, 0, 0, 0, 0, 0, 0, 0x4a, 0, 0, 0, 0];
+    let text = &b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip \
+                  for the future, sunscreen would be it."[..];
+    let mut data = text.to_vec();
+    chacha20(&key, 1, &nonce, &mut data);
+    assert_eq!(hex(&data),
+               "6e2e359a2568f98041ba0728dd0d6981e97e7aec1d4360c20a27afccfd9fae0b\
+                f91b65c5524733ab8f593dabcd62b3571639d624e65152ab8f530c359f0861d8\
+                07ca0dbf500d6a6156a38e088a22b65e52bc514d16ccf806818ce91ab7793736\
+                5af90bbf74a35be6b40b8eedf2785e42874d");
+    chacha20(&key, 1, &nonce, &mut data);
+    assert_eq!(&data[..], text);
+}
+
+#[test]
+fn a_wallet_can_be_locked_with_a_password() {
+    let folder = std::env::temp_dir().join(format!("loomi-locked-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("bob.json");
+    let key = Mint::new(10);
+    let (seed, stakes): (_, HashMap<_, _>) = (key.seed(), vec![(key.pubkey(), 10)].into_iter().collect());
+    let addrs = vec!["127.0.0.1:9".parse().unwrap()];
+    let plain = || Wallet::open(&path, seed, stakes.clone(), &addrs);
+    let locked = |password: &str| Wallet::open_locked(&path, password, seed, stakes.clone(), &addrs);
+    let kind = |result: std::io::Result<Wallet>| result.err().expect("it opened").kind();
+
+    // Bob had a wallet without a password, and puts one on it.
+    let bobs = plain().unwrap();
+    let (bob, address) = (bobs.pubkey(), bobs.hidden_address());
+    let secret = key_file::read(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(kind(locked("three brown hens")), ErrorKind::InvalidInput);
+    key_file::lock(&path, "three brown hens").unwrap();
+    let bobs = locked("three brown hens").unwrap();
+    assert_eq!((bobs.pubkey(), bobs.hidden_address()), (bob, address));
+
+    // Whoever finds the file learns nothing: not the secret key, and also not whose wallet it is.
+    let good = fs::read(&path).unwrap();
+    let numbers = |bytes: &[u8]| {
+        let list: Vec<String> = bytes.iter().map(|number| number.to_string()).collect();
+        list.join(",")
+    };
+    let text = String::from_utf8(good.clone()).unwrap();
+    for part in secret.chunks(8).chain(bob.chunks(8)).chain(Some(&b"three brown hens"[..])) {
+        assert!(!text.contains(&numbers(part)), "a part of it can be read");
+    }
+    assert_eq!(kind(plain()), ErrorKind::PermissionDenied);
+    for wrong in &["", "three brown hen", "Three brown hens"] {
+        assert_eq!(kind(locked(wrong)), ErrorKind::PermissionDenied, "{:?} opened it", wrong);
+    }
+    assert!(fs::read(&path).unwrap() == good, "a wrong password changed the file");
+
+    // Damage isn't mistaken for a wrong password, or somebody might give up on a good one.
+    let digits = text.char_indices().filter(|(_, digit)| digit.is_digit(10));
+    for (place, digit) in digits.step_by(7) {
+        let other = if digit == '1' { "2" } else { "1" };
+        let changed = [&text[..place], other, &text[place + 1..]].concat();
+        fs::write(&path, &changed).unwrap();
+        assert_eq!(kind(locked("three brown hens")), ErrorKind::InvalidData, "at {}", place);
+        assert_eq!(fs::read(&path).unwrap(), changed.as_bytes());
+    }
+    fs::write(&path, &good).unwrap();
+
+    // The same password again gives a file that looks entirely different.
+    key_file::change_password(&path, "three brown hens", "four grey geese").unwrap();
+    assert_eq!(kind(locked("three brown hens")), ErrorKind::PermissionDenied);
+    key_file::change_password(&path, "four grey geese", "three brown hens").unwrap();
+    let again = fs::read_to_string(&path).unwrap();
+    let list = |text: &str| -> Vec<String> { text.split('[').skip(1).map(|part| part.into()).collect() };
+    assert!(list(&again).iter().zip(list(&text)).all(|(one, other)| *one != other));
+    assert_eq!(locked("three brown hens").unwrap().pubkey(), bob);
+
+    // A new wallet can have a password from the start, and an empty one doesn't count.
+    let other = folder.join("carol.json");
+    let create = |password: &str| key_file::open_or_create_locked(&other, password);
+    assert_eq!(create("").err().unwrap().kind(), ErrorKind::InvalidInput);
+    assert!(!other.exists());
+    let carol = create("a long walk home").unwrap().pubkey();
+    assert!(carol != bob && create("a long walk home").unwrap().pubkey() == carol);
+    assert!(create("something else").is_err());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for path in &[&path, &other] {
+            assert_eq!(fs::metadata(path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 2, "something was left behind");
     fs::remove_dir_all(&folder).unwrap();
 }
 
