@@ -444,7 +444,7 @@ impl Home {
             Err(ref err) if err.kind() == ErrorKind::InvalidData => {
                 tell(err.to_string());
                 // The first one may have half of the ledger in it.
-                machine = self.new_machine(&invitation)?;
+                machine = self.new_machine(&invitation, version)?;
                 let mended = machine.mend_ledger(&ledger)?;
                 tell(format!("it can use {} turns, and {} more when it has what is missing",
                     mended.reopened.turns, mended.loose));
