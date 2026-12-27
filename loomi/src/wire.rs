@@ -88,9 +88,9 @@ const SILENT: Duration = Duration::from_secs(30);
 const FILLED_TO: usize = 256;
 const MAX_LETTER: usize = 65_536;
 
-/// So much can be locked in one packet. Then it is 1,232 bytes long, and that is what gets through everywhere
-/// where IPv6 does.
-const MAX_LOCKED: usize = 1_196;
+/// So much can be locked in one packet. Then it is 1,392 bytes long, and that also gets through a tunnel like
+/// WireGuard's. Nearly every piece of a turn fits. There are lines that only take 1,232, and those don't work yet.
+const MAX_LOCKED: usize = 1_356;
 
 /// Instead of how long a letter is, this says that it is a part of a long one. Then come the number of that
 /// one, how long it is, how many parts it takes, and which one this is.
