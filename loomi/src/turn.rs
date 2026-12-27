@@ -5,6 +5,13 @@
 //! missed. So skipping somebody costs as much time as waiting for them, and everyone can see
 //! where the gaps are. Solana does this with the ticks of its Proof of History, as far as I know.
 //!
+//! That is only so for the first hundred in a row. If more were missed, it wasn't somebody who was
+//! skipped, but everybody who was off. Then each of the others takes one hash, so that a network
+//! that was off for days is back at once. It still counts every turn, so what came before and
+//! after stays at its own time. This gives up something: a long silence costs a liar less
+//! work than it did. What keeps one from being made up is that turns can't be ahead of the clock,
+//! and that more than two thirds of the stake have to vote for it.
+//!
 //! Solana's leaders send their entries out bit by bit during their turn. Here a turn is
 //! sent whole, when it is done.
 //!
