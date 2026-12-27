@@ -141,7 +141,8 @@ impl Accountant {
         Ok(())
     }
 
-    /// This entry is over, and its events were carried out. How full it was can change the price.
+    /// This entry is over, and its events were carried out. How full it was can change the price,
+    /// and at the end of a period the machines get what they earned.
     pub(crate) fn end_turn(&mut self, entry: &Entry) {
         self.prices.end_turn(entry);
         for (owner, tokens) in self.stakes.end_turn(entry) {
