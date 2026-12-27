@@ -10252,21 +10252,16 @@ fn everything_costs_a_little_and_a_flood_runs_out_of_money() {
     let coins = |machine: &Machine| Purse::new(machine.history(), &ann_open, &ann);
     let purse = coins(&machine);
     assert_eq!((purse.total(), purse.price()), (800, 3));
-    let mut wallet = Wallet::new(KeyPair::new(), network.seed, stakes.clone(), &[]).unwrap();
-    wallet.only_sign();
     let bobs = ReceiverKeys::new();
+    let secret = wallet.pay_hidden(&purse, &bobs.address(), 30).unwrap();
     let (picked, fee) = purse.pick_with_fee(30, 2).unwrap();
     assert_eq!((picked.len(), fee), (1, 3));
-    let to = [(bobs.address(), 30), (ann.address(), 67)];
-    let last_id = id();
-    let build = |fee, change| {
-        let to = [(bobs.address(), 30), (ann.address(), change)];
+    let build = |fee, others: usize, change| {
+        let mut to = vec![(ann.address(), change)];
+        to.extend((0..others).map(|_| (bobs.address(), 30 / others as u64)));
+        let last_id = id();
         let payment = RingPayment::with_fee(&picked, &to, None, fee, &last_id)?;
         Some(Event::RingPayment { payment, last_id })
-    };
-    let secret = Event::RingPayment {
-        payment: RingPayment::with_fee(&picked, &to, None, fee, &last_id).unwrap(),
-        last_id,
     };
     // Nobody can pay less, or pay more to stand out or to get ahead. And nobody can take the fee
     // out of a payment that was made already, or say it is free.
