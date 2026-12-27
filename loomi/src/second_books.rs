@@ -295,7 +295,7 @@ impl<'a> SecondBooks<'a> {
                 let fee = self.fee_by_size(event);
                 self.take(from, fee);
                 self.fees += fee;
-                if Some(from) != self.source || dt.timestamp() < self.clock {
+                if Some(from) != self.source || dt <= self.clock {
                     self.wrong(Wrong::Money, format!("{} sets the clock, and may not", short(&from)));
                 }
                 self.clock = dt.timestamp();
