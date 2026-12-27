@@ -288,7 +288,12 @@ fn flood(show: &Show, mallory: &KeyPair, mut alice: Wallet, bob: &Address) -> Ve
             prices.end_turn(&entry);
             read += 1;
             if prices.turns() % PERIOD == 0 && prices.turns() > first {
-                told = Some(bytes * 100 / (PERIOD as usize * TURN_BYTES));
+                // The price is fixed one period ahead, so this is known already.
+                let (full, next) = (bytes * 100 / (PERIOD as usize * TURN_BYTES), prices.turns());
+                let left = show.look(0, |machine| machine.balance(&from));
+                show.say(&format!("the last {} turns were {} of 100 full. from turn {} on a payment costs \
+                    {}, and from turn {} on {}. mallory has {} left.", PERIOD, full, next,
+                    prices.at(next), next + PERIOD, prices.at(next + PERIOD), left));
             }
         }
         let now = show.now();
