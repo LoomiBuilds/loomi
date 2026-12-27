@@ -13,6 +13,7 @@ use entry::{create_entry, Entry};
 use event::Event;
 use hash::{hash, Hash};
 use machine::Machine;
+use price::price_in;
 use serde_json;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::HashMap;
