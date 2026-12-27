@@ -19,6 +19,7 @@ pub mod crowd;
 pub mod entry;
 pub mod event;
 pub mod explorer;
+pub mod fee;
 pub mod finding;
 pub mod hash;
 pub mod hidden_deposit;
