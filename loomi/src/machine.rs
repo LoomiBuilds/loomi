@@ -1452,7 +1452,9 @@ impl Machine {
 
     /// Everything about a turn that can be checked without knowing who has how much. `next` is
     /// the first turn that isn't in the history it follows.
-    fn check_turn(&mut self, next: u64, turn: &Turn, now: u64) -> bool {
+    fn check_turn(&mut self, next: u64, turn: &Turn, now: u64)
+        -> ::std::result::Result<(), TurnError>
+    {
         let before = self.meter.switch(Some(Work::Hashing));
         let (checked, meter, old_way) = (&mut self.checked, &mut self.meter, self.old_way);
         let are_good = |events: &[&Event]| {
