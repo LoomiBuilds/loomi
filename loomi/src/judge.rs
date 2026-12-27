@@ -323,12 +323,15 @@ fn read_copy(network: &Network, who: &str, path: &PathBuf) -> (Option<Copy>, Vec
         let voters = books.voters_at(turn);
         let mut signers = HashSet::new();
         let mut agree = 0;
-        for one in votes.iter().filter(|one| one.choice() == vote.choice() && one.is_pledge()) {
-            if signers.insert(one.voter) {
-                agree += voters.get(&one.voter).map_or(0, |stake| *stake as u128);
+        let all: u128 = voters.values().map(|stake| *stake as u128).sum();
+        for one in votes.iter().filter(|one| one.choice() == vote.choice()) {
+            let stake = voters.get(&one.voter).map_or(0, |stake| *stake as u128);
+            // Whoever has enough alone waits for nobody, so its vote already is its pledge.
+            let is_pledge = one.is_pledge() || (stake * 3 > all * 2 && one.verify());
+            if is_pledge && signers.insert(one.voter) {
+                agree += stake;
             }
         }
-        let all: u128 = voters.values().map(|stake| *stake as u128).sum();
         if agree * 3 > all * 2 {
             let copy = Copy { who: who.to_string(), vote: vote.clone(), history };
             return (Some(copy), problems);
