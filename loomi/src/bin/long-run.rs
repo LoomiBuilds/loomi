@@ -183,7 +183,7 @@ impl<'a> Machines<'a> {
                 self.kill(i);
                 self.kills += 1;
                 println!("turn {}: machine {} is killed", turn, i + 1);
-            } else if is_on && self.running[i].is_none() {
+            } else if is_on && self.running[i].is_none() && self.stopped[i] != Some(turn) {
                 self.start(i);
                 println!("turn {}: machine {} is started", turn, i + 1);
             }
