@@ -539,9 +539,8 @@ impl Accountant {
 
     /// The payment's `verify` has to have returned true. That takes long, so it isn't done again.
     fn record_ring_payment(&mut self, payment: &RingPayment, last_id: &Hash) -> Result<()> {
-        // The same limit as for a withdrawal that names its coins.
-        let tokens = payment.payout.as_ref().map_or(0, |payout| payout.tokens);
-        if tokens > self.hidden_total {
+        // The same limit as for a withdrawal that names its coins. The fee comes out of hiding too.
+        if payment.public() > self.hidden_total {
             return Err(AccountingError::MoreThanWasHidden);
         }
         self.hidden_coins
