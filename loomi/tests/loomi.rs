@@ -8951,10 +8951,11 @@ fn a_private_payment_gets_through_a_bad_line() {
         socket
     };
     // Everything takes a quarter of a second, comes in any order, and one part in twenty is lost.
+    let env = |name: &str| std::env::var(name).unwrap().parse::<u64>().unwrap();
     let line = Line {
-        delay: Duration::from_millis(200),
-        shuffle: Duration::from_millis(100),
-        lost: 50,
+        delay: Duration::from_millis(env("D")),
+        shuffle: Duration::from_millis(env("S")),
+        lost: env("L"),
     };
     let new = |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, length).unwrap();
     let ben = Node::start_locked(new(0), bind(), &[], clock).unwrap();
