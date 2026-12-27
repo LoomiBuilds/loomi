@@ -140,6 +140,7 @@ impl Wallet {
     pub fn read_opening(&mut self, opening: &[Entry]) {
         let period = opening.get(1).map_or(PERIOD, period_in);
         self.stamps = Stamps::with_period(&self.seed, &self.stakes, period);
+        self.first_version = opening.get(1).map_or(1, rules_in);
     }
 
     /// Can this never be written down any more, if it wasn't until now? Only right in a network that
