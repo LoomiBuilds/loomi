@@ -113,7 +113,7 @@ impl Event {
     }
 
     /// What makes this different from a second one that is the same otherwise. In most networks it is a
-    /// `stamp`. None for what isn't a payment.
+    /// `stamp`. None for what doesn't need one.
     pub fn last_id(&self) -> Option<&Hash> {
         match *self {
             Event::Transaction(ref tr) => Some(&tr.last_id),
