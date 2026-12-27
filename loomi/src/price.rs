@@ -28,10 +28,11 @@ const MOST_CHANGE: u128 = 8;
 
 /// What the opening of a history asks for one step. Zero if it says nothing about it.
 pub fn price_in(opening: &Entry) -> u64 {
-    match opening.events.get(1) {
-        Some(&Event::Price(price)) => price,
-        _ => 0,
-    }
+    let mut prices = opening.events.iter().filter_map(|event| match *event {
+        Event::Price(price) => Some(price),
+        _ => None,
+    });
+    prices.next().unwrap_or(0)
 }
 
 /// How many turns a period has in a history that opens like this.
