@@ -8976,7 +8976,6 @@ fn a_private_payment_gets_through_a_bad_line() {
         wallet
     };
     let banks = open(&bank, 0, ben.addr(), false);
-    let start = Instant::now();
     let purse = |wallet: &Wallet| wallet.purse(&opening, length, wait).expect("the ledger");
     let hidden = banks.hide_in_parts(&purse(&banks), 800);
     assert!(hidden.iter().all(|event| banks.prove(event, wait).is_some()), "not hidden");
