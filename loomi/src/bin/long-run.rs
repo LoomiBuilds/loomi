@@ -463,9 +463,9 @@ impl<'a> Person<'a> {
                     Some(ref jar) => ("call", vec![&jar[..], "0", &amount[..]], format!("takes {} out of a jar", amount)),
                 },
                 85..=88 => ("ask", vec![], "asks for test money".to_string()),
-                // As much as comes out of hiding, so it can take a few of these until a machine counts for something.
-                91..=95 if self.machine().is_some() => {
-                    ("stake", vec![&more_open[..]], format!("puts up {} for the machine", more_open))
+                // A few of these are as much as one of the first machines has.
+                89..=95 if self.machine().is_some() => {
+                    ("stake", vec![&stake[..]], format!("puts up {} for the machine", stake))
                 }
                 96 if self.machine().is_some() => {
                     ("unstake", vec![&amount[..]], format!("asks for {} of the stake back", amount))
