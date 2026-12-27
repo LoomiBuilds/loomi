@@ -196,6 +196,33 @@ impl Accountant {
         }
     }
 
+    /// What one step costs in this network. See `fee`.
+    pub fn price(&self) -> u64 {
+        self.price
+    }
+
+    /// How much was paid in fees so far. That money is gone. Together with everyone's open money, what
+    /// is hidden and what programs hold, it is always as much as there was at the start.
+    pub fn burned(&self) -> u64 {
+        self.burned
+    }
+
+    /// What this event has to pay. A private payment has it written down already, so that one is
+    /// refused if it says anything else.
+    fn fee(&self, event: &Event) -> Result<u64> {
+        let fee = match (self.price, fee::steps(event)) {
+            (0, _) => 0,
+            (price, Some(steps)) => price.saturating_mul(steps),
+            _ => return Err(AccountingError::WrongFee),
+        };
+        match *event {
+            Event::RingPayment { ref payment, .. } if payment.fee != fee => {
+                Err(AccountingError::WrongFee)
+            }
+            _ => Ok(fee),
+        }
+    }
+
     pub fn process_transaction(self: &mut Self, tr: Transaction) -> Result<()> {
         if !tr.verify() {
             return Err(AccountingError::InvalidTransfer);
