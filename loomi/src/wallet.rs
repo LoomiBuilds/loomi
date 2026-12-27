@@ -56,6 +56,10 @@ pub struct Wallet {
     only_signs: bool,
     /// The only machine that hears about payments, if there is one. See `hand_to_one`.
     helper: Option<SocketAddr>,
+    /// The newest rules that it knows.
+    version: u32,
+    /// The rules that the network opened with.
+    first_version: u32,
 }
 
 impl Wallet {
