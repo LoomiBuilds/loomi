@@ -1551,6 +1551,8 @@ impl Machine {
         }
         for (here, turn) in ahead {
             if !self.carry_out(&turn) {
+                let leader = self.leader(turn.number);
+                self.found(Finding::Impossible { turn: turn.number, leader });
                 self.branches.remove(&here);
                 break;
             }
