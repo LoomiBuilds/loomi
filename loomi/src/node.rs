@@ -103,6 +103,28 @@ impl Node {
         addrs: &[SocketAddr],
         clock: Clock,
     ) -> io::Result<Self> {
+        Self::start_with(machine, Wire::open(socket), addrs, clock)
+    }
+
+    /// The same, but nobody in between can read what the machines say to each other. All of them have
+    /// to be started like this.
+    pub fn start_locked(
+        machine: Machine,
+        socket: UdpSocket,
+        addrs: &[SocketAddr],
+        clock: Clock,
+    ) -> io::Result<Self> {
+        let wire = Wire::locked(socket, machine.me());
+        Self::start_with(machine, wire, addrs, clock)
+    }
+
+    fn start_with(
+        machine: Machine,
+        wire: Wire,
+        addrs: &[SocketAddr],
+        clock: Clock,
+    ) -> io::Result<Self> {
+        let socket = wire.socket();
         socket.set_read_timeout(Some(PAUSE))?;
         let addr = socket.local_addr()?;
         let neighbours = machine.neighbours(addr, addrs, clock.turn().unwrap_or(0));
