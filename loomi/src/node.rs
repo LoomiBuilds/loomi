@@ -361,10 +361,11 @@ fn run(
                 let members = link.members();
                 inbox.know(&members);
                 ways.pick(now, &members);
-                let (messages, findings) = {
+                let (messages, findings, staked) = {
                     let mut machine = machine.lock().unwrap();
-                    (machine.take_turn(now), machine.take_findings())
+                    (machine.take_turn(now), machine.take_findings(), machine.staked())
                 };
+                link.neighbours.write().unwrap().set_staked(staked);
                 link.report(findings, None, now);
                 let messages = ways.send(link, messages, true);
                 let (questions, rest): (Vec<_>, Vec<_>) =
