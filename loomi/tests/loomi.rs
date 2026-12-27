@@ -12519,6 +12519,16 @@ fn private_payments_work_when_no_file_can_be_opened() {
     drop(files);
 }
 
+/// A wish that hardly has more work in it than it needs, so that another one can have more in a short time.
+fn ask_without_luck(ask: &dyn Fn() -> Wish) -> Wish {
+    loop {
+        let wish = ask();
+        if wish.work() <= LEAST_WORK + 1 {
+            return wish;
+        }
+    }
+}
+
 #[test]
 fn test_money_is_given_to_somebody_who_never_says_who_they_are() {
     let (bank, mint) = (Mint::new(1), Mint::new(1));
