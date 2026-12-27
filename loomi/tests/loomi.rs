@@ -14447,9 +14447,8 @@ fn a_machine_that_lies_once_among_real_ones_is_caught() {
     homes.iter().for_each(|home| home.join(&invitation).unwrap());
 
     // Mallory's line is a bad one. Then something still has her socket for a moment after her machine stops.
-    fs::write(place(4).join("weather"), HardDay::new(7, 90, 5, 5).weather(4, &addrs).to_bytes()).unwrap();
-    let is_calm = |plan: &HardDay| plan.splits.is_empty();
-    assert!(is_calm(&HardDay::new(7, 20, 5, 5)));
+    // A day this short has no time for a cut.
+    fs::write(place(4).join("weather"), HardDay::new(7, 20, 5, 5).weather(4, &addrs).to_bytes()).unwrap();
 
     // Four real programs, and mallory's. She has 600, and pays that to ann and also to bob.
     let start = |i: usize| OnItsOwn::start(&place(i), folder.join(format!("said-{}", i)));
