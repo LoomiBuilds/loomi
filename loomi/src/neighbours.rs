@@ -242,8 +242,16 @@ impl Neighbours {
             _ => return vec![],
         };
         let card = sign();
-        if card.address != self.own.address && !self.is_outside {
-            self.is_outside = true;
+        // Some routers have a new address for everyone, and that isn't news each time.
+        let is_news = match self.outside {
+            Some((address, told)) => {
+                let has_changed = self.list[i].own.as_ref().map_or(false, |own| own.address != card.address);
+                has_changed && address != card.address && told + KNOCK_AGAIN <= now
+            }
+            None => card.address != self.own.address,
+        };
+        if is_news {
+            self.outside = Some((card.address, now));
             self.tell(News::Outside { address: card.address });
         }
         let other = &mut self.list[i];
