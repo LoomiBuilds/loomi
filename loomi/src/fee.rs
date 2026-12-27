@@ -16,7 +16,9 @@
 //! filling a turn with its own payments would be free for it. Ethereum does that with its base
 //! fee for the same reason (EIP-1559).
 //!
-//! What isn't counted yet: how long a program runs. And the price never changes, however full the turns are.
+//! What a step costs goes up while the turns are full, see `price`.
+//!
+//! What isn't counted yet: how long a program runs.
 
 use bincode::serialized_size;
 use entry::Entry;
