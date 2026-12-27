@@ -53,6 +53,7 @@ use solana::versions::{explain_wallet_change, explain_wallet_stop, VERSION};
 use solana::visitor::WAIT;
 use solana::wallet::Wallet;
 use solana::wish::LEAST_WORK;
+use std::cell::RefCell;
 use std::env::args;
 use std::io::{Error, ErrorKind, Result};
 use std::net::SocketAddr;
