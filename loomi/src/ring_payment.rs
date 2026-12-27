@@ -75,6 +75,21 @@ impl RingPayment {
         fee: u64,
         message: &[u8],
     ) -> Option<Self> {
+        let made = to.iter().map(|(address, tokens)| CoinNote::new(address, *tokens));
+        let (created, notes): (Vec<_>, Vec<_>) = made.collect::<Option<Vec<_>>>()?.into_iter().unzip();
+        Self::with_coins(spent, &created, notes, payout, fee, message)
+    }
+
+    /// The same with new coins and notes that were made before, such as by the one who gets them. This
+    /// doesn't check that they belong together.
+    pub(crate) fn with_coins(
+        spent: &[(Coin, Vec<Member>)],
+        created: &[Coin],
+        notes: Vec<CoinNote>,
+        payout: Option<Payout>,
+        fee: u64,
+        message: &[u8],
+    ) -> Option<Self> {
         let stand_ins: Vec<Coin> = spent.iter().map(|(coin, _)| Coin::new(coin.tokens)).collect();
         let public = add_up(&payout, fee)?;
         let hidden_message = hidden_message(&payout, fee, message);
