@@ -254,6 +254,11 @@ impl ProgramBook {
         self.programs.iter()
     }
 
+    /// What may have changed since the last time that somebody asked.
+    pub(crate) fn take_changed<'a>(&'a mut self) -> impl Iterator<Item = Holding> + 'a {
+        self.changed.drain()
+    }
+
     /// Carry out an action that writes down steps. A call does nothing here. The caller checks
     /// the action, and that `id` hasn't been used before.
     pub fn write_down(&mut self, id: ProgramId, action: &ProgramAction) -> Result<()> {
