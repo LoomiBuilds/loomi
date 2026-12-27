@@ -1413,6 +1413,11 @@ impl Machine {
         for (event, next) in self.quiet.overdue(now) {
             messages.extend(self.do_next(event, next));
         }
+        for (wish, next) in self.quiet_wishes.overdue(now) {
+            messages.extend(self.do_next_wish(wish, next));
+        }
+        self.wishes.retain(|_, (last, _)| *last >= now);
+        messages.extend(self.give(now));
         messages.extend(self.tell_on());
         messages.extend(self.heard.drain(..).map(Message::Piece));
         let me = self.keypair.pubkey();
