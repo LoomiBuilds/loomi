@@ -37,6 +37,8 @@ pub struct Plan {
     pub turns: u64,
     pub crashes: Vec<Crash>,
     pub splits: Vec<Split>,
+    /// The turn in which each machine is switched on for the first time.
+    pub arrivals: Vec<u64>,
     voters: usize,
     machines: usize,
 }
