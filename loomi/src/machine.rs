@@ -79,7 +79,7 @@ use std::path::{Path, PathBuf};
 use turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use stamp::Stamps;
 use two_stories::TwoStories;
-use versions::{Ready, VERSION};
+use versions::{Ready, NOTICE, VERSION};
 use vote_tower::Tower;
 use waiting::Waiting;
 
@@ -386,6 +386,8 @@ pub struct Machine {
     /// The newest rules that it knows, and when it last said so.
     version: u32,
     said_ready: Option<u64>,
+    /// If there was a turn with rules that it doesn't know, the first one, and their version.
+    stopped: Option<(u64, u32)>,
     /// The same for proof that somebody lied.
     said_caught: Option<u64>,
     /// See `work_the_old_way`.
@@ -456,6 +458,7 @@ impl Machine {
             said_here: None,
             version: VERSION,
             said_ready: None,
+            stopped: None,
             said_caught: None,
             old_way: false,
             is_aloud: false,
@@ -464,9 +467,39 @@ impl Machine {
     }
 
     /// This is usually the `VERSION` of this program. With another one it can play a machine that is older or
-    /// newer than that. It says so in the ledger by itself when it has a stake.
+    /// newer than that. It says so in the ledger by itself when it has a stake. If it has a ledger of its own,
+    /// say this first.
     pub fn know_version(&mut self, version: u32) {
         self.version = version;
+    }
+
+    /// The newest rules that it knows.
+    pub fn knows_version(&self) -> u32 {
+        self.version
+    }
+
+    /// The first turn with rules that this machine doesn't know, and their version, if that turn is here. It
+    /// follows nothing from then on and says nothing. Only a new version of the program helps, so its owner
+    /// should switch it off. See `versions`.
+    pub fn too_old(&self) -> Option<(u64, u32)> {
+        self.stopped.or_else(|| self.unknown_at(self.now))
+    }
+
+    /// The same for some turn, by the history that it follows.
+    fn unknown_at(&self, turn: u64) -> Option<(u64, u32)> {
+        self.accountant.stakes.first_beyond(self.version).filter(|(first, _)| *first <= turn)
+    }
+
+    /// The first turn with new rules, and their version, if there is a change to come and nothing can undo that
+    /// any more.
+    pub fn settled_change(&self) -> Option<(u64, u32)> {
+        let (first, version) = self.next_version()?;
+        let certain = self.certain.as_ref()?;
+        // It was decided when the period was over that comes so long before. A vote's slot is one more than
+        // the number of its turn.
+        let decided = first - (NOTICE - 1) * period_in(&self.branches.opening()[1]);
+        let is_settled = certain.slot >= decided && self.is_in_history(&certain.id);
+        Some((first, version)).filter(|_| is_settled)
     }
 
     /// The version of the rules that count in this turn. See `versions`.
@@ -753,6 +786,11 @@ impl Machine {
     /// Take a turn from the file. Whoever can write to the disk could have changed it, so it is
     /// checked like one from another machine.
     fn load(&mut self, saved: SavedTurn) -> bool {
+        if self.stopped.is_some() {
+            // A newer program wrote this, and this one can't tell whether it is right.
+            self.loose.entry(saved.turn.after).or_insert_with(Vec::new).push(saved);
+            return true;
+        }
         let SavedTurn { turn, needed, cut_sig } = saved;
         let id = turn.entries.last().map(|entry| entry.id);
         if id.map_or(false, |id| self.branches.contains(&id)) {
@@ -1101,6 +1139,9 @@ impl Machine {
     /// The same for many at once, which is faster. Returns the ones that were valid, to send to
     /// the others. If there isn't room for all of them, some are left out. See `Waiting`.
     pub fn submit_all(&mut self, events: Vec<Event>) -> Vec<Message> {
+        if self.too_old().is_some() {
+            return vec![];
+        }
         let mut events = self.keep_good(events);
         for event in &events {
             // If it is in line already, it came from somebody else, who looks after it.
@@ -1125,7 +1166,7 @@ impl Machine {
     pub fn hand_on(&mut self, event: Event, is_first: bool, now: u64) -> Vec<Message> {
         self.now = now;
         // If everyone has it, or it can't happen any more, there is nothing to do.
-        if self.waiting.contains(&event) || self.accountant.backing(&event).is_none() {
+        if self.too_old().is_some() || self.waiting.contains(&event) || self.accountant.backing(&event).is_none() {
             return vec![];
         }
         let event = match self.keep_good(vec![event]).pop() {
@@ -1245,6 +1286,9 @@ impl Machine {
     /// in here is one that got lost on its way, so give it to another machine than the last time.
     pub fn take_turn(&mut self, now: u64) -> Vec<Message> {
         self.now = now;
+        if self.too_old().is_some() {
+            return vec![];
+        }
         // Something may have come in before its time, by this machine's clock.
         let mut messages = self.add_turns(now);
         messages.extend(self.say_again(now));
@@ -1274,6 +1318,13 @@ impl Machine {
         // The turns that nobody took come first. They can change the price.
         let missed = self.rules.missed(&self.history, now).expect("this turn isn't over");
         missed.iter().for_each(|entry| self.accountant.end_turn(entry));
+        // If everyone was off for long, this may be the first turn of new rules.
+        self.stopped = self.unknown_at(now);
+        if self.stopped.is_some() {
+            self.accountant.start_again(&self.history);
+            self.meter.switch(before);
+            return vec![];
+        }
         let events = self.choose_events();
         self.meter.switch(Some(Work::Hashing));
         let turn = self.rules
@@ -1311,6 +1362,10 @@ impl Machine {
 
     pub fn receive(&mut self, message: Message, now: u64) -> Vec<Message> {
         self.now = now;
+        // Whoever asks it something would get an old history as if it was the newest.
+        if self.too_old().is_some() {
+            return vec![];
+        }
         match message {
             // Whoever it was handed to sent it to everyone, so there is no need to pass it on.
             Message::Event(event) => self.receive(Message::Events(vec![event]), now),
@@ -1765,6 +1820,10 @@ impl Machine {
     fn go_to_best(&mut self) -> Vec<Event> {
         let mut left = vec![];
         loop {
+            // What has the most votes may go on with rules that it doesn't know.
+            if self.stopped.is_some() {
+                return left;
+            }
             let work = self.meter.switch(Some(Work::Voting));
             // Go on from what was decided. If everyone does, it will soon be certain.
             let decided = self.decided.as_ref().map(|decided| decided.id);
@@ -1813,6 +1872,9 @@ impl Machine {
         }
         for (here, turn) in ahead {
             if !self.carry_out(&turn) {
+                if self.stopped.is_some() {
+                    break;
+                }
                 let leader = self.leader(turn.number);
                 self.found(Finding::Impossible { turn: turn.number, leader });
                 self.branches.remove(&here);
@@ -1829,11 +1891,15 @@ impl Machine {
         left
     }
 
-    /// Do what is in someone else's turn. If any of it isn't allowed, none of it happened.
+    /// Do what is in someone else's turn. If any of it isn't allowed, none of it happened. That is also so if
+    /// this machine doesn't know the rules for it, and then it has `stopped`.
     fn carry_out(&mut self, turn: &Turn) -> bool {
         let events: Vec<&Event> = turn.entries.iter().flat_map(|entry| &entry.events).collect();
         self.check_rings(&events);
-        if turn.entries.iter().all(|entry| self.accountant.accept_entry(entry).is_ok()) {
+        let is_done = turn.entries.iter().all(|entry| self.accountant.accept_entry(entry).is_ok());
+        // The turns that nobody took come first in here, so this is known even if it was decided in those.
+        self.stopped = self.unknown_at(turn.number);
+        if is_done && self.stopped.is_none() {
             return true;
         }
         // Part of it may have been carried out, so work out the balances again without it.

@@ -35,6 +35,10 @@
 //! With the word `aloud` after it, `start` makes a machine that tells everyone at once what its
 //! wallets hand in, so that all of them know where it came from. That is only there to compare.
 //!
+//! When a network gets new rules, every machine says so an hour or so before. One whose program doesn't know
+//! them stops when they start, and says why. With the new program, `start` goes on from there. See
+//! `versions`.
+//!
 //! An address is where the others can reach it, such as 127.0.0.1:4001. It runs until somebody
 //! stops it. That can be done at any moment and in any way, and `start` goes on from there.
 
@@ -48,6 +52,7 @@ use solana::password;
 use solana::spelled;
 use solana::stake_book::stakes_in;
 use solana::stamp::PERIOD;
+use solana::versions::{explain_change, explain_stop};
 use std::env::args_os;
 use std::ffi::OsString;
 use std::io::{Error, ErrorKind, Result};
@@ -65,6 +70,10 @@ const PATIENCE: Duration = Duration::from_secs(10);
 
 /// If nothing is written, it still shows that it is alive after this many turns.
 const QUIET_TURNS: usize = 30;
+
+/// What this ends with when the program doesn't know the rules any more. Whatever started it can tell that
+/// it is no use to try again.
+const TOO_OLD: i32 = 3;
 
 #[allow(dead_code)]
 fn main() {
@@ -287,7 +296,20 @@ fn start(folder: &Path, is_aloud: bool) -> Result<()> {
         node.addr(), spelled::network(&invitation.name()));
     // What is settled stays like that, so it never has to be counted again.
     let (mut turns, mut count, mut told) = (0, 0, None);
+    let mut told_change = None;
     loop {
+        let (known, change, stopped) = node.look(|machine| {
+            (machine.knows_version(), machine.settled_change(), machine.too_old())
+        });
+        if let Some(stopped) = stopped {
+            eprintln!("{}", explain_stop(stopped, known));
+            node.stop();
+            exit(TOO_OLD);
+        }
+        if change.is_some() && change != told_change {
+            change.into_iter().for_each(|change| println!("{}", explain_change(change, known)));
+            told_change = change;
+        }
         for news in node.take_news() {
             println!("{}", news.explain());
         }

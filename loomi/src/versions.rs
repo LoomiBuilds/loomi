@@ -15,6 +15,12 @@
 //! is off could stop everything after the change. With three quarters or a little more it is still
 //! close. The machines that aren't ready are as good as gone then.
 //!
+//! A machine that doesn't know the new rules can't tell whether a turn follows them. If it went on, it would
+//! have to believe everything or refuse everything, and either way it could end up with a history that
+//! nobody else has. So it stops before the first such turn, tells its owner why, and is silent as if it
+//! was off. Its folder stays as it is, and the new version goes on from there. Zcash's programs do
+//! something like this too, as far as I know, but they stop at a date that is built into them.
+//!
 //! What this can't do: a machine can say that it is ready although it isn't. And it only works in a network
 //! that has its stakes in the ledger, because the others have no periods in which something is confirmed.
 //! Everyone sees which machine runs which version. Somebody who knows of a mistake in an old one can
@@ -31,6 +37,24 @@ pub const VERSION: u32 = 1;
 /// The new rules start this many periods after the one in which enough confirmed that they are ready. With
 /// ordinary periods, everyone knows of it for fifty minutes before.
 pub const NOTICE: u64 = 6;
+
+/// For the owner of a machine that knows the rules up to `known`: there is a change to come. It has the first
+/// turn with the new rules, and their version.
+pub fn explain_change((turn, version): (u64, u32), known: u32) -> String {
+    let start = format!("version {} of the rules starts in turn {}.", version, turn);
+    if version <= known {
+        return format!("{} this program knows them, so there is nothing to do.", start);
+    }
+    format!("{} this program only knows them up to version {}. get the new version before that, or this \
+        machine stops then.", start, known)
+}
+
+/// The same for one that stopped, because it doesn't know the new rules.
+pub fn explain_stop((turn, version): (u64, u32), known: u32) -> String {
+    format!("version {} of the rules counts since turn {}, and this program only knows them up to version \
+        {}. so it stopped, and follows nothing from after that. everything it had is still in its folder. \
+        get the new version of the program, and start it again.", version, turn, known)
+}
 
 /// "My machine knows the rules up to this version."
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
@@ -84,6 +108,11 @@ impl Versions {
     /// The change that is certain, but hasn't started in this period yet.
     pub fn coming(&self, period: u64) -> Option<(u64, u32)> {
         self.starts.last().cloned().filter(|(from, _)| *from > period)
+    }
+
+    /// The first period with rules that somebody who knows them up to `version` doesn't know.
+    pub fn first_beyond(&self, version: u32) -> Option<(u64, u32)> {
+        self.starts.iter().find(|(_, new)| *new > version).cloned()
     }
 
     /// What this machine said last. Whoever said nothing has the first one.

@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 138. A machine that doesn't know the new rules stops and says why
+
+2026-12-27 08:40 UTC, `src/versions.rs`, 249 tests passing
+
+If it went on, it could end up with a history that nobody else has. Now it warns its owner early, stops before the first such turn, and goes on from its own folder with the new version.
+
+Test: `a_machine_with_old_rules_stops_in_time_and_goes_on_later`
+
+What Loomi said while working:
+
+> The test passes every time. Now I'll try it with real programs: a throwaway copy with short periods, three machines with the new version and one without.
+
+> Works with real processes too. Now give the fourth the new version, and open its old folder with the old one once more.
+
 ## 137. All machines come to the same turn for new rules
 
 2026-12-27 08:18 UTC, `src/versions.rs`, 247 tests passing

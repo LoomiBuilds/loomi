@@ -85,7 +85,7 @@ use solana::two_stories::TwoStories;
 use solana::two_views::{explain_to_owner, explain_to_stranger};
 use solana::unsent::Unsent;
 use solana::user_coin::CoinAction;
-use solana::versions::{Ready, NOTICE};
+use solana::versions::{self, Ready, NOTICE};
 use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::waiting::Waiting;
@@ -11841,6 +11841,9 @@ fn everyone_comes_to_the_same_turn_for_new_rules() {
     // After the last turn with the old rules there is nothing to come any more.
     live_through(&mut machines, &all, first - 1);
     assert_eq!(known(&machines), vec![None; 4]);
+    // The two with the old version get the new one in time. Otherwise they would stop now.
+    machines[1].know_version(2);
+    machines[3].know_version(2);
     (first..first + 10).for_each(|turn| live_through(&mut machines, &all, turn));
     assert_eq!((machines[0].version_at(first - 1), machines[0].version_at(first)), (1, 2));
     assert!(machines.iter().all(|machine| machine.history() == machines[0].history()));
@@ -11863,6 +11866,135 @@ fn everyone_comes_to_the_same_turn_for_new_rules() {
     // It is for this network only.
     let abroad = Event::Ready(Ready::new(&mints[0].keypair(), 2, hash(b"another network")));
     assert!(!stamps.allows(&abroad, 0) && stamps.allows(&ready(&mints[0].keypair(), 2), 0));
+}
+
+#[test]
+fn a_machine_with_old_rules_stops_in_time_and_goes_on_later() {
+    let folder = std::env::temp_dir().join(format!("loomi-old-rules-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (network, mints) = open_with_stakes(&KeyPair::new(), &[1_000, 1_000, 1_000, 1_000, 0]);
+    let make = |i: usize, version| {
+        let mut machine = network.machine(mints[i].keypair()).unwrap();
+        machine.know_version(version);
+        machine
+    };
+    let reopen = |version| {
+        let mut machine = make(3, version);
+        machine.keep_ledger(&folder.join("ledger")).unwrap();
+        machine.keep_promises(&folder.join("promises")).unwrap();
+        machine
+    };
+    // Three know the new rules from the start, and the fourth only knows the old ones. The fifth has no stake,
+    // and is off.
+    let mut machines: Vec<Machine> = (0..3).map(|i| make(i, 2)).collect();
+    machines.push(reopen(1));
+    machines.push(make(4, 1));
+    let on = [0, 1, 2, 3];
+    let first = (1 + NOTICE) * 10;
+    (0..25).for_each(|turn| live_through(&mut machines, &on, turn));
+    // All of them can tell their owners long before.
+    assert!(machines[..4].iter().all(|machine| machine.settled_change() == Some((first, 2))));
+    (25..first).for_each(|turn| live_through(&mut machines, &on, turn));
+    assert!(machines[..4].iter().all(|machine| machine.too_old().is_none()));
+    let known = machines[3].history().to_vec();
+    assert_eq!(known.len() as u64, 2 + first);
+    machines[3].take_findings();
+
+    // In the first turn with the new rules it stops, and doesn't say a word more. It accuses nobody.
+    let payment = Transaction::new(&mints[0].keypair(), mints[1].pubkey(), 0, network.seed);
+    for turn in first..first + 25 {
+        assert!(machines[3].take_turn(turn).is_empty());
+        assert!(machines[3].submit(Event::Transaction(payment.clone())).is_none());
+        live_through(&mut machines, &on, turn);
+        assert_eq!(machines[3].too_old(), Some((first, 2)));
+    }
+    assert!(machines[3].history() == &known[..]);
+    assert!(machines[3].take_findings().is_empty() && machines[3].caught().is_empty());
+    // The others go on without it, on the history that it helped to make.
+    assert!(machines[0].certain().unwrap().slot + 5 > first + 25);
+    assert!(machines[0].history().starts_with(&known) && machines[0].caught().is_empty());
+
+    // Only one can use the ledger, so it has to be let go first. Switching it off and on again doesn't
+    // help, and changes nothing in there.
+    let ledger = fs::read(folder.join("ledger")).unwrap();
+    machines[3] = make(3, 1);
+    machines[3] = reopen(1);
+    (first + 25..first + 28).for_each(|turn| live_through(&mut machines, &on, turn));
+    assert_eq!(machines[3].too_old(), Some((first, 2)));
+    assert!(machines[3].history() == &known[..]);
+    assert!(fs::read(folder.join("ledger")).unwrap() == ledger);
+
+    // With the new version it goes on from its own ledger, gets what it missed, and has its say again. Without
+    // it, two of the four couldn't settle anything.
+    machines[3] = make(3, 2);
+    machines[3] = reopen(2);
+    (first + 28..first + 45).for_each(|turn| live_through(&mut machines, &on, turn));
+    assert_eq!(machines[3].too_old(), None);
+    assert!(machines[3].history() == machines[0].history());
+    let mut events = machines[0].history().iter().flat_map(|entry| &entry.events);
+    assert!(events.any(|event| match *event {
+        Event::Ready(ref ready) => (ready.voter, ready.version) == (mints[3].pubkey(), 2),
+        _ => false,
+    }));
+    (first + 45..first + 70).for_each(|turn| live_through(&mut machines, &[0, 1, 3], turn));
+    assert!(machines[3].certain().unwrap().slot + 10 > first + 70);
+
+    // Somebody puts the old version back. The ledger isn't damaged, so it doesn't say that it is. It stops at
+    // the same place as before.
+    machines[3] = make(3, 1);
+    machines[3] = reopen(1);
+    assert_eq!(machines[3].too_old(), Some((first, 2)));
+    assert!(machines[3].history() == &known[..]);
+    machines[3] = make(3, 2);
+    machines[3] = reopen(2);
+
+    // The fifth was off all the time, and has the old version. It gets no further than the old rules went.
+    let on = [0, 1, 3, 4];
+    (first + 70..first + 75).for_each(|turn| live_through(&mut machines, &on, turn));
+    assert_eq!(machines[4].too_old(), Some((first, 2)));
+    let len = machines[4].history().len();
+    assert!(len > 2 && len <= known.len() && known.starts_with(machines[4].history()));
+    assert!(machines[4].take_findings().is_empty());
+    machines[4] = make(4, 2);
+    (first + 75..first + 85).for_each(|turn| live_through(&mut machines, &on, turn));
+    assert!(machines[4].history() == machines[0].history());
+    fs::remove_dir_all(&folder).unwrap();
+
+    // What it tells its owner.
+    let words = versions::explain_change((70, 2), 1);
+    assert!(words.contains("turn 70") && words.contains("get the new version before that"), "{}", words);
+    let words = versions::explain_change((70, 2), 2);
+    assert!(words.contains("this program knows them") && !words.contains("get the new"), "{}", words);
+    let words = versions::explain_stop((70, 2), 1);
+    assert!(words.contains("turn 70") && words.contains("start it again"), "{}", words);
+}
+
+#[test]
+fn a_machine_with_old_rules_stops_even_if_everyone_slept_through_the_change() {
+    // All are off before the change is certain, and come back when the new rules count already. So the first
+    // turn after the gap is the one that tells them. It can be written by somebody else, or it can be the
+    // old machine's own.
+    for &is_own in &[true, false] {
+        let (network, mints) = open_with_stakes(&KeyPair::new(), &[1_000; 4]);
+        let make = |mint: &Mint| network.machine(mint.keypair()).unwrap();
+        let mut machines: Vec<Machine> = mints.iter().map(make).collect();
+        machines[..3].iter_mut().for_each(|machine| machine.know_version(2));
+        let (all, first) = ([0, 1, 2, 3], (1 + NOTICE) * 10);
+        (0..19).for_each(|turn| live_through(&mut machines, &all, turn));
+        assert!(machines.iter().all(|machine| machine.settled_change().is_none()));
+        let known = machines[3].history().to_vec();
+        assert_eq!(known.len(), 2 + 19);
+        machines[3].take_findings();
+
+        let old = mints[3].pubkey();
+        let awake = (first + 3..).find(|turn| (machines[0].leader(*turn) == old) == is_own).unwrap();
+        (awake..awake + 20).for_each(|turn| live_through(&mut machines, &all, turn));
+        assert_eq!(machines[3].too_old(), Some((first, 2)));
+        assert!(machines[3].history() == &known[..] && machines[3].take_findings().is_empty());
+        assert!(machines[..3].iter().all(|machine| machine.too_old().is_none()));
+        assert!(machines[0].history().starts_with(&known));
+        assert!(machines[0].certain().unwrap().slot + 5 > awake + 20);
+    }
 }
 
 #[test]
