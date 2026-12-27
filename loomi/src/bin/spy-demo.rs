@@ -330,7 +330,7 @@ impl Demo {
                 println!("  {} paid. {}", NAMES[*payer], what);
             }
         }
-        right
+        (right, simple)
     }
 }
 
