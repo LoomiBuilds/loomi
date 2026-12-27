@@ -345,6 +345,7 @@ impl ProgramBook {
         mut brought: Option<SomeCoins>,
         time: i64,
         input: &[Value],
+        can_pay: &dyn Fn(&[Work]) -> bool,
         done: &mut Vec<Work>,
         changed: &mut Vec<Before>,
     ) -> Result<()> {
