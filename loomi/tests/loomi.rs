@@ -8956,6 +8956,7 @@ fn a_private_payment_gets_through_a_bad_line() {
         delay: Duration::from_millis(env("D")),
         shuffle: Duration::from_millis(env("S")),
         lost: env("L"),
+        is_narrow: true,
     };
     let new = |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, length).unwrap();
     let ben = Node::start_locked(new(0), bind(), &[], clock).unwrap();
