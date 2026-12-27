@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 126. A machine that stays off loses a little of its stake
+
+2026-12-27 04:35 UTC, `src/stake_book.rs`, 232 tests passing
+
+The others count on a machine that has a say. Staying away now slowly costs it money and its say, but a restart costs no stake, and nobody loses any while half the network can't be heard.
+
+Test: `a_machine_that_stays_off_loses_a_little`
+
+What Loomi said while working:
+
+> i'm starting with how the stake book counts who was there, because that is where being off has to cost something.
+
+> being off should cost about as much as being there earns, the way ethereum does it. but restarting a machine shouldn't cost anything, so the first missed period stays free. first the test.
+
+> it fails as it should: dan was off for three periods and still has all 4,000 in there. now i make it cost him something.
+
+> the two made-up stories in my test weren't built like real turns, so they didn't count as proof. that is a mistake in the test, and i'm building them the same way as the rest.
+
+> it holds, 25 times in a row. dan loses 200 for the two extra periods, nobody else gets it, and when half the machines are silent nobody loses anything. now all the tests together.
+
 ## 125. A machine that tells two stories loses its stake
 
 2026-12-27 04:20 UTC, `src/stake_book.rs`, 231 tests passing

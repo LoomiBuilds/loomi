@@ -20,6 +20,17 @@
 //! period, and they are shared by stake. The share of someone who wasn't there isn't made at all, so
 //! nobody gains by keeping somebody else's vote out.
 //!
+//! Staying off costs a little of the stake too. For each period that a machine misses, it loses as much
+//! as it would have earned, and that money is gone. This is Ethereum's idea as well. Here the first
+//! period in a row that it misses is free, so that nobody loses anything by starting a machine
+//! again. So who is there only every other period loses no stake, but earns half as much. Someone who
+//! is gone for good counts for less and less.
+//!
+//! This only happens in periods that more than two thirds confirmed. If fewer can be heard, some are
+//! probably cut off, and nobody can tell which side is at fault. Ethereum takes more and more from the
+//! silent ones then, until the others are enough. Here the network waits for them, because
+//! both sides could do that to each other, and there would be two networks.
+//!
 //! These tokens are new. So where machines earn something, there gets to be more money, and everyone
 //! can see how much. They don't come from the fees, or a big machine could fill turns with its own
 //! payments and get a part of that back.
@@ -46,8 +57,6 @@
 //!
 //! What this doesn't solve: a proof is public, so whoever has the next turn can put its own name on
 //! it and take the reward. The liar loses the same in any case.
-//!
-//! What is missing: being off costs nothing but the reward.
 
 use agreement::SignedVote;
 use entry::Entry;
@@ -57,6 +66,7 @@ use plan::Plan;
 use price::period_in;
 use signature::PublicKey;
 use std::collections::{HashMap, HashSet};
+use std::mem::replace;
 
 /// For how many periods stake stays locked after it stopped counting.
 pub const LOCKED: u64 = 20;
@@ -131,9 +141,11 @@ pub struct StakeBook {
     ids: Vec<Hash>,
     /// Who was there in this period.
     here: HashSet<PublicKey>,
+    /// Who missed the period before, and wasn't there since.
+    away: HashSet<PublicKey>,
     earned: u64,
     liars: Vec<Liar>,
-    /// What the liars lost, without the rewards.
+    /// What the liars lost, without the rewards, and what others lost by being off.
     destroyed: u64,
 }
 
@@ -181,6 +193,7 @@ impl StakeBook {
             turns: 0,
             ids: vec![],
             here: HashSet::new(),
+            away: HashSet::new(),
             earned: 0,
             liars: vec![],
             destroyed: 0,
@@ -224,8 +237,9 @@ impl StakeBook {
     }
 
     /// The period `last` is over. If enough of its voters were there, they confirmed everything that was
-    /// written before it, and that decides who counts from the next period but one.
-    fn confirm(&mut self, last: u64) {
+    /// written before it, and that decides who counts from the next period but one. False if they
+    /// weren't enough.
+    fn confirm(&mut self, last: u64) -> bool {
         let voters = self.voters_in(last);
         // Without the liars. Otherwise a third of the stake could lie and then stay silent, and nobody
         // could ever go on without it.
@@ -233,13 +247,14 @@ impl StakeBook {
         let all: u128 = honest.map(|(_, tokens)| *tokens as u128).sum();
         let here: u128 = self.here.iter().map(|voter| voters[voter] as u128).sum();
         if here * 3 <= all * 2 {
-            return;
+            return false;
         }
         let from = last + AHEAD;
         let mut next = HashMap::new();
         for part in self.parts.iter_mut().filter(|part| part.put.map_or(true, |put| put < last)) {
             if part.taken >= last {
-                *next.entry(part.owner).or_insert(0) += part.tokens as i64;
+                // If somebody was caught in this period, that isn't confirmed yet.
+                *next.entry(part.owner).or_insert(0) += part.tokens.max(part.was) as i64;
             } else if part.free == NEVER {
                 part.free = from + LOCKED;
             }
@@ -248,6 +263,28 @@ impl StakeBook {
         if !next.is_empty() && *self.voters_in(from) != next {
             self.fixed.push((from, next));
         }
+        true
+    }
+
+    /// A confirmed period is over, and these voters weren't there. Whoever missed the one before too
+    /// loses what they would have earned. Liars have lost more than that already.
+    fn miss(&mut self, absent: Vec<(PublicKey, u64)>) {
+        let now_away = absent.iter().map(|(voter, _)| *voter).collect();
+        let away = replace(&mut self.away, now_away);
+        for (voter, share) in absent {
+            if !away.contains(&voter) || self.is_liar(&voter) {
+                continue;
+            }
+            let mut left = share;
+            // Also from what is on its way out.
+            for part in self.parts.iter_mut().filter(|part| part.owner == voter) {
+                let lost = left.min(part.tokens);
+                part.tokens -= lost;
+                left -= lost;
+            }
+            self.destroyed += share - left;
+        }
+        self.parts.retain(|part| part.tokens > 0);
     }
 
     /// How many turns it has seen.
@@ -284,7 +321,7 @@ impl StakeBook {
         self.earned
     }
 
-    /// How much the liars lost. That money is gone.
+    /// How much was lost by lying and by being off. That money is gone.
     pub fn destroyed(&self) -> u64 {
         self.destroyed
     }
@@ -406,10 +443,17 @@ impl StakeBook {
         let voters = self.voters(period);
         let all: u128 = voters.values().map(|tokens| *tokens as u128).sum();
         let share = |tokens: i64| (self.reward as u128 * tokens as u128 / all.max(1)) as u64;
-        let here = voters.into_iter().filter(|(voter, _)| self.here.contains(voter));
-        let mut paid: Vec<_> = here.map(|(voter, tokens)| (voter, share(tokens))).collect();
+        let shares = voters.into_iter().map(|(voter, tokens)| (voter, share(tokens)));
+        let (mut paid, absent): (Vec<_>, Vec<_>) =
+            shares.partition(|(voter, _)| self.here.contains(voter));
         self.earned += paid.iter().map(|(_, tokens)| tokens).sum::<u64>();
-        self.confirm(period);
+        for voter in &self.here {
+            self.away.remove(voter);
+        }
+        // The next period has to confirm what they lose now, so this comes after.
+        if self.confirm(period) {
+            self.miss(absent);
+        }
         self.ids.clear();
         self.here.clear();
         let now = self.now();
