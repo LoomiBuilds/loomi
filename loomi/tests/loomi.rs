@@ -14366,6 +14366,70 @@ fn a_checker_that_believes_no_machine_counts_the_same_money() {
 }
 
 #[test]
+fn a_newcomer_with_a_stake_is_needed_like_the_first_ones() {
+    let folder = std::env::temp_dir().join(format!("loomi-needed-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let bank = Mint::new(10).keypair();
+    let mints: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = mints[..4].iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank, 100_000, &stakes, 2, 10, 0).with_rules(VERSION);
+    let paths: Vec<_> = (0..5).map(|i| folder.join(format!("ledger-{}", i))).collect();
+    let mut machines: Vec<Machine> = mints.iter().zip(&paths).map(|(mint, path)| {
+        let mut machine = network.machine(mint.keypair()).unwrap();
+        machine.keep_ledger(path).unwrap();
+        machine
+    }).collect();
+    let (all, stamps) = ([0, 1, 2, 3, 4], Stamps::with_period(&network.seed, &stakes, 10));
+    let new = mints[4].keypair();
+    for event in vec![
+        Transaction::new(&bank, new.pubkey(), 5_000, stamps.make(2)),
+        Transaction::new_stake(&new, 900, stamps.make(2)),
+    ] {
+        all.iter().for_each(|i| drop(machines[*i].receive(Message::Event(Event::Transaction(event.clone())), 2)));
+    }
+    (0..38).for_each(|turn| live_through(&mut machines, &all, turn));
+    drop(machines);
+
+    // The checker finds out by itself from when on the newcomer counts. It was put up in the first period, the
+    // second one confirmed it, and it counts two later.
+    let ledgers: Vec<_> = paths.iter().map(|path| ("somebody".to_string(), path.clone())).collect();
+    let counts = who_counts(&network, &ledgers);
+    let firsts: std::collections::BTreeMap<_, _> = stakes.iter().map(|(key, stake)| (*key, *stake as u64)).collect();
+    let mut five = firsts.clone();
+    five.insert(new.pubkey(), 900);
+    assert_eq!(counts, vec![(0, firsts), (30, five)]);
+    let verdict = judge(&evidence(&network, &[("ann", &paths[0])]));
+    assert!(verdict.is_good(), "{:?}", verdict.explain());
+    assert_eq!((verdict.stakes.len(), verdict.stakes[&new.pubkey()]), (5, 900));
+
+    // One of the first four can be off, as long as there are only those. When the newcomer has a say, 3000 of
+    // 4900 are left without the two of them, and that isn't enough.
+    let stakes_at = |turn: u64| -> Vec<u64> {
+        let (_, voters) = counts.iter().rev().find(|(from, _)| *from <= turn).unwrap();
+        mints.iter().map(|mint| voters.get(&mint.pubkey()).cloned().unwrap_or(0)).collect()
+    };
+    let mut day = HardDay::new(7, 60, 4, 5);
+    let off = |machine, from, to| Crash { machine, from, after: 500, to };
+    day.splits = vec![];
+    day.crashes = vec![off(4, 15, 45), off(0, 20, 50)];
+    assert_eq!(day.awake(60), vec![(0, 60)]);
+    assert_eq!(day.awake_with(60, stakes_at), vec![(0, 29), (45, 60)]);
+
+    // Somebody who comes later isn't there before. The same number says when that is, and changes nothing else.
+    let plan = HardDay::new(7, 400, 4, 8);
+    let late = plan.clone().with_newcomers(2);
+    assert_eq!(late, plan.clone().with_newcomers(2));
+    assert_eq!((&late.crashes, &late.splits), (&plan.crashes, &plan.splits));
+    assert_eq!(late.arrivals[..6], [0; 6]);
+    for i in 6..8 {
+        let arrival = late.arrivals[i];
+        assert!(arrival >= 20 && arrival <= 200 && !late.is_on(i, arrival - 1, 999));
+        assert!((arrival..400).any(|turn| late.is_on(i, turn, 0)));
+    }
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_ledger_that_was_broken_on_purpose_is_always_caught() {
     let folder = std::env::temp_dir().join(format!("loomi-broken-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
