@@ -635,7 +635,16 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     let proven = people.iter()
         .flat_map(|person| person.proven.iter().map(move |seal| (NAMES[person.i].to_string(), seal.clone())))
         .collect::<Vec<_>>();
-    let (sightings, awake) = (machines.sightings.clone(), plan.awake(end));
+    let network = &invitation.network;
+    let counts = who_counts(network, &ledgers);
+    let stakes_at = |turn: u64| -> Vec<u64> {
+        let now = counts.iter().rev().find(|(from, _)| *from <= turn).map(|(_, voters)| voters);
+        let of = |home: &Home| now.and_then(|voters| voters.get(&home.card().key)).cloned().unwrap_or(0);
+        homes.iter().map(of).collect()
+    };
+    let sightings = machines.sightings.clone();
+    let awake = plan.awake_with(end, stakes_at);
+    let enough: u64 = awake.iter().map(|(from, to)| to + 1 - from).sum();
     let (looks, proofs) = (sightings.len(), proven.len());
     let coins: BTreeSet<&String> = people.iter().flat_map(|person| &person.coins).map(|(coin, _)| coin).collect();
     println!("people have {} kinds of coins that they made themselves\n", coins.len());
