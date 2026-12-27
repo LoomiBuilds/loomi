@@ -631,6 +631,8 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     let count = voters + GUESTS + newcomers;
     let plan = Plan::new(number, turns, voters, count).with_newcomers(newcomers);
     let plan = if is_long { plan.with_liar() } else { plan };
+    let has_change = turns >= VERY_LONG * PERIOD;
+    let plan = if has_change { plan.with_updates() } else { plan };
     let addrs = free_addresses(count);
     let homes: Vec<Home> = addrs.iter().enumerate()
         .map(|(i, addr)| good(Home::create(&folder.join(format!("machine-{}", i + 1)), *addr)))
