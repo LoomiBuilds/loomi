@@ -213,17 +213,16 @@ struct Ways {
 }
 
 impl Ways {
-    /// `members` are the ones to pick from. If one that was picked isn't among them any more, or if
-    /// there was no second one before, this picks again.
+    /// `members` are the ones to pick from. If one that was picked isn't among them any more, this
+        /// picks another in its place, and leaves the other one as it is.
     fn pick(&mut self, now: u64, members: &[SocketAddr]) {
         let period = Some(now / SAME_WAY);
-        let is_good = self.ways.len() == members.len().min(2)
-            && self.ways.iter().all(|way| members.contains(way));
-        if self.picked_at == period && is_good {
-            return;
+        if self.picked_at != period {
+            self.ways.clear();
         }
-        let mut left = members.to_vec();
-        self.ways.clear();
+        self.ways.retain(|way| members.contains(way));
+        let left = members.iter().filter(|member| !self.ways.contains(member));
+        let mut left: Vec<SocketAddr> = left.cloned().collect();
         while self.ways.len() < 2 && !left.is_empty() {
             self.ways.push(left.swap_remove(random_below(left.len() as u64) as usize));
         }
