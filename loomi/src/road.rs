@@ -192,7 +192,7 @@ impl Travelling {
 
     /// The first one that is there by now.
     fn take(&self) -> Option<(Vec<u8>, SocketAddr)> {
-        let mut late = self.0.lock().unwrap();
+        let mut late = self.late.lock().unwrap();
         let first = (0..late.len()).min_by_key(|i| late[*i].0)?;
         if late[first].0 > Instant::now() {
             return None;
