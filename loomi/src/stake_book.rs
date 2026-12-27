@@ -66,6 +66,7 @@ use plan::Plan;
 use price::period_in;
 use signature::PublicKey;
 use std::collections::{HashMap, HashSet};
+use std::mem::replace;
 
 /// For how many periods stake stays locked after it stopped counting.
 pub const LOCKED: u64 = 20;
