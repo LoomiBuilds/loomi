@@ -328,6 +328,7 @@ impl BadLine {
         let (going, coming) = (Arc::new(Travelling::default()), Arc::new(Travelling::default()));
         // This ends when nobody has the line any more.
         let (out, back, end) = (going.clone(), Arc::downgrade(&coming), road.clone());
+        let above = sky.clone();
         spawn(move || {
             let mut buffer = vec![0; 64 * 1024];
             while let Some(back) = back.upgrade() {
