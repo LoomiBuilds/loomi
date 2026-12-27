@@ -676,6 +676,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
             .collect(),
         running: (0..count).map(|_| None).collect(),
         stopped: vec![None; count],
+        is_new: plan.updates.iter().map(|from| *from == 0).collect(),
         has_tap: true,
         turn: u64::max_value(),
         since: Instant::now(),
