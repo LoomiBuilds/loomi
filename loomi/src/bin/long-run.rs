@@ -299,7 +299,14 @@ impl<'a> Machines<'a> {
                 self.kill(i);
                 self.kills += 1;
                 println!("turn {}: machine {} is killed", turn, i + 1);
-            } else if is_on && self.running[i].is_none() && self.stopped[i] != Some(turn) {
+            }
+            if !self.is_new[i] && turn >= self.plan.updates[i] {
+                // Its owner stops it, and starts the new program below.
+                self.kill(i);
+                self.is_new[i] = true;
+                println!("turn {}: machine {} gets the new program", turn, i + 1);
+            }
+            if is_on && self.running[i].is_none() && self.stopped[i] != Some(turn) {
                 let is_new = !self.home(i).join("invitation").exists();
                 self.start(i);
                 println!("turn {}: machine {} {}", turn, i + 1,
