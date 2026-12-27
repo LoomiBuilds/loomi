@@ -247,14 +247,33 @@ impl Pocket {
             return wrong(format!("there are only {} secret coins in the ledger, and it takes {} \
                 to hide one among the others", self.secret.crowd(), RING_SIZE));
         }
+        if self.secret.pick_with_fee(amount, 1).is_none() {
+            return wrong(format!("this wallet has {} in secret, and that isn't enough for {} and \
+                the fee", total, amount));
+        }
         Ok(())
     }
 
-    fn check_open(&self, amount: u64) -> Result<()> {
+    /// Can open money pay this, and the fee for writing down so many things?
+    fn check_open(&self, amount: u64, things: usize) -> Result<()> {
         if amount > self.open {
             return wrong(format!("this wallet only has {} in the open", self.open));
         }
+        let fee = self.secret.price().saturating_mul(things as u64);
+        if amount.saturating_add(fee) > self.open {
+            return wrong(format!("this wallet has {} in the open, and that isn't enough for {} and \
+                the fee of {}", self.open, amount, fee));
+        }
         Ok(())
+    }
+
+    /// Say what these cost, if they did.
+    fn tell_fee(&self, events: &[Event]) {
+        let price = self.secret.price();
+        let steps: u64 = events.iter().filter_map(fee::steps).sum();
+        if price > 0 {
+            println!("the fee was {}. nobody gets it, and everyone pays the same for this.", price * steps);
+        }
     }
 
     /// Write it down, send it, and wait for proof.
