@@ -10922,15 +10922,14 @@ fn a_wallet_follows_the_voters_as_they_change() {
     // seen that they don't count any more, so it doesn't fall for that.
     let mut old: Vec<Machine> = mints[..3].iter().map(make).collect();
     (0..90).for_each(|turn| live_through(&mut old, &[0, 1, 2], turn));
-    let mut old = old.remove(0);
-    assert!(old.certain().unwrap().slot > 75);
-    let at_old = answer_with(move |message| old.receive(message, 90));
-    let wallet = {
-        let followed = open(&[at_old, at_dan]);
-        // It hears them both. Dan's history is the one that it can follow after what it saw.
-        followed
-    };
-    let _ = wallet;
+    let old = old.remove(0);
+    assert!(old.certain().unwrap().slot > 75 && old.balance(&bob) == 0);
+    assert!(old.statement(&bob).unwrap().verify(&bob, &network.stakes()).is_some());
+    // From now on they answer in dan's place.
+    *honest.lock().unwrap() = old;
+    assert_eq!(wallet.balance_of(&bob, Duration::from_secs(3)), None);
+    assert!(wallet.everything(opening, length, Duration::from_secs(3)).is_none());
+    assert!(wallet.lies(&at_dan) > 0);
 }
 
 #[test]
