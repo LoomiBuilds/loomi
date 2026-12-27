@@ -108,7 +108,7 @@ impl RingPayment {
 
     /// See `HiddenPayment::verify_rest`.
     pub(crate) fn verify_rest(&self, message: &[u8]) -> bool {
-        let hidden_message = hidden_message(&self.payout, message);
+        let hidden_message = hidden_message(&self.payout, self.fee, message);
         self.is_well_formed() && self.hidden.verify_rest(self.public(), &hidden_message)
     }
 
