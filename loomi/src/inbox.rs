@@ -143,7 +143,7 @@ impl Piles {
 /// The default one knows nobody, so everyone is a stranger.
 #[derive(Default)]
 pub struct Inbox {
-    machines: HashSet<SocketAddr>,
+    machines: RwLock<HashSet<SocketAddr>>,
     piles: Mutex<Piles>,
     arrived: Condvar,
 }
