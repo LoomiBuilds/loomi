@@ -7,6 +7,10 @@
 //! Anything that isn't an ordinary payment is written as it was. A private payment is nearly all
 //! keys and proofs, which look like random numbers, so there is nothing to leave out.
 //!
+//! Turns from a time when nobody was there are left out. Anyone can work them out again from the one
+//! before, so it is enough to say how many there were. Whoever unpacks them has to say how many
+//! there may be, or a few bytes could fill up the memory of a computer.
+//!
 //! Solana's transactions name every key once and point to it by its place in a list. This does
 //! that for the recent entry only.
 
