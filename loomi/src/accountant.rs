@@ -423,6 +423,9 @@ impl Accountant {
             Event::Here(ref vote) => {
                 Some(Backing::once("here", &vote.voter, self.stakes.is_news(vote)))
             }
+            Event::Ready(ref ready) => {
+                Some(Backing::once("ready", &ready.voter, self.stakes.can_say(ready)))
+            }
             Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => None,
         }
     }
