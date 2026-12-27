@@ -144,7 +144,7 @@ pub struct StakeBook {
     away: HashSet<PublicKey>,
     earned: u64,
     liars: Vec<Liar>,
-    /// What the liars lost, without the rewards.
+    /// What the liars lost, without the rewards, and what others lost by being off.
     destroyed: u64,
 }
 
