@@ -8,6 +8,11 @@
 //! machine that comes in like this has everything, and wallets can use it, but it has no stake, so
 //! it can't write or vote. The others see its address.
 //!
+//! If it gets another address, this tells it. The others hear of it from the machine itself, when it
+//! starts again:
+//!
+//!     cargo run --bin machine move <folder> <address>
+//!
 //! These are for the machines that a network starts with:
 //!
 //!     cargo run --bin machine new <folder> <address>        make a new one
