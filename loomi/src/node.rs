@@ -124,10 +124,11 @@ impl Node {
 
     /// The same, but it knows whose machine should be at some of these addresses, before it calls the first
     /// one. With `expect` after the start it can be too late: a call for anyone at all is out already, and
-    /// goes on for a while although that machine moved long ago.
+    /// goes on for a while although that machine moved long ago. The `road` shouldn't wait for long, as in
+    /// `start_on`.
     pub fn start_among(
         machine: Machine,
-        socket: UdpSocket,
+        road: Arc<dyn Road>,
         addrs: &[SocketAddr],
         cards: &[Card],
         clock: Clock,
