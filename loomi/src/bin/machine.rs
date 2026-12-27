@@ -307,7 +307,7 @@ fn join_at(folder: &Path, door: &str, name: &str, sky: Option<Arc<dyn Sky>>) -> 
     start_under(folder, false, None, sky)
 }
 
-fn start_tap(folder: &Path, wallet: &Path) -> Result<()> {
+fn start_tap(folder: &Path, wallet: &Path, sky: Option<Arc<dyn Sky>>) -> Result<()> {
     if !wallet.exists() {
         let problem = format!("there is no wallet called {}", wallet.display());
         return Err(Error::new(ErrorKind::NotFound, problem));
