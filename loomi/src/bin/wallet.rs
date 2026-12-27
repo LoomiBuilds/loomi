@@ -263,6 +263,9 @@ fn settle(wallet: &Wallet, unsent: &Unsent, events: &[Event], runs_out: bool) ->
     if events.iter().any(|event| wallet.prove(event, PATIENCE).is_none()) {
         let problem = "there is no proof yet that this was written down. don't pay again: the next \
             time you use this wallet, it sends the same payment once more. to stop that, say forget";
+        let end = format!(". after {} turns it can't happen any more, and this wallet will tell you",
+            2 * PERIOD);
+        let problem = problem.to_string() + if runs_out { &end } else { "" };
         return Err(Error::new(ErrorKind::TimedOut, problem));
     }
     unsent.clear()
