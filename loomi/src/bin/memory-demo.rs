@@ -427,7 +427,8 @@ fn show(folder: &Path) {
         23 => "23 of the 35, because the 12 for bob were settled in time",
         _ => give_up("dave has the wrong amount"),
     };
-    println!("  the wallets are opened again too. dave's wallet finds his hidden money again: {}.", why);
+    println!("  the wallets are opened again too. dave's wallet finds his hidden money again: {}.",
+        why);
     println!("  what had no proof is handed in once more. if it was written down after all, it still \
         counts only once.");
     open.iter().for_each(|event| bank.hand_in(event));
