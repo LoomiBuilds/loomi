@@ -117,7 +117,13 @@ fn move_to(folder: &Path, address: &str) -> Result<()> {
     Ok(())
 }
 
-fn open(paper: &Path, wallet: &Path, tokens: &str, cards: &[OsString]) -> Result<()> {
+fn open(
+    paper: &Path,
+    wallet: &Path,
+    tokens: &str,
+    price: &str,
+    cards: &[OsString],
+) -> Result<()> {
     // Look at everything first, so that a mistake doesn't leave half of it behind.
     if paper.exists() {
         let problem = "there is a file with the name of the invitation already";
