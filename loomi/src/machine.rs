@@ -1410,6 +1410,24 @@ impl Machine {
         lost.collect()
     }
 
+    /// Say again what stands in line here, if it can be paid by now. Those who write the turns forget what came
+    /// before its money did, and after a restart they have forgotten everything. A machine that never has a turn
+    /// would keep it until it runs out, and believe that all others have it too. Every machine does this in the
+    /// same way, whoever handed it over, so it says nothing about where a payment came from.
+    fn waiting_again(&self, now: u64) -> Vec<Message> {
+        // Each has another turn for it.
+        let own = self.keypair.pubkey()[0] as u64;
+        if (now + own) % WAITING_AGAIN != 0 {
+            return vec![];
+        }
+        let accountant = &self.accountant;
+        let late = self.waiting.payable(|event| accountant.backing(event));
+        late.filter(|event| self.rules.allows(event, now))
+            .take(MAX_WAITING_AGAIN)
+            .map(|event| Message::Event(event.clone()))
+            .collect()
+    }
+
     /// Have its last vote written down, if nobody did that in this period yet. It earns something for
     /// that, see `stake_book`. The vote may be for a turn that the others don't follow, or get lost, so
     /// try again after a while.
