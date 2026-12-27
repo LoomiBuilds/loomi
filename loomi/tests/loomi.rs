@@ -10287,6 +10287,31 @@ fn everything_costs_a_little_and_a_flood_runs_out_of_money() {
     assert_eq!((coins(&machine).total(), machine.hidden_total()), (767, 797));
     assert_eq!(Purse::new(machine.history(), &bob, &bobs).total(), 30);
 
+    // Something that makes more work costs more, and it doesn't matter if it is secret or not. A
+    // payment to ten people at once is five times as big.
+    let coins_now = coins(&machine);
+    let (picked, fee) = coins_now.pick_with_fee(10, 10).unwrap();
+    assert_eq!((picked.len(), fee), (1, 5 * 3));
+    let mut to: Vec<_> = (0..9).map(|_| (bobs.address(), 1)).collect();
+    to.push((ann.address(), 100 - 15 - 9));
+    let last_id = id();
+    let payment = RingPayment::with_fee(&picked, &to, None, fee, &last_id).unwrap();
+    machine.submit(Event::RingPayment { payment, last_id }).unwrap();
+    machine.take_turn(5);
+    assert_eq!((coins(&machine).total(), machine.hidden_total()), (743, 782));
+    let words = vec![Value::Person(bob); 150];
+    let program = Transaction::new(&bank, bob, 0, id()).sig;
+    let long = Transaction::new_program_call(&bank, program, 0, words, id());
+    assert_eq!(fee::steps(&Event::Transaction(long)), Some(2));
+    assert_eq!((fee::steps(&secret), fee::steps(&flood[0])), (Some(1), Some(1)));
+    // It counts the coins that a payment uses too. And a coin of 100 can't pay 98 and the fee.
+    let ways: Vec<_> = [250, 98].iter()
+        .map(|tokens| coins_now.pick_with_fee(*tokens, 2).unwrap())
+        .map(|(picked, fee)| (picked.len(), fee))
+        .collect();
+    assert_eq!(ways, vec![(3, 6), (2, 3)]);
+    assert!(coins_now.pick_with_fee(767, 2).is_none());
+
     // Whoever reads this history from the start gets the same, and no money is missing. What was
     // paid for all this belongs to nobody now.
     let reader = Accountant::replay(machine.history(), &network.seed, None).unwrap();
