@@ -451,8 +451,9 @@ fn show(folder: &Path) {
     println!("\neveryone stops their machine, and starts it again without that word:\n");
     println!("  machine start ann");
     println!("\nthe quiet way: a machine hands a payment to only one other, and that one hands it on \
-        or tells everyone, by chance.");
-    let mut quiet = 0;
+        or tells everyone, by chance. the spy knows that. so when somebody tells everyone, it says \
+        that it was one of the others.");
+    let (mut quiet, mut simple) = (0, 0);
     for round in 0..ROUNDS {
         // For a hundred turns all payments of a machine go the same way. After a new start it picks
         // another, so nobody has to sit here and wait for that.
