@@ -271,11 +271,12 @@ impl Wallet {
     /// Get a new purse after each payment, because the coins in the old one may be spent. To
     /// send the same payment again, use `hand_in`, since a second one would give the coin away.
     pub fn pay_hidden(&self, purse: &Purse, to: &Address, tokens: u64) -> Option<Event> {
-        let spent = purse.pick(tokens)?;
+        // One new coin for them, and one for the change.
+        let (spent, fee) = purse.pick_with_fee(tokens, 2)?;
         let sum: u64 = spent.iter().map(|(coin, _)| coin.tokens).sum();
-        let to = with_change((*to, tokens), (self.hidden_address(), sum - tokens));
+        let to = with_change((*to, tokens), (self.hidden_address(), sum - tokens - fee));
         let last_id = self.new_id();
-        let payment = RingPayment::new(&spent, &to, &last_id)?;
+        let payment = RingPayment::with_fee(&spent, &to, None, fee, &last_id)?;
         Some(self.submit_event(Event::RingPayment { payment, last_id }))
     }
 
