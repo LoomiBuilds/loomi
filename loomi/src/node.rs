@@ -295,7 +295,7 @@ fn run(
     link: &Link,
     clock: Clock,
 ) -> Arc<Mutex<Machine>> {
-    let (inbox, stop) = (Arc::new(Inbox::new(&link.others)), Arc::new(AtomicBool::new(false)));
+    let (inbox, stop) = (Arc::new(Inbox::new(&link.members())), Arc::new(AtomicBool::new(false)));
     let listener = {
         let link = link.try_clone().expect("a socket can be shared");
         let (inbox, stop) = (inbox.clone(), stop.clone());
