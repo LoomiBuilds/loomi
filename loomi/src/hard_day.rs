@@ -1,8 +1,9 @@
 //! The `hard_day` crate plans what goes wrong in a network, and when. All of it comes from one number, see `dice`.
 //! `long-run` does it to real machines, and people who don't know the plan use the network in the meantime.
 //!
-//! It also says when the network has to go on in spite of it: while more than two thirds of the machines with a say
-//! are on, and can hear each other. At all other times nothing can be settled, and nothing should be.
+//! It also says when the network has to go on in spite of it: while more than two thirds of the stake is on, and
+//! can hear each other. At all other times nothing can be settled, and nothing should be. How much stake each has
+//! isn't in the plan, because people decide that. So whoever asks has to say it, see `judge::who_counts`.
 
 use dice::Dice;
 use std::net::SocketAddr;
