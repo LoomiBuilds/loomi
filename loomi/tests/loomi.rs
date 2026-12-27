@@ -10759,10 +10759,10 @@ fn newcomers_vote_and_those_who_left_do_not() {
     assert_eq!(leaders(30..60), vec![keys[2], keys[3]].into_iter().collect());
 
     // Now ann and ben can switch off, and the network goes on without them. Cat wants to go too.
-    live_through(&mut machines, &on, 20);
-    hand_to_all(&mut machines, &[2, 3], take(2, 20));
-    (21..45).for_each(|turn| live_through(&mut machines, &[2, 3], turn));
-    assert_eq!(machines[3].history().len(), 47);
+    live_through(&mut machines, &on, 30);
+    hand_to_all(&mut machines, &[2, 3], take(2, 30));
+    (31..65).for_each(|turn| live_through(&mut machines, &[2, 3], turn));
+    assert_eq!(machines[3].history().len(), 67);
     let newest = machines[3].certain().unwrap().clone();
     assert!(newest.slot >= 44 && newest.voter == keys[3], "{}", newest.slot);
     assert_eq!(machines[2].certain().map(|vote| vote.id), Some(newest.id));
