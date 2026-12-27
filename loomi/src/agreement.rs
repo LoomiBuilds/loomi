@@ -28,6 +28,7 @@ use hash::Hash;
 use holding;
 use receipt::history_root;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use vote_tower::{Tower, Vote, VoteError};
 
