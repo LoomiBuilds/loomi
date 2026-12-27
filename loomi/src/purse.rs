@@ -110,6 +110,12 @@ impl Purse {
         payment.images().any(|image| self.seen.contains(&image))
     }
 
+    /// Are the coins that paid for this gone?
+    pub(crate) fn has_spent(&self, payment: &RingPayment) -> bool {
+        let is_here = |image| self.coins.iter().any(|(known, _)| *known == Some(image));
+        payment.images().any(|image| !is_here(image))
+    }
+
     /// Don't pay with the coins in this payment again, because it is on its way.
     pub(crate) fn hold(&mut self, payment: &RingPayment) {
         self.held.extend(payment.images());
