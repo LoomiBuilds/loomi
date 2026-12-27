@@ -12655,6 +12655,120 @@ fn test_money_is_given_to_somebody_who_never_says_who_they_are() {
 }
 
 #[test]
+fn a_wish_gets_to_the_tap_and_nobody_knows_who_asked() {
+    let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 10)).collect();
+    let network = Network::open(&bank.keypair(), 10_000, &stakes);
+    let stamps = Stamps::new(&network.seed, &stakes);
+    let make = |mint: &Mint| network.machine(mint.keypair()).unwrap();
+    let mut machines: Vec<Machine> = mints.iter().map(make).collect();
+    assert!(machines[0].open_tap(&bank.keypair(), 100, 3));
+
+    // The first machine that hears a wish tells only one other, and everyone on the way does the same or tells
+    // all. The machine with the tap waits until then too.
+    let people: Vec<ReceiverKeys> = (0..12).map(|_| ReceiverKeys::new()).collect();
+    let wishes: Vec<Wish> = people.iter().map(|keys| {
+        let mut wish = Wish::new(&keys.address(), 100, stamps.make(0)).unwrap();
+        wish.dig_until(LEAST_WORK);
+        wish
+    }).collect();
+    let mut steps = vec![];
+    for (i, wish) in wishes.iter().enumerate() {
+        let mut holder = i % 4;
+        let mut said = machines[holder].pass_wish(wish.clone(), true, 0);
+        assert_eq!(said, vec![Message::QuietWish(wish.clone())]);
+        // The wallet asks again, and that is no reason to send it off again.
+        assert_eq!(machines[holder].pass_wish(wish.clone(), true, 0), vec![]);
+        let mut count = 0;
+        while let Some(message) = said.pop() {
+            if message == Message::Wish(wish.clone()) {
+                for (j, machine) in machines.iter_mut().enumerate().filter(|(j, _)| *j != holder) {
+                    assert_eq!(machine.receive(message.clone(), 0), vec![], "{}", j);
+                }
+                break;
+            }
+            assert_eq!(machines[0].tap().unwrap().waiting(), i);
+            holder = (holder + 1 + count % 3) % 4;
+            said = machines[holder].receive(message, 0);
+            assert_eq!(said.len(), 1);
+            count += 1;
+        }
+        steps.push(count);
+        // Everyone has it now, so it goes nowhere any more.
+        assert!(machines.iter_mut().all(|machine| machine.pass_wish(wish.clone(), true, 0).is_empty()));
+        assert_eq!(machines[0].tap().unwrap().waiting(), i + 1);
+    }
+    println!("so many machines passed it on: {:?}", steps);
+    assert!(steps.iter().all(|count| *count > 0));
+
+    // Nobody passes on a wish without work.
+    let lazy = Wish::new(&people[0].address(), 100, stamps.make(0)).unwrap();
+    assert!(lazy.work() < LEAST_WORK);
+    for message in vec![Message::QuietWish(lazy.clone()), Message::Wish(lazy.clone())] {
+        assert_eq!(machines[0].receive(message, 0), vec![]);
+    }
+    assert_eq!((machines[1].pass_wish(lazy, true, 0), machines[0].tap().unwrap().waiting()), (vec![], 12));
+    // A network without stamps can't have a tap.
+    let old = Network::new(bank.seed(), bank.create_entries(), &stakes, 2);
+    assert!(!old.machine(mints[0].keypair()).unwrap().open_tap(&bank.keypair(), 100, 3));
+    drop(machines);
+
+    // Now over real connections. One machine is only a listener that never passes anything on, and all wishes
+    // that get to it have to find another way.
+    let mut sockets: Vec<UdpSocket> = (0..4).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let hole = sockets.pop().unwrap();
+    let clock = Clock::new(SystemTime::now(), Duration::from_millis(400));
+    let nodes: Vec<Node> = mints.iter().zip(sockets).enumerate().map(|(i, (mint, socket))| {
+        let mut machine = make(mint);
+        if i == 0 {
+            assert!(machine.open_tap(&bank.keypair(), 100, 3));
+        }
+        Node::start_locked(machine, socket, &addrs, clock).unwrap()
+    }).collect();
+    let open = |key, at: SocketAddr| {
+        let mut wallet = Wallet::new(key, network.seed, stakes.clone(), &[at]).unwrap();
+        wallet.only_sign();
+        wallet
+    };
+    let banks = open(bank.keypair(), addrs[0]);
+    for _ in 0..10 {
+        assert!(nodes[0].submit(banks.hide(500)));
+    }
+
+    // Three people ask at their own machines. None of these is the one with the tap.
+    let mut wallets: Vec<Wallet> = [1, 2, 1].iter().map(|i| {
+        open(KeyPair::new(), addrs[*i])
+    }).collect();
+    let cards: Vec<Card> = mints.iter().zip(&addrs)
+        .map(|(mint, address)| Card { key: mint.pubkey(), address: *address }).collect();
+    let wishes: Vec<Wish> = wallets.iter_mut().map(|wallet| {
+        wallet.lock(&network.opening[1].id, &cards);
+        let wish = wallet.wish(100, LEAST_WORK);
+        assert!(!wallet.ask(&wish), "nobody was picked yet");
+        assert!(wallet.hand_to_one(Duration::from_secs(20)).is_some());
+        wish
+    }).collect();
+    let start = Instant::now();
+    let total = |wallet: &Wallet| {
+        let purse = wallet.purse(&network.opening, network.hashes_per_turn, Duration::from_secs(20));
+        purse.map_or(0, |purse| purse.total())
+    };
+    while wallets.iter().any(|wallet| total(wallet) < 100) {
+        assert!(start.elapsed() < Duration::from_secs(90), "somebody got nothing");
+        wallets.iter().zip(&wishes).for_each(|(wallet, wish)| assert!(wallet.ask(wish)));
+        sleep(Duration::from_millis(200));
+    }
+    // Asking again and again gave nobody a second one.
+    sleep(Duration::from_secs(3));
+    assert_eq!(wallets.iter().map(|wallet| total(wallet)).collect::<Vec<_>>(), vec![100; 3]);
+    let machines: Vec<Machine> = nodes.into_iter().map(|node| node.stop()).collect();
+    let tap = machines[0].tap().unwrap();
+    assert_eq!((tap.total(), tap.waiting()), (5_000 - 300, 0));
+    drop(hole);
+}
+
+#[test]
 fn a_payment_in_the_last_turn_of_a_period_is_not_too_early() {
     let (bank, mint) = (KeyPair::new(), Mint::new(10));
     let stakes: HashMap<_, _> = vec![(mint.pubkey(), 1_000)].into_iter().collect();
