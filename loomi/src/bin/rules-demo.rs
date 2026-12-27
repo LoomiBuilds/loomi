@@ -156,7 +156,7 @@ impl Show {
         let mut machine = good("the opening", self.network.machine(self.keys[i].keypair()));
         machine.know_version(version);
         let turns = good("reading a ledger", machine.keep_ledger(&self.ledger(i))).turns;
-        let promises = folder().join(format!("promises-{}", i + 1));
+        let promises = folder().join(format!("{}-promises-{}", self.name, i + 1));
         good("reading the promises", machine.keep_promises(&promises));
         let clock = Clock::new(self.began, turn_length());
         let node = Node::start_locked(machine, socket, &self.addrs, clock);
