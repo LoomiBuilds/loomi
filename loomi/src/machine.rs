@@ -462,6 +462,7 @@ impl Machine {
             tap: None,
             handed: VecDeque::new(),
             had_room: None,
+            left_out: false,
             now: 0,
             checked: Checked::default(),
             signatures: Signatures::default(),
