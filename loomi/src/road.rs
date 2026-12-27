@@ -356,7 +356,7 @@ impl BadLine {
 
 impl Road for BadLine {
     fn send_to(&self, packet: &[u8], to: SocketAddr) -> io::Result<usize> {
-        self.going.add(packet, to, &self.line);
+        self.going.add(packet, to, self.sky.between(&self.here, &to));
         Ok(packet.len())
     }
 
