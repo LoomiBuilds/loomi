@@ -49,6 +49,7 @@ use solana::node::{Clock, Node};
 use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, ReceiverKeys};
 use solana::packed::{self, pack, unpack, Packed};
 use solana::page::Page;
+use solana::password::{chacha20, hmac, scrypt};
 use solana::piece::{join, split, split_bytes, Piece};
 use solana::plan::{Payment, Plan};
 use solana::purse::Purse;
