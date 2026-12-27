@@ -127,7 +127,7 @@ impl Turn {
         let first = pieces.first()?;
         let parts: Vec<Piece> = pieces.iter().map(|piece| piece.piece.clone()).collect();
         let data = join_bytes(&parts, leader)?;
-        let entries = unpack(&data)?;
+        let entries = unpack_up_to(&data, missed)?;
         let needed = first.piece.needed;
         if root_of(data, needed, needed.checked_add(SPARE_PIECES)?)? != first.piece.root() {
             return None;
