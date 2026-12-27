@@ -396,6 +396,8 @@ impl Machine {
             keypair,
             rules: TurnRules::new(schedule, hashes_per_turn),
             stakes: stakes.clone(),
+            elsewhere: HashMap::new(),
+            heard_ahead: None,
             branches: Branches::new(opening.to_vec()),
             history: opening.to_vec(),
             root: RunningRoot::new(opening),
