@@ -39,6 +39,7 @@ use agreement::SignedVote;
 use entry::Entry;
 use event::Event;
 use hash::Hash;
+use plan::Plan;
 use price::period_in;
 use signature::PublicKey;
 use std::collections::{HashMap, HashSet};
