@@ -109,7 +109,7 @@ impl Visitor {
     /// From now on, lock everything that goes to the machines and back. `network` is the id of the last
     /// entry of its opening. These cards have to come from somebody who can be trusted, because only the
     /// machines that have those keys can read it. Whoever else is at one of the addresses hears nothing.
-    pub fn lock(&mut self, network: &Hash, machines: &[Card]) -> io::Result<()> {
+    pub fn lock(&mut self, network: &Hash, machines: &[Card]) {
         self.wire.lock(Me::nobody(network));
         self.keys = machines.iter().map(|card| (card.address, card.key)).collect();
         Ok(())
