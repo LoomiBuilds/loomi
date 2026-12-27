@@ -179,6 +179,7 @@ impl Neighbours {
             secret,
             staked,
             paper: None,
+            news: vec![],
         }
     }
 
