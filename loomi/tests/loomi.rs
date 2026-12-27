@@ -10346,7 +10346,7 @@ fn everything_costs_a_little_and_a_flood_runs_out_of_money() {
     free.opening[1] = create_entry(&free.opening[0].id, 0, free.opening[1].events[..1].to_vec());
     assert!(free.opening[1].id != network.opening[1].id);
     let mut history = network.opening.clone();
-    history.push(create_entry(&history[1].id, 1, vec![Event::Price(1)]));
+    history.push(create_entry(&history[1].id, 0, vec![Event::Price(1)]));
     assert!(Accountant::replay(&history, &network.seed, None).is_err());
     let mut nothing = network.opening.clone();
     nothing[1] = create_entry(&nothing[0].id, 0, vec![nothing[1].events[0].clone(), Event::Price(0)]);
