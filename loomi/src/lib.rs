@@ -40,6 +40,7 @@ pub mod meter;
 pub mod mint;
 pub mod network_file;
 pub mod node;
+pub mod noise;
 pub mod one_time_address;
 pub mod owner;
 pub mod packed;
