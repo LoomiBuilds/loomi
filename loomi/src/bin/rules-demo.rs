@@ -246,8 +246,8 @@ struct Person {
 
 impl Person {
     fn new() -> Self {
-        let key = KeyPair::new();
-        Person { hidden: ReceiverKeys::from_keypair(&key), key }
+        let key = Mint::new(1);
+        Person { hidden: ReceiverKeys::from_keypair(&key.keypair()), key }
     }
 
     fn pubkey(&self) -> PublicKey {
