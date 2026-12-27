@@ -14629,7 +14629,7 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
     let stakes_of = [1_000, 1_000, 1_000, 1_000, 1_000, 184, 292, 433];
     let mut late = vec![];
     for number in first..first + count {
-        let mut dice = Dice::new(number, "cuts");
+        let mut dice = solana::dice::Dice::new(number, "cuts");
         let bank = Mint::new(10_000);
         let mints: Vec<Mint> = stakes_of.iter().map(|_| Mint::new(10)).collect();
         let stakes: HashMap<_, _> = mints.iter().zip(&stakes_of).map(|(mint, stake)| (mint.pubkey(), *stake)).collect();
