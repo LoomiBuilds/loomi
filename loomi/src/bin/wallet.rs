@@ -158,7 +158,7 @@ fn find_machines(place: &Path) -> Result<(Invitation, Vec<SocketAddr>, Option<Ke
     }
     let invitation = Invitation::read(place)?;
     let addrs = invitation.addrs();
-    Ok((invitation, addrs, false))
+    Ok((invitation, addrs, None))
 }
 
 /// An open wallet, and what the ledger says about it.
