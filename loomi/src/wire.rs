@@ -226,6 +226,11 @@ impl Lines {
             None => false,
         };
         if is_fine {
+            // It moved here. Somebody else may be at the old address by now.
+            if who.is_some() {
+                self.calls.retain(|address, calling| *address == to || calling.expected != who);
+                self.talks.retain(|_, talk| talk.address == to || talk.who != who);
+            }
             return packets;
         }
         let is_sent = !packets.is_empty();
