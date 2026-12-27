@@ -19,6 +19,27 @@ impl Entry {
         }
     }
 
+    /// A turn in a long time when nobody was there, see `turn`. It takes one hash, and it says that
+    /// it had none. The label keeps that hash from being read as any other.
+    pub fn new_silent(before: &Hash) -> Self {
+        Entry {
+            num_hashes: 0,
+            id: extend_and_hash(before, SILENCE),
+            events: vec![],
+        }
+    }
+
+    /// Does this say that it is one of those? `before` is the id of the entry before it. Whether
+    /// its hash is right is for `follows` to say.
+    pub fn is_silent(&self, before: &Hash) -> bool {
+        self.num_hashes == 0 && self.events.is_empty() && self.id != *before
+    }
+
+    /// Can this stand for a turn that takes this many hashes?
+    pub fn is_a_turn(&self, before: &Hash, hashes_per_turn: u64) -> bool {
+        self.num_hashes == hashes_per_turn || self.is_silent(before)
+    }
+
     /// Verifies self.id is the result of hashing a `start_hash` `self.num_hashes` times.
     /// If the event is not a Tick, then hash that as well.
     pub fn verify(&self, start_hash: &Hash) -> bool {
