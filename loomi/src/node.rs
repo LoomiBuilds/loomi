@@ -382,6 +382,10 @@ fn is_for_anyone(message: &Message) -> bool {
     }
 }
 
+fn is_invite(message: &Message) -> bool {
+    if let Message::Invite(_) = *message { true } else { false }
+}
+
 /// Is this something that a wallet says, or somebody who wants to join?
 fn is_from_wallet(message: &Message) -> bool {
     match *message {
