@@ -8705,7 +8705,7 @@ fn whoever_listens_to_a_wallet_only_hears_noise() {
     let invitation = Invitation::open(&owner.keypair(), 1_000, vec![card]).unwrap();
     let network = &invitation.network;
     let id = network.opening[1].id;
-    let machine = network.machine(key_copy(&key)).unwrap();
+    let machine = network.machine(key.keypair()).unwrap();
     let node = Node::start_locked(machine, socket, &[], invitation.clock()).unwrap();
     node.show(invitation.to_bytes());
     let (tapped, heard, is_over) = tap_one(address);
