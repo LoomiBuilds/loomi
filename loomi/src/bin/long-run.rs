@@ -391,7 +391,15 @@ impl Run {
     }
 
     fn switch_on(&mut self, i: usize) {
-        let line = format!("storm weather {}", self.units[i].line);
+        let unit = &self.units[i];
+        // Once a machine is in a network, it finds its own way back.
+        let line = if self.folder.join(&unit.folder).join("invitation").exists() {
+            format!("start {}{}", unit.folder, if i == 0 { " tap bank-wallet" } else { "" })
+        } else {
+            let door = self.invitation.machines[unit.doors % LIAR].address;
+            format!("join {} {} {}", unit.folder, door, spelled::network(&self.invitation.name()))
+        };
+        let line = format!("storm weather {}", line);
         let process = Running::start(&self.folder, &line, &self.screen(i));
         self.units[i].process = Some(process);
         self.units[i].back_at = None;
