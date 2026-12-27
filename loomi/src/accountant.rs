@@ -334,6 +334,9 @@ impl Accountant {
     /// returned true. New events and the ones in somebody else's history both come through
     /// here, so a machine accepts from others exactly what it would write down itself.
     pub(crate) fn accept_event(&mut self, event: &Event) -> Result<()> {
+        if self.shows_the_coin(event) {
+            return Err(AccountingError::ShowsTheCoin);
+        }
         match *event {
             Event::Transaction(ref tr) => {
                 if self.get_balance(&tr.from).unwrap_or(0) < tr.tokens {
