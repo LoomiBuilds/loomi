@@ -236,7 +236,8 @@ impl Ways {
             if let Message::Quiet(_) = *message { true } else { false }
         });
         // Without anyone else it stays here, until the machine stops waiting for them.
-        if let Some(next) = link.others.get(self.ways[is_lost as usize]) {
+        let way = if is_lost { self.ways.last() } else { self.ways.first() };
+        if let Some(next) = way {
             quiet.iter().for_each(|message| link.send_to(message, &[*next]));
         }
         rest
