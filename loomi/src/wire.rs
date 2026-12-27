@@ -119,10 +119,13 @@ struct Talk {
     third: Option<(Vec<u8>, Instant)>,
     /// When something was sent that nothing came back for yet.
     unheard: Option<Instant>,
+    /// When something came in that this side said nothing after.
+    heard: Option<Instant>,
 }
 
 impl Talk {
     fn lock(&mut self, letter: &[u8]) -> (Vec<u8>, SocketAddr) {
+        self.heard = None;
         let len = (letter.len() + 4 + FILLED_TO - 1) / FILLED_TO * FILLED_TO;
         let mut filled = (letter.len() as u32).to_le_bytes().to_vec();
         filled.extend_from_slice(letter);
