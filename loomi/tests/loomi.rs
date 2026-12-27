@@ -13709,10 +13709,6 @@ fn a_wallet_knows_when_a_lost_payment_cannot_happen_any_more() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
-fn all_keys(evidence: &Evidence, i: usize) -> Address {
-    evidence.claims[i].keys.address()
-}
-
 #[test]
 fn a_storm_can_come_and_go_while_machines_run() {
     // The same number gives the same day again, and each has their own dice.
