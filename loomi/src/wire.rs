@@ -564,7 +564,7 @@ impl Wire {
         Self::with_lines(Arc::new(socket), Lines::asking())
     }
 
-    fn with_lines(socket: UdpSocket, lines: Lines) -> Self {
+    fn with_lines(road: Arc<dyn Road>, lines: Lines) -> Self {
         let lines = Arc::new(Mutex::new((lines, Instant::now())));
         Wire { socket, lines: Some(lines) }
     }
