@@ -266,6 +266,11 @@ impl Accountant {
         self.stakes.total()
     }
 
+    /// How much of their stake the liars lost, without the rewards for catching them.
+    pub fn destroyed(&self) -> u64 {
+        self.stakes.destroyed()
+    }
+
     /// How many new tokens the machines got for their work so far.
     pub fn earned(&self) -> u64 {
         self.stakes.earned()
