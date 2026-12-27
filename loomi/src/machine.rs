@@ -1995,7 +1995,12 @@ impl Machine {
             let work = self.meter.switch(Some(Work::Voting));
             // Go on from what was decided. If everyone does, it will soon be certain.
             let decided = self.decided.as_ref().map(|decided| decided.id);
-            let start = decided.filter(|id| self.branches.contains(id));
+            if let Some(id) = decided.filter(|id| self.branches.contains(id)) {
+                self.firm = Some(id);
+            }
+            // From the opening on, it would take any side road that nobody follows any more, because the votes
+            // are for turns that it doesn't have.
+            let start = self.firm.filter(|id| self.branches.contains(id));
             let start = start.unwrap_or_else(|| self.branches.root());
             let voters = self.voters_at(self.next_turn());
             let best = self.branches.heaviest_after(&start, &self.vote_ids(), &voters);
