@@ -55,7 +55,7 @@ use wire::{Sender, Wire};
 const MAX_PACKET: usize = 64 * 1024;
 
 /// How often a node looks at the clock when no messages come in.
-const PAUSE: Duration = Duration::from_millis(10);
+pub(crate) const PAUSE: Duration = Duration::from_millis(10);
 
 /// How long to step aside when somebody else wants the machine.
 const STEP_ASIDE: Duration = Duration::from_millis(1);
