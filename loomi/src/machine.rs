@@ -350,6 +350,8 @@ pub struct Machine {
     handed: VecDeque<Handed>,
     /// The newest turn of somebody else that could have had more in it.
     had_room: Option<u64>,
+    /// Did somebody leave room in a turn since it last looked at what stands in line? See `waiting_again`.
+    left_out: bool,
     /// The turn it was when it last heard something.
     now: u64,
     /// The events it has checked, so that it doesn't do that every time they come by.
