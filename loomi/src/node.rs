@@ -42,6 +42,9 @@ const PAUSE: Duration = Duration::from_millis(10);
 /// How long to step aside when somebody else wants the machine.
 const STEP_ASIDE: Duration = Duration::from_millis(1);
 
+/// For how many turns quiet payments go the same way.
+const SAME_WAY: u64 = 100;
+
 /// Says which turn it is. Every machine needs the same start, and a computer clock that is
 /// close to the others'. In Solana, as far as I know, the hashes themselves are the clock.
 #[derive(Debug, Clone, Copy)]
