@@ -10354,6 +10354,134 @@ fn everything_costs_a_little_and_a_flood_runs_out_of_money() {
 }
 
 #[test]
+fn a_flood_makes_everything_cost_a_little_more_until_it_is_over() {
+    let (bank, ann_key, me) = (KeyPair::new(), KeyPair::new(), Mint::new(10));
+    let stakes: HashMap<_, _> = vec![(me.pubkey(), 10)].into_iter().collect();
+    // Here the price can change every 10 turns, so that this doesn't take forever.
+    let network = Network::open_with_period(&bank, 1_000_000, &stakes, 80, 10);
+    let mut machine = network.machine(me.keypair()).unwrap();
+    let mut reader = network.machine(KeyPair::new()).unwrap();
+    let mut late = network.machine(KeyPair::new()).unwrap();
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let pay = |turn| {
+        let to_self = Transaction::new(&bank, bank.pubkey(), 0, stamps.make(turn));
+        Event::Transaction(to_self)
+    };
+    let written = |machine: &Machine, event: &Event| {
+        machine.history().iter().any(|entry| entry.events.contains(event))
+    };
+    // Whatever it says about its turn, the reader hears.
+    fn take_turn(machine: &mut Machine, reader: &mut Machine, turn: u64) {
+        for message in machine.take_turn(turn) {
+            reader.receive(message, turn);
+        }
+        assert_eq!(machine.history().len(), reader.history().len());
+    }
+
+    let nobody = [SocketAddr::from(([127, 0, 0, 1], 9))];
+    let (ann, ann_open) = (ReceiverKeys::from_keypair(&ann_key), ann_key.pubkey());
+    let mut wallet = Wallet::new(ann_key, network.seed, stakes.clone(), &nobody).unwrap();
+    wallet.read_opening(&network.opening);
+    wallet.only_sign();
+    for _ in 0..8 {
+        let (coin, note) = CoinNote::new(&ann.address(), 1_000).unwrap();
+        let deposit = HiddenDeposit::with_note(&bank, &coin, Some(note), stamps.make(0));
+        machine.submit(Event::HiddenDeposit(deposit)).unwrap();
+    }
+    // Two people have to agree to this one. The first does it later.
+    let (one, two) = (KeyPair::new(), KeyPair::new());
+    machine.submit(Event::Transaction(Transaction::new(&bank, one.pubkey(), 500, stamps.make(0))));
+    let who = (one.pubkey(), two.pubkey());
+    let joint =
+        Transaction::new_joint_payment(&bank, who, ann_open, 1, Utc::now(), stamps.make(0));
+    machine.submit(Event::Transaction(joint.clone())).unwrap();
+
+    // Then somebody floods the network until the first period is much more than half full.
+    let flood: Vec<Event> = (0..3_000).map(|_| pay(0)).collect();
+    assert_eq!(machine.submit_all(flood.clone()).len(), flood.len());
+    (0..10).for_each(|turn| take_turn(&mut machine, &mut reader, turn));
+    assert!(flood.iter().all(|event| written(&machine, event)));
+
+    // Everyone in the next period still knows what they pay. It is the usual price.
+    let purse = |machine: &Machine, turn| {
+        let mut purse = Purse::new(machine.history(), &ann_open, &ann);
+        purse.it_is(turn);
+        purse
+    };
+    let fee = |event: &Event| match *event {
+        Event::RingPayment { ref payment, .. } => payment.fee,
+        _ => 0,
+    };
+    let to = ReceiverKeys::new().address();
+    wallet.it_is(12);
+    let secret = wallet.pay_hidden(&purse(&machine, 12), &to, 10).unwrap();
+    assert_eq!((fee(&secret), purse(&machine, 12).price()), (80, 80));
+    machine.submit(secret.clone()).unwrap();
+    take_turn(&mut machine, &mut reader, 12);
+    assert!(written(&machine, &secret));
+
+    // After that it is higher, but by no more than an eighth.
+    let high = purse(&machine, 20).price();
+    assert!(high > 80 && high <= 90, "{}", high);
+    // Who signed before that and is only written down now pays what it was then. Who signs now pays the
+    // new price, in the open and in secret. Nobody took the turns in between.
+    let (early, now) = (pay(12), pay(20));
+    let before = machine.balance(&bank.pubkey());
+    let sig = Signature::clone_from_slice(one.sign(&joint.sig).as_ref());
+    let yes = Event::Signature { from: one.pubkey(), tx_sig: joint.sig, sig };
+    wallet.it_is(20);
+    let coins = purse(&machine, 20);
+    let secret = wallet.pay_hidden(&coins, &to, 10).unwrap();
+    assert_eq!((fee(&secret), coins.fee_of(&secret)), (high, high));
+    // Somebody who still says the old price in a new payment is refused.
+    let (picked, last_id) = (coins.pick_for(&stamps.make(12), 10, 2).unwrap(), stamps.make(20));
+    let sum: u64 = picked.0.iter().map(|(coin, _)| coin.tokens).sum();
+    let outputs = [(to, 10), (ann.address(), sum - 10 - 80)];
+    let payment = RingPayment::with_fee(&picked.0, &outputs, None, 80, &last_id).unwrap();
+    let cheap = Event::RingPayment { payment, last_id };
+    assert!(cheap.verify());
+    for event in vec![&cheap, &early, &now, &yes, &secret] {
+        machine.submit(event.clone()).unwrap();
+    }
+    take_turn(&mut machine, &mut reader, 20);
+    assert!([&early, &now, &yes, &secret].iter().all(|event| written(&machine, event)));
+    assert!(!written(&machine, &cheap));
+    assert_eq!(before - machine.balance(&bank.pubkey()), 80 + high as i64);
+    assert_eq!(machine.balance(&one.pubkey()), 500 - high as i64);
+
+    // A machine that has none of this history can't know the price. It still hands the payment on.
+    assert!(!late.hand_on(secret.clone(), true, 20).is_empty());
+    assert!(machine.hand_on(cheap, true, 20).is_empty());
+
+    // The next period was nearly empty, so then it is as cheap as at the start, and never cheaper.
+    assert_eq!((purse(&machine, 30).price(), purse(&machine, 5_000_000).price()), (80, 80));
+    machine.submit(pay(45)).unwrap();
+    take_turn(&mut machine, &mut reader, 45);
+
+    // Everyone who reads this comes to the same, and all the money is still accounted for.
+    let copy = Accountant::replay(machine.history(), &network.seed, None).unwrap();
+    assert_eq!(copy.burned(), 80 * (8 + 2 + 3_000 + 1 + 1 + 1) + 3 * high);
+    assert_eq!(copy.price(), 80);
+    for key in vec![bank.pubkey(), one.pubkey(), ann_open] {
+        let balance = copy.get_balance(&key).unwrap_or(0);
+        assert_eq!((machine.balance(&key), reader.balance(&key)), (balance, balance));
+    }
+    let open: i64 = copy.balances.values().sum();
+    // One token waits for the second signature.
+    assert_eq!(open as u64 + 1 + copy.hidden_total + copy.burned(), 1_000_000);
+
+    // How long a period is can only be said in the opening, and it can't be nothing.
+    let mut history = network.opening.clone();
+    history.push(create_entry(&history[1].id, 1, vec![Event::Period(10)]));
+    assert!(Accountant::replay(&history, &network.seed, None).is_err());
+    let mut nothing = network.opening.clone();
+    let mut events = nothing[1].events.clone();
+    events[2] = Event::Period(0);
+    nothing[1] = create_entry(&nothing[0].id, 0, events);
+    assert!(Accountant::replay(&nothing, &network.seed, None).is_err());
+}
+
+#[test]
 fn a_wallet_knows_when_a_lost_payment_cannot_happen_any_more() {
     let folder = std::env::temp_dir().join(format!("loomi-late-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
