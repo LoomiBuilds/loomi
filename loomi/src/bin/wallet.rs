@@ -216,7 +216,18 @@ impl Pocket {
                 was sent to any other one"),
             None => return wrong("none of the machines answers"),
         }
-        if !wallet.ask_for_rules(invitation.network.hashes_per_turn, PATIENCE) {
+        let mut seen = Seen::next_to(path, &password)?;
+        wallet.has_seen(seen.turns(&seed));
+        // If all that it gets is too old, waiting for longer is hardly ever of use.
+        let length = invitation.network.hashes_per_turn;
+        let is_shown = wallet.ask_for_rules(length, HELLO)
+            || (!wallet.saw_older() && wallet.ask_for_rules(length, PATIENCE));
+        if !is_shown && wallet.saw_older() {
+            return Err(Error::new(ErrorKind::TimedOut, format!("the machines only show an older ledger than the one \
+                that this wallet saw before. they may be cut off from the others. it saw {} turns that were settled, \
+                and with less it could use a coin twice. nothing was sent. try again later", seen.turns(&seed))));
+        }
+        if !is_shown {
             return Err(Error::new(ErrorKind::TimedOut, "the machines didn't show their newest turns. if \
                 the network has new rules, this program may be too old to read them"));
         }
