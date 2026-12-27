@@ -1139,6 +1139,9 @@ impl Machine {
     /// The same for many at once, which is faster. Returns the ones that were valid, to send to
     /// the others. If there isn't room for all of them, some are left out. See `Waiting`.
     pub fn submit_all(&mut self, events: Vec<Event>) -> Vec<Message> {
+        if self.too_old().is_some() {
+            return vec![];
+        }
         let mut events = self.keep_good(events);
         for event in &events {
             // If it is in line already, it came from somebody else, who looks after it.
