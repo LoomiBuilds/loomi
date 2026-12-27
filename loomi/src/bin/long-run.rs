@@ -462,7 +462,15 @@ impl<'a> Person<'a> {
                     }
                     Some(ref jar) => ("call", vec![&jar[..], "0", &amount[..]], format!("takes {} out of a jar", amount)),
                 },
-                85..=92 => ("ask", vec![], "asks for test money".to_string()),
+                85..=90 => ("ask", vec![], "asks for test money".to_string()),
+                // As much as comes out of hiding, so it can take a few of these until a machine counts for something.
+                91..=95 if self.machine().is_some() => {
+                    ("stake", vec![&more_open[..]], format!("puts up {} for the machine", more_open))
+                }
+                96 if self.machine().is_some() => {
+                    ("unstake", vec![&amount[..]], format!("asks for {} of the stake back", amount))
+                }
+                97 if self.machine().is_some() => ("collect", vec![], "hides what the machine earned".to_string()),
                 _ => ("show", vec![], "looks at the wallet".to_string()),
             };
             let left = Duration::from_secs(self.town.turns.saturating_sub(self.town.turn()) + 20);
