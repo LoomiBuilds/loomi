@@ -75,6 +75,10 @@ pub struct Visitor {
     /// The events it has checked. Every machine shows the same ones, and the proofs of a hidden
     /// payment take long.
     checked: RefCell<Checked>,
+    /// None if the voters are always the same.
+    followed: RefCell<Option<Followed>>,
+    /// It got an answer that is too new to know who counts there.
+    is_behind: Cell<bool>,
 }
 
 impl Visitor {
