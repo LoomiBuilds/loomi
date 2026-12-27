@@ -144,7 +144,7 @@ impl StakeBook {
     }
 
     /// Whose stake counts in this period, and how much it is. It is final up to the next period from
-    /// now. After that, this is how it will be if nobody writes anything until then.
+    /// now. After that, this is how it will be if nobody votes until then.
     pub fn voters(&self, period: u64) -> HashMap<PublicKey, i64> {
         self.voters_in(period).into_owned()
     }
