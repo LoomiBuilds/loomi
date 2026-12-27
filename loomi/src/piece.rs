@@ -188,6 +188,7 @@ pub fn join_bytes(pieces: &[Piece], leader: &PublicKey) -> Option<Vec<u8>> {
         return None;
     }
 
+    let shares = shares_of(&points);
     let mut data = vec![];
     for index in 0..first.needed {
         // A real piece that arrived is used as it is. Only the missing ones are worked out.
