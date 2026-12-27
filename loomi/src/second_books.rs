@@ -27,7 +27,7 @@ use ring_payment::RingPayment;
 use ring_signature::KeyImage;
 use signature::{PublicKey, Signature};
 use stake_book::StakeAction;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use transaction::Transaction;
 use two_stories::TwoStories;
 use user_coin::{CoinAction, CoinBook};
