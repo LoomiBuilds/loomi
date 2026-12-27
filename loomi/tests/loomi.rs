@@ -10116,6 +10116,108 @@ fn a_machine_notices_who_is_gone_and_who_moved() {
 }
 
 #[test]
+fn a_payment_is_for_one_network_and_runs_out() {
+    // The same person has all the money in two networks, and the same machine has the stake in both.
+    let (bank, bob) = (KeyPair::new(), KeyPair::new().pubkey());
+    let pkcs8 = Mint::new(10);
+    let stakes: HashMap<_, _> = vec![(pkcs8.pubkey(), 10)].into_iter().collect();
+    let networks: Vec<Network> = (0..2).map(|_| Network::open(&bank, 1_000, &stakes)).collect();
+    let mut one = networks[0].machine(pkcs8.keypair()).unwrap();
+    let mut two = networks[1].machine(pkcs8.keypair()).unwrap();
+    let stamps: Vec<Stamps> =
+        networks.iter().map(|network| Stamps::new(&network.seed, &stakes)).collect();
+    let pay = |id: Hash| Event::Transaction(Transaction::new(&bank, bob, 10, id));
+    let hide = |id: Hash| {
+        let (coin, note) = CoinNote::new(&ReceiverKeys::new().address(), 10).unwrap();
+        Event::HiddenDeposit(HiddenDeposit::with_note(&bank, &coin, Some(note), id))
+    };
+
+    // What is good in one is nothing in the other, open or hidden. Nor is anything without a stamp.
+    for event in &[pay(stamps[0].make(0)), hide(stamps[0].make(0))] {
+        assert!(two.submit(event.clone()).is_none() && two.hand_on(event.clone(), true, 0).is_empty());
+        assert!(one.submit(event.clone()).is_some());
+    }
+    assert!(one.submit(pay(networks[0].seed)).is_none() && one.submit(pay(hash(b"any"))).is_none());
+    one.take_turn(0);
+    assert_eq!((one.balance(&bob), one.hidden_total(), two.balance(&bob)), (10, 10, 0));
+    // With other stakes it is another network, although it starts in the same way.
+    let mut others = stakes.clone();
+    others.insert(KeyPair::new().pubkey(), 1);
+    assert!(Stamps::new(&networks[0].seed, &others) != stamps[0]);
+
+    // Two payments that are the same get different stamps, but both show the same time. It says no
+    // more than the period, so it doesn't tell when exactly somebody paid.
+    let (first, last) = (stamps[0].make(PERIOD), stamps[0].make(2 * PERIOD - 1));
+    assert!(first != last && first[..20] == last[..20]);
+    assert_eq!(last_turn(&first), 3 * PERIOD - 1);
+    for (turn, is_good) in vec![(PERIOD - 1, false), (PERIOD, true), (3 * PERIOD - 1, true), (3 * PERIOD, false)] {
+        assert_eq!(stamps[0].allows(&pay(first), turn), is_good, "turn {}", turn);
+    }
+
+    // One was handed in, and nobody got to write it down in time. It never happens after that.
+    let late = pay(stamps[0].make(1));
+    assert!(one.submit(late.clone()).is_some());
+    one.take_turn(2 * PERIOD);
+    assert_eq!(one.balance(&bob), 10);
+    assert!(one.submit(late.clone()).is_none());
+    // A leader who writes it anyway breaks the rules, and so does one who writes it too early.
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, networks[0].seed).unwrap(), 1_000);
+    for (event, number) in vec![(late, 2 * PERIOD), (pay(first), 5)] {
+        let key = pkcs8.keypair();
+        let turn = rules.write(&networks[0].opening, &key, number, vec![event]).unwrap();
+        let mut reader = networks[0].machine(KeyPair::new()).unwrap();
+        for piece in turn.cut(&key).unwrap() {
+            reader.receive(Message::Piece(piece), number);
+        }
+        let why = Some(TurnError::NotNow);
+        let leader = key.pubkey();
+        assert_eq!(reader.take_findings(), vec![Finding::BadTurn { turn: number, leader, why }]);
+        assert_eq!(reader.history().len(), 2);
+    }
+}
+
+#[test]
+fn a_wallet_knows_when_a_lost_payment_cannot_happen_any_more() {
+    let folder = std::env::temp_dir().join(format!("loomi-late-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = folder.join("ann");
+    let address = UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    assert!(machine_says(&["new".as_ref(), home.as_os_str(), address.as_ref()]).0);
+    let (paper, bank) = (folder.join("invitation"), folder.join("bank"));
+    assert!(open_a_network(&paper, &bank, "1000", &[home.join("card")], "otter").0);
+    // Make it so that this network was opened 1,300 turns ago, and nobody was on since then.
+    let text = fs::read_to_string(&paper).unwrap();
+    let start = text.split("\"start\":").nth(1).unwrap().split(',').next().unwrap();
+    let earlier = (start.parse::<u64>().unwrap() - 1_300_000).to_string();
+    fs::write(&paper, text.replace(start, &earlier)).unwrap();
+    let network = Invitation::read(&paper).unwrap().network;
+
+    // The wallet signed a payment back then, and stopped before anyone had it.
+    let bob = KeyPair::new().pubkey();
+    let stamp = Stamps::new(&network.seed, &network.stakes()).make(0);
+    let owner = key_file::open_locked(&bank, "otter").unwrap();
+    let lost = Event::Transaction(Transaction::new(&owner, bob, 7, stamp));
+    Unsent::next_to(&bank).write(&network.seed, &[lost], "otter").unwrap();
+
+    assert!(machine_says(&["join".as_ref(), home.as_os_str(), paper.as_os_str()]).0);
+    let machine = OnItsOwn::start(&home, folder.join("said"));
+    machine.wait_until_it_says("settled up to turn 13");
+    let (bank, place) = (bank.to_str().unwrap(), home.to_str().unwrap());
+    let (is_done, text) = wallet_says("otter", &["show", bank, place]);
+    assert!(is_done && text.contains("it can never happen any more"), "{}", text);
+    assert!(text.contains("in the open: 1000") && !folder.join("bank.unsent").exists(), "{}", text);
+
+    // So it is safe to pay again, and the new payment is in time.
+    let to_bob = spelled::open(&bob);
+    let (is_done, text) = wallet_says("otter", &["pay-openly", bank, place, &to_bob, "7"]);
+    assert!(is_done && !text.contains("the last time"), "{}", text);
+    let (_, text) = wallet_says("otter", &["show", bank, place]);
+    assert!(text.contains("in the open: 993"), "{}", text);
+    drop(machine);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_stranger_joins_with_one_line() {
     let folder = std::env::temp_dir().join(format!("loomi-join-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
