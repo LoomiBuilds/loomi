@@ -32,6 +32,15 @@
 //! say then, with `wallet stake`, and one that lies loses what it put up. See `stake_book`. Without
 //! those words, only the first machines ever have a say.
 //!
+//! With the words `gift 100` there, somebody can hand out test money in this network, 100 to each who asks:
+//!
+//!     cargo run --bin machine start <folder> tap <wallet>
+//!
+//! This machine gives away all the money in that wallet, until nothing is left. It hides it first, and gives
+//! one gift every five turns at most, see `tap`. The key of the wallet is in the memory of this program for as
+//! long as it runs. So it should be a wallet with nothing else in it. Use a machine that has a stake, because
+//! all others know those.
+//!
 //! With the word `aloud` after it, `start` makes a machine that tells everyone at once what its
 //! wallets hand in, so that all of them know where it came from. That is only there to compare.
 //!
