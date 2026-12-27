@@ -23,7 +23,7 @@
 
 use bincode::{deserialize, serialize};
 use hash::{hash, Hash};
-use packed::{pack, unpack};
+use packed::{pack, unpack_up_to};
 use promises::sync_folder;
 use settled::with_end;
 use signature::Signature;
