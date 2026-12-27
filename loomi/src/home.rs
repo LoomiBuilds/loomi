@@ -449,6 +449,14 @@ impl Home {
         if is_aloud {
             machine.say_aloud();
         }
+        if let Some(key) = tap {
+            let problem = "nobody can hand out test money here. whoever opens a network has to say how much a \
+                gift is";
+            let is_open = invitation.gift.map_or(false, |gift| machine.open_tap(key, gift, EVERY));
+            if !is_open {
+                return Err(Error::new(ErrorKind::InvalidInput, problem));
+            }
+        }
 
         let address = self.card.address;
         let socket = UdpSocket::bind(address).map_err(|err| {
