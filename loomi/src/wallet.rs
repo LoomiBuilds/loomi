@@ -304,10 +304,10 @@ impl Wallet {
     /// it and how much, but not from whom or what is left. None for the same reasons as in
     /// `pay_hidden`, or if `tokens` is zero.
     pub fn unhide(&self, purse: &Purse, to: PublicKey, tokens: u64) -> Option<Event> {
-        let (spent, fee) = purse.pick_with_fee(tokens, 1)?;
+        let last_id = self.new_id();
+        let (spent, fee) = purse.pick_for(&last_id, tokens, 1)?;
         let sum: u64 = spent.iter().map(|(coin, _)| coin.tokens).sum();
         let change = [(self.hidden_address(), sum - tokens - fee)];
-        let last_id = self.new_id();
         let payout = Some(Payout { to, tokens });
         let payment = RingPayment::with_fee(&spent, &change, payout, fee, &last_id)?;
         Some(self.submit_event(Event::RingPayment { payment, last_id }))
