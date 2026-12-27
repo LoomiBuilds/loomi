@@ -32,6 +32,13 @@ pub struct Card {
     pub address: SocketAddr,
 }
 
+impl Card {
+    pub fn read(path: &Path) -> Result<Self> {
+        let problem = format!("{} isn't the card of a machine", path.display());
+        serde_json::from_slice(&read(path)?).map_err(|_| wrong(&problem))
+    }
+}
+
 /// What a machine has to be told to take part. All of them need the same one. The part about the
 /// network is written like a network file, so `check-ledger` can read this too.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
