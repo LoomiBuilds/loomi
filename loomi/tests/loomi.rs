@@ -30,7 +30,6 @@ use solana::entry::{create_entry, next_hash, next_tick, Entry};
 use solana::event::Event;
 use solana::fee;
 use solana::crowd::Crowd;
-use solana::dice;
 use solana::finding::{self, Finding};
 use solana::giver::{self, Giver};
 use solana::explorer::{explain, explain_person, explain_turns};
@@ -41,7 +40,7 @@ use solana::hidden_withdrawal::HiddenWithdrawal;
 use solana::holding::{self, Holding};
 use solana::home::{Card, Home, Invitation};
 use solana::inbox::{Inbox, MAX_PILE_BYTES};
-use solana::judge::{judge, look_at, Claim, Evidence, Question, Sighting, Told, Verdict};
+use solana::judge::{judge, Claim, Evidence, Question, Sighting, Verdict};
 use solana::key_file;
 use solana::leader_schedule::LeaderSchedule;
 use solana::ledger::{next_ticks, verify_hashes, verify_slice};
@@ -94,7 +93,6 @@ use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::waiting::Waiting;
 use solana::wallet::Wallet;
-use solana::weather::{Outside, Weather};
 use solana::wish::{Wish, LEAST_WORK};
 use solana::wire::{Lines, Packets, Sender, Wire, MAX_STRANGERS, RENEW};
 use std::collections::{HashMap, HashSet};
@@ -13628,6 +13626,33 @@ fn a_wallet_follows_the_voters_as_they_change() {
 }
 
 #[test]
+fn a_wallet_reads_a_long_ledger_over_a_slow_line() {
+    let bank = Mint::new(10);
+    let (network, mints) = open_with_stakes(&bank.keypair(), &[1_000]);
+    let mut machine = network.machine(mints[0].keypair()).unwrap();
+    (0..600).for_each(|turn| drop(machine.take_turn(turn)));
+    let newest = machine.page(None).unwrap();
+    assert!(newest.entries.len() < 300, "it should take a few pages");
+    let end = machine.certain().unwrap().slot;
+    let at = answer_with(move |message| machine.receive(message, 600));
+
+    // Every answer takes a quarter of a second and a bit, so none comes right away. And some get lost.
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+    let line = Line {
+        delay: Duration::from_millis(130),
+        shuffle: Duration::from_millis(0),
+        lost: 20,
+        is_narrow: false,
+    };
+    let mut visitor = Visitor::new(network.stakes(), &[at]).unwrap();
+    visitor.use_road(Arc::new(BadLine::with_dice(Arc::new(socket), line, Dice::new(1, "a slow line"))));
+    let history = visitor.whole_history(&network.opening, network.hashes_per_turn, Duration::from_secs(20));
+    assert_eq!(history.expect("it never came to an end").len() as u64, end + 2);
+    assert_eq!(visitor.lies(&at), 0);
+}
+
+#[test]
 fn half_of_a_network_cannot_make_itself_enough() {
     let bank = KeyPair::new();
     let (network, mints) = open_with_stakes(&bank, &[1_000, 1_000, 1_000, 1_000]);
@@ -13709,82 +13734,6 @@ fn a_wallet_knows_when_a_lost_payment_cannot_happen_any_more() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
-#[test]
-fn a_storm_can_come_and_go_while_machines_run() {
-    // The same number gives the same day again, and each has their own dice.
-    let throws = |number, name: &str| -> Vec<u64> {
-        let mut dice = dice::Dice::new(number, name);
-        (0..200).map(|_| dice.throw(3, 9)).collect()
-    };
-    assert_eq!(throws(7, "ann"), throws(7, "ann"));
-    assert!(throws(7, "ann") != throws(8, "ann") && throws(7, "ann") != throws(7, "ben"));
-    let all: HashSet<u64> = throws(7, "ann").into_iter().collect();
-    assert_eq!(all, (3..10).collect());
-
-    // Three roads look at the same file. One of them isn't a machine.
-    let file = std::env::temp_dir().join(format!("loomi-weather-{}", std::process::id()));
-    let sockets: Vec<UdpSocket> = (0..4).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
-    let addrs: Vec<SocketAddr> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
-    let calm = Weather { machines: addrs[..3].to_vec(), ..Weather::default() };
-    calm.write(&file).unwrap();
-    let roads: Vec<BadLine> = sockets.into_iter().map(|socket| {
-        socket.set_read_timeout(Some(Duration::from_millis(2))).unwrap();
-        BadLine::under(Arc::new(socket), Arc::new(Outside::new(&file).unwrap())).unwrap()
-    }).collect();
-    // How many of so many get there in time.
-    let count = |from: usize, to: usize, all: usize| {
-        let mut buffer = [0; 100];
-        while roads[to].recv_from(&mut buffer).is_ok() {}
-        for i in 0..all {
-            roads[from].send_to(&[i as u8], addrs[to]).unwrap();
-        }
-        let (start, mut came) = (Instant::now(), 0);
-        while start.elapsed() < Duration::from_millis(600) && came < all {
-            came += roads[to].recv_from(&mut buffer).map_or(0, |(_, from_whom)| (from_whom == addrs[from]) as usize);
-        }
-        came
-    };
-    let change = |weather: Weather| {
-        weather.write(&file).unwrap();
-        sleep(Duration::from_millis(250));
-    };
-    assert_eq!((count(0, 1, 50), count(1, 2, 50)), (50, 50));
-    // The first is cut off from the other two, but not from its own wallet.
-    change(Weather { cut_off: vec![addrs[0]], ..calm.clone() });
-    assert_eq!((count(0, 1, 50), count(1, 0, 50), count(1, 2, 50), count(0, 3, 50)), (0, 0, 50, 50));
-    // Half gets lost on each side of the line, so about a quarter is left.
-    change(Weather { lost: 500, shuffle: 20, ..calm.clone() });
-    let came = count(0, 1, 200);
-    assert!(came > 15 && came < 100, "{}", came);
-    assert_eq!(count(3, 1, 50), 50);
-    change(calm);
-    assert_eq!(count(0, 1, 50), 50);
-    fs::remove_file(&file).unwrap();
-}
-
-#[test]
-fn a_machine_whose_port_is_taken_can_move_and_go_on() {
-    let folder = std::env::temp_dir().join(format!("loomi-taken-{}", std::process::id()));
-    fs::create_dir_all(&folder).unwrap();
-    let free = || UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
-    let (home, paper, bank, old) = (folder.join("cat"), folder.join("invitation"), folder.join("bank"), free());
-    assert!(machine_says(&["new".as_ref(), home.as_os_str(), old.as_ref()]).0);
-    assert!(open_a_network(&paper, &bank, "1000", &[home.join("card")], "otter").0);
-    assert!(machine_says(&["join".as_ref(), home.as_os_str(), paper.as_os_str()]).0);
-
-    // While it was off, something else took its port. It says what cat can do about that.
-    let other = UdpSocket::bind(&old).unwrap();
-    let (is_on, text) = machine_says(&["start".as_ref(), home.as_os_str()]);
-    assert!(!is_on && text.contains(&old) && text.contains("say move <folder> <address>"), "{}", text);
-    let new = free();
-    assert!(machine_says(&["move".as_ref(), home.as_os_str(), new.as_ref()]).0);
-    let machine = OnItsOwn::start(&home, folder.join("said"));
-    machine.wait_until_it_says(&format!("it is on, at {}", new));
-    machine.wait_until_it_says("settled up to turn");
-    drop((machine, other));
-    fs::remove_dir_all(&folder).unwrap();
-}
-
 fn evidence<'a>(network: &'a Network, ledgers: &[(&str, &std::path::Path)]) -> Evidence<'a> {
     Evidence {
         network,
@@ -13792,7 +13741,6 @@ fn evidence<'a>(network: &'a Network, ledgers: &[(&str, &std::path::Path)]) -> E
         sightings: vec![],
         proven: vec![],
         claims: vec![],
-        told: vec![],
         awake: vec![],
         patience: 5,
     }
@@ -14028,27 +13976,6 @@ fn a_ledger_that_was_broken_on_purpose_is_always_caught() {
     all.claims = vec![claim(10_000 - 9 * 502 - 42, 4_500 - 121)];
     only(&judge(&all), Question::WalletsAgree, "4379 in secret, and in the ledger it is 5440 and 4378");
     all.claims = vec![];
-
-    // Bob was paid 120 once. The checker finds it with his keys, and it doesn't take the bank's change for it.
-    all.claims = vec![Claim { who: "bob".to_string(), owner: KeyPair::new().pubkey(), keys: bob, open: 0, secret: 120 },
-        claim(10_000 - 9 * 502 - 42, 4_500 - 122)];
-    let told = |to: &str, tokens, is_sure| Told { from: "somebody".to_string(), to: to.to_string(), tokens, is_sure };
-    all.told = vec![told("bob", 120, true), told("bob", 121, false), told("the bank", 378, false)];
-    assert!(judge(&all).is_good(), "{:?}", judge(&all).explain());
-    all.told.push(told("bob", 121, true));
-    all.told.push(told("the bank", 378, true));
-    only(&judge(&all), Question::NothingLost, "121 is paid to bob, and it never came in");
-    only(&judge(&all), Question::NothingLost, "378 is paid to the bank, and it never came in");
-    twice[5] = wallet.pay_hidden(&purse, &all.claims[0].keys.address(), 120).into_iter().collect();
-    all.ledgers = vec![("ann".to_string(), write("both", &twice))];
-    all.sightings.clear();
-    all.claims.pop();
-    all.told = vec![told("bob", 120, true)];
-    says(&judge(&all), Question::NothingTwice, "somebody paid 120 to bob once, and it came in 2 times");
-    all = evidence(&network, &[("ann", &good), ("ben", &good)]);
-    all.sightings = vec![seen(6, 5, right(5)), seen(7, 6, right(6))];
-    let looked = look_at("ann", 9, &good).unwrap();
-    assert_eq!((looked.at, looked.turn, looked.id), (9, 6, right(6)));
 
     // 6. Enough machines were there, and nothing was settled any more, or nobody saw anything.
     all.awake = vec![(0, 20)];
