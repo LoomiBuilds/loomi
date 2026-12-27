@@ -9634,7 +9634,7 @@ fn a_wallet_tells_only_its_own_machine() {
     let folder = std::env::temp_dir().join(format!("loomi-own-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
     let home = |i: usize| folder.join(format!("home-{}", i));
-    let first_port = 20_000 + (std::process::id() % 9_000) as u16;
+    let first_port = 20_000 + ((std::process::id() + 4_500) % 9_000) as u16;
     let addrs = (first_port..30_100).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
     let addrs: Vec<_> = addrs.filter(|addr| UdpSocket::bind(addr).is_ok()).take(5).collect();
     for i in 0..5 {
