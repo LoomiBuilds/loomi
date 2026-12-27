@@ -9402,7 +9402,7 @@ fn a_wallet_pays_in_private_unless_told_otherwise() {
     does("otter", &["show", bank_file, paper], &["in secret: 800", "in the open: 200"]);
 
     // Now it pays bob. Nobody who reads the ledger can find him there.
-    does("otter", &["pay", bank_file, paper, &hidden, "35"], &["bob".trim_start_matches("bob"), "35 is paid in secret"]);
+    does("otter", &["pay", bank_file, paper, &hidden, "35"], &["35 is paid in secret"]);
     does("teapot", &["show", bob_file, paper], &["in secret: 35", "in the open: 0"]);
     does("otter", &["show", bank_file, paper], &["in secret: 765", "in the open: 200"]);
     let visitor = Visitor::new(network.stakes(), &addrs).unwrap();
