@@ -164,6 +164,7 @@ impl Pocket {
         let (seed, stakes) = (invitation.network.seed, invitation.network.stakes());
         let mut wallet = Wallet::new(key, seed, stakes, &machines)?;
         wallet.only_sign();
+        wallet.it_is(invitation.clock().turn().unwrap_or(0));
         match wallet.hand_to_one(HELLO) {
             Some(_) if is_own => {}
             Some(picked) => println!("you gave no machine of your own. so all of them see that \
