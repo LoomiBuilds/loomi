@@ -266,6 +266,8 @@ pub struct Machine {
     accountant: Accountant,
     tower: Tower,
     waiting: Waiting,
+    /// What it heard of, but not everyone. It never writes these.
+    quiet: Quiet,
     /// The ones of those that nobody else may know of, the longest ago first.
     handed: VecDeque<Handed>,
     /// The newest turn of somebody else that could have had more in it.
