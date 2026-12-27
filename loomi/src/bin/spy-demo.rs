@@ -290,8 +290,9 @@ impl Demo {
         found_now
     }
 
-    /// Everybody pays the baker at the same time. Returns how often the spy is right.
-    fn round(&mut self, is_quiet_way: bool, is_shown: bool) -> usize {
+    /// Everybody pays the baker at the same time. Returns how often the spy is right, and
+    /// how often it would be if it always named the one it heard first.
+    fn round(&mut self, is_quiet_way: bool, is_shown: bool) -> (usize, usize) {
         let lines: Vec<String> = NAMES.iter()
             .map(|name| format!("wallet pay {}-wallet {} {} {}", name, name, self.baker, PRICE))
             .collect();
