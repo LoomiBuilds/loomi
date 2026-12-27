@@ -1891,8 +1891,9 @@ impl Machine {
 
     fn add_pledge(&mut self, pledge: SignedVote) {
         let is_old = self.certain.as_ref().map_or(false, |certain| pledge.slot <= certain.slot);
-        let has_stake = self.stakes.get(&pledge.voter).map_or(false, |stake| *stake > 0);
-        if is_old || !has_stake || self.pledges.contains(&pledge) {
+        let voters = self.voters_for(pledge.slot);
+        let is_enough = is_enough_alone(&pledge.voter, &voters);
+        if is_old || !has_stake(&voters, &pledge.voter) || self.pledges.contains(&pledge) {
             return;
         }
         // The vote of someone who is enough alone was checked before it got here.
