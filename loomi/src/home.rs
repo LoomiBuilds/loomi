@@ -188,7 +188,9 @@ impl Invitation {
 
     /// How machines send it. It is shorter than the file.
     pub fn to_bytes(&self) -> Vec<u8> {
-        serialize(&(&self.network, self.start, self.turn_length, &self.machines)).unwrap()
+        let all = (&self.network, self.start, self.turn_length, &self.machines);
+        // Networks from before there were gifts keep the name that they have.
+        self.gift.map_or_else(|| serialize(&all), |gift| serialize(&(all, gift))).unwrap()
     }
 
     fn from_bytes(bytes: &[u8]) -> Result<Self> {
