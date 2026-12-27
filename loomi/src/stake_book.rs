@@ -458,6 +458,40 @@ impl StakeBook {
         self.is_news(vote) && self.here.insert(vote.voter)
     }
 
+    /// May this one say which rules it knows, and is it news? Whether the signature is good is checked
+    /// elsewhere.
+    pub(crate) fn can_say(&self, ready: &Ready) -> bool {
+        self.is_open
+            && !self.is_liar(&ready.voter)
+            && self.voters_in(self.now()).contains_key(&ready.voter)
+            && self.versions.is_news(ready, self.now())
+    }
+
+    /// Write down which rules somebody knows. False if it can't be said.
+    pub(crate) fn say(&mut self, ready: &Ready) -> bool {
+        let can_say = self.can_say(ready);
+        if can_say {
+            self.versions.note(ready, self.now());
+        }
+        can_say
+    }
+
+    /// What this one said last about the rules that it knows.
+    pub(crate) fn version_of(&self, voter: &PublicKey) -> u32 {
+        self.versions.of(voter)
+    }
+
+    /// The version of the rules that count in this turn. It is final for the next few periods.
+    pub fn version_at(&self, turn: u64) -> u32 {
+        self.versions.at(turn / self.period)
+    }
+
+    /// The first turn with new rules, and their version, if there is a change to come.
+    pub fn next_version(&self) -> Option<(u64, u32)> {
+        let coming = self.versions.coming(self.now());
+        coming.map(|(period, version)| (period * self.period, version))
+    }
+
     /// Count a turn after its events. Returns who gets how much. That is something only at the end
     /// of a period: what they earned in it, and the stake that isn't locked any more.
     pub(crate) fn end_turn(&mut self, entry: &Entry) -> Vec<(PublicKey, u64)> {
