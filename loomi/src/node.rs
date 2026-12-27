@@ -267,6 +267,10 @@ impl Link {
 
     /// Answer whoever asked, in the way that they asked.
     fn answer(&self, message: &Message, to: &SocketAddr) {
+        // A line without a name can seem to come from the address of a machine. That one gets nothing.
+        if self.wire.is_locked() && self.neighbours.read().unwrap().key_of(to).is_some() {
+            return self.send_to(message, &[*to]);
+        }
         if let Err(err) = self.wire.answer(&serialize(message).unwrap(), *to) {
             debug!("could not answer {}: {}", to, err);
         }
