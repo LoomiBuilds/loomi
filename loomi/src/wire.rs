@@ -371,7 +371,13 @@ impl Lines {
         count < MAX_ANSWERS_A_SECOND
     }
 
-    fn hear_call(&mut self, mut rest: &[u8], from: SocketAddr, now: Instant) -> Option<Packets> {
+    fn hear_call(
+        &mut self,
+        mut rest: &[u8],
+        from: SocketAddr,
+        is_asking: bool,
+        now: Instant,
+    ) -> Option<Packets> {
         let their_id = read_id(&mut rest)?;
         let right = self.token_for(&from);
         if rest.len() < 32 {
