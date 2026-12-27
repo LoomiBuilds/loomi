@@ -173,6 +173,7 @@ impl Link {
         Ok(Link {
             socket: self.socket.try_clone()?,
             neighbours: self.neighbours.clone(),
+            findings: self.findings.clone(),
         })
     }
 
