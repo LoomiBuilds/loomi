@@ -29,6 +29,8 @@ pub struct Purse {
     seen: HashSet<KeyImage>,
     /// Everybody's coins, to hide among.
     crowd: Crowd,
+    /// See `price`.
+    price: u64,
 }
 
 impl Purse {
