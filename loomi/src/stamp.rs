@@ -60,7 +60,7 @@ impl Stamps {
     pub fn make(&self, turn: u64) -> Hash {
         let mut random = [0; 32 - PERIOD_BYTES - NETWORK_BYTES];
         random_bytes(&mut random);
-        let period = ((turn / PERIOD) as u32).to_be_bytes();
+        let period = ((turn / self.period) as u32).to_be_bytes();
         Hash::clone_from_slice(&[&period[..], &self.network, &random].concat())
     }
 
