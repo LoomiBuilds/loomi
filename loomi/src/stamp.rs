@@ -36,6 +36,8 @@ const NETWORK_BYTES: usize = 16;
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Stamps {
     network: [u8; NETWORK_BYTES],
+    /// How many turns a period has here.
+    period: u64,
 }
 
 impl Stamps {
