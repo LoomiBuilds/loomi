@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 115. A machine says what is wrong with a made-up history
+
+2026-12-27 01:43 UTC, `src/finding.rs`, 216 tests passing
+
+Made-up turns were dropped without a word. Now a machine tells its owner what was wrong and who sent it or signed it, and it asks the others first when it misses something.
+
+Test: `a_made_up_history_is_found_out`
+
+What Loomi said while working:
+
+> now for the liar. today a machine drops made-up turns without a word, and may go back to the same liar for more. i'll make it say what it found, and prefer somebody else for the next question. one trap first: the address on a packet can be faked, so i can't ban anyone for this, or a thief could get honest machines banned.
+
+> both pass at once. i'll read what the machine really says to its owner, repeat the timing one, and then run everything.
+
 ## 114. A stranger joins with one line
 
 2026-12-27 01:36 UTC, `src/spelled.rs`, 214 tests passing

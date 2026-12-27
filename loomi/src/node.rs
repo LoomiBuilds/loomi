@@ -7,7 +7,8 @@
 //! blocks over UDP too, but through a tree of machines (Turbine), so that the leader doesn't
 //! have to reach everyone itself. UDP doesn't promise that anything arrives. The spare pieces
 //! make up for some of that, and a machine that still misses a turn asks another one for it.
-//! Each time it asks the next one, since any of them may be switched off. A payment is sent again
+//! Each time it asks the next one, since any of them may be switched off, and those that sent something
+//! made up come last. A payment is sent again
 //! by the machine that it was handed to, when that sees that somebody else doesn't have it.
 //!
 //! It has to be given the address of one other machine at least, and finds the rest by itself, see
@@ -29,6 +30,7 @@
 use bincode::{deserialize, serialize};
 use crowd::random_below;
 use event::Event;
+use finding::{Finding, Findings};
 use inbox::Inbox;
 use machine::{Machine, Message};
 use neighbours::{Letters, Neighbours};
@@ -97,7 +99,11 @@ impl Node {
         socket.set_read_timeout(Some(PAUSE))?;
         let addr = socket.local_addr()?;
         let neighbours = machine.neighbours(addr, addrs, clock.turn().unwrap_or(0));
-        let link = Link { socket, neighbours: Arc::new(RwLock::new(neighbours)) };
+        let link = Link {
+            socket,
+            neighbours: Arc::new(RwLock::new(neighbours)),
+            findings: Arc::default(),
+        };
         let machine = Arc::new(Mutex::new(machine));
         let visitors = Arc::new(AtomicUsize::new(0));
         let (own_link, own_machine) = (link.try_clone()?, machine.clone());
@@ -118,6 +124,12 @@ impl Node {
     /// The machines that this one sends everything to, as far as it found them.
     pub fn others(&self) -> Vec<SocketAddr> {
         self.link.others()
+    }
+
+    /// What was wrong with things that came in since the last time, and who sent it if that one is to
+    /// blame. See `finding`.
+    pub fn take_findings(&self) -> Vec<(Option<SocketAddr>, Finding)> {
+        self.link.findings.lock().unwrap().take()
     }
 
     /// From now on, give this invitation to anyone who asks for it.
@@ -164,6 +176,7 @@ impl Node {
 struct Link {
     socket: UdpSocket,
     neighbours: Arc<RwLock<Neighbours>>,
+    findings: Arc<Mutex<Findings>>,
 }
 
 impl Link {
@@ -171,6 +184,7 @@ impl Link {
         Ok(Link {
             socket: self.socket.try_clone()?,
             neighbours: self.neighbours.clone(),
+            findings: self.findings.clone(),
         })
     }
 
@@ -185,6 +199,20 @@ impl Link {
 
     fn knows(&self, other: &SocketAddr) -> bool {
         self.neighbours.read().unwrap().contains(other)
+    }
+
+    /// Remember what was wrong. `from` is who sent the last message, if there was one.
+    fn report(&self, findings: Vec<Finding>, from: Option<SocketAddr>, now: u64) {
+        for finding in findings {
+            let liar = if finding.blames_sender() { from } else { None };
+            match liar {
+                // It could be a wallet, and that is nobody's business. Its junk is just dropped.
+                Some(ref liar) if !self.knows(liar) => continue,
+                Some(ref liar) => self.neighbours.write().unwrap().blame(liar, now),
+                None => {}
+            }
+            self.findings.lock().unwrap().add(liar, finding);
+        }
     }
 
     fn deliver(&self, letters: Letters) {
@@ -321,16 +349,21 @@ fn run(
                 let members = link.members();
                 inbox.know(&members);
                 ways.pick(now, &members);
-                let messages = machine.lock().unwrap().take_turn(now);
+                let (messages, findings) = {
+                    let mut machine = machine.lock().unwrap();
+                    (machine.take_turn(now), machine.take_findings())
+                };
+                link.report(findings, None, now);
                 let messages = ways.send(link, messages, true);
                 let (questions, rest): (Vec<_>, Vec<_>) =
                     messages.into_iter().partition(|message| is_private(message));
                 link.send(rest);
                 // One answer is enough, so ask someone else each turn.
-                if !members.is_empty() {
-                    let someone = now as usize % members.len();
+                let to_ask = link.neighbours.read().unwrap().to_ask(now);
+                if !to_ask.is_empty() {
+                    let someone = now as usize % to_ask.len();
                     for question in questions {
-                        link.send_to(&question, &members[someone..someone + 1]);
+                        link.send_to(&question, &to_ask[someone..someone + 1]);
                     }
                 }
             }
@@ -352,7 +385,14 @@ fn run(
                     let is_first = !link.knows(&from);
                     machine.lock().unwrap().hand_on(event, is_first, now)
                 }
-                message => machine.lock().unwrap().receive(message, now),
+                message => {
+                    let mut machine = machine.lock().unwrap();
+                    let messages = machine.receive(message, now);
+                    let findings = machine.take_findings();
+                    drop(machine);
+                    link.report(findings, Some(from), now);
+                    messages
+                }
             };
             let messages = ways.send(link, messages, false);
             if is_private {

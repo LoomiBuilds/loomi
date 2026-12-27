@@ -47,6 +47,7 @@ use check_up::{CheckUp, Untrue};
 use checked::{Checked, Signatures};
 use entry::Entry;
 use event::Event;
+use finding::Finding;
 use hash::{hash, Hash};
 use holding::{self, Holding};
 use leader_schedule::LeaderSchedule;
@@ -67,7 +68,7 @@ use std::io;
 use std::mem;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use turn::{SignedTurn, Turn, TurnPiece, TurnRules};
+use turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use two_stories::TwoStories;
 use vote_tower::Tower;
 use waiting::Waiting;
@@ -133,6 +134,12 @@ const VOTES_AHEAD: u64 = 2;
 
 /// How many sets of balances to keep while nothing is decided.
 const MAX_TREES: usize = 32;
+
+/// How many findings to keep for somebody who never takes them.
+const MAX_FINDINGS: usize = 100;
+
+/// It can happen to anyone that it follows one turn that the others then don't vote for.
+const MANY_LEFT: usize = 2;
 
 /// What machines send each other, and what a wallet asks them.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
@@ -346,6 +353,8 @@ pub struct Machine {
     old_way: bool,
     /// See `say_aloud`.
     is_aloud: bool,
+    /// What was wrong with things that came in, see `take_findings`.
+    findings: Vec<Finding>,
 }
 
 impl Machine {
@@ -405,6 +414,7 @@ impl Machine {
             meter: Meter::default(),
             old_way: false,
             is_aloud: false,
+            findings: vec![],
         })
     }
 
@@ -685,7 +695,7 @@ impl Machine {
         let signatures = &mut self.signatures;
         let is_signed = pieces.first().map_or(false, |piece| piece.verify_with(&leader, signatures));
         // It was on time when it was written down, so there is no need for a clock.
-        if !is_signed || !self.check_turn(next, &turn, turn.number) {
+        if !is_signed || self.check_turn(next, &turn, turn.number).is_err() {
             return false;
         }
         let first = &pieces[0];
@@ -754,6 +764,18 @@ impl Machine {
     /// that gives away: whoever hears it knows that it came in at this machine.
     pub fn say_aloud(&mut self) {
         self.is_aloud = true;
+    }
+
+    /// What it found wrong since the last time. If one of these `blames_sender`, it is about what came
+    /// in just before.
+    pub fn take_findings(&mut self) -> Vec<Finding> {
+        mem::replace(&mut self.findings, vec![])
+    }
+
+    fn found(&mut self, finding: Finding) {
+        if self.findings.len() < MAX_FINDINGS {
+            self.findings.push(finding);
+        }
     }
 
     fn are_good(old_way: bool, checked: &mut Checked, events: &[&Event]) -> Vec<bool> {
@@ -1336,6 +1358,7 @@ impl Machine {
             self.signatures.forget();
         }
         if !piece.verify_with(&leader, &mut self.signatures) {
+            self.found(Finding::NotSigned { turn: piece.number });
             return false;
         }
         let signed = piece.signed();
@@ -1409,17 +1432,29 @@ impl Machine {
             };
             let heap = self.pieces.remove(&key).expect("it was made from these");
             self.finished.insert(key);
-            if let Some(turn) = turn.filter(|turn| self.check_turn(next, turn, now)) {
-                self.keep_turn(turn, heap.pieces);
-                self.load_after(key.2);
-                messages.extend(self.follow());
+            let checked = turn.ok_or(None).and_then(|turn| {
+                self.check_turn(next, &turn, now).map_err(Some)?;
+                Ok(turn)
+            });
+            match checked {
+                Ok(turn) => {
+                    self.keep_turn(turn, heap.pieces);
+                    self.load_after(key.2);
+                    messages.extend(self.follow());
+                }
+                Err(why) => {
+                    let leader = self.leader(key.0);
+                    self.found(Finding::BadTurn { turn: key.0, leader, why });
+                }
             }
         }
     }
 
     /// Everything about a turn that can be checked without knowing who has how much. `next` is
     /// the first turn that isn't in the history it follows.
-    fn check_turn(&mut self, next: u64, turn: &Turn, now: u64) -> bool {
+    fn check_turn(&mut self, next: u64, turn: &Turn, now: u64)
+        -> ::std::result::Result<(), TurnError>
+    {
         let before = self.meter.switch(Some(Work::Hashing));
         let (checked, meter, old_way) = (&mut self.checked, &mut self.meter, self.old_way);
         let are_good = |events: &[&Event]| {
@@ -1430,7 +1465,7 @@ impl Machine {
         };
         let result = self.rules.check_with(next, &turn.after, turn, now, are_good);
         self.meter.switch(before);
-        result.is_ok()
+        result
     }
 
     /// A turn that has enough pieces, and the first one that the history it follows doesn't have.
@@ -1500,6 +1535,12 @@ impl Machine {
         let ahead: Vec<(Hash, Turn)> = ahead.iter().map(|&(id, turn)| (id, turn.clone())).collect();
         let mut left = vec![];
         if known.is_none() && self.history.len() > start {
+            let new: HashSet<&Hash> = path.iter().map(|(id, _)| id).collect();
+            let old = self.branches.path(&here).unwrap_or_default();
+            let count = old.iter().filter(|(id, _)| !new.contains(id)).count();
+            if count >= MANY_LEFT {
+                self.findings.push(Finding::Left { turns: count });
+            }
             // It is on another branch, so do everything again from the opening. What was only
             // written on the old branch still has to be written down somewhere.
             let entries = self.history.split_off(start);
@@ -1510,6 +1551,8 @@ impl Machine {
         }
         for (here, turn) in ahead {
             if !self.carry_out(&turn) {
+                let leader = self.leader(turn.number);
+                self.found(Finding::Impossible { turn: turn.number, leader });
                 self.branches.remove(&here);
                 break;
             }
@@ -1681,6 +1724,7 @@ impl Machine {
         }
         // The vote of someone who is enough alone was checked before it got here.
         if !pledge.is_pledge() && !(is_enough_alone(&pledge.voter, &self.stakes) && pledge.verify()) {
+            self.found(Finding::NotVoted { voter: pledge.voter });
             return;
         }
         Self::make_room_for(&mut self.pledges, &pledge.voter);
@@ -1740,7 +1784,11 @@ impl Machine {
         // A tower only votes for something later than before, so the highest slot is the newest.
         let newest = self.newest_votes.get(&vote.voter);
         let is_newest = newest.map_or(true, |other| vote.slot > other.slot);
-        if (is_old && !is_newest) || !has_stake || self.votes.contains(&vote) || !vote.verify() {
+        if (is_old && !is_newest) || !has_stake || self.votes.contains(&vote) {
+            return;
+        }
+        if !vote.verify() {
+            self.found(Finding::NotVoted { voter: vote.voter });
             return;
         }
         if is_newest {

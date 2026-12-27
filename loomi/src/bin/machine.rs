@@ -27,6 +27,7 @@
 
 extern crate solana;
 
+use solana::finding::explain;
 use solana::home::{Card, Home, Invitation};
 use solana::key_file;
 use solana::machine::Machine;
@@ -178,6 +179,9 @@ fn start(folder: &Path, is_aloud: bool) -> Result<()> {
     // What is settled stays like that, so it never has to be counted again.
     let (mut turns, mut count, mut told) = (0, 0, None);
     loop {
+        for (from, finding) in node.take_findings() {
+            println!("{}", explain(&from, &finding));
+        }
         if let Some((now, more)) = node.look(|machine| settled_since(machine, opening, turns)) {
             turns = now;
             count += more;

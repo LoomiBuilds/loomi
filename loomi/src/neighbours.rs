@@ -39,6 +39,10 @@ const KNOCK_AGAIN: u64 = 10;
 /// Somebody who said nothing for this many turns is gone.
 pub const GONE: u64 = 60;
 
+/// Somebody who lied is asked last for this many turns. Not forever, because somebody else could have
+/// used their address.
+const ASKED_LAST: u64 = 100;
+
 /// Where a machine is, signed by itself.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct SignedCard {
@@ -83,6 +87,8 @@ struct Neighbour {
     knocked: Option<u64>,
     /// When it last sent a token. One answer to that in each turn is enough.
     got_token: Option<u64>,
+    /// The turn in which something made up came from this address, see `finding`.
+    lied: Option<u64>,
 }
 
 impl Neighbour {
@@ -97,6 +103,7 @@ impl Neighbour {
             token: None,
             knocked: None,
             got_token: None,
+            lied: None,
         }
     }
 
@@ -156,6 +163,24 @@ impl Neighbours {
     pub fn members(&self) -> Vec<SocketAddr> {
         let there = self.list.iter().filter(|other| other.is_met || other.is_given);
         there.filter(|other| !other.is_guest()).map(|other| other.address).collect()
+    }
+
+    /// Something made up came from this address.
+    pub fn blame(&mut self, address: &SocketAddr, now: u64) {
+        if let Some(i) = self.at(address) {
+            self.list[i].lied = Some(now);
+        }
+    }
+
+    /// Whom to ask when something is missing: the members that didn't lie, or all if there are none.
+    pub fn to_ask(&self, now: u64) -> Vec<SocketAddr> {
+        let is_liar = |address: &SocketAddr| {
+            let lied = self.at(address).and_then(|i| self.list[i].lied);
+            lied.map_or(false, |turn| turn + ASKED_LAST > now)
+        };
+        let members = self.members();
+        let good: Vec<_> = members.iter().filter(|member| !is_liar(member)).cloned().collect();
+        if good.is_empty() { members } else { good }
     }
 
     pub fn contains(&self, address: &SocketAddr) -> bool {
