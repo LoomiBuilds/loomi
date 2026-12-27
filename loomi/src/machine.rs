@@ -52,7 +52,7 @@ use holding::{self, Holding};
 use leader_schedule::LeaderSchedule;
 use ledger_file::{Damage, LedgerFile, SavedTurn};
 use meter::{Meter, Work};
-use packed::{self, Packed};
+use packed::{self, Packed, MAX_SILENT};
 use page::Page;
 use promises::{PromiseFile, Promises, WAITS};
 use proof::{Proof, Statement};
@@ -1139,10 +1139,15 @@ impl Machine {
             None => newest,
         };
         let opening = self.branches.opening().len();
-        let (mut start, mut bytes) = (end + 1, 0);
+        let (mut start, mut bytes, mut silent) = (end + 1, 0, 0);
         while start > opening {
-            bytes += packed::size(&self.history[start - 1]);
-            if bytes > MAX_PAGE_BYTES && start <= end {
+            let entry = &self.history[start - 1];
+            if entry.is_silent(&self.history[start - 2].id) {
+                silent += 1;
+            } else {
+                bytes += packed::size(entry);
+            }
+            if (bytes > MAX_PAGE_BYTES || silent > MAX_SILENT) && start <= end {
                 break;
             }
             start -= 1;
@@ -1401,8 +1406,9 @@ impl Machine {
                 && heap.pieces.len() >= heap.pieces[0].piece.needed as usize
         });
         let (key, heap) = enough.next()?;
-        let turn = Turn::rebuild(&heap.pieces, &self.leader(key.0));
-        Some((*key, self.branches.next_turn(&key.1)?, turn))
+        let next = self.branches.next_turn(&key.1)?;
+        let turn = Turn::rebuild(&heap.pieces, &self.leader(key.0), key.0.saturating_sub(next));
+        Some((*key, next, turn))
     }
 
     fn last_id(&self) -> Hash {

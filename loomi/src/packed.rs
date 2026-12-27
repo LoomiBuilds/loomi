@@ -7,6 +7,10 @@
 //! Anything that isn't an ordinary payment is written as it was. A private payment is nearly all
 //! keys and proofs, which look like random numbers, so there is nothing to leave out.
 //!
+//! Turns from a time when nobody was there are left out. Anyone can work them out again from the one
+//! before, so it is enough to say how many there were. Whoever unpacks them has to say how many
+//! there may be, or a few bytes could fill up the memory of a computer.
+//!
 //! Solana's transactions name every key once and point to it by its place in a list. This does
 //! that for the recent entry only.
 
@@ -22,6 +26,10 @@ use transaction::Transaction;
 
 /// How many different recent entries to list. That's what one byte can point to.
 const MAX_IDS: usize = 256;
+
+/// How many turns without anybody there can be in something that a stranger may have sent. It
+/// takes about as long to work them out as to check a few signatures.
+pub const MAX_SILENT: u64 = 1_000;
 
 #[derive(Serialize, Deserialize)]
 enum Short {
@@ -143,19 +151,74 @@ fn unpack_entries(packed: Vec<PackedEntry>) -> Option<Vec<Entry>> {
     packed.into_iter().map(entry).collect()
 }
 
-/// How many bytes an entry takes up when it is sent.
+/// Turns that were left out: how many of the others come before them, and how many they are.
+type Gap = (u64, u64);
+
+fn leave_out(entries: &[Entry]) -> (Vec<PackedEntry>, Vec<Gap>) {
+    let (mut kept, mut gaps): (Vec<PackedEntry>, Vec<Gap>) = (vec![], vec![]);
+    for (i, entry) in entries.iter().enumerate() {
+        let before = i.checked_sub(1).map(|i| &entries[i].id);
+        // One that comes first stays, because the one before it isn't here.
+        if !before.map_or(false, |id| entry.is_silent(id) && entry.follows(id)) {
+            kept.push(pack_entry(entry));
+            continue;
+        }
+        let place = kept.len() as u64;
+        match gaps.last_mut() {
+            Some(ref mut gap) if gap.0 == place => gap.1 += 1,
+            _ => gaps.push((place, 1)),
+        }
+    }
+    (kept, gaps)
+}
+
+fn fill_in(kept: Vec<PackedEntry>, gaps: Vec<Gap>, most: u64) -> Option<Vec<Entry>> {
+    let count = gaps.iter().fold(0u64, |sum, gap| sum.saturating_add(gap.1));
+    if count > most {
+        return None;
+    }
+    let mut entries = vec![];
+    let mut gaps = gaps.into_iter().peekable();
+    for (i, entry) in unpack_entries(kept)?.into_iter().enumerate() {
+        let mut last = entry.id;
+        entries.push(entry);
+        if gaps.peek().map_or(false, |gap| gap.0 == i as u64 + 1) {
+            for _ in 0..gaps.next()?.1 {
+                let silent = Entry::new_silent(&last);
+                last = silent.id;
+                entries.push(silent);
+            }
+        }
+    }
+    if gaps.next().is_some() { None } else { Some(entries) }
+}
+
+/// How many bytes an entry takes up when it is sent, if it isn't left out.
 pub fn size(entry: &Entry) -> usize {
     serialized_size(&pack_entry(entry)).unwrap() as usize
 }
 
 pub fn pack(entries: &[Entry]) -> Vec<u8> {
-    serialize(&entries.iter().map(pack_entry).collect::<Vec<_>>()).unwrap()
+    let (kept, gaps) = leave_out(entries);
+    let mut data = serialize(&kept).unwrap();
+    if !gaps.is_empty() {
+        data.extend(serialize(&gaps).unwrap());
+    }
+    data
 }
 
 /// None if these bytes don't come from `pack`. There can be more than one way to write the same
 /// entries, so whoever cares has to `pack` them again and compare.
 pub fn unpack(data: &[u8]) -> Option<Vec<Entry>> {
-    unpack_entries(deserialize(data).ok()?)
+    unpack_up_to(data, MAX_SILENT)
+}
+
+/// The same with another limit on how many turns there can be that were left out.
+pub fn unpack_up_to(data: &[u8], most: u64) -> Option<Vec<Entry>> {
+    let kept: Vec<PackedEntry> = deserialize(data).ok()?;
+    let rest = &data[serialized_size(&kept).ok()? as usize..];
+    let gaps: Vec<Gap> = if rest.is_empty() { vec![] } else { deserialize(rest).ok()? };
+    fill_in(kept, gaps, most)
 }
 
 /// For a field with entries that is part of a message.
@@ -163,12 +226,12 @@ pub mod entries {
     use super::*;
 
     pub fn serialize<S: Serializer>(entries: &[Entry], out: S) -> Result<S::Ok, S::Error> {
-        entries.iter().map(pack_entry).collect::<Vec<_>>().serialize(out)
+        leave_out(entries).serialize(out)
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(data: D) -> Result<Vec<Entry>, D::Error> {
-        let packed = Vec::deserialize(data)?;
-        unpack_entries(packed).ok_or_else(|| D::Error::custom("no such recent entry"))
+        let (kept, gaps) = <(Vec<PackedEntry>, Vec<Gap>)>::deserialize(data)?;
+        fill_in(kept, gaps, MAX_SILENT).ok_or_else(|| D::Error::custom("no such entries"))
     }
 }
 

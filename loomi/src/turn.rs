@@ -5,6 +5,13 @@
 //! missed. So skipping somebody costs as much time as waiting for them, and everyone can see
 //! where the gaps are. Solana does this with the ticks of its Proof of History, as far as I know.
 //!
+//! That is only so for the first hundred in a row. If more were missed, it wasn't somebody who was
+//! skipped, but everybody who was off. Then each of the others takes one hash, so that a network
+//! that was off for days is back at once. It still counts every turn, so what came before and
+//! after stays at its own time. This gives up something: a long silence costs a liar less
+//! work than it did. What keeps one from being made up is that turns can't be ahead of the clock,
+//! and that more than two thirds of the stake have to vote for it.
+//!
 //! Solana's leaders send their entries out bit by bit during their turn. Here a turn is
 //! sent whole, when it is done.
 //!
@@ -18,12 +25,15 @@ use event::Event;
 use hash::{hash, Hash};
 use leader_schedule::LeaderSchedule;
 use ledger::{next_ticks, verify_hashes};
-use packed::{pack, unpack};
+use packed::{pack, unpack_up_to};
 use piece::{join_bytes, root_of, split_again, split_bytes, Piece};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 
 /// A history starts with two entries that say who has all the money. Turn 0 comes after them.
 const OPENING_ENTRIES: usize = 2;
+
+/// After this many missed turns in a row, the others are silent. See `Entry::new_silent`.
+const LONG_GAP: u64 = 100;
 
 /// Pieces are about this size, so that each fits in one packet on an ordinary network. That has
 /// room for 1,472 bytes, and the signatures and the path to the root need some of it too.
@@ -112,12 +122,12 @@ impl Turn {
     }
 
     /// Put a turn back together. None if there aren't enough pieces of it yet, or if it wasn't
-    /// cut the way `cut` does it.
-    pub fn rebuild(pieces: &[TurnPiece], leader: &PublicKey) -> Option<Self> {
+    /// cut the way `cut` does it. It can't make up for more than `missed` turns.
+    pub fn rebuild(pieces: &[TurnPiece], leader: &PublicKey, missed: u64) -> Option<Self> {
         let first = pieces.first()?;
         let parts: Vec<Piece> = pieces.iter().map(|piece| piece.piece.clone()).collect();
         let data = join_bytes(&parts, leader)?;
-        let entries = unpack(&data)?;
+        let entries = unpack_up_to(&data, missed)?;
         let needed = first.piece.needed;
         if root_of(data, needed, needed.checked_add(SPARE_PIECES)?)? != first.piece.root() {
             return None;
@@ -230,8 +240,13 @@ impl TurnRules {
             return None;
         }
         let after = history.last()?.id;
-        let mut entries = next_ticks(&after, self.hashes_per_turn, missed as usize);
-        let start = entries.last().map_or(after, |entry| entry.id);
+        let mut entries = next_ticks(&after, self.hashes_per_turn, missed.min(LONG_GAP) as usize);
+        let mut start = entries.last().map_or(after, |entry| entry.id);
+        for _ in LONG_GAP..missed {
+            let silent = Entry::new_silent(&start);
+            start = silent.id;
+            entries.push(silent);
+        }
         entries.push(Entry {
             num_hashes: self.hashes_per_turn,
             id: next_hash(&start, self.hashes_per_turn, &events),
@@ -280,10 +295,17 @@ impl TurnRules {
         }
 
         let missed = turn.number - next;
-        let right_length = |entry: &Entry| entry.num_hashes == self.hashes_per_turn;
+        let is_late = |i: usize| i as u64 >= LONG_GAP && (i as u64) < missed;
+        let right_length = |(i, entry): (usize, &Entry)| {
+            if is_late(i) {
+                entry.is_silent(&turn.entries[i - 1].id)
+            } else {
+                entry.num_hashes == self.hashes_per_turn
+            }
+        };
         // The number of entries is one more than the missed turns, for the leader's own.
         if turn.entries.len().checked_sub(1).map(|n| n as u64) != Some(missed)
-            || !turn.entries.iter().all(right_length)
+            || !turn.entries.iter().enumerate().all(right_length)
         {
             return Err(TurnError::WrongLength);
         }

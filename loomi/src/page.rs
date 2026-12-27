@@ -27,7 +27,9 @@ impl Page {
     /// Is this exactly what comes before `end`, up to and including it?
     ///
     /// The same hashes can be divided over more entries or fewer, and then the turns would get
-    /// the wrong numbers. So each entry has to be as long as a turn is.
+    /// the wrong numbers. So each entry has to be as long as a turn is, or say that it is from a
+    /// time when nobody was there, which has another hash. If those are where they may be is for
+    /// the machines that voted to check, because it takes more than one page to see it.
     pub fn leads_to(&self, end: &Hash, hashes_per_turn: u64) -> bool {
         self.leads_to_with(end, hashes_per_turn, |event| event.verify())
     }
@@ -39,8 +41,9 @@ impl Page {
     where
         F: FnMut(&Event) -> bool,
     {
+        let before = Some(&self.after).into_iter().chain(self.entries.iter().map(|entry| &entry.id));
         self.entries.last().map(|entry| entry.id) == Some(*end)
-            && self.entries.iter().all(|entry| entry.num_hashes == hashes_per_turn)
+            && self.entries.iter().zip(before).all(|(entry, id)| entry.is_a_turn(id, hashes_per_turn))
             && verify_hashes(&self.entries, &self.after)
             && self.entries.iter().flat_map(|entry| &entry.events).all(is_good)
     }

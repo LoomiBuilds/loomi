@@ -5,7 +5,8 @@
 //!
 //! This is the lockout rule of Solana's Tower BFT, written from memory of the published design.
 //! Time is counted in hashes, as Proof of History does, so nobody can shorten a wait by
-//! changing a clock. Left out for now: signing votes, sending them to other machines, and
+//! changing a clock. Only after a long time when nobody was there it goes on in slots without them,
+//! see `turn`. Left out for now: signing votes, sending them to other machines, and
 //! checking how much of the network agrees.
 
 use entry::Entry;
@@ -97,15 +98,19 @@ impl Tower {
     /// turn when it comes in, and all of them again for every vote would take too long.
     pub(crate) fn vote_for_checked(&mut self, history: &[Entry]) -> Result<Vote, VoteError> {
         let last = history.last().ok_or(VoteError::BadHistory)?;
-        let hashes = history
-            .iter()
-            .fold(0u64, |sum, entry| sum.saturating_add(entry.num_hashes));
+        // A turn from a time when nobody was there has no hashes, but it does take up a slot.
+        let before = Some(&self.start_hash).into_iter().chain(history.iter().map(|entry| &entry.id));
+        let hashes = history.iter().zip(before).fold(0u64, |sum, (entry, before)| {
+            let is_silent = entry.is_silent(before);
+            sum.saturating_add(if is_silent { self.hashes_per_slot } else { entry.num_hashes })
+        });
         let slot = hashes / self.hashes_per_slot;
         if self.votes.last().map_or(false, |vote| slot <= vote.slot) {
             return Err(VoteError::NotNewer);
         }
 
-        let includes = |vote: &Vote| history.iter().any(|entry| entry.id == vote.id);
+        // Most of them are for something near the end.
+        let includes = |vote: &Vote| history.iter().rev().any(|entry| entry.id == vote.id);
         if !self.settled.iter().all(&includes) {
             return Err(VoteError::Settled);
         }

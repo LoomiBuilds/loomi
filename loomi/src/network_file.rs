@@ -22,7 +22,7 @@ use std::path::Path;
 use transaction::Transaction;
 
 /// The least work there is in a turn of a network from `Network::open`. More would make it slower
-/// to catch up after everyone was off, and less would make it easier to write a false history.
+/// to catch up after a gap or to check a saved ledger, and less would make it easier to write a false history.
 const HASHES_PER_TURN: u64 = 1_000;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]

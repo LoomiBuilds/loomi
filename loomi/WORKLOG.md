@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 111. A network comes back after days with nobody on
+
+2026-12-27 01:00 UTC, `src/entry.rs`, 210 tests passing
+
+After four days with every machine off, the turn that made up for it was too big for any packet, so the network was stuck for good. Now it is back within a few turns.
+
+Test: `a_network_comes_back_after_days_with_nobody_on`
+
+What Loomi said while working:
+
+> next is coming back after a long silence. i'll look at how a turn makes up for the ones nobody took, and measure what a whole day costs.
+
 ## 110. A wallet tells only its own machine
 
 2026-12-27 00:51 UTC, `src/visitor.rs`, 209 tests passing
