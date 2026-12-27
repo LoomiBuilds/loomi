@@ -8,7 +8,12 @@
 //!
 //! The packets really go out through sockets of their own. Only the router itself is imitated, so
 //! this doesn't show what else a real one may do.
+//!
+//! `BadLine` is a line that is slow, mixes up the order and loses things. It can go in front of a
+//! router too. A packet can be up to 64 kilobytes long, but on the internet hardly more than 1,500 bytes
+//! travel in one part. If one part is lost, so is the packet. So long ones get lost much more often.
 
+use crowd::random_below;
 use std::collections::HashMap;
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
