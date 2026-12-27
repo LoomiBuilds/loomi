@@ -340,7 +340,7 @@ fn main() {
     show.say(&format!("all four read the same turn in it: {}. nobody can call it off now.", first));
     println!("  machine 1 tells its owner: {}", explain_change(changes[0], VERSION));
     println!("  machine 4 tells its owner: {}", explain_change(changes[0], 1));
-    println!("  the owner of machine 4 doesn't look.");
+    println!("  the owner of machine 4 doesn't look. i wait until turn {}.", first);
 
     // What bob has left from before. He tries to pay with it when the change is over.
     show.wait_until(first + 2);
