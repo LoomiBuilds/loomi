@@ -9350,8 +9350,8 @@ fn a_wallet_pays_in_private_unless_told_otherwise() {
     let folder = std::env::temp_dir().join(format!("loomi-wallet-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
     let home = |i: usize| folder.join(format!("home-{}", i));
-    let first_port = 40_000 + (std::process::id() % 9_000) as u16;
-    let addrs = (first_port..60_000).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+    let first_port = 30_100 + (std::process::id() % 2_600) as u16;
+    let addrs = (first_port..32_768).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
     let addrs: Vec<_> = addrs.filter(|addr| UdpSocket::bind(addr).is_ok()).take(4).collect();
     for i in 0..4 {
         let (place, address) = (home(i), addrs[i].to_string());
