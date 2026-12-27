@@ -562,7 +562,8 @@ impl Visitor {
 
     pub(crate) fn send(&self, message: &Message, machine: &SocketAddr) {
         // It may be switched off. There are others to ask.
-        if let Err(err) = self.socket.send_to(&serialize(message).unwrap(), machine) {
+        let who = self.keys.get(machine).cloned();
+        if let Err(err) = self.wire.send(&serialize(message).unwrap(), *machine, who) {
             debug!("could not send to {}: {}", machine, err);
         }
     }
