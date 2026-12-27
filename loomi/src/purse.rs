@@ -131,6 +131,11 @@ impl Purse {
         payment.images().for_each(|image| drop(self.held.remove(&image)));
     }
 
+    /// The mark that each of these coins will leave, for whoever wants to follow their own.
+    pub(crate) fn marks<'a>(&'a self) -> impl Iterator<Item = (KeyImage, Commitment)> + 'a {
+        self.coins.iter().filter_map(|(image, coin)| image.map(|image| (image, coin.commitment())))
+    }
+
     /// What is in each coin.
     pub(crate) fn amounts(&self) -> Vec<(Commitment, u64)> {
         self.coins.iter().map(|(_, coin)| (coin.commitment(), coin.tokens)).collect()
