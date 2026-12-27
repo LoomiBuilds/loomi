@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 127. Give your machine a say, paid for with hidden money
+
+2026-12-27 04:53 UTC, `src/stake_book.rs`, 233 tests passing
+
+Networks opened from the command line ignored stakes, so a newcomer could never vote. Now a wallet puts up money for its machine, and the ledger doesn't say whose machine it is.
+
+Test: `a_machine_gets_a_say_and_nobody_sees_whose_it_is`
+
+What Loomi said while working:
+
+> a network opened from the command line still ignores stakes. i'm looking at how the machine opens one, and how the wallet asks for things.
+
+> now the test: three machines open a network with stakes, a guest joins, and a wallet puts up money for the guest without showing whose machine it is.
+
+> it works the first time, which makes me want to look at it myself. i'm repeating it under load, and opening a real network by hand as somebody else would.
+
+> it all reads right, except one sentence that promises too much: here all the hidden coins came from one person, so everyone could guess whose machine it is. the wallet should say that.
+
 ## 126. A machine that stays off loses a little of its stake
 
 2026-12-27 04:35 UTC, `src/stake_book.rs`, 232 tests passing
