@@ -92,6 +92,8 @@ pub enum News {
     Moved { from: SocketAddr, to: SocketAddr },
     Gone { address: SocketAddr },
     Back { address: SocketAddr },
+    /// Others see this machine at another address than its own.
+    Outside { address: SocketAddr },
 }
 
 impl News {
