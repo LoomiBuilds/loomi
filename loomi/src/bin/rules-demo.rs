@@ -330,13 +330,7 @@ fn main() {
 
     println!("\nthe old way to pay in secret hides how much it is, and for whom. but it says which coin it \
         uses.");
-    let anns = match gifts[0] {
-        Event::HiddenDeposit(ref deposit) => {
-            deposit.note.as_ref().and_then(|note| note.open(&ann.hidden, &deposit.coin))
-        }
-        _ => None,
-    };
-    let anns = found("ann's coin", anns).0;
+    let anns = open_gift(&gifts[0], &ann);
     let (first_paid, bobs) = pay_the_old_way(&show, &anns, &ann, &bob, 60);
     show.write(&[first_paid.clone()]);
     show.say("ann pays bob 60 like that.");
