@@ -59,6 +59,7 @@ impl Purse {
             crowd: Crowd::default(),
             prices: None,
             now: 0,
+            held: HashSet::new(),
         }
     }
 
