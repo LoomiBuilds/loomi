@@ -43,6 +43,7 @@ use solana::password;
 use solana::price::period_in;
 use solana::purse::Purse;
 use solana::ring_payment::RING_SIZE;
+use solana::seen::Seen;
 use solana::signature::{KeyPair, KeyPairUtil};
 use solana::spelled;
 use solana::stake_book::{stakes_in, LOCKED};
