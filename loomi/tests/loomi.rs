@@ -8980,6 +8980,9 @@ fn a_private_payment_gets_through_a_bad_line() {
     let hidden = banks.hide_in_parts(&purse(&banks), 800);
     assert!(hidden.iter().all(|event| banks.prove(event, wait).is_some()), "not hidden");
     println!("hidden after {:?}", start.elapsed());
+    let many: Vec<_> = (0..env("N")).map(|_| banks.hide_in_parts(&purse(&banks), 5)).collect();
+    many.iter().flatten().for_each(|event| assert!(banks.prove(event, wait).is_some(), "not hidden"));
+    println!("more hidden after {:?}", start.elapsed());
     let mut anns = open(&ann_key, 1, fay.addr(), true);
     assert!(anns.hand_to_one(wait).is_some());
     println!("ann is in after {:?}", start.elapsed());
