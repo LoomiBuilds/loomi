@@ -8717,7 +8717,7 @@ fn whoever_listens_to_a_wallet_only_hears_noise() {
     };
     let makes_sense = |packet: &Vec<u8>| deserialize::<Message>(packet).is_ok();
     let open_wallet =
-        || Wallet::new(key_copy(&owner), network.seed, network.stakes(), &[tapped]).unwrap();
+        || Wallet::new(owner.keypair(), network.seed, network.stakes(), &[tapped]).unwrap();
     let bob = KeyPair::new().pubkey();
 
     // Without a lock, the listener reads who pays whom, and who asks for a balance.
