@@ -107,6 +107,7 @@ fn tell_stranger(event: &Event, stranger: &Stranger) -> Option<String> {
         }
         Event::Transaction(_) | Event::Signature { .. } | Event::Timestamp { .. } => return None,
         Event::Price(_) | Event::Period(_) => return None,
+        Event::FirstStakes { .. } | Event::Here(_) => return None,
     })
 }
 
