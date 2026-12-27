@@ -11916,6 +11916,7 @@ fn a_machine_with_old_rules_stops_in_time_and_goes_on_later() {
 
     // Switching it off and on again doesn't help, and changes nothing in its ledger.
     let ledger = fs::read(folder.join("ledger")).unwrap();
+    machines[3] = make(3, 1);
     machines[3] = reopen(1);
     (first + 25..first + 28).for_each(|turn| live_through(&mut machines, &on, turn));
     assert_eq!(machines[3].too_old(), Some((first, 2)));
