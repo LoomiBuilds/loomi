@@ -10,7 +10,7 @@ use entry::Entry;
 use hash::Hash;
 use signature::PublicKey;
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use turn::{Turn, TurnRules};
 
 pub struct Branches {
@@ -60,6 +60,14 @@ impl Branches {
             None if *id == self.root() => TurnRules::next_turn(&self.opening),
             None => None,
         }
+    }
+
+    /// The turns that nothing follows yet, the newest first, and no more than `most`.
+    pub fn ends(&self, most: usize) -> Vec<Hash> {
+        let followed: HashSet<&Hash> = self.turns.values().map(|turn| &turn.after).collect();
+        let mut ends: Vec<_> = self.turns.iter().filter(|(id, _)| !followed.contains(id)).collect();
+        ends.sort_by_key(|(id, turn)| (Reverse(turn.number), id.to_vec()));
+        ends.into_iter().take(most).map(|(id, _)| *id).collect()
     }
 
     /// Add a turn that was checked. What it follows has to be in here already.

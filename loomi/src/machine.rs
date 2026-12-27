@@ -70,6 +70,7 @@ use receipt::{history_root, Receipt, RunningRoot};
 use settled::{with_end, Settled, SettledFile};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::remove_file;
 use std::io;
@@ -102,6 +103,11 @@ const MAX_WAITING: usize = 10_000;
 
 /// How many wishes to remember, so that none of them goes around again.
 const MAX_WISHES: usize = 10_000;
+
+/// Once in so many turns, say the wishes again that nobody granted yet, and how many of them. Those with the most
+/// work come first. The tap takes them in the same order, so everyone gets there.
+const WISH_AGAIN: u64 = 10;
+const MAX_WISHES_AGAIN: usize = 8;
 
 /// When there are more, only this many stay. Looking through the whole line takes a while, so
 /// it shouldn't happen for every single one that comes in.
@@ -138,6 +144,9 @@ const MAX_ANSWER_PIECES: usize = 64;
 
 /// How often a machine may ask for more in one turn.
 const MAX_ASKS: usize = 16;
+
+/// How many ends of branches to name when it asks, the newest first.
+const MAX_ENDS: usize = 8;
 
 /// A vote from this many turns ago no longer keeps a machine from writing.
 const RECENT_TURNS: u64 = 8;
@@ -330,7 +339,7 @@ pub struct Machine {
     /// The same for wishes.
     quiet_wishes: Quiet<Wish>,
     /// The wishes that everyone knows, by their `Wish::seal`: when each one runs out, and its work.
-    wishes: HashMap<Vec<u8>, (u64, u32)>,
+    wishes: HashMap<Vec<u8>, (u64, u32, Wish)>,
     /// If it hands out test money.
     tap: Option<Tap>,
     /// The ones of those that nobody else may know of, the longest ago first.
@@ -353,8 +362,8 @@ pub struct Machine {
     kept: HashMap<Hash, Vec<TurnPiece>>,
     /// How often it asked for something in this turn.
     asks: usize,
-    /// Where the last answer ended.
-    answered: Option<Hash>,
+    /// Where the branches ended when it last asked.
+    asked_from: Vec<Hash>,
     /// The last turn that this machine wrote. It never writes one twice.
     last_written: Option<u64>,
     /// Where it writes down its votes and turns before it sends them, if anywhere.
@@ -373,6 +382,9 @@ pub struct Machine {
     /// Votes for something later than what was decided.
     votes: Vec<SignedVote>,
     decided: Option<SignedVote>,
+    /// The last turn that was decided and that this machine has. Its history goes on from there while it
+    /// waits for the turns up to a newer one.
+    firm: Option<Hash>,
     /// The votes that `decided` comes from, to show to a machine that didn't hear them.
     deciding_votes: Vec<SignedVote>,
     /// This machine's newest pledge.
@@ -452,7 +464,7 @@ impl Machine {
             finished: HashSet::new(),
             kept: HashMap::new(),
             asks: 0,
-            answered: None,
+            asked_from: vec![],
             last_written: None,
             promises: None,
             disk_waits: 0,
@@ -462,6 +474,7 @@ impl Machine {
             newest_votes: HashMap::new(),
             votes: vec![],
             decided: None,
+            firm: None,
             deciding_votes: vec![],
             pledge: None,
             left: 0,
@@ -1275,15 +1288,36 @@ impl Machine {
             return;
         }
         let last = self.rules.stamps.as_ref().map_or(0, |stamps| stamps.last_turn(&wish.last_id));
-        self.wishes.insert(seal, (last, wish.work()));
+        self.wishes.insert(seal, (last, wish.work(), wish.clone()));
         if self.wishes.len() > MAX_WISHES {
             // Whoever sends many hasn't worked much for each.
-            let least = self.wishes.iter().min_by_key(|(_, (_, work))| *work);
+            let least = self.wishes.iter().min_by_key(|(_, (_, work, _))| *work);
             let least = least.map(|(seal, _)| seal.clone());
             least.map(|seal| self.wishes.remove(&seal));
         }
         let now = self.now;
         self.tap.as_mut().map(|tap| tap.hear(wish, now));
+    }
+
+    /// Say the wishes again that aren't granted. Whoever hands out the money may have been off when everyone
+    /// heard them, or cut off, and has forgotten all of them after a restart. Every machine that heard a wish
+    /// does this in the same way, so it says nothing about where one came from.
+    fn wish_again(&self, now: u64) -> Vec<Message> {
+        // Each has another turn for it.
+        let own = self.keypair.pubkey()[0] as u64;
+        if (now + own) % WISH_AGAIN != 0 {
+            return vec![];
+        }
+        let mut coins = HashSet::new();
+        let mut wishes: Vec<_> = self.wishes.values().collect();
+        wishes.sort_by_key(|(_, work, _)| Reverse(*work));
+        wishes.into_iter()
+            .filter(|(_, _, wish)| wish.commitment().map_or(false, |coin| {
+                !self.accountant.hidden_coins.contains(&coin) && coins.insert(coin.0)
+            }))
+            .take(MAX_WISHES_AGAIN)
+            .map(|(_, _, wish)| Message::Wish(wish.clone()))
+            .collect()
     }
 
     /// The part of its history that nothing can undo any more.
@@ -1424,7 +1458,8 @@ impl Machine {
         for (wish, next) in self.quiet_wishes.overdue(now) {
             messages.extend(self.do_next_wish(wish, next));
         }
-        self.wishes.retain(|_, (last, _)| *last >= now);
+        self.wishes.retain(|_, (last, ..)| *last >= now);
+        messages.extend(self.wish_again(now));
         messages.extend(self.give(now));
         messages.extend(self.tell_on());
         messages.extend(self.heard.drain(..).map(Message::Piece));
@@ -1541,10 +1576,10 @@ impl Machine {
                 vec![]
             }
             Message::Ask(known) => self.answer(&known),
-            Message::Answered(last) => {
-                self.answered = Some(last);
-                // If a part of the answer got lost, wait for the next turn to ask again.
-                if self.branches.contains(&last) {
+            Message::Answered(_) => {
+                // A part of it may be lost. But if it brought anything, go on from there. If not, wait for the next
+                // turn, and then somebody else is asked.
+                if self.branches.ends(MAX_ENDS) != self.asked_from {
                     self.ask(now).into_iter().collect()
                 } else {
                     vec![]
@@ -1665,8 +1700,8 @@ impl Machine {
         missed * 3 > total(&voters) || recent.contains(&&self.keypair.pubkey())
     }
 
-    /// If something is missing, say what is here. That is where the last answer ended, and
-    /// then turns of this history, each time twice as far back.
+    /// If something is missing, say what is here. That is where each branch ends, because it may have got
+    /// somewhere on one that it doesn't follow yet. Then come turns of this history, each time twice as far back.
     fn ask(&mut self, now: u64) -> Option<Message> {
         // Those who vote now may all have come after what is here.
         let is_far_behind = self.heard_ahead.map_or(false, |slot| self.is_too_far(slot));
@@ -1675,8 +1710,8 @@ impl Machine {
         }
         self.asks += 1;
         let path = self.branches.path(&self.last_id()).expect("its own history is known");
-        let answered = self.answered.filter(|id| self.branches.contains(id));
-        let mut known: Vec<Hash> = answered.into_iter().collect();
+        self.asked_from = self.branches.ends(MAX_ENDS);
+        let mut known = self.asked_from.clone();
         let mut back = 1;
         while back <= path.len() {
             known.push(path[path.len() - back].0);
@@ -1963,7 +1998,12 @@ impl Machine {
             let work = self.meter.switch(Some(Work::Voting));
             // Go on from what was decided. If everyone does, it will soon be certain.
             let decided = self.decided.as_ref().map(|decided| decided.id);
-            let start = decided.filter(|id| self.branches.contains(id));
+            if let Some(id) = decided.filter(|id| self.branches.contains(id)) {
+                self.firm = Some(id);
+            }
+            // From the opening on, it would take any side road that nobody follows any more, because the votes
+            // are for turns that it doesn't have.
+            let start = self.firm.filter(|id| self.branches.contains(id));
             let start = start.unwrap_or_else(|| self.branches.root());
             let voters = self.voters_at(self.next_turn());
             let best = self.branches.heaviest_after(&start, &self.vote_ids(), &voters);

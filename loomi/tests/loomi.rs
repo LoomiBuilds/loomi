@@ -12981,6 +12981,149 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+/// All of them live through this turn like in `live_through`. Returns everything that was said.
+fn live_and_be_heard(machines: &mut [Machine], turn: u64) -> Vec<Message> {
+    let mut said: Vec<(usize, Message)> = vec![];
+    for (i, machine) in machines.iter_mut().enumerate() {
+        said.extend(machine.take_turn(turn).into_iter().map(|message| (i, message)));
+    }
+    let mut next = 0;
+    while next < said.len() {
+        let (from, message) = said[next].clone();
+        next += 1;
+        for (i, machine) in machines.iter_mut().enumerate().filter(|(i, _)| *i != from) {
+            said.extend(machine.receive(message.clone(), turn).into_iter().map(|message| (i, message)));
+        }
+    }
+    said.into_iter().map(|(_, message)| message).collect()
+}
+
+#[test]
+fn a_machine_that_missed_a_lot_catches_up_on_a_bad_line() {
+    let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 10)).collect();
+    let network = Network::open(&bank.keypair(), 10_000, &stakes);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let mut guest = network.machine(KeyPair::new()).unwrap();
+    // It is there for a while. Some turns are heard by nobody but the guest, so the others go on without
+    // them. Those are roads that lead nowhere, and the guest knows them.
+    for turn in 0..60 {
+        if turn % 9 == 4 {
+            for machine in &mut machines {
+                machine.take_turn(turn).into_iter().for_each(|message| drop(guest.receive(message, turn)));
+            }
+        } else {
+            live_and_be_heard(&mut machines, turn).into_iter().for_each(|message| drop(guest.receive(message, turn)));
+        }
+    }
+    let before = guest.certain().unwrap().slot;
+    assert!(before > 40, "{}", before);
+
+    // It misses a lot, and comes back on a line on which one letter in twenty gets lost.
+    (60..300).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    let mut dice = solana::dice::Dice::new(3, "a bad line");
+    let mut arrives = || dice.below(20) > 0;
+    let mut caught_up = None;
+    for turn in 300..320 {
+        // It asks at the start of a turn, before the others say anything new.
+        let mut asks = guest.take_turn(turn);
+        let said = live_and_be_heard(&mut machines, turn).into_iter().filter(|_| arrives()).collect::<Vec<_>>();
+        said.into_iter().for_each(|message| drop(guest.receive(message, turn)));
+        // A question and its answer take a while, so there are only a few in one turn.
+        for _ in 0..5 {
+            asks.retain(|message| if let Message::Ask(_) = *message { arrives() } else { false });
+            let mut next = vec![];
+            for ask in asks {
+                for answer in machines[turn as usize % 4].receive(ask, turn) {
+                    if arrives() {
+                        next.extend(guest.receive(answer, turn));
+                    }
+                }
+            }
+            asks = next;
+        }
+        let has_it = guest.certain().map_or(false, |vote| guest.history().iter().any(|entry| entry.id == vote.id));
+        // It never forgets what was settled when it left, and looks for a way from the start.
+        assert!(guest.history().len() as u64 >= before + 2, "it went back to turn {}", guest.history().len());
+        if has_it && guest.certain().unwrap().slot + 3 >= turn {
+            caught_up = Some(turn);
+            break;
+        }
+    }
+    let turns = guest.history().len();
+    let turn = caught_up.unwrap_or_else(|| panic!("it never catches up, and has {} turns", turns));
+    println!("it has everything again after {} turns", turn - 299);
+}
+
+#[test]
+fn a_wish_that_got_lost_is_said_again() {
+    let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 10)).collect();
+    let network = Network::open(&bank.keypair(), 10_000, &stakes);
+    let stamps = Stamps::new(&network.seed, &stakes);
+    let make = |mint: &Mint| network.machine(mint.keypair()).unwrap();
+    let mut machines: Vec<Machine> = mints.iter().map(make).collect();
+    let mut banks = Wallet::new(bank.keypair(), network.seed, stakes.clone(), &[]).unwrap();
+    banks.only_sign();
+    for _ in 0..10 {
+        let hidden = banks.hide(500);
+        machines.iter_mut().for_each(|machine| drop(machine.submit(hidden.clone())));
+    }
+    (0..6).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+
+    // The machine that hands out money is off when everyone else hears what ann and bob wish for.
+    let (ann, bob) = (ReceiverKeys::new(), ReceiverKeys::new());
+    let ask = |keys: &ReceiverKeys, work| {
+        let mut wish = Wish::new(&keys.address(), 100, stamps.make(6)).unwrap();
+        wish.dig_until(work);
+        wish
+    };
+    let mut anns = ask(&ann, LEAST_WORK);
+    let old = anns.clone();
+    anns.dig_until(old.work() + 1);
+    let bobs = ask(&bob, LEAST_WORK);
+    for wish in &[&old, &anns, &bobs] {
+        machines[1..].iter_mut().for_each(|machine| {
+            assert_eq!(machine.receive(Message::Wish((*wish).clone()), 6), vec![]);
+        });
+    }
+    (6..10).for_each(|turn| live_through(&mut machines, &[1, 2, 3], turn));
+
+    // It comes back and knows nothing of that. All others say it again, so that doesn't tell it who heard
+    // of it first. Of the two about ann's coin, they only say the better one.
+    assert!(machines[0].open_tap(&bank.keypair(), 100, 3));
+    let mut said: Vec<(usize, Wish)> = vec![];
+    for turn in 10..20 {
+        for i in 1..4 {
+            // Something to look at. The real ones travel below.
+            let mut copy = make(&mints[i]);
+            copy.receive(Message::Wish(old.clone()), turn);
+            copy.receive(Message::Wish(bobs.clone()), turn);
+            copy.receive(Message::Wish(anns.clone()), turn);
+            said.extend(copy.take_turn(turn).into_iter().filter_map(|message| match message {
+                Message::Wish(wish) => Some((i, wish)),
+                _ => None,
+            }));
+        }
+    }
+    for i in 1..4 {
+        let own: Vec<&Wish> = said.iter().filter(|(who, _)| *who == i).map(|(_, wish)| wish).collect();
+        assert_eq!(own.len(), 2, "machine {} says each of them once in ten turns", i);
+        assert!(own.contains(&&anns) && own.contains(&&bobs));
+    }
+    (10..40).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    let hidden = |keys: &ReceiverKeys| Purse::new(machines[0].history(), &mints[0].pubkey(), keys).total();
+    assert_eq!((hidden(&ann), hidden(&bob)), (100, 100));
+
+    // Now they came true, and nobody mentions them any more.
+    let mut late = vec![];
+    for turn in 40..52 {
+        machines.iter_mut().for_each(|machine| late.extend(machine.take_turn(turn)));
+    }
+    assert!(!late.iter().any(|message| if let Message::Wish(_) = *message { true } else { false }));
+}
+
 /// Start a program that asks for a password first. What it says goes to a file.
 fn start_in(place: &std::path::Path, program: &str, args: &[&str], password: &str, said: &str) -> OnItsOwn {
     let said = place.join(said);
