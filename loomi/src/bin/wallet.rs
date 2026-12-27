@@ -192,6 +192,10 @@ impl Pocket {
         let (seed, stakes) = (invitation.network.seed, invitation.network.stakes());
         let addrs: Vec<SocketAddr> = machines.iter().map(|card| card.address).collect();
         let mut wallet = Wallet::new(key, seed, stakes, &addrs)?;
+        if own.is_some() {
+            // The machine may be on a rented server, together with this wallet.
+            Home::open(Path::new(place))?.way_in(WAIT)?.into_iter().for_each(|road| wallet.use_road(road));
+        }
         if let Some(last) = invitation.network.opening.last() {
             wallet.lock(&last.id, &machines);
         }
