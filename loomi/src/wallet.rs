@@ -271,7 +271,7 @@ impl Wallet {
         let history = self.visitor.whole_history(opening, hashes_per_turn, patience)?;
         let accountant = Accountant::replay(&history, &self.seed, None).ok()?;
         let open = accountant.get_balance(&self.pubkey()).unwrap_or(0);
-        Some((Purse::new(&history, &self.pubkey(), &self.hidden_keys), open))
+        Some((self.read_purse(&history), open))
     }
 
     /// Read the whole history and tell what happened to your hidden money, in plain words. Compare
