@@ -243,6 +243,9 @@ pub const PART_BYTES: usize = 1_472;
 
 type Late = Vec<(Instant, Vec<u8>, SocketAddr)>;
 
+/// Gives a number below the one that it gets.
+type Chance = Mutex<Box<dyn FnMut(u64) -> u64 + Send>>;
+
 /// What is on its way right now, in one direction.
 #[derive(Default)]
 struct Travelling {
