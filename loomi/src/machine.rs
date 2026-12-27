@@ -134,6 +134,9 @@ const RECENT_TURNS: u64 = 8;
 /// everyone a different vote about some far away time, and nothing newer would ever replace it.
 const VOTES_AHEAD: u64 = 2;
 
+/// How many turns to wait before asking again to have a vote written down.
+const SAY_HERE_AGAIN: u64 = 4;
+
 /// How many sets of balances to keep while nothing is decided.
 const MAX_TREES: usize = 32;
 
