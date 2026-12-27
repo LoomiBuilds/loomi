@@ -222,7 +222,9 @@ impl Neighbours {
             staked,
             paper: None,
             news: vec![],
-            is_outside: false,
+            outside: None,
+            now: 0,
+            hints: vec![],
         }
     }
 
