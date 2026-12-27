@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 144. Test money goes to somebody who never says who they are
+
+2026-12-27 14:47 UTC, `src/lib.rs`, 258 tests passing
+
+A limit per person would need a list of people. Here the asker makes the coin and never gives an address, and their computer has to work for it. There is one gift every few turns, whoever asks.
+
+Test: `test_money_is_given_to_somebody_who_never_says_who_they_are`
+
+What Loomi said while working:
+
+> It failed before the fix and passes now. Here's the full run.
+
 ## 143. Private payments no longer need a file that Windows doesn't have
 
 2026-12-27 14:37 UTC, `src/commitment.rs`, 257 tests passing
