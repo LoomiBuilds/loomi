@@ -12,6 +12,9 @@ use weather::{Cut, Weather};
 /// Nothing breaks before this turn, so everyone can start.
 const CALM: u64 = 20;
 
+/// The owner of a machine forgot about the new program.
+pub const NEVER: u64 = 0xffff_ffff_ffff_ffff;
+
 /// This machine is killed in the turn `from`, and started again in the turn `to`.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Crash {
