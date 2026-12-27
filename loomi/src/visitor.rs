@@ -200,18 +200,11 @@ impl Visitor {
             (followed.book.clone(), followed.end, followed.hashes_per_turn)
         };
         let start = Instant::now();
-        self.send(&Message::Read(None), machine);
-        let (end, slot, mut page) = loop {
-            if let (Message::Page(page), _) = self.receive(start)? {
-                // Who may vote for this comes out at the end.
-                let vote = page.votes.first().map(|vote| (vote.id, vote.slot));
-                if let Some((end, slot)) = vote {
-                    if self.is_linked(&page, &end, hashes_per_turn) {
-                        break (end, slot, page);
-                    }
-                }
-            }
-        };
+        // Who may vote for this comes out at the end.
+        let mut page = self.keep_asking(None, machine, |page| {
+            page.votes.first().map_or(false, |vote| self.is_linked(page, &vote.id, hashes_per_turn))
+        })?;
+        let (end, slot) = page.votes.first().map(|vote| (vote.id, vote.slot))?;
         let missing = slot.checked_sub(book.turns()).filter(|missing| *missing > 0)? as usize;
         let votes = page.votes.clone();
         let mut entries = vec![];
