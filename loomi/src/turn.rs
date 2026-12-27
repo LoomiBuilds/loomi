@@ -122,8 +122,8 @@ impl Turn {
     }
 
     /// Put a turn back together. None if there aren't enough pieces of it yet, or if it wasn't
-    /// cut the way `cut` does it.
-    pub fn rebuild(pieces: &[TurnPiece], leader: &PublicKey) -> Option<Self> {
+    /// cut the way `cut` does it. It can't make up for more than `missed` turns.
+    pub fn rebuild(pieces: &[TurnPiece], leader: &PublicKey, missed: u64) -> Option<Self> {
         let first = pieces.first()?;
         let parts: Vec<Piece> = pieces.iter().map(|piece| piece.piece.clone()).collect();
         let data = join_bytes(&parts, leader)?;
