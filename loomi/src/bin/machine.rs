@@ -151,8 +151,8 @@ fn open(
     println!("all the money there will ever be is {}, and it is in {}. if that file or its \
         password is lost, so is the money.", tokens, wallet.display());
     if price > 0 {
-        println!("a payment costs {} here, open or in secret, and more if it is big. nobody gets that \
-            money, it is gone. so nobody can fill this network up for free.", price);
+        println!("a payment costs {} here, open or in secret, and more if it is big or while the network \
+            is full. nobody gets that money, it is gone. so nobody can fill this network up for free.", price);
     }
     if is_old {
         println!("this wallet was there already. every payment says which network it is for, so \
