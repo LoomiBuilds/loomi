@@ -141,6 +141,10 @@ struct Neighbour {
     /// it last said so.
     own: Option<SignedCard>,
     saw: Option<u64>,
+    /// When something from it last came from another address.
+    strayed: Option<u64>,
+    /// The number of the newest card that somebody else showed, and that didn't count.
+    hint: Option<u64>,
     /// The turn in which something made up came from this address, see `finding`.
     lied: Option<u64>,
 }
