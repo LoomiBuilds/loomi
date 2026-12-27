@@ -6,7 +6,7 @@
 //! That makes the machine if there is none in this folder, and switches it on. The name has to come
 //! from somebody you trust, and the machine at that address doesn't have to be one of those. A
 //! machine that comes in like this has everything, and wallets can use it, but it has no stake, so
-//! it can't write or vote. The others see its address.
+//! it can't write or vote until somebody puts up money for it. The others see its address.
 //!
 //! If it gets another address, this tells it. The others hear of it from the machine itself, when it
 //! starts again:
@@ -27,6 +27,11 @@
 //! With the words `fee 2` after the money, everything that is written costs 2 in this network, or more if
 //! it is big. Without that anyone can fill it up for free. See `fee`.
 //!
+//! With the words `stake 1000 reward 40` there too, each of these machines puts up 1000, and those that
+//! are on share up to 40 new tokens in each period of ten minutes. A machine that comes later can get a
+//! say then, with `wallet stake`, and one that lies loses what it put up. See `stake_book`. Without
+//! those words, only the first machines ever have a say.
+//!
 //! With the word `aloud` after it, `start` makes a machine that tells everyone at once what its
 //! wallets hand in, so that all of them know where it came from. That is only there to compare.
 //!
@@ -41,6 +46,8 @@ use solana::key_file;
 use solana::machine::Machine;
 use solana::password;
 use solana::spelled;
+use solana::stake_book::stakes_in;
+use solana::stamp::PERIOD;
 use std::env::args_os;
 use std::ffi::OsString;
 use std::io::{Error, ErrorKind, Result};
@@ -74,16 +81,16 @@ pub fn run(args: &[OsString]) {
         (Some(&"move"), 3) => move_to(Path::new(&args[1]), words[2]),
         (Some(&"start"), 2) => start(Path::new(&args[1]), false),
         (Some(&"start"), 3) if words[2] == "aloud" => start(Path::new(&args[1]), true),
-        (Some(&"open"), n) if n > 6 && words[4] == "fee" => {
-            open(Path::new(&args[1]), Path::new(&args[2]), words[3], words[5], &args[6..])
-        }
         (Some(&"open"), n) if n > 4 => {
-            open(Path::new(&args[1]), Path::new(&args[2]), words[3], "0", &args[4..])
+            let (rules, count) = Rules::read(&words[4..]);
+            open(Path::new(&args[1]), Path::new(&args[2]), words[3], &rules, &args[4 + count..])
         }
         _ => {
             eprintln!("say one of these: join <folder> <address> <name>, new <folder> <address>, \
-                join <folder> <invitation>, start <folder>, move <folder> <address>, or open <invitation> <wallet> <money> <card> <card> ... to make everything cost a little there, \
-                say fee <number> after the money.");
+                join <folder> <invitation>, start <folder>, move <folder> <address>, or open \
+                <invitation> <wallet> <money> <card> <card> ... to make everything cost a little there, \
+                say fee <number> after the money. to let others get a say later, say stake <number> \
+                reward <number> there.");
             exit(2);
         }
     };
@@ -91,6 +98,41 @@ pub fn run(args: &[OsString]) {
         eprintln!("this didn't work: {}", err);
         exit(1);
     }
+}
+
+/// What somebody says about a new network after the money.
+#[derive(Default)]
+struct Rules<'a> {
+    price: Option<&'a str>,
+    stake: Option<&'a str>,
+    reward: Option<&'a str>,
+}
+
+impl<'a> Rules<'a> {
+    /// Returns how many words that were, too.
+    fn read(words: &[&'a str]) -> (Self, usize) {
+        let mut rules = Rules::default();
+        let mut count = 0;
+        for pair in words.chunks(2).filter(|pair| pair.len() == 2) {
+            match pair[0] {
+                "fee" => rules.price = Some(pair[1]),
+                "stake" => rules.stake = Some(pair[1]),
+                "reward" => rules.reward = Some(pair[1]),
+                _ => break,
+            }
+            count += 2;
+        }
+        (rules, count)
+    }
+}
+
+/// None if nobody said it.
+fn read_number(text: Option<&str>, problem: &str) -> Result<Option<u64>> {
+    let read = |text: &str| {
+        let number = text.parse().ok().filter(|number| *number <= i64::max_value() as u64);
+        number.ok_or_else(|| Error::new(ErrorKind::InvalidInput, problem))
+    };
+    text.map(read).transpose()
 }
 
 fn read_address(text: &str) -> Result<SocketAddr> {
@@ -121,7 +163,7 @@ fn open(
     paper: &Path,
     wallet: &Path,
     tokens: &str,
-    price: &str,
+    rules: &Rules,
     cards: &[OsString],
 ) -> Result<()> {
     // Look at everything first, so that a mistake doesn't leave half of it behind.
@@ -132,9 +174,14 @@ fn open(
     let tokens = tokens.parse().ok().filter(|tokens| *tokens > 0).ok_or_else(|| {
         Error::new(ErrorKind::InvalidInput, "how much money there is has to be a number above 0")
     })?;
-    let price = price.parse().map_err(|_| {
-        Error::new(ErrorKind::InvalidInput, "the fee has to be a number, or 0 for none")
-    })?;
+    let price = read_number(rules.price, "the fee has to be a number, or 0 for none")?.unwrap_or(0);
+    let stake = read_number(rules.stake, "what each machine puts up has to be a number")?;
+    let reward = read_number(rules.reward, "the reward has to be a number, or 0 for none")?;
+    if stake.is_none() && reward.is_some() {
+        let problem = "with nothing at stake there is no reward. say how much each machine puts up";
+        return Err(Error::new(ErrorKind::InvalidInput, problem));
+    }
+    let reward = reward.unwrap_or(0);
     let cards: Result<Vec<Card>> = cards.iter().map(|card| Card::read(Path::new(card))).collect();
     let cards = cards?;
     Invitation::check_machines(&cards)?;
@@ -143,13 +190,26 @@ fn open(
     println!("{} for {}. it can be seen while you type:",
         if is_old { "the password" } else { "choose a password" }, wallet.display());
     let owner = key_file::open_or_create_locked(wallet, &password::ask()?)?;
-    let invitation = Invitation::open_with_price(&owner, tokens, cards, price)?;
+    let invitation = match stake {
+        Some(stake) => {
+            Invitation::open_with_stakes(&owner, tokens, cards, price, stake as i64, reward)?
+        }
+        None => Invitation::open_with_price(&owner, tokens, cards, price)?,
+    };
     invitation.write(paper)?;
 
     println!("this network has {} machines. it can go on as long as {} of them are on.",
         invitation.machines.len(), invitation.needed());
-    println!("all the money there will ever be is {}, and it is in {}. if that file or its \
-        password is lost, so is the money.", tokens, wallet.display());
+    if let Some(stake) = stake {
+        println!("{} has {}. if that file or its password is lost, so is the money.",
+            wallet.display(), tokens);
+        println!("each machine puts up {} besides that. one that lies loses it, and those that are on \
+            share up to {} new tokens every {} turns. others can put up money later, and get a say \
+            too.", stake, reward, PERIOD);
+    } else {
+        println!("all the money there will ever be is {}, and it is in {}. if that file or its \
+            password is lost, so is the money.", tokens, wallet.display());
+    }
     if price > 0 {
         println!("a payment costs {} here, open or in secret, and more if it is big or while the network \
             is full. nobody gets that money, it is gone. so nobody can fill this network up for free.", price);
@@ -205,9 +265,23 @@ fn start(folder: &Path, is_aloud: bool) -> Result<()> {
     let invitation = home.invitation()?;
     let opening = invitation.network.opening.len();
     println!("it is on, at {}.", node.addr());
-    if !invitation.has_stake(home.card()) {
+    // Where stakes are in the ledger, this can change.
+    let is_open = invitation.network.opening.get(1).and_then(stakes_in).is_some();
+    let key = home.card().key;
+    let look = || node.look(|machine| match machine.staked().contains(&key) {
+        true => machine.stake(&key),
+        false => 0,
+    });
+    let mut say = if is_open { look() } else { 0 };
+    if say > 0 {
+        println!("it has a say, with a stake of {}.", say);
+    } else if is_open || !invitation.has_stake(home.card()) {
         println!("it has no stake, so it can't write or vote. it checks everything, and your wallet \
             can use it.");
+    }
+    if is_open && say == 0 {
+        println!("to give it a say, put up some money: wallet stake <wallet> {} <amount>",
+            folder.display());
     }
     println!("anyone who should join can say: join <folder> {} {}",
         node.addr(), spelled::network(&invitation.name()));
@@ -219,6 +293,17 @@ fn start(folder: &Path, is_aloud: bool) -> Result<()> {
         }
         for (from, finding) in node.take_findings() {
             println!("{}", explain(&from, &finding));
+        }
+        let new_say = if is_open { look() } else { say };
+        if new_say != say {
+            match new_say {
+                0 => println!("it has no say any more, so you can switch it off."),
+                stake if stake < say => println!("its stake went down to {}. a machine that is off \
+                    for long loses a little, and so does one that asks for some of it.", stake),
+                stake => println!("it has a say, with a stake of {}. leave it on, because it loses a \
+                    little when it is off for long.", stake),
+            }
+            say = new_say;
         }
         if let Some((now, more)) = node.look(|machine| settled_since(machine, opening, turns)) {
             turns = now;

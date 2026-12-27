@@ -379,7 +379,7 @@ impl StakeBook {
     /// The caller takes the tokens from the owner. False if this network has no stakes, or if the
     /// owner lied before.
     pub(crate) fn put(&mut self, owner: PublicKey, tokens: u64) -> bool {
-        let may_put = self.is_open && !self.is_liar(&owner);
+        let may_put = self.can_put(&owner);
         if may_put {
             let put = Some(self.now());
             self.parts.push(Part { owner, tokens, put, taken: NEVER, free: NEVER, was: 0 });
@@ -387,17 +387,39 @@ impl StakeBook {
         may_put
     }
 
-    /// False if the owner doesn't have so much in here that isn't on its way out already, or if nobody
+    /// Can this one put something in?
+    pub(crate) fn can_put(&self, owner: &PublicKey) -> bool {
+        self.is_open && !self.is_liar(owner)
+    }
+
+    /// What this one has in here: how much of it stays, and how much is on its way out.
+    pub(crate) fn stake_of(&self, owner: &PublicKey) -> (u64, u64) {
+        let (mut stays, mut leaves) = (0, 0);
+        for part in self.parts.iter().filter(|part| part.owner == *owner) {
+            if part.taken == NEVER {
+                stays += part.tokens;
+            } else {
+                leaves += part.tokens;
+            }
+        }
+        (stays, leaves)
+    }
+
+    /// Not if the owner doesn't have so much in here that isn't on its way out already, or if nobody
     /// would be left. Without anyone who counts, there would never be another turn.
-    pub(crate) fn take(&mut self, owner: &PublicKey, tokens: u64) -> bool {
-        let is_theirs = |part: &&mut Part| part.owner == *owner && part.taken == NEVER;
-        let has: u64 = self.parts.iter_mut().filter(is_theirs).map(|part| part.tokens).sum();
-        let taken = self.now();
+    pub(crate) fn can_take(&self, owner: &PublicKey, tokens: u64) -> bool {
         let staying = self.parts.iter().filter(|part| part.taken == NEVER);
         let all: u64 = staying.map(|part| part.tokens).sum();
-        if tokens > has || tokens >= all {
+        tokens <= self.stake_of(owner).0 && tokens < all
+    }
+
+    /// False if it `can_take` nothing like that.
+    pub(crate) fn take(&mut self, owner: &PublicKey, tokens: u64) -> bool {
+        if !self.can_take(owner, tokens) {
             return false;
         }
+        let is_theirs = |part: &&mut Part| part.owner == *owner && part.taken == NEVER;
+        let taken = self.now();
         let mut left = tokens;
         let mut leaving = vec![];
         // The newest goes first.

@@ -72,6 +72,7 @@ use solana::settled::SettledFile;
 use solana::shop;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
 use solana::spelled;
+use solana::stake_book::stakes_in;
 use solana::stamp::{last_turn, Stamps, PERIOD};
 use solana::stranger::Stranger;
 use solana::streamer::{self, PACKET_SIZE};
@@ -11341,6 +11342,124 @@ fn a_stranger_joins_with_one_line() {
     eve.wait_until_it_says("settled up to turn");
     assert_eq!(Home::open(&stranger).unwrap().card(), &own);
     drop((eve, fay, machines));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_machine_gets_a_say_and_nobody_sees_whose_it_is() {
+    let folder = std::env::temp_dir().join(format!("loomi-say-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = |name: &str| folder.join(name);
+    let first_port = 1_100 + ((std::process::id() + 6_000) % 8_000) as u16;
+    let addrs = (first_port..10_000).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+    let addrs: Vec<_> = addrs.filter(|addr| UdpSocket::bind(addr).is_ok()).take(3).collect();
+    let names = ["ann", "ben", "cat"];
+    let make = |(name, addr): (&&str, &SocketAddr)| Home::create(&home(name), *addr).unwrap();
+    let homes: Vec<Home> = names.iter().zip(&addrs).map(make).collect();
+    let cards: Vec<_> = homes.iter().map(|home| home.card().clone()).collect();
+
+    // Whoever opens a network can say what each machine puts up, and what they share in a period.
+    let open = |paper: &str, words: &[&str]| {
+        let mut words: Vec<_> = words.iter().map(std::path::PathBuf::from).collect();
+        words.extend(names.iter().map(|name| home(name).join("card")));
+        open_a_network(&home(paper), &home("bank"), "10000", &words, "otter")
+    };
+    let (is_done, text) = open("paper", &["fee", "2", "stake", "1000", "reward", "40"]);
+    assert!(is_done && text.contains("each machine puts up 1000"), "{}", text);
+    let network = Invitation::read(&home("paper")).unwrap().network;
+    let expected: Vec<_> = network.stakes().into_iter().collect();
+    let (stakes, reward) = stakes_in(&network.opening[1]).unwrap();
+    assert_eq!((network.price(), reward, stakes.len(), stakes[0].1), (2, 40, 3, 1_000));
+    assert!(expected.iter().all(|stake| stakes.contains(stake)));
+    let (is_done, text) = open("other", &["reward", "40"]);
+    assert!(!is_done && text.contains("nothing at stake") && !home("other").exists(), "{}", text);
+    let (is_done, text) = open("other", &["stake", "10", "reward", "31"]);
+    assert!(!is_done && text.contains("more than all of them put up"), "{}", text);
+
+    // The same with short periods and turns, because a real period is ten minutes.
+    let owner = key_file::open_locked(&home("bank"), "otter").unwrap();
+    let stakes = network.stakes();
+    let network = Network::open_with_stakes(&owner, 10_000, &stakes, 2, 40, 40);
+    let paper = Invitation::new(network.clone(), Duration::from_millis(250), cards);
+    let mut machines: Vec<_> = homes.iter().zip(&names).map(|(place, name)| {
+        place.join(&paper).unwrap();
+        OnItsOwn::start(&home(name), home(&format!("said-{}", name)))
+    }).collect();
+    machines[0].wait_until_it_says("it has a say, with a stake of 1000");
+    let bank = home("bank").to_str().unwrap().to_string();
+    let (ann, dan) = (home("ann"), home("dan"));
+    let (ann, dan_home) = (ann.to_str().unwrap(), dan.to_str().unwrap());
+    let says = |words: &[&str]| {
+        let (is_done, text) = wallet_says("otter", words);
+        assert!(is_done, "{:?}\n{}", words, text);
+        text
+    };
+    says(&["hide", &bank, ann, "4000"]);
+
+    // Dan's machine comes in as a guest. The wallet puts up money for it, out of its hidden coins.
+    let said = home("said-dan");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_machine"));
+    command.arg("join").arg(&dan).arg(addrs[0].to_string()).arg(spelled::network(&paper.name()));
+    command.stdin(std::process::Stdio::null()).stdout(fs::File::create(&said).unwrap());
+    machines.push(OnItsOwn(command.spawn().unwrap(), said));
+    machines[3].wait_until_it_says("it has no stake");
+    machines[3].wait_until_it_says("settled up to turn");
+    let text = says(&["stake", &bank, dan_home, "1000"]);
+    assert!(text.contains("1000 is put up for your machine"), "{}", text);
+    assert!(says(&["show", &bank, dan_home]).contains("your machine has a stake of 1000"));
+    let (is_done, text) = wallet_says("otter", &["stake", &bank, dan_home, "5000"]);
+    assert!(!is_done && text.contains("in secret"), "{}", text);
+    machines[3].wait_until_it_says("it has a say, with a stake of 1000");
+
+    // It earns something then. That goes back into hiding, and the stake is asked back.
+    let key = Home::open(&dan).unwrap().card().key;
+    let start = Instant::now();
+    let earned = loop {
+        let text = says(&["show", &bank, dan_home]);
+        let line = text.lines().find(|line| line.starts_with("it has earned or got back "));
+        let line = line.unwrap_or_else(|| panic!("{}", text)).to_string();
+        let number = line.split_whitespace().find_map(|word| word.trim_matches('.').parse().ok());
+        if number.unwrap_or(0u64) >= 10 {
+            break number.unwrap();
+        }
+        assert!(start.elapsed() < Duration::from_secs(60), "{}", text);
+        sleep(Duration::from_millis(500));
+    };
+    assert_eq!(earned % 10, 0);
+    let text = says(&["collect", &bank, dan_home]);
+    assert!(text.contains("is hidden in your wallet now"), "{}", text);
+    let (is_done, text) = wallet_says("otter", &["unstake", &bank, dan_home, "1001"]);
+    assert!(!is_done && text.contains("only has 1000"), "{}", text);
+    assert!(says(&["unstake", &bank, dan_home, "all"]).contains("leave your machine on"));
+    assert!(says(&["show", &bank, dan_home]).contains("on its way back: 1000"));
+    machines[3].wait_until_it_says("it has no say any more");
+
+    // Everyone can read all of that about dan's machine. But whoever paid for it is nowhere: the owner
+    // of the bank only hid some money in the open once, long before.
+    let visitor = Visitor::new(stakes, &addrs).unwrap();
+    let (opening, length) = (&network.opening, network.hashes_per_turn);
+    let history = visitor.whole_history(opening, length, Duration::from_secs(60)).unwrap();
+    let (mut paid, mut hidden, mut staked) = (vec![], 0, vec![]);
+    for event in history[2..].iter().flat_map(|entry| &entry.events) {
+        match *event {
+            Event::RingPayment { ref payment, .. } => paid.extend(payment.payout.clone()),
+            Event::HiddenDeposit(ref deposit) if deposit.from == key => {
+                assert!(deposit.tokens >= 8 && deposit.tokens % 2 == 0);
+                hidden += 1;
+            }
+            Event::HiddenDeposit(ref deposit) => assert_eq!(deposit.from, owner.pubkey()),
+            Event::Transaction(ref tr) => {
+                assert_eq!(tr.from, key);
+                staked.push(tr.plan.clone());
+            }
+            Event::Here(_) => {}
+            ref other => panic!("{:?}", other),
+        }
+    }
+    assert!(paid.iter().all(|payout| payout.to == key));
+    // It gets what it puts up and the fee for saying so.
+    assert_eq!((paid[0].tokens, hidden, staked.len()), (1_002, 1, 2));
+    drop(machines);
     fs::remove_dir_all(&folder).unwrap();
 }
 

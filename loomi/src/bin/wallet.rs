@@ -8,6 +8,12 @@
 //!     cargo run --bin wallet pay-openly <wallet> <machine> <address> <amount>
 //!     cargo run --bin wallet forget <wallet>
 //!
+//! These are for somebody who has a machine too, in a network that has stakes. See `owner`:
+//!
+//!     cargo run --bin wallet stake <wallet> <machine> <amount>              put up money for it
+//!     cargo run --bin wallet unstake <wallet> <machine> <amount or all>     ask to get it back
+//!     cargo run --bin wallet collect <wallet> <machine>                     hide what it earned
+//!
 //! For <machine>, give the folder of your own machine. The wallet then talks to that one and to
 //! nobody else, and the machine hands payments on quietly, see `quiet`. If you have none, give the
 //! invitation. Then the wallet reads the ledger from every machine, because one that isn't yours
@@ -29,11 +35,14 @@ use solana::event::Event;
 use solana::home::{Home, Invitation};
 use solana::key_file;
 use solana::one_time_address::ReceiverKeys;
+use solana::owner::Owned;
 use solana::password;
+use solana::price::period_in;
 use solana::purse::Purse;
 use solana::ring_payment::RING_SIZE;
 use solana::signature::{KeyPair, KeyPairUtil};
 use solana::spelled;
+use solana::stake_book::{stakes_in, LOCKED};
 use solana::stamp::PERIOD;
 use solana::unsent::Unsent;
 use solana::wallet::Wallet;
@@ -65,12 +74,17 @@ pub fn run(args: &[String]) {
         ["hide", wallet, place, amount] => hide(wallet, place, amount),
         ["unhide", wallet, place, amount] => unhide(wallet, place, amount),
         ["pay-openly", wallet, place, to, amount] => pay_openly(wallet, place, to, amount),
+        ["stake", wallet, place, amount] => stake(wallet, place, amount),
+        ["unstake", wallet, place, amount] => unstake(wallet, place, amount),
+        ["collect", wallet, place] => collect(wallet, place),
         ["forget", wallet] => forget(Path::new(wallet)),
         _ => {
             eprintln!("say one of these: new <wallet>, show <wallet> <machine>, \
                 pay <wallet> <machine> <address> <amount>, hide <wallet> <machine> <amount>, \
                 unhide <wallet> <machine> <amount>, \
-                pay-openly <wallet> <machine> <address> <amount>, or forget <wallet>. \
+                pay-openly <wallet> <machine> <address> <amount>, or forget <wallet>. with a \
+                machine of your own: stake <wallet> <machine> <amount>, unstake <wallet> <machine> \
+                <amount or all>, collect <wallet> <machine>. \
                 for <machine>, give the folder of your own machine, or the invitation if you \
                 have none.");
             exit(2);
@@ -136,15 +150,15 @@ fn forget(wallet: &Path) -> Result<()> {
 }
 
 /// Which network is it, and which machines may this wallet talk to? With a machine of its own, only
-/// to that one. True if it has one.
-fn find_machines(place: &Path) -> Result<(Invitation, Vec<SocketAddr>, bool)> {
+/// to that one, and then this returns its key too.
+fn find_machines(place: &Path) -> Result<(Invitation, Vec<SocketAddr>, Option<KeyPair>)> {
     if place.is_dir() {
         let home = Home::open(place)?;
-        return Ok((home.invitation()?, vec![home.card().address], true));
+        return Ok((home.invitation()?, vec![home.card().address], Some(home.key()?)));
     }
     let invitation = Invitation::read(place)?;
     let addrs = invitation.addrs();
-    Ok((invitation, addrs, false))
+    Ok((invitation, addrs, None))
 }
 
 /// An open wallet, and what the ledger says about it.
@@ -155,12 +169,14 @@ struct Pocket {
     password: String,
     secret: Purse,
     open: u64,
+    /// The machine of whoever has this wallet, if there is one.
+    own: Option<Owned>,
 }
 
 impl Pocket {
     fn open(wallet: &str, place: &str) -> Result<Self> {
         let path = Path::new(wallet);
-        let (invitation, machines, is_own) = find_machines(Path::new(place))?;
+        let (invitation, machines, own) = find_machines(Path::new(place))?;
         let (key, password) = open_key(path)?;
         let (seed, stakes) = (invitation.network.seed, invitation.network.stakes());
         let mut wallet = Wallet::new(key, seed, stakes, &machines)?;
@@ -168,12 +184,12 @@ impl Pocket {
         wallet.learn(&invitation.network);
         wallet.it_is(invitation.clock().turn().unwrap_or(0));
         match wallet.hand_to_one(HELLO) {
-            Some(_) if is_own => {}
+            Some(_) if own.is_some() => {}
             Some(picked) => println!("you gave no machine of your own. so all of them see that \
                 this computer reads the ledger, and if you pay, the one at {} sees that it comes \
                 from here.", picked),
             // Going to somebody else's instead would tell them what this is meant to hide.
-            None if is_own => return wrong("your own machine doesn't answer. is it on? nothing \
+            None if own.is_some() => return wrong("your own machine doesn't answer. is it on? nothing \
                 was sent to any other one"),
             None => return wrong("none of the machines answers"),
         }
@@ -192,8 +208,13 @@ impl Pocket {
             settle(&wallet, &unsent, &events, invitation.network.is_stamped)?;
             println!("that is settled now.");
         }
-        let (secret, open) = Self::look(&wallet, &invitation)?;
-        Ok(Pocket { wallet, invitation, unsent, password, secret, open })
+        let network = &invitation.network;
+        let found = wallet.with_books(&network.opening, network.hashes_per_turn, PATIENCE);
+        let late = || Error::new(ErrorKind::TimedOut, "the machines didn't show their ledger");
+        let (secret, books) = found.ok_or_else(late)?;
+        let open = books.get_balance(&wallet.pubkey()).unwrap_or(0).max(0) as u64;
+        let own = own.map(|key| Owned::new(key, &books));
+        Ok(Pocket { wallet, invitation, unsent, password, secret, open, own })
     }
 
     /// Are some of these not written down, and all of those too late for it?
@@ -210,12 +231,35 @@ impl Pocket {
         Ok(!missing.is_empty() && missing.into_iter().all(|event| wallet.is_too_late(event)))
     }
 
-    fn look(wallet: &Wallet, invitation: &Invitation) -> Result<(Purse, u64)> {
-        let network = &invitation.network;
-        let found = wallet.everything(&network.opening, network.hashes_per_turn, PATIENCE);
-        let late = || Error::new(ErrorKind::TimedOut, "the machines didn't show their ledger");
-        let (secret, open) = found.ok_or_else(late)?;
-        Ok((secret, open.max(0) as u64))
+    /// How many turns a period has, in which the machines confirm who has a say.
+    fn period(&self) -> u64 {
+        self.invitation.network.opening.get(1).map_or(PERIOD, period_in)
+    }
+
+    /// The machine that can put up money or get it back. That needs a network with stakes in its
+    /// ledger, and a machine of your own.
+    fn machine(&self) -> Result<&Owned> {
+        let own = self.own.as_ref().map_or_else(|| wrong("give the folder of your own machine for \
+            this"), Ok)?;
+        if self.invitation.network.opening.get(1).and_then(stakes_in).is_none() {
+            return wrong("in this network only the machines that opened it have a say, and that can't \
+                change");
+        }
+        Ok(own)
+    }
+
+    /// Send something that the machine signed. If it doesn't have enough open money for that, give it
+    /// the rest out of the hidden coins in here.
+    fn send_for(&self, own: &Owned, event: Event) -> Result<()> {
+        let missing = own.missing(&self.secret, &event);
+        if missing == 0 {
+            return self.send(&[event]);
+        }
+        self.check_secret(missing)?;
+        match self.wallet.unhide(&self.secret, own.pubkey(), missing) {
+            Some(gift) => self.send(&[gift, event]),
+            None => wrong("this can't be done with the coins in here"),
+        }
     }
 
     fn show(&self) -> Result<()> {
@@ -226,6 +270,16 @@ impl Pocket {
         if self.secret.price() > 0 {
             println!("a payment costs {} now, for everyone the same. one that needs more than two of your \
                 coins costs more. it goes up a little while the network is full. nobody gets the fee.", self.secret.price());
+        }
+        if let Ok(own) = self.machine() {
+            println!("your machine has a stake of {}. {} of its stake counts now.", own.stake, own.counts);
+            if own.leaving > 0 {
+                println!("on its way back: {}. a machine that lied or was off gets less.", own.leaving);
+            }
+            println!("it has earned or got back {}. say collect to hide that in here.", own.open);
+            if !own.can_put {
+                println!("it signed two different stories, so it can never have a say again.");
+            }
         }
         println!("your hidden address: {}", spelled::hidden(&self.wallet.hidden_address()));
         println!("your open address: {}", spelled::open(&self.wallet.pubkey()));
@@ -335,6 +389,57 @@ fn unhide(wallet: &str, place: &str, amount: &str) -> Result<()> {
     println!("{} is in the open now. everyone can see that you got it, but not what is left.",
         amount);
     Ok(())
+}
+
+fn stake(wallet: &str, place: &str, amount: &str) -> Result<()> {
+    let amount = read_amount(amount)?;
+    let pocket = Pocket::open(wallet, place)?;
+    let own = pocket.machine()?;
+    if !own.can_put {
+        return wrong("this machine signed two different stories, so it can never have a say again");
+    }
+    pocket.send_for(own, own.put(&pocket.wallet, amount))?;
+    println!("{} is put up for your machine. the others confirm that first, so it counts in two or three \
+        periods of {} turns. the machine says so then.", amount, pocket.period());
+    println!("leave it on from then on. it earns a little for being there, and loses a little when it is off \
+        for long. never start a second one with the same key, because that looks like a lie, and costs \
+        a big part of the stake or all of it.");
+    println!("everyone can see what your machine puts up. the ledger doesn't say whose machine it is, but \
+        when few people have hidden money, a stranger can still make a good guess.");
+    Ok(())
+}
+
+fn unstake(wallet: &str, place: &str, amount: &str) -> Result<()> {
+    let asked = if amount == "all" { None } else { Some(read_amount(amount)?) };
+    let pocket = Pocket::open(wallet, place)?;
+    let own = pocket.machine()?;
+    let amount = asked.unwrap_or(own.stake);
+    if amount == 0 || amount > own.stake {
+        return wrong(format!("your machine only has {} at stake that it didn't ask back yet", own.stake));
+    }
+    if amount == own.stake && !own.can_leave {
+        return wrong("nobody else has a stake, so the network would stop. leave some of it there");
+    }
+    pocket.send_for(own, own.take(&pocket.wallet, amount))?;
+    println!("your machine asked for {}. it still counts for two or three periods of {} turns, so leave \
+        your machine on until then. after that the money stays locked for {} more periods, in case \
+        somebody can show that your machine lied. then say collect.", amount, pocket.period(), LOCKED);
+    Ok(())
+}
+
+fn collect(wallet: &str, place: &str) -> Result<()> {
+    let pocket = Pocket::open(wallet, place)?;
+    let own = pocket.machine()?;
+    match own.collect(&pocket.wallet, &pocket.secret) {
+        Some((event, tokens)) => {
+            pocket.send(&[event])?;
+            println!("{} is hidden in your wallet now. everyone can see that your machine sent it into \
+                hiding, but not to whom. if you pay somebody the same amount right after, they can \
+                guess.", tokens);
+            Ok(())
+        }
+        None => wrong(format!("your machine has {}, and that isn't more than the fee", own.open)),
+    }
 }
 
 fn pay_openly(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
