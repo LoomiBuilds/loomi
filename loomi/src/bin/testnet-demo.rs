@@ -23,6 +23,7 @@ use solana::event::Event;
 use solana::explorer::coin_names;
 use solana::giver::{find, Giver};
 use solana::home::{Home, Invitation};
+use solana::judge::{judge, Claim, Evidence};
 use solana::key_file;
 use solana::network_file::Network;
 use solana::one_time_address::ReceiverKeys;
