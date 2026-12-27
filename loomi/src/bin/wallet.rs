@@ -189,7 +189,7 @@ impl Pocket {
                 this computer reads the ledger, and if you pay, the one at {} sees that it comes \
                 from here.", picked),
             // Going to somebody else's instead would tell them what this is meant to hide.
-            None if is_own => return wrong("your own machine doesn't answer. is it on? nothing \
+            None if own.is_some() => return wrong("your own machine doesn't answer. is it on? nothing \
                 was sent to any other one"),
             None => return wrong("none of the machines answers"),
         }
