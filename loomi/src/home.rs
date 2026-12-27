@@ -195,8 +195,9 @@ impl Invitation {
         self.network.stakes().get(&card.key).map_or(false, |stake| *stake > 0)
     }
 
-    /// Can the machine with this card take part? One that isn't in here can only come as a guest.
-    fn check(&self, card: &Card, is_guest: bool) -> Result<()> {
+    /// Can the machine with this card take part from the start? One that isn't in here can only come as
+    /// a guest, see `Home::join_at`. Once it is in, it can move.
+    fn check(&self, card: &Card) -> Result<()> {
         match self.machines.iter().find(|other| other.key == card.key) {
             None if is_guest => Ok(()),
             None => Err(wrong("this machine isn't in this invitation")),
