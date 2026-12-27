@@ -27,7 +27,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::time::{Duration, Instant};
-use stamp::{last_turn, Stamps};
+use stamp::Stamps;
 use transaction::Transaction;
 use two_views::explain_to_owner;
 use user_coin::CoinId;
