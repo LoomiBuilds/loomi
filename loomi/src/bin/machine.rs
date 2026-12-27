@@ -98,6 +98,41 @@ pub fn run(args: &[OsString]) {
     }
 }
 
+/// What somebody says about a new network after the money.
+#[derive(Default)]
+struct Rules<'a> {
+    price: Option<&'a str>,
+    stake: Option<&'a str>,
+    reward: Option<&'a str>,
+}
+
+impl<'a> Rules<'a> {
+    /// Returns how many words that were, too.
+    fn read(words: &[&'a str]) -> (Self, usize) {
+        let mut rules = Rules::default();
+        let mut count = 0;
+        for pair in words.chunks(2).filter(|pair| pair.len() == 2) {
+            match pair[0] {
+                "fee" => rules.price = Some(pair[1]),
+                "stake" => rules.stake = Some(pair[1]),
+                "reward" => rules.reward = Some(pair[1]),
+                _ => break,
+            }
+            count += 2;
+        }
+        (rules, count)
+    }
+}
+
+/// None if nobody said it.
+fn read_number(text: Option<&str>, problem: &str) -> Result<Option<u64>> {
+    let read = |text: &str| {
+        let number = text.parse().ok().filter(|number| *number <= i64::max_value() as u64);
+        number.ok_or_else(|| Error::new(ErrorKind::InvalidInput, problem))
+    };
+    text.map(read).transpose()
+}
+
 fn read_address(text: &str) -> Result<SocketAddr> {
     let problem = "an address looks like 127.0.0.1:4001";
     text.parse().map_err(|_| Error::new(ErrorKind::InvalidInput, problem))
