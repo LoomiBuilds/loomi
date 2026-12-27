@@ -23,6 +23,7 @@ use solana::event::Event;
 use solana::explorer::coin_names;
 use solana::giver::{find, Giver};
 use solana::home::{Home, Invitation};
+use solana::judge::{judge, Claim, Evidence};
 use solana::key_file;
 use solana::network_file::Network;
 use solana::one_time_address::ReceiverKeys;
@@ -417,6 +418,17 @@ fn show(folder: &Path) {
         ("ben", ReceiverKeys::from_keypair(&ben.keypair()), ben.keypair().pubkey().to_vec()),
         ("rex", rex_keys, greedy.wallet.pubkey().to_vec()),
     ];
+    let mut ledgers: Vec<(String, PathBuf)> =
+        (0..MACHINES).map(|i| (format!("machine {}", i + 1), network.machine(i).join("ledger"))).collect();
+    ledgers.extend([&mia, &ben, &rex].iter().map(|one| {
+        (format!("the machine of {}", one.name), one.folder.join("my-machine").join("ledger"))
+    }));
+    let claims = [(&mia, 63), (&ben, 135)].iter().map(|(one, secret)| {
+        let key = one.keypair();
+        let (owner, keys) = (key.pubkey(), ReceiverKeys::from_keypair(&key));
+        Claim { who: one.name.to_string(), owner, keys, open: 0, secret: *secret }
+    }).collect();
+    check_all(&invitation.network, ledgers, claims);
     let key = good(network.open_tap(password));
     open_everything(&network, &screen, &key, &people, &spies);
 }
@@ -433,6 +445,18 @@ fn checked_history(machine: &Path) -> Vec<Entry> {
     check_up.history
 }
 
+/// Let somebody who believes no machine read what all of them left behind.
+fn check_all(network: &Network, ledgers: Vec<(String, PathBuf)>, claims: Vec<Claim>) {
+    println!("\neverything is switched off. first a checker reads the ledgers of all {} machines. it does the hashes \
+        and counts the money again by itself:\n", ledgers.len());
+    let (sightings, proven, awake) = (vec![], vec![], vec![]);
+    let verdict = judge(&Evidence { network, ledgers, sightings, proven, claims, awake, patience: 0 });
+    // Nobody watched the network while it ran, so it can't say anything about what was there before.
+    let is_about_now = |line: &&String| !line.contains("ever went away") && !line.contains("the network went on");
+    verdict.explain().iter().filter(is_about_now).for_each(|line| println!("  {}", line));
+    assert!(verdict.is_good(), "the checker found something");
+}
+
 /// Whoever handed out the money looks for who got it.
 fn open_everything(
     network: &TestNetwork,
@@ -441,7 +465,7 @@ fn open_everything(
     people: &[(&str, ReceiverKeys, Vec<u8>)],
     machines: &[SocketAddr],
 ) {
-    println!("\neverything is switched off, and now the one who gave the money wants to know who has it. they \
+    println!("\nnow the one who gave the money wants to know who has it. they \
         ran all four machines, so they open all that those wrote down:\n");
     let mut files = vec![screen.to_path_buf(), network.tap(), network.page()];
     for i in 0..MACHINES {
