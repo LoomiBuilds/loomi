@@ -146,7 +146,7 @@ impl Story {
         let mut paid = vec![];
         match *event {
             Event::Transaction(ref tr) => {
-                let (details, receivers) = explain_program(tr, &mut self.programs, &self.clock);
+                let (details, receivers) = explain_program(tr, &mut self.programs, &self.clock, self.has_fees);
                 lines.extend(details.iter().map(|line| format!("    {}", line)));
                 paid = receivers;
             }
