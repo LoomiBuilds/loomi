@@ -340,7 +340,7 @@ impl TurnRules {
         if turn.number < next || turn.number > latest {
             return Err(TurnError::WrongTime);
         }
-        if !turn.is_signed_by(&self.schedule.leader(turn.number)) {
+        if !turn.is_signed_by(leader) {
             return Err(TurnError::WrongLeader);
         }
 
