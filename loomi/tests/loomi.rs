@@ -9448,7 +9448,8 @@ fn a_wallet_pays_in_private_unless_told_otherwise() {
     let plain = serialize(&left).unwrap()[..32].iter().map(|b| b.to_string()).collect::<Vec<_>>();
     assert!(!on_disk.contains(&plain.join(",")));
     assert!(unsent.read(&network.seed, "teapot").is_err() && unsent.read(&hash(b"x"), "otter").is_err());
-    assert!(bank.prove(&left, Duration::from_secs(0)).is_none() || true);
+    // Nothing was sent when it was signed.
+    assert!(!history().iter().any(|entry| entry.events.contains(&left)));
     does("otter", &["show", bank_file, paper], &["is settled now", "in secret: 758", "in the open: 150"]);
     assert_eq!(unsent.read(&network.seed, "otter").unwrap(), None);
     does("teapot", &["show", bob_file, paper], &["in secret: 32", "in the open: 60"]);
