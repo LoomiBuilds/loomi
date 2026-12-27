@@ -82,6 +82,7 @@ struct Part {
     free: u64,
 }
 
+#[derive(Clone)]
 pub struct StakeBook {
     period: u64,
     /// How many tokens there are to earn in a period, for all of them together.
