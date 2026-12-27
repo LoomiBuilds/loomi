@@ -256,7 +256,7 @@ fn pay(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
     Ok(())
 }
 
-fn hide(wallet: &str, paper: &str, amount: &str) -> Result<()> {
+fn hide(wallet: &str, place: &str, amount: &str) -> Result<()> {
     let amount = read_amount(amount)?;
     let pocket = Pocket::open(wallet, paper)?;
     pocket.check_open(amount)?;
