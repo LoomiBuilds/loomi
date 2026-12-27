@@ -8773,6 +8773,97 @@ fn whoever_listens_to_a_wallet_only_hears_noise() {
 }
 
 #[test]
+fn machines_behind_home_routers_take_part() {
+    let bank = Mint::new(1_000);
+    let (seed, opening) = (bank.seed(), bank.create_entries());
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let wait = |nodes: &[&Node], what: &str, is_done: &dyn Fn(&Node) -> bool| {
+        let start = Instant::now();
+        while !nodes.iter().all(|node| is_done(node)) {
+            assert!(start.elapsed() < Duration::from_secs(60), "{}", what);
+            sleep(Duration::from_millis(20));
+        }
+    };
+    // Some machines are at home. Those are told only one address, and nobody is told theirs.
+    let start_all = |routers: &[Option<Arc<Router>>]| -> (Vec<Node>, Vec<SocketAddr>) {
+        let sockets = routers.iter().map(|_| UdpSocket::bind("127.0.0.1:0").unwrap());
+        let sockets: Vec<UdpSocket> = sockets.collect();
+        let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+        let clock = Clock::new(SystemTime::now(), Duration::from_millis(200));
+        let nodes = routers.iter().zip(sockets).enumerate().map(|(i, (router, socket))| {
+            let machine = Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 50).unwrap();
+            let known = &addrs[..1];
+            match *router {
+                Some(ref router) => Node::start_on(machine, router.clone(), known, clock).unwrap(),
+                None => Node::start_locked(machine, socket, known, clock).unwrap(),
+            }
+        });
+        (nodes.collect(), addrs)
+    };
+    let home = |i: u8, is_strict| {
+        Arc::new(Router::new(SocketAddr::from(([192, 168, 1, i], 4_001)), is_strict))
+    };
+    let bob = KeyPair::new().pubkey();
+    let is_paid = |tokens: i64| move |node: &Node| node.look(|machine| {
+        let slot = machine.certain().map_or(0, |vote| vote.slot as usize);
+        let events = machine.history().iter().take(2 + slot).flat_map(|entry| &entry.events);
+        events.filter(|event| matches!(**event, Event::Transaction(_))).count() > 0
+            && machine.balance(&bob) == tokens
+    });
+    let pay = |tokens| Event::Transaction(Transaction::new(&bank.keypair(), bob, tokens, seed));
+
+    // Two are at home here, each behind another router, and they find a way to each other.
+    let (cat, dan) = (home(2, false), home(3, false));
+    let (mut nodes, addrs) = start_all(&[None, None, Some(cat.clone()), Some(dan.clone())]);
+    let all: Vec<&Node> = nodes.iter().collect();
+    wait(&all, "everyone finds the others", &|node| node.others().len() == 3);
+    let doors = [cat.outside(), dan.outside()];
+    assert!(doors.iter().all(|doors| doors.len() == 1));
+    assert!(nodes[2].others().contains(&doors[1][0]) && nodes[3].others().contains(&doors[0][0]));
+    // The address at home is in nobody's list, and each of the two was told about its router.
+    assert!(!nodes.iter().any(|node| node.others().iter().any(|addr| addr.ip() != addrs[0].ip())));
+    assert_eq!(nodes[2].take_news()[0], News::Outside { address: doors[0][0] });
+    assert!(nodes[0].take_news().iter().all(|news| !matches!(*news, News::Outside { .. })));
+
+    // One of the others is off. Now it takes both of these to settle anything, and one of them pays.
+    drop(nodes.remove(1).stop());
+    assert!(nodes[1].submit(pay(7)));
+    let left: Vec<&Node> = nodes.iter().collect();
+    wait(&left, "the payment", &is_paid(7));
+
+    // Somebody that they never called can't get in, although they know the address.
+    let stranger = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let before = dan.refused();
+    stranger.send_to(b"hello", doors[1][0]).unwrap();
+    let start = Instant::now();
+    while dan.refused() == before {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        sleep(Duration::from_millis(5));
+    }
+    nodes.into_iter().for_each(|node| drop(node.stop()));
+
+    // This router makes a new address for everyone that the machine talks to. That is fine as long as
+    // the others aren't at home too. Here all three votes are needed as well.
+    let cat = home(2, true);
+    let (mut nodes, _) = start_all(&[None, None, Some(cat.clone()), None]);
+    let all: Vec<&Node> = nodes.iter().collect();
+    wait(&all, "everyone finds the others", &|node| node.others().len() == 3);
+    assert_eq!(cat.outside().len(), 3);
+    drop(nodes.remove(3).stop());
+    assert!(nodes[2].submit(pay(8)));
+    wait(&nodes.iter().collect::<Vec<_>>(), "the second payment", &is_paid(8));
+    // The others don't talk each other out of where they see it.
+    sleep(Duration::from_secs(5));
+    assert!(nodes[..2].iter().all(|node| {
+        node.others().iter().any(|addr| cat.outside().contains(addr))
+    }));
+    assert!(nodes[2].submit(pay(9)));
+    wait(&nodes.iter().collect::<Vec<_>>(), "the third payment", &is_paid(17));
+    nodes.into_iter().for_each(|node| drop(node.stop()));
+}
+
+#[test]
 fn whoever_listens_between_the_machines_only_hears_noise() {
     let bank = Mint::new(1_000);
     let (seed, opening) = (bank.seed(), bank.create_entries());
