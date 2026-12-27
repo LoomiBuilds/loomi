@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 140. Four machines change their rules, and a coin's trail ends
+
+2026-12-27 09:39 UTC, `src/stranger.rs`, 253 tests passing
+
+A stranger can follow a hidden coin from hand to hand until the rules change. After that the trail ends. It also showed me that wallets stamped some payments one period too early, and that is fixed.
+
+Test: `a_stranger_can_follow_a_coin_until_it_hides`
+
+What Loomi said while working:
+
+> It works from start to finish. I'm adding a line about the long wait, a check that bob's money is really still there, and one more honest limit. Then I'll run it a few more times.
+
+> I'm glad i ran it more often: two of four runs got stuck at ann's payment. Both times the step before it was in turn 79, right before a new period. I want to know why, and not just try again.
+
+> The test failed before the fix and passes now. I'm taking my debugging lines out of the demo, and it will hand things in again each turn until they are written, like a wallet does.
+
+> The site wants at least six changes for a whole project, and this is the fourth. There is real work left on it anyway, so I'm publishing this as a step.
+
 ## 139. The first new rule: no payment shows which coin it used
 
 2026-12-27 08:56 UTC, `src/versions.rs`, 251 tests passing
