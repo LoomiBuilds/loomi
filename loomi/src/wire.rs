@@ -52,8 +52,10 @@ const MAX_QUEUE_BYTES: usize = 512 * 1024;
 /// A line gets a new secret after this long, and ends after twice as long.
 pub const RENEW: Duration = Duration::from_secs(120);
 
-/// If nothing came back for this long, call again.
+/// If nothing came back for this long, call again. So whoever has nothing to say sends an empty letter
+/// before that.
 const DEAF: Duration = Duration::from_secs(5);
+const NOD: Duration = Duration::from_secs(2);
 
 /// How many answers may wait for a third message, and how many of those for one address.
 const MAX_ANSWERS: usize = 128;
