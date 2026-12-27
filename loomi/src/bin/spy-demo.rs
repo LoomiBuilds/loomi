@@ -62,7 +62,7 @@ fn main() {
     match args().nth(1).as_ref().map(|word| &word[..]) {
         Some("machine") => {
             let rest: Vec<OsString> = args_os().skip(2).collect();
-            if rest[0] == "start" {
+            if rest.first().map_or(false, |word| word == "start") {
                 // This ends when the demo does, whatever the reason. So no machine is left behind.
                 spawn(|| {
                     let _ = copy(&mut stdin(), &mut sink());
