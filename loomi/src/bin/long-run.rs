@@ -376,9 +376,10 @@ impl<'a> Person<'a> {
                     self.town.count(format!("{} worked", what));
                     "that worked".to_string()
                 }
-                Ending::Closed => {
+                Ending::Closed(last) => {
                     self.town.count(format!("{} was closed halfway", what));
-                    "the wallet is closed halfway".to_string()
+                    let last: String = last.chars().take(60).collect();
+                    format!("the wallet is closed halfway. it said last: {}", last)
                 }
                 Ending::Refused(problem) => {
                     let short: String = problem.chars().take(110).collect();
