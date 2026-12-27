@@ -10815,6 +10815,162 @@ fn newcomers_vote_and_those_who_left_do_not() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn a_machine_that_tells_two_stories_loses_its_stake() {
+    let bank = KeyPair::new();
+    let (network, mints) = open_with_stakes(&bank, &[1_000; 5]);
+    let keys: Vec<PublicKey> = mints.iter().map(|mint| mint.pubkey()).collect();
+    let make = |mint: &Mint| network.machine(mint.keypair()).unwrap();
+    let mut machines: Vec<Machine> = mints.iter().map(make).collect();
+    let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
+    let all = [0, 1, 2, 3, 4];
+    let liar = &mints[4];
+    let theft = (2..).find(|turn| machines[0].leader(*turn) == liar.pubkey()).unwrap();
+    assert!(theft < 60);
+    (0..theft).for_each(|turn| live_through(&mut machines, &all, turn));
+
+    // It is the liar's turn. It tells two machines that ann got the money, and the others that ben did.
+    let schedule = LeaderSchedule::new(&network.stakes(), network.seed).unwrap();
+    let rules = TurnRules::new(schedule, network.hashes_per_turn);
+    let history = machines[0].history().to_vec();
+    let tell = |to: PublicKey| {
+        let payment = Transaction::new(&liar.keypair(), to, 0, stamps.make(theft));
+        let events = vec![Event::Transaction(payment)];
+        rules.write(&history, &liar.keypair(), theft, events).unwrap()
+    };
+    let (one, other) = (tell(keys[0]), tell(keys[1]));
+    assert!(one != other);
+    for (turn, to) in vec![(&one, [0, 1]), (&other, [2, 3])] {
+        for piece in turn.cut(&liar.keypair()).unwrap() {
+            to.iter().for_each(|i| drop(machines[*i].receive(Message::Piece(piece.clone()), theft)));
+        }
+    }
+    let honest = [0, 1, 2, 3];
+    let end = (theft / 10 + 1) * 10 + 5;
+    (theft + 1..end).for_each(|turn| live_through(&mut machines, &honest, turn));
+
+    // They compared what they heard, and the liar's own two signatures are in the ledger now. Its stake
+    // is on its way out, half of it is gone, and one of the others got a small reward.
+    let caught = |machine: &Machine| -> Vec<PublicKey> {
+        let events = machine.history().iter().flat_map(|entry| &entry.events);
+        events.filter_map(|event| match *event {
+            Event::Caught { ref stories, by } => {
+                assert!(stories.verify() && stories.liar() == keys[4]);
+                Some(by)
+            }
+            _ => None,
+        }).collect()
+    };
+    let by = caught(&machines[0]);
+    assert_eq!(by.len(), 1);
+    for machine in &machines[..4] {
+        assert!(machine.history() == machines[0].history());
+        assert_eq!(caught(machine), by);
+        let paid: Vec<i64> = keys.iter().map(|key| machine.balance(key)).collect();
+        let expected: Vec<i64> = keys.iter().map(|key| if *key == by[0] { 31 } else { 0 }).collect();
+        assert_eq!(paid, expected);
+    }
+    // Soon it has no turns, and what it signs doesn't count. The four go on without it.
+    let later = end + 30;
+    (end..later).for_each(|turn| live_through(&mut machines, &honest, turn));
+    assert_eq!(machines[0].staked(), keys[..4].iter().cloned().collect());
+    assert!((later..later + 100).all(|turn| machines[0].leader(turn) != keys[4]));
+    assert!(machines[0].certain().unwrap().slot + 5 > later);
+
+    // It can't come back with the same key, and nobody can show the same thing twice.
+    let id = || stamps.make(later);
+    hand_to_all(&mut machines, &honest, Transaction::new(&bank, keys[4], 700, id()));
+    hand_to_all(&mut machines, &honest, Transaction::new_stake(&liar.keypair(), 700, id()));
+    let again = Event::Caught {
+        stories: machines[0].caught()[0].clone(),
+        by: keys[0],
+    };
+    machines[0].submit(again);
+    (later..later + 5).for_each(|turn| live_through(&mut machines, &honest, turn));
+    assert_eq!((machines[0].balance(&keys[4]), caught(&machines[0]).len()), (700, 1));
+
+    // After the wait there is nothing left to give back: with a fifth of the stake, one is enough to lose
+    // all. No money is missing, and it says in plain words what happened.
+    let last = later / 10 * 10 + 269;
+    live_through(&mut machines, &honest, last);
+    let copy = Accountant::replay(machines[1].history(), &network.seed, None).unwrap();
+    assert_eq!(copy.get_balance(&keys[4]), Some(700));
+    assert_eq!((copy.staked(), copy.destroyed()), (4_000, 1_000 - 31));
+    let open: i64 = copy.balances.values().sum();
+    assert_eq!(open as u64 + copy.staked() + copy.destroyed(), 15_000);
+    let words = explain(machines[1].history(), &network.seed).join("\n");
+    assert!(words.contains("signed two different stories about turn"), "{}", words);
+
+    // A proof has to be real. One signature isn't two stories, and nobody can sign for somebody else.
+    let mut false_proof = machines[0].caught()[0].clone();
+    if let TwoStories::Turns { ref mut leader, .. } = false_proof {
+        *leader = keys[0];
+    }
+    assert!(!Event::Caught { stories: false_proof, by: keys[1] }.verify());
+}
+
+#[test]
+fn a_group_that_lies_together_loses_more_than_one_alone() {
+    // One big machine and four small ones. Each turn is two hashes here, and nobody draws who writes.
+    let (bank, big) = (KeyPair::new(), KeyPair::new());
+    let small: Vec<KeyPair> = (0..4).map(|_| KeyPair::new()).collect();
+    let mut stakes: HashMap<_, _> = small.iter().map(|key| (key.pubkey(), 100)).collect();
+    stakes.insert(big.pubkey(), 2_000);
+    let network = Network::open_with_stakes(&bank, 1_000, &stakes, 0, 10, 0);
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let add = |history: &mut Vec<Entry>, events: Vec<Event>| {
+        let last = history[history.len() - 1].id;
+        history.push(Entry { num_hashes: 2, id: next_hash(&last, 2, &events), events });
+    };
+    let vote = |key: &KeyPair, history: &[Entry]| {
+        SignedVote::new(&mut Tower::new(network.seed, 2), key, history).unwrap()
+    };
+    // Each liar votes for two histories that are as long.
+    let story = |to: PublicKey| {
+        let mut history = network.opening.clone();
+        let payment = Transaction::new(&bank, to, 1, stamps.make(0));
+        add(&mut history, vec![Event::Transaction(payment)]);
+        history
+    };
+    let (one, other) = (story(big.pubkey()), story(small[0].pubkey()));
+    let lie = |key: &KeyPair| {
+        let stories = TwoStories::from_votes(&vote(key, &one), &vote(key, &other)).unwrap();
+        Event::Caught { stories, by: bank.pubkey() }
+    };
+    // They are caught in turn 0. In the next period big confirms that they are out, and is enough for
+    // that although it lost nobody's trust but theirs. Then everyone waits.
+    let live = |liars: &[KeyPair], turns: usize| {
+        let mut history = network.opening.clone();
+        add(&mut history, liars.iter().map(&lie).collect());
+        (1..11).for_each(|_| add(&mut history, vec![]));
+        let here = vote(&big, &history);
+        add(&mut history, vec![Event::Here(here)]);
+        while history.len() < turns + 2 {
+            add(&mut history, vec![]);
+        }
+        Accountant::replay(&history, &network.seed, None).unwrap()
+    };
+    let has = |acc: &Accountant, key: &KeyPair| acc.get_balance(&key.pubkey()).unwrap_or(0);
+    // The one who shows it gets 3 of the 100 at once. The rest is decided after 23 periods.
+    let early = live(&small[..1], 229);
+    assert_eq!((has(&early, &small[0]), early.staked(), early.destroyed()), (0, 2_350, 47));
+    let voters: HashSet<PublicKey> = early.voters().keys().cloned().collect();
+    assert!(!voters.contains(&small[0].pubkey()) && voters.contains(&small[1].pubkey()));
+    let alone = live(&small[..1], 230);
+    assert_eq!((has(&alone, &small[0]), alone.destroyed()), (38, 47 + 12));
+    let two = live(&small[..2], 230);
+    assert_eq!((has(&two, &small[0]), has(&two, &small[1])), (25, 25));
+    let four = live(&small, 230);
+    assert_eq!(small.iter().map(|key| has(&four, key)).sum::<i64>(), 0);
+    assert_eq!((four.destroyed(), has(&four, &bank)), (400 - 12, 1_000 + 12));
+    assert_eq!(four.voters().len(), 1);
+
+    // Two pledges are proof too, and a vote and a pledge for the same thing are not.
+    let honest = vote(&small[0], &one);
+    assert!(TwoStories::from_votes(&honest, &honest).is_none());
+    assert!(TwoStories::from_pledges(&honest, &vote(&small[0], &other)).is_none());
+}
+
 /// Something at an address that answers whatever comes in, until the test is over.
 fn answer_with<F: FnMut(Message) -> Vec<Message> + Send + 'static>(mut answer: F) -> SocketAddr {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();

@@ -53,7 +53,8 @@ pub enum AccountingError {
     BadHistory,
     /// This isn't there to take out, or this network has no stakes.
     NoSuchStake,
-    /// Whoever voted has no stake, was counted already, or voted for something else.
+    /// Whoever voted has no stake, was counted already, or voted for something else. Or this liar has
+    /// no stake, or was punished before.
     NoNews,
     /// This has another fee than everything of its size, or no way to pay one.
     WrongFee,
@@ -250,7 +251,7 @@ impl Accountant {
 
     /// How much was paid in fees so far. That money is gone. Together with everyone's open money, what
     /// is hidden, what programs hold and what is `staked`, it is always as much as there was at the
-    /// start and what was `earned` since.
+    /// start and what was `earned` since, without what was `destroyed`.
     pub fn burned(&self) -> u64 {
         self.burned
     }
@@ -263,6 +264,11 @@ impl Accountant {
     /// All the money that machines put up and didn't get back yet.
     pub fn staked(&self) -> u64 {
         self.stakes.total()
+    }
+
+    /// How much of their stake the liars lost, without the rewards for catching them.
+    pub fn destroyed(&self) -> u64 {
+        self.stakes.destroyed()
     }
 
     /// How many new tokens the machines got for their work so far.
@@ -337,7 +343,7 @@ impl Accountant {
             | Event::AddressedPayment { .. }
             | Event::HiddenWithdrawal(_)
             | Event::RingPayment { .. } => {}
-            Event::Here(_) => {}
+            Event::Here(_) | Event::Caught { .. } => {}
             Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => {
                 return Err(AccountingError::BadHistory);
             }
@@ -399,6 +405,10 @@ impl Accountant {
             }
             Event::HiddenWithdrawal(ref withdrawal) => {
                 self.hidden_coins.backing(&withdrawal.payment.payment)
+            }
+            Event::Caught { ref stories, .. } => {
+                let liar = stories.liar();
+                Some(Backing::once("caught", &liar, self.stakes.can_punish(&liar)))
             }
             Event::Here(ref vote) => {
                 Some(Backing::once("here", &vote.voter, self.stakes.is_news(vote)))
@@ -760,6 +770,11 @@ impl Accountant {
                 ref payment,
                 ref last_id,
             } => self.record_addressed_payment(payment, last_id),
+            Event::Caught { ref stories, by } => {
+                let reward = self.stakes.punish(&stories.liar()).ok_or(AccountingError::NoNews)?;
+                self.balances.give(by, reward as i64);
+                Ok(())
+            }
             Event::Here(ref vote) => if self.stakes.count(vote) {
                 Ok(())
             } else {

@@ -74,7 +74,7 @@ impl Stranger {
             }
             Event::Transaction(_) | Event::Signature { .. } | Event::Timestamp { .. } => {}
             Event::Price(_) | Event::Period(_) => {}
-            Event::FirstStakes { .. } | Event::Here(_) => {}
+            Event::FirstStakes { .. } | Event::Here(_) | Event::Caught { .. } => {}
         }
     }
 

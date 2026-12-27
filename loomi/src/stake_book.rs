@@ -33,7 +33,21 @@
 //! Somebody who only knows the opening can follow the voters from there, see `StakeBook::read` and
 //! `Visitor`. Each change comes with the signatures of those who counted before.
 //!
-//! What is missing: nobody loses anything yet.
+//! Whoever signed two stories is out, see `two_stories`. Anyone can show the proof, and gets a small
+//! reward. Half of the liar's stake is gone at once, also if it is on its way out already. The
+//! rest stays locked, and what comes back in the end depends on how many others lied around the
+//! same time: it loses three times the share of the stake that lied. So a small machine that broke its
+//! word by accident gets nearly half back, and a group that tries something together
+//! loses all of it. This is Ethereum's idea. Here a machine with a sixth of the stake loses all of it
+//! alone, because it is a sixth of what could do harm.
+//!
+//! The liar can't put anything in again with the same key. Until the others confirmed that it is
+//! gone, it may still have a turn, but it isn't needed any more to confirm that.
+//!
+//! What this doesn't solve: a proof is public, so whoever has the next turn can put its own name on
+//! it and take the reward. The liar loses the same in any case.
+//!
+//! What is missing: being off costs nothing but the reward.
 
 use agreement::SignedVote;
 use entry::Entry;
@@ -46,6 +60,12 @@ use std::collections::{HashMap, HashSet};
 
 /// For how many periods stake stays locked after it stopped counting.
 pub const LOCKED: u64 = 20;
+
+/// Showing that somebody lied earns one part in this many of what the liar had.
+const REWARD_PART: u64 = 32;
+
+/// Everyone who lied loses this many times the share of all the liars.
+const TOGETHER: u128 = 3;
 
 /// It is final who counts in this period and in the next one.
 const AHEAD: u64 = 2;
@@ -81,6 +101,19 @@ struct Part {
     taken: u64,
     /// In this period the owner gets it back.
     free: u64,
+    /// How much it was before its owner lied. Zero if the owner didn't.
+    was: u64,
+}
+
+/// Somebody who told two stories.
+#[derive(Clone)]
+struct Liar {
+    owner: PublicKey,
+    /// The period in which that was written down.
+    period: u64,
+    /// What it had in here, and what everyone had together.
+    tokens: u64,
+    all: u64,
 }
 
 #[derive(Clone)]
@@ -99,6 +132,9 @@ pub struct StakeBook {
     /// Who was there in this period.
     here: HashSet<PublicKey>,
     earned: u64,
+    liars: Vec<Liar>,
+    /// What the liars lost, without the rewards.
+    destroyed: u64,
 }
 
 /// The stakes in the opening, and what there is to earn.
@@ -120,7 +156,7 @@ pub(crate) fn are_good(stakes: &[(PublicKey, i64)]) -> bool {
 /// Can this change who counts?
 pub(crate) fn is_about_stakes(event: &Event) -> bool {
     match *event {
-        Event::Here(_) => true,
+        Event::Here(_) | Event::Caught { .. } => true,
         Event::Transaction(ref tr) => match tr.plan {
             Plan::Stake(_) => true,
             _ => false,
@@ -134,7 +170,7 @@ impl StakeBook {
         let found = stakes_in(opening);
         let (stakes, reward) = found.unwrap_or((&[], 0));
         let part = |&(owner, tokens): &(PublicKey, i64)| {
-            Part { owner, tokens: tokens as u64, put: None, taken: NEVER, free: NEVER }
+            Part { owner, tokens: tokens as u64, put: None, taken: NEVER, free: NEVER, was: 0 }
         };
         StakeBook {
             period: period_in(opening),
@@ -146,6 +182,8 @@ impl StakeBook {
             ids: vec![],
             here: HashSet::new(),
             earned: 0,
+            liars: vec![],
+            destroyed: 0,
         }
     }
 
@@ -189,7 +227,10 @@ impl StakeBook {
     /// written before it, and that decides who counts from the next period but one.
     fn confirm(&mut self, last: u64) {
         let voters = self.voters_in(last);
-        let all: u128 = voters.values().map(|tokens| *tokens as u128).sum();
+        // Without the liars. Otherwise a third of the stake could lie and then stay silent, and nobody
+        // could ever go on without it.
+        let honest = voters.iter().filter(|(voter, _)| !self.is_liar(voter));
+        let all: u128 = honest.map(|(_, tokens)| *tokens as u128).sum();
         let here: u128 = self.here.iter().map(|voter| voters[voter] as u128).sum();
         if here * 3 <= all * 2 {
             return;
@@ -203,7 +244,8 @@ impl StakeBook {
                 part.free = from + LOCKED;
             }
         }
-        if *self.voters_in(from) != next {
+        // If the only one who counts is a liar, there is nobody else to go on.
+        if !next.is_empty() && *self.voters_in(from) != next {
             self.fixed.push((from, next));
         }
     }
@@ -220,6 +262,7 @@ impl StakeBook {
     pub(crate) fn read(&mut self, entry: &Entry) -> bool {
         let is_good = entry.events.iter().all(|event| match *event {
             Event::Here(ref vote) => self.count(vote),
+            Event::Caught { ref stories, .. } => self.punish(&stories.liar()).is_some(),
             Event::Transaction(ref tr) => match tr.plan {
                 Plan::Stake(StakeAction::Put) => self.put(tr.from, tr.tokens as u64),
                 Plan::Stake(StakeAction::Take(tokens)) => self.take(&tr.from, tokens),
@@ -241,13 +284,70 @@ impl StakeBook {
         self.earned
     }
 
-    /// The caller takes the tokens from the owner. False if this network has no stakes.
-    pub(crate) fn put(&mut self, owner: PublicKey, tokens: u64) -> bool {
-        if self.is_open {
-            let put = Some(self.now());
-            self.parts.push(Part { owner, tokens, put, taken: NEVER, free: NEVER });
+    /// How much the liars lost. That money is gone.
+    pub fn destroyed(&self) -> u64 {
+        self.destroyed
+    }
+
+    fn is_liar(&self, owner: &PublicKey) -> bool {
+        self.liars.iter().any(|liar| liar.owner == *owner)
+    }
+
+    /// Does this one have something to lose, and hasn't been punished yet?
+    pub(crate) fn can_punish(&self, liar: &PublicKey) -> bool {
+        !self.is_liar(liar) && self.parts.iter().any(|part| part.owner == *liar)
+    }
+
+    /// Take half of all that the liar has in here, and send it away. Whether it really lied is checked
+    /// elsewhere. Returns the reward for whoever showed it, or None if this isn't possible.
+    pub(crate) fn punish(&mut self, liar: &PublicKey) -> Option<u64> {
+        if !self.can_punish(liar) {
+            return None;
         }
-        self.is_open
+        let (period, all) = (self.now(), self.total());
+        let (mut tokens, mut lost) = (0, 0);
+        for part in self.parts.iter_mut().filter(|part| part.owner == *liar) {
+            tokens += part.tokens;
+            lost += part.tokens - part.tokens / 2;
+            part.was = part.tokens;
+            part.tokens /= 2;
+            part.taken = part.taken.min(period);
+            // If it was locked for a while already, that starts again.
+            if part.free != NEVER {
+                part.free = part.free.max(period + LOCKED);
+            }
+        }
+        self.liars.push(Liar { owner: *liar, period, tokens, all });
+        self.here.remove(liar);
+        let reward = (tokens / REWARD_PART).max(1);
+        self.destroyed += lost - reward;
+        Some(reward)
+    }
+
+    /// How much of this part comes back in the end. Everyone who lied up to `LOCKED` periods before or
+    /// after this one counts. It isn't given back before that is over.
+    fn left_of(&self, part: &Part) -> u64 {
+        let liar = match self.liars.iter().find(|liar| liar.owner == part.owner) {
+            Some(liar) => liar,
+            None => return part.tokens,
+        };
+        let near = |other: &&Liar| {
+            other.period <= liar.period + LOCKED && liar.period <= other.period + LOCKED
+        };
+        let together: u128 = self.liars.iter().filter(near).map(|liar| liar.tokens as u128).sum();
+        let more = part.was as u128 * together * TOGETHER / (liar.all as u128).max(1);
+        part.tokens - more.min(part.tokens as u128) as u64
+    }
+
+    /// The caller takes the tokens from the owner. False if this network has no stakes, or if the
+    /// owner lied before.
+    pub(crate) fn put(&mut self, owner: PublicKey, tokens: u64) -> bool {
+        let may_put = self.is_open && !self.is_liar(&owner);
+        if may_put {
+            let put = Some(self.now());
+            self.parts.push(Part { owner, tokens, put, taken: NEVER, free: NEVER, was: 0 });
+        }
+        may_put
     }
 
     /// False if the owner doesn't have so much in here that isn't on its way out already, or if nobody
@@ -268,7 +368,7 @@ impl StakeBook {
             let tokens = left.min(part.tokens);
             left -= tokens;
             part.tokens -= tokens;
-            leaving.push(Part { owner: *owner, tokens, put: part.put, taken, free: NEVER });
+            leaving.push(Part { owner: *owner, tokens, taken, ..part.clone() });
         }
         self.parts.extend(leaving);
         self.parts.retain(|part| part.tokens > 0);
@@ -282,7 +382,7 @@ impl StakeBook {
         let first = self.now() * self.period + 1;
         let place = vote.slot.checked_sub(first);
         let id = place.and_then(|place| self.ids.get(place as usize));
-        id == Some(&vote.id) && !self.here.contains(&vote.voter)
+        id == Some(&vote.id) && !self.here.contains(&vote.voter) && !self.is_liar(&vote.voter)
             && self.voters_in(self.now()).contains_key(&vote.voter)
     }
 
@@ -313,10 +413,14 @@ impl StakeBook {
         self.ids.clear();
         self.here.clear();
         let now = self.now();
-        paid.extend(self.parts.iter().filter(|part| part.free <= now).map(|part| {
-            (part.owner, part.tokens)
-        }));
-        self.parts.retain(|part| part.free > now);
+        let (free, locked): (Vec<Part>, Vec<Part>) =
+            self.parts.drain(..).partition(|part| part.free <= now);
+        self.parts = locked;
+        for part in free {
+            let left = self.left_of(&part);
+            self.destroyed += part.tokens - left;
+            paid.push((part.owner, left));
+        }
         paid
     }
 }

@@ -24,6 +24,7 @@ use retell::{introduce, retell, retell_spending, Told};
 use signature::PublicKey;
 use stake_book::StakeAction;
 use transaction::Transaction;
+use two_stories::TwoStories;
 use user_coin::{CoinAction, CoinId};
 
 /// The ledger's clock, as far as these entries show it.
@@ -224,6 +225,22 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
             )
         }
         Event::Here(ref vote) => format!("{} is there, and voted", short(&vote.voter)),
+        Event::Caught { ref stories, ref by } => {
+            let what = match *stories {
+                TwoStories::Turns { ref turns, .. } => format!("turn {}", turns[0].number),
+                TwoStories::Votes(ref votes) | TwoStories::Pledges(ref votes) => {
+                    format!("what the history was after turn {}", votes[0].slot.saturating_sub(1))
+                }
+            };
+            format!(
+                "{} shows that {} signed two different stories about {}. {} loses its stake and has to \
+                 leave",
+                short(by),
+                short(&stories.liar()),
+                what,
+                short(&stories.liar())
+            )
+        }
         Event::HiddenPayment { ref payment, .. } => explain_hidden(payment),
         Event::AddressedPayment { ref payment, .. } => format!(
             "{}, with a note only each receiver can read",

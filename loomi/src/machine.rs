@@ -378,6 +378,8 @@ pub struct Machine {
     meter: Meter,
     /// When it last asked to have its vote written down.
     said_here: Option<u64>,
+    /// The same for proof that somebody lied.
+    said_caught: Option<u64>,
     /// See `work_the_old_way`.
     old_way: bool,
     /// See `say_aloud`.
@@ -444,6 +446,7 @@ impl Machine {
             caught: HashMap::new(),
             meter: Meter::default(),
             said_here: None,
+            said_caught: None,
             old_way: false,
             is_aloud: false,
             findings: vec![],
@@ -992,12 +995,34 @@ impl Machine {
             TwoStories::Turns { ref turns, .. } => {
                 !self.is_too_far(turns[0].number + 1) && self.leader(turns[0].number) == liar
             }
-            TwoStories::Votes(ref votes) => has_stake(&self.voters_for(votes[0].slot), &liar),
+            TwoStories::Votes(ref votes) | TwoStories::Pledges(ref votes) => has_stake(
+                &self.voters_for(votes[0].slot),
+                &liar,
+            ),
         };
         if is_leader && !self.caught.contains_key(&liar) && stories.verify() {
             self.caught.insert(liar, (stories, 0));
             self.save_settled();
         }
+    }
+
+    /// Have it written down who told two stories, so that they lose their stake. Whoever shows it first
+    /// gets the reward. If the turn that has it gets lost, it is still to do, so try again.
+    fn say_caught(&mut self, now: u64) -> Vec<Message> {
+        if self.said_caught.map_or(false, |turn| now < turn + SAY_HERE_AGAIN) {
+            return vec![];
+        }
+        let by = self.keypair.pubkey();
+        let stakes = &self.accountant.stakes;
+        let known = self.caught.iter().filter(|(liar, _)| **liar != by && stakes.can_punish(*liar));
+        let events: Vec<Event> = known
+            .map(|(_, (stories, _))| Event::Caught { stories: stories.clone(), by })
+            .collect();
+        if events.is_empty() {
+            return vec![];
+        }
+        self.said_caught = Some(now);
+        self.submit_all(events)
     }
 
     /// Pass on what was caught. A message can get lost, so do it a few times. Somebody may be off
@@ -1181,6 +1206,7 @@ impl Machine {
         messages.extend(self.pledge.clone().map(Message::Pledge));
         messages.extend(self.pass_on_votes(now));
         messages.extend(self.say_here(now));
+        messages.extend(self.say_caught(now));
         self.asks = 0;
         messages.extend(self.ask(now));
         let is_written = self.last_written.map_or(false, |turn| now <= turn);
@@ -1900,8 +1926,17 @@ impl Machine {
         let is_old = self.certain.as_ref().map_or(false, |certain| pledge.slot <= certain.slot);
         let voters = self.voters_for(pledge.slot);
         let is_enough = is_enough_alone(&pledge.voter, &voters);
+        let known = self.pledges.iter().chain(&self.proving);
+        let mut same = known.filter(|other| {
+            other.voter == pledge.voter && other.slot == pledge.slot
+                && other.choice() != pledge.choice() && !self.caught.contains_key(&other.voter)
+        });
+        let stories = same.filter_map(|other| TwoStories::from_pledges(other, &pledge)).next();
         if is_old || !has_stake(&voters, &pledge.voter) || self.pledges.contains(&pledge) {
             return;
+        }
+        if let Some(stories) = stories {
+            self.catch(stories);
         }
         // The vote of someone who is enough alone was checked before it got here.
         if !pledge.is_pledge() && !(is_enough && pledge.verify()) {

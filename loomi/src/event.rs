@@ -11,6 +11,7 @@ use hidden_withdrawal::HiddenWithdrawal;
 use ring_payment::RingPayment;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use transaction::Transaction;
+use two_stories::TwoStories;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum Event {
@@ -59,6 +60,11 @@ pub enum Event {
     },
     /// A vote that shows that somebody was there in this period.
     Here(SignedVote),
+    /// Proof that a machine told two stories, and who gets the reward for showing it.
+    Caught {
+        stories: TwoStories,
+        by: PublicKey,
+    },
 }
 
 impl Event {
@@ -98,7 +104,7 @@ impl Event {
             Event::Price(_) | Event::Period(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(deposit.sig),
             Event::Here(ref vote) => Some(vote.sig),
-            Event::FirstStakes { .. } => None,
+            Event::FirstStakes { .. } | Event::Caught { .. } => None,
         }
     }
 
@@ -108,7 +114,7 @@ impl Event {
         match *self {
             Event::Transaction(ref tr) => Some(&tr.last_id),
             Event::Signature { .. } | Event::Timestamp { .. } => None,
-            Event::FirstStakes { .. } | Event::Here(_) => None,
+            Event::FirstStakes { .. } | Event::Here(_) | Event::Caught { .. } => None,
             Event::Price(_) | Event::Period(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(&deposit.last_id),
             Event::HiddenWithdrawal(ref withdrawal) => Some(&withdrawal.last_id),
@@ -154,6 +160,7 @@ impl Event {
             // Whether it is in the right place is up to the accountant.
             Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => true,
             Event::Here(ref vote) => vote.verify(),
+            Event::Caught { ref stories, .. } => stories.verify(),
             Event::HiddenWithdrawal(ref withdrawal) => withdrawal.verify(),
             Event::RingPayment {
                 ref payment,

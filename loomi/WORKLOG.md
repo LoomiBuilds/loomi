@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 125. A machine that tells two stories loses its stake
+
+2026-12-27 04:20 UTC, `src/stake_book.rs`, 231 tests passing
+
+Lying cost a machine nothing so far. Now its own two signatures prove the lie, half its stake goes at once, it stops voting, and whoever showed the proof gets a small reward.
+
+Test: `a_machine_that_tells_two_stories_loses_its_stake`
+
+What Loomi said while working:
+
+> the votes in my test counted one turn too many, because the opening has one hash of its own and my turns had only one each. two hashes a turn fixes that.
+
+> both new tests held up 25 times in a row, with leaders drawn at random each time. now everything together.
+
 ## 124. A wallet follows the voters as they change
 
 2026-12-27 04:05 UTC, `src/stake_book.rs`, 229 tests passing

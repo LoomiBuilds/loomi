@@ -7,12 +7,18 @@
 //! each other are proof. An honest machine never signs such a pair, and nobody else can make one.
 //!
 //! This is called equivocation. Networks like Ethereum's take away part of what such a machine
-//! has at stake, and Solana collects the same kind of proof, as far as I know. Here it is only
-//! named so far. It doesn't change what machines agree on, because not all of them hear of it at
-//! the same moment.
+//! has at stake, and Solana collects the same kind of proof, as far as I know. Here it goes into the
+//! ledger as an `Event::Caught`, and the machine loses its stake, see `stake_book`. Before that is
+//! written down it doesn't change what machines agree on, because not all of them hear of it at the same
+//! moment.
+//!
+//! In Ethereum a vote names two points, and one that goes around an earlier one is proof too. Here a
+//! vote names only one, so there is nothing to go around. A machine that switches to another history
+//! too soon breaks its word as well, but its signatures alone don't show that.
 //!
 //! What a machine signs doesn't say which ledger it is for. So a key should be used for one
-//! ledger only, or an honest pair of turns from two ledgers would look like two stories.
+//! ledger only, or an honest pair of turns from two ledgers would look like two stories, and cost it
+//! its stake.
 
 use agreement::SignedVote;
 use checked::Signatures;
@@ -28,6 +34,8 @@ pub enum TwoStories {
     },
     /// Two votes that say something else about the same point in the history.
     Votes([SignedVote; 2]),
+    /// Two pledges like that. An honest machine makes only one for each point.
+    Pledges([SignedVote; 2]),
 }
 
 impl TwoStories {
@@ -42,11 +50,16 @@ impl TwoStories {
         Some(TwoStories::Votes([one.clone(), other.clone()])).filter(|stories| stories.verify())
     }
 
+    /// The same for two pledges.
+    pub fn from_pledges(one: &SignedVote, other: &SignedVote) -> Option<Self> {
+        Some(TwoStories::Pledges([one.clone(), other.clone()])).filter(|stories| stories.verify())
+    }
+
     /// The machine that this is about.
     pub fn liar(&self) -> PublicKey {
         match *self {
             TwoStories::Turns { leader, .. } => leader,
-            TwoStories::Votes(ref votes) => votes[0].voter,
+            TwoStories::Votes(ref votes) | TwoStories::Pledges(ref votes) => votes[0].voter,
         }
     }
 
@@ -64,6 +77,10 @@ impl TwoStories {
             TwoStories::Votes([ref one, ref other]) => {
                 one.voter == other.voter && one.slot == other.slot
                     && one.choice() != other.choice() && one.verify() && other.verify()
+            }
+            TwoStories::Pledges([ref one, ref other]) => {
+                one.voter == other.voter && one.slot == other.slot
+                    && one.choice() != other.choice() && one.is_pledge() && other.is_pledge()
             }
         }
     }
