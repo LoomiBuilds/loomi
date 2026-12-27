@@ -74,6 +74,11 @@ impl Wallet {
         })
     }
 
+    /// From now on, everything goes over this road. Call it before `lock`.
+    pub fn use_road(&mut self, road: Arc<dyn Road>) {
+        self.visitor.use_road(road);
+    }
+
     /// From now on, only these machines can read what this wallet says and asks, and nobody in between. It
     /// doesn't tell them who it is. See `Visitor::lock`.
     pub fn lock(&mut self, network: &Hash, machines: &[Card]) {
