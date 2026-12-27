@@ -26,7 +26,7 @@ use network_file::Network;
 use one_time_address::ReceiverKeys;
 use rayon::prelude::*;
 use ring_signature::KeyImage;
-use second_books::{SecondBooks, Voters, Wrong};
+use second_books::{SecondBooks, Wrong};
 use settled::SettledFile;
 use sha2::{Digest, Sha256};
 use signature::PublicKey;
@@ -112,6 +112,8 @@ pub struct Claim {
     pub keys: ReceiverKeys,
     pub open: u64,
     pub secret: u64,
+    /// How much it has of each coin that people made. What it has none of can be left out.
+    pub coins: Vec<(CoinId, u64)>,
 }
 
 /// All that there is to go by.
@@ -192,15 +194,6 @@ struct Copy {
     /// The opening too.
     history: Vec<Entry>,
     vote: SignedVote,
-}
-
-/// Whose stake counted from which turn on, by the longest of these ledgers that can be read. Whoever wants to know
-/// when enough machines were on needs this first. If there is no such ledger, it is what the network opened with.
-pub fn who_counts(network: &Network, ledgers: &[(String, PathBuf)]) -> Vec<(u64, Voters)> {
-    let copies = ledgers.iter().filter_map(|(who, path)| read_copy(network, who, path).0);
-    let longest = copies.max_by_key(|copy| copy.history.len());
-    let history = longest.map_or(network.opening.clone(), |copy| copy.history);
-    SecondBooks::count(&history, &network.stakes()).all_voters()
 }
 
 /// Look at all of it and answer the questions.
