@@ -159,7 +159,7 @@ fn run(network: &TestNetwork, password: &str) -> Result<()> {
                 None => None,
             };
             if let Some(status) = ended {
-                if status.code() == Some(machine_program::TOO_OLD) {
+                if status.code() == Some(TOO_OLD) {
                     // Let it say why first.
                     sleep(Duration::from_millis(200));
                     heard.try_iter().for_each(|(i, line)| println!("machine {}: {}", i + 1, line));
