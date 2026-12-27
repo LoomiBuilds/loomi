@@ -438,6 +438,7 @@ impl<'a> Person<'a> {
             let (choice, other) = (self.dice.below(100), self.dice.below(NAMES.len() as u64 - 1) as usize);
             let amount = self.dice.between(1, 60);
             // Out of hiding comes more at once, or nobody would have open money for a coin or a jar.
+            let stake = (100 + amount * 4).to_string();
             let (is_even, amount, more_open) = (amount % 2 == 0, amount.to_string(), (amount * 3).to_string());
             let (is_hasty, haste) = (self.dice.below(4) == 0, self.dice.between(100, 8_000));
             sleep(Duration::from_millis(wait));
