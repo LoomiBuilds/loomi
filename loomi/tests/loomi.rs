@@ -13165,6 +13165,61 @@ fn a_payment_that_was_too_early_is_said_again() {
     }
 }
 
+#[test]
+fn two_branches_with_different_voters_do_not_send_a_machine_in_circles() {
+    // Four have as much stake as each other. The fifth has a little, and takes it back, so it stops counting in turn 30.
+    let start = |mints: &[Mint]| {
+        let stakes: HashMap<_, _> = mints.iter().zip(&[1_000, 1_000, 1_000, 1_000, 300])
+            .map(|(mint, stake)| (mint.pubkey(), *stake)).collect();
+        let network = Network::open_with_stakes(&KeyPair::new(), 1_000, &stakes, 0, 10, 0).with_rules(VERSION);
+        let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+        let machines: Vec<Machine> =
+            mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+        let take = Transaction::new_stake_withdrawal(&mints[4].keypair(), 300, stamps.make(2));
+        (machines, Event::Transaction(take))
+    };
+    // Then two are switched off, and the other three can't all hear each other. The third writes a turn first,
+    // and has none once the fifth stops counting. The fourth goes on after that.
+    let is_side = |machine: &Machine, mints: &[Mint]| {
+        let who = |turn| mints.iter().position(|mint| mint.pubkey() == machine.leader(turn)).unwrap();
+        let turns: Vec<usize> = (24..29).map(who).filter(|i| *i >= 2).collect();
+        turns.first() == Some(&2) && turns.iter().any(|i| *i > 2)
+    };
+    let (mut machines, _) = loop {
+        let mints: Vec<Mint> = (0..5).map(|_| Mint::new(1)).collect();
+        let (mut machines, take) = start(&mints);
+        (0..2).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
+        machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Event(take.clone()), 2)));
+        (2..24).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
+        if is_side(&machines[0], &mints) {
+            break (machines, take);
+        }
+    };
+    let mut said = vec![];
+    for turn in 24..29 {
+        said.extend(machines[2].take_turn(turn));
+        live_through(&mut machines, &[3, 4], turn);
+    }
+    let last = (29..).find(|turn| *turn > 32 && machines[3].leader(*turn) == machines[3].pubkey()).unwrap();
+    (29..last + 1).for_each(|turn| live_through(&mut machines, &[3, 4], turn));
+    let is_written = |machine: &Machine| machine.history().last().unwrap().id;
+    assert!(is_written(&machines[2]) != is_written(&machines[3]));
+
+    // Now the fifth hears what the third wrote. With its own stake there is more behind its side, and without it
+    // both have the same, and the other one was earlier. It has to come to an answer.
+    let (mut fourth, mut fifth) = (machines.remove(3), machines.remove(3));
+    let (tell, hear) = channel();
+    spawn(move || {
+        for message in said {
+            fourth.receive(message.clone(), last + 1);
+            fifth.receive(message, last + 1);
+        }
+        tell.send((is_written(&fourth), is_written(&fifth))).unwrap();
+    });
+    let ends = hear.recv_timeout(Duration::from_secs(20)).expect("it still goes back and forth");
+    assert_eq!(ends.0, ends.1);
+}
+
 /// Start a program that asks for a password first. What it says goes to a file.
 fn start_in(place: &std::path::Path, program: &str, args: &[&str], password: &str, said: &str) -> OnItsOwn {
     let said = place.join(said);
