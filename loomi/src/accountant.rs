@@ -458,7 +458,7 @@ impl Accountant {
             Event::Ready(ref ready) => {
                 Some(Backing::once("ready", &ready.voter, self.stakes.can_say(ready)))
             }
-            Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => None,
+            Event::Price(_) | Event::Period(_) | Event::Rules(_) | Event::FirstStakes { .. } => None,
         }
     }
 
