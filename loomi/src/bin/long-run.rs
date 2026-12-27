@@ -322,7 +322,10 @@ impl<'a> Person<'a> {
             let events = self.pending.remove(0);
             // Only the ones from the last time can run out.
             if i == 0 && text.contains("can never happen any more") {
-                self.town.count("payments ran out before they were settled".to_string());
+                self.town.count(RAN_OUT.to_string());
+                // Whoever wants to know why finds it here.
+                let name = format!("{}.ran-out-{}", NAMES[self.i], self.town.turn());
+                good(write(self.town.folder.join(name), good(serialize(&events))));
             } else {
                 self.proven.extend(events.iter().map(|event| event.seal()));
             }
