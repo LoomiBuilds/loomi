@@ -10595,7 +10595,8 @@ fn live_through(machines: &mut [Machine], on: &[usize], turn: u64) {
 
 #[test]
 fn machines_put_up_money_and_earn_some_for_being_there() {
-    let (bank, dan) = (KeyPair::new(), KeyPair::new());
+    let (bank, dan_mint) = (KeyPair::new(), Mint::new(10));
+    let dan = dan_mint.keypair();
     let mints: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
     let keys: Vec<PublicKey> = mints.iter().map(|mint| mint.pubkey()).collect();
     let (ann, ben, cat) = (keys[0], keys[1], keys[2]);
@@ -10604,6 +10605,8 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
     let network = Network::open_with_stakes(&bank, 10_000, &stakes, 0, 10, 401);
     let mut machines: Vec<Machine> =
         mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    // Dan has a machine too, and it is off until he needs it.
+    machines.push(network.machine(dan_mint.keypair()).unwrap());
     let stamps = Stamps::with_period(&network.seed, &stakes, 10);
     let amounts = |machine: &Machine| -> Vec<i64> {
         keys.iter().map(|key| machine.balance(key)).collect()
@@ -10642,10 +10645,10 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
         (count(&ben), count(&dan.pubkey()))
     };
     assert_eq!(voters(&machines[0]), (1_000, 0));
-    // Cat came back and has all of it, and the three agree.
-    (21..39).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+    // Cat came back and has all of it, and all of them agree.
+    (21..39).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
     assert_eq!(voters(&machines[0]), (1_000, 0));
-    (39..41).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+    (39..41).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
     assert_eq!(voters(&machines[0]), (600, 300));
     for machine in &machines {
         assert_eq!(machine.history().len(), 43);
@@ -10656,9 +10659,9 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
 
     // Ben's 400 stay locked for 20 periods after that. In all this time nobody is there, so nobody
     // earns anything either.
-    live_through(&mut machines, &[0, 1, 2], 229);
+    live_through(&mut machines, &[0, 1, 2, 3], 229);
     assert_eq!(amounts(&machines[2]), earned);
-    live_through(&mut machines, &[0, 1, 2], 239);
+    live_through(&mut machines, &[0, 1, 2, 3], 239);
     let now = amounts(&machines[2]);
     assert_eq!((now[1], voters(&machines[2])), (400 + 400, (600, 300)));
 
