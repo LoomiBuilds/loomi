@@ -141,6 +141,28 @@ struct Answering {
     began: Instant,
 }
 
+/// A long letter that isn't all there yet.
+struct Unfinished {
+    number: u32,
+    since: Instant,
+    len: usize,
+    needed: usize,
+    parts: Vec<(u8, Vec<u8>)>,
+    /// Parts can still come after it was put together.
+    is_done: bool,
+}
+
+impl Unfinished {
+    fn bytes(&self) -> usize {
+        self.parts.iter().map(|(_, bytes)| bytes.len()).sum()
+    }
+}
+
+/// How many spare ones go with this many parts.
+fn spare(needed: usize) -> usize {
+    needed / 4 + 1
+}
+
 /// A line to somebody.
 struct Talk {
     line: Line,
