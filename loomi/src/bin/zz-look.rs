@@ -8,6 +8,8 @@ use std::env::args;
 use std::fs;
 use std::path::Path;
 
+fn short(k: &[u8]) -> String { k[..3].iter().map(|b| format!("{:02x}", b)).collect() }
+
 fn main() {
     let a: Vec<String> = args().collect();
     let network = Network::read(Path::new(&a[1]).join("invitation").as_path()).unwrap();
