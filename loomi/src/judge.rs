@@ -260,6 +260,12 @@ pub fn judge(evidence: &Evidence) -> Verdict {
     }
     problems.extend(check_pace(evidence).into_iter().map(|line| (Question::KeptGoing, line)));
 
+    let caught = best.history[2..].iter().zip(0..).flat_map(|(entry, turn)| {
+        entry.events.iter().filter_map(move |event| match *event {
+            Event::Caught { ref stories, by } => Some(Punished { turn, liar: stories.liar(), by }),
+            _ => None,
+        })
+    }).collect();
     let events = || best.history[2..].iter().flat_map(|entry| &entry.events);
     let is_private = |event: &&Event| match **event {
         Event::RingPayment { .. } => true,
