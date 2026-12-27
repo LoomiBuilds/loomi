@@ -339,6 +339,19 @@ fn explain_work(
     lines
 }
 
+/// Why this call cost more than a payment.
+fn explain_cost(tr: &Transaction, done: &[Work]) -> String {
+    let steps: usize = done.iter().map(|work| work.steps).sum();
+    let notes = match done.iter().map(|work| work.notes).sum::<usize>() {
+        0 => String::new(),
+        1 => " and a note".to_string(),
+        count => format!(" and {} notes", count),
+    };
+    let call = fee::steps(&Event::Transaction(tr.clone())).unwrap_or(0);
+    let payments = call + steps_of_work(done);
+    format!("this took {} steps{}, so it costs as much as {} payments", steps, notes, payments)
+}
+
 fn explain_input(input: &[Value]) -> String {
     let said: Vec<_> = input.iter().map(explain_value).collect();
     if said.is_empty() {
