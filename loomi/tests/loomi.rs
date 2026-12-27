@@ -9818,6 +9818,88 @@ fn a_new_machine_finds_the_others_from_one_address() {
 }
 
 #[test]
+fn a_stranger_joins_with_one_line() {
+    let folder = std::env::temp_dir().join(format!("loomi-join-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = |name: &str| folder.join(name);
+    let names = ["ann", "ben", "cat", "dan"];
+    let first_port = 1_100 + ((std::process::id() + 4_000) % 8_000) as u16;
+    let addrs = (first_port..10_000).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+    let addrs: Vec<_> = addrs.filter(|addr| UdpSocket::bind(addr).is_ok()).take(4).collect();
+    for (name, addr) in names.iter().zip(&addrs) {
+        let (place, address) = (home(name), addr.to_string());
+        assert!(machine_says(&["new".as_ref(), place.as_os_str(), address.as_ref()]).0);
+    }
+    let cards: Vec<_> = names.iter().map(|name| home(name).join("card")).collect();
+    let (paper, bank) = (home("invitation"), home("bank"));
+    let (is_done, text) = open_a_network(&paper, &bank, "1000", &cards, "otter");
+    assert!(is_done, "{}", text);
+    // This is all that a stranger has to be told, besides the address of any machine.
+    let name = text.split_whitespace().find(|word| word.starts_with("network-")).unwrap();
+    let mut machines: Vec<_> = names.iter().map(|name| {
+        let place = home(name);
+        assert!(machine_says(&["join".as_ref(), place.as_os_str(), paper.as_os_str()]).0);
+        OnItsOwn::start(&place, home(&format!("said-{}", name)))
+    }).collect();
+    let line = format!("join <folder> {} {}", addrs[1], name);
+    machines[1].wait_until_it_says(&line);
+    let bank = bank.to_str().unwrap();
+    let hide = ["hide", bank, home("ann").to_str().unwrap(), "80"].map(|word| word.to_string());
+    let hide: Vec<&str> = hide.iter().map(|word| &word[..]).collect();
+    assert!(wallet_says("otter", &hide).0);
+
+    // The wrong name, a typing mistake in it, or an address where nobody is. None of them leaves
+    // anything behind.
+    let stranger = home("eve");
+    let refused = |address: &str, name: &str, why: &str| {
+        let words = ["join".as_ref(), stranger.as_os_str(), address.as_ref(), name.as_ref()];
+        let (is_done, text) = machine_says(&words);
+        assert!(!is_done && text.contains(why), "{:?} is missing in\n{}", why, text);
+        assert!(!stranger.exists());
+    };
+    let door = addrs[2].to_string();
+    let other = spelled::network(&[7; 16]);
+    refused(&door, &other, "belongs to another network");
+    let mut typo = name.to_string().into_bytes();
+    typed_wrong(&mut typo);
+    refused(&door, &String::from_utf8(typo).unwrap(), "typing mistake");
+    let nobody = UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    refused(&nobody, name, "nobody answers");
+
+    // One line, and the machine is made, joins, and gets everything that happened before.
+    let join = |folder: &std::path::Path, door: &str| {
+        let said = folder.with_extension("said");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_machine"));
+        command.arg("join").arg(folder).arg(door).arg(name).stdin(std::process::Stdio::null());
+        OnItsOwn(command.stdout(fs::File::create(&said).unwrap()).spawn().unwrap(), said)
+    };
+    let eve = join(&stranger, &door);
+    eve.wait_until_it_says("it has no stake");
+    eve.wait_until_it_says("things written in it: 8");
+
+    // A wallet can pay from there in secret, also when the machine that let it in is off.
+    drop(machines.remove(2));
+    let text = wallet_says("teapot", &["new", home("bob").to_str().unwrap()]).1;
+    let to_bob = text.split_whitespace().find(|word| word.starts_with("hidden-")).unwrap();
+    let (is_done, text) =
+        wallet_says("otter", &["pay", bank, stranger.to_str().unwrap(), to_bob, "35"]);
+    assert!(is_done && text.contains("35 is paid in secret"), "{}", text);
+    assert!(!text.contains("no machine of your own"), "{}", text);
+
+    // The next stranger can come in through this one. And it starts again like any other.
+    let own = Home::open(&stranger).unwrap().card().clone();
+    let fay = join(&home("fay"), &own.address.to_string());
+    fay.wait_until_it_says("things written in it: 9");
+    drop(eve);
+    let eve = OnItsOwn::start(&stranger, home("said-again"));
+    eve.wait_until_it_says("turns in its ledger, and all of them are right");
+    eve.wait_until_it_says("settled up to turn");
+    assert_eq!(Home::open(&stranger).unwrap().card(), &own);
+    drop((eve, fay, machines));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn nobody_can_put_somebody_else_on_the_list() {
     let mint = Mint::new(1_000);
     let (seed, opening) = (mint.seed(), mint.create_entries());

@@ -115,6 +115,8 @@ pub struct Neighbours {
     secret: [u8; 32],
     staked: HashSet<PublicKey>,
     list: Vec<Neighbour>,
+    /// What it tells somebody who wants to join.
+    paper: Option<Vec<u8>>,
 }
 
 impl Neighbours {
@@ -135,7 +137,13 @@ impl Neighbours {
             own,
             secret,
             staked,
+            paper: None,
         }
+    }
+
+    /// From now on, give this to anyone who asks what network it is.
+    pub fn show(&mut self, paper: Vec<u8>) {
+        self.paper = Some(paper);
     }
 
     /// Everyone who is sent what is for all.
@@ -199,6 +207,13 @@ impl Neighbours {
                     return vec![];
                 }
                 vec![(Message::Welcome(self.cards()), from)]
+            }
+            Message::Invite(token) => {
+                let right = self.token_for(&from);
+                if token != Some(right) {
+                    return vec![(Message::Token(right), from)];
+                }
+                self.paper.iter().map(|paper| (Message::Paper(paper.clone()), from)).collect()
             }
             Message::Token(token) => match self.at(&from) {
                 Some(i) if !self.list[i].is_guest() && self.list[i].got_token != Some(now) => {

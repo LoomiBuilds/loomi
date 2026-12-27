@@ -174,6 +174,10 @@ pub enum Message {
     Token(Hash),
     /// Where the machines with a stake are.
     Welcome(Vec<SignedCard>),
+    /// What network is this? With the token, because the answer is longer than the question.
+    Invite(Option<Hash>),
+    /// An `Invitation`, see `home`.
+    Paper(Vec<u8>),
 }
 
 impl Message {
@@ -1117,6 +1121,7 @@ impl Machine {
             Message::Found(_) | Message::Statement(_) | Message::Page(_) => vec![],
             // And these are for the `node`, which knows the addresses.
             Message::Knock(..) | Message::Token(_) | Message::Welcome(_) => vec![],
+            Message::Invite(_) | Message::Paper(_) => vec![],
         }
     }
 

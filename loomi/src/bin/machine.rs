@@ -1,4 +1,14 @@
-//! One machine of a network, with a folder of its own:
+//! One machine of a network, with a folder of its own. To join a network that is running, all it
+//! takes is the address of any machine in it, and the name of the network:
+//!
+//!     cargo run --bin machine join <folder> <address> <name>
+//!
+//! That makes the machine if there is none in this folder, and switches it on. The name has to come
+//! from somebody you trust, and the machine at that address doesn't have to be one of those. A
+//! machine that comes in like this has everything, and wallets can use it, but it has no stake, so
+//! it can't write or vote. The others see its address.
+//!
+//! These are for the machines that a network starts with:
 //!
 //!     cargo run --bin machine new <folder> <address>        make a new one
 //!     cargo run --bin machine join <folder> <invitation>    tell it which network it is in
@@ -21,9 +31,11 @@ use solana::home::{Card, Home, Invitation};
 use solana::key_file;
 use solana::machine::Machine;
 use solana::password;
+use solana::spelled;
 use std::env::args_os;
 use std::ffi::OsString;
 use std::io::{Error, ErrorKind, Result};
+use std::net::SocketAddr;
 use std::path::Path;
 use std::process::exit;
 use std::thread::sleep;
@@ -31,6 +43,9 @@ use std::time::Duration;
 
 /// How often it looks whether there is something to tell.
 const PAUSE: Duration = Duration::from_millis(200);
+
+/// How long to wait for the machine that it wants to join at.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 /// If nothing is written, it still shows that it is alive after this many turns.
 const QUIET_TURNS: usize = 30;
@@ -46,14 +61,15 @@ pub fn run(args: &[OsString]) {
     let done = match (words.first(), args.len()) {
         (Some(&"new"), 3) => new(Path::new(&args[1]), words[2]),
         (Some(&"join"), 3) => join(Path::new(&args[1]), Path::new(&args[2])),
+        (Some(&"join"), 4) => join_at(Path::new(&args[1]), words[2], words[3]),
         (Some(&"start"), 2) => start(Path::new(&args[1]), false),
         (Some(&"start"), 3) if words[2] == "aloud" => start(Path::new(&args[1]), true),
         (Some(&"open"), n) if n > 4 => {
             open(Path::new(&args[1]), Path::new(&args[2]), words[3], &args[4..])
         }
         _ => {
-            eprintln!("say one of these: new <folder> <address>, join <folder> <invitation>, \
-                start <folder>, or open <invitation> <wallet> <money> <card> <card> ...");
+            eprintln!("say one of these: join <folder> <address> <name>, new <folder> <address>, \
+                join <folder> <invitation>, start <folder>, or open <invitation> <wallet> <money> <card> <card> ...");
             exit(2);
         }
     };
@@ -63,10 +79,13 @@ pub fn run(args: &[OsString]) {
     }
 }
 
+fn read_address(text: &str) -> Result<SocketAddr> {
+    let problem = "an address looks like 127.0.0.1:4001";
+    text.parse().map_err(|_| Error::new(ErrorKind::InvalidInput, problem))
+}
+
 fn new(folder: &Path, address: &str) -> Result<()> {
-    let address = address.parse().map_err(|_| {
-        Error::new(ErrorKind::InvalidInput, "an address looks like 127.0.0.1:4001")
-    })?;
+    let address = read_address(address)?;
     let home = Home::create(folder, address)?;
     println!("this machine lives in {} now, and others can reach it at {}.",
         folder.display(), home.card().address);
@@ -103,7 +122,10 @@ fn open(paper: &Path, wallet: &Path, tokens: &str, cards: &[OsString]) -> Result
         println!("this wallet was there already. if it also has money in another network, a \
             payment that you make in one could be used again in the other one.");
     }
-    println!("give {} to everyone who has a machine. everyone can see in it how much money there \
+    println!("somebody who comes later only needs the address of any machine that is on, and the \
+        name of this network:");
+    println!("  {}", spelled::network(&invitation.name()));
+    println!("give {} to everyone who has one of these machines. everyone can see in it how much money there \
         is, the public key of whoever has it, and the addresses of the machines.",
         paper.display());
     Ok(())
@@ -117,6 +139,26 @@ fn join(folder: &Path, invitation: &Path) -> Result<()> {
     Ok(())
 }
 
+fn join_at(folder: &Path, door: &str, name: &str) -> Result<()> {
+    let wrong = |problem| Error::new(ErrorKind::InvalidInput, problem);
+    let (door, name) = (read_address(door)?, spelled::read_network(name).map_err(wrong)?);
+    // If there is a machine already, it has to be a good one. If not, wait until it can join.
+    let old = if folder.exists() { Some(Home::open(folder)?) } else { None };
+    let invitation = Invitation::ask(door, &name, PATIENCE)?;
+    println!("the machine at {} is in the network with this name.", door);
+    let home = match old {
+        Some(home) => home,
+        None => {
+            let home = Home::create_near(folder, door)?;
+            println!("your machine lives in {} now, and others can reach it at {}. the next time, \
+                say start {}.", folder.display(), home.card().address, folder.display());
+            home
+        }
+    };
+    home.join_at(&invitation, door)?;
+    start(folder, false)
+}
+
 fn start(folder: &Path, is_aloud: bool) -> Result<()> {
     let home = Home::open(folder)?;
     if is_aloud {
@@ -124,8 +166,15 @@ fn start(folder: &Path, is_aloud: bool) -> Result<()> {
             tell that it came from here. use this only to compare.");
     }
     let node = home.start(is_aloud, |line| println!("{}", line))?;
-    let opening = home.invitation()?.network.opening.len();
+    let invitation = home.invitation()?;
+    let opening = invitation.network.opening.len();
     println!("it is on, at {}.", node.addr());
+    if !invitation.has_stake(home.card()) {
+        println!("it has no stake, so it can't write or vote. it checks everything, and your wallet \
+            can use it.");
+    }
+    println!("anyone who should join can say: join <folder> {} {}",
+        node.addr(), spelled::network(&invitation.name()));
     // What is settled stays like that, so it never has to be counted again.
     let (mut turns, mut count, mut told) = (0, 0, None);
     loop {

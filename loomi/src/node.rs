@@ -120,6 +120,11 @@ impl Node {
         self.link.others()
     }
 
+    /// From now on, give this invitation to anyone who asks for it.
+    pub fn show(&self, paper: Vec<u8>) {
+        self.link.neighbours.write().unwrap().show(paper);
+    }
+
     fn enter(&self) -> MutexGuard<Machine> {
         self.visitors.fetch_add(1, Ordering::SeqCst);
         let machine = self.machine.lock().unwrap();
@@ -257,6 +262,7 @@ fn is_private(message: &Message) -> bool {
 fn is_greeting(message: &Message) -> bool {
     match *message {
         Message::Knock(..) | Message::Token(_) | Message::Welcome(_) => true,
+        Message::Invite(_) => true,
         _ => false,
     }
 }

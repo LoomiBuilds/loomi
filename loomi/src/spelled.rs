@@ -3,7 +3,7 @@
 //! There are two kinds, and each says what it is. Everyone sees what is paid to an open address,
 //! and nobody sees who got what was paid to a hidden one. The last eight letters are a check, so
 //! that a typing mistake doesn't send money to nobody. Bitcoin's addresses have a check like that
-//! too.
+//! too. The name of a network is written in the same way.
 
 use hash::hash;
 use one_time_address::{Address, OneTimeAddress};
@@ -12,6 +12,7 @@ use std::result::Result;
 
 const HIDDEN: &str = "hidden-";
 const OPEN: &str = "open-";
+const NETWORK: &str = "network-";
 const CHECK_BYTES: usize = 4;
 
 const MISTAKE: &str = "this isn't a whole address. there is a typing mistake in it, or a part of \
@@ -42,6 +43,20 @@ pub fn read_open(text: &str) -> Result<PublicKey, String> {
     }
     let bytes = read(OPEN, text).filter(|bytes| bytes.len() == 32);
     bytes.map(|bytes| PublicKey::clone_from_slice(&bytes)).ok_or(MISTAKE.to_string())
+}
+
+/// See `Invitation::name`.
+pub fn network(name: &[u8; 16]) -> String {
+    spell(NETWORK, name)
+}
+
+pub fn read_network(text: &str) -> Result<[u8; 16], String> {
+    let problem = "this isn't the name of a network. there is a typing mistake in it, or a part of \
+        it is missing";
+    let bytes = read(NETWORK, text).filter(|bytes| bytes.len() == 16).ok_or(problem.to_string())?;
+    let mut name = [0; 16];
+    name.copy_from_slice(&bytes);
+    Ok(name)
 }
 
 fn spell(kind: &str, bytes: &[u8]) -> String {

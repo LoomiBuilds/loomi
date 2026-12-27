@@ -75,14 +75,20 @@ impl Network {
         let wrong = |problem| Error::new(ErrorKind::InvalidData, problem);
         let network: Self = serde_json::from_slice(&read(path)?)
             .map_err(|_| wrong("this file doesn't describe a network"))?;
-        // These would stop the program later on, with a message that doesn't help anybody.
-        if network.hashes_per_turn == 0 || !network.stakes.iter().any(|(_, stake)| *stake > 0) {
-            return Err(wrong("in this network nobody could ever write a turn"));
-        }
-        if network.opening.is_empty() {
-            return Err(wrong("this network has no opening"));
-        }
+        network.check()?;
         Ok(network)
+    }
+
+    /// These would stop the program later on, with a message that doesn't help anybody.
+    pub(crate) fn check(&self) -> Result<()> {
+        let wrong = |problem| Err(Error::new(ErrorKind::InvalidData, problem));
+        if self.hashes_per_turn == 0 || !self.stakes.iter().any(|(_, stake)| *stake > 0) {
+            return wrong("in this network nobody could ever write a turn");
+        }
+        if self.opening.is_empty() {
+            return wrong("this network has no opening");
+        }
+        Ok(())
     }
 
     /// Write it to a new file. If there is one already, this leaves it alone and fails.

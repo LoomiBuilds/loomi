@@ -5,29 +5,38 @@
 //!   folder somewhere else, because two machines with one key look like a liar.
 //! - `card` has its public key and its address, to give to others.
 //! - `invitation` says which network it belongs to, and where the others are.
+//! - `door` is the address that it joined at, if it was told one. The machines in the invitation may
+//!   have moved since.
 //! - `ledger` and `ledger.votes` are what it wrote down, and `promises` is what it said.
 //!
 //! There is no log. The machine prints how many things were written, and never who handed one in
 //! or from which address. The keys, stakes and addresses of machines are in the invitation, and
 //! everybody has that. Machines have to find each other, so it can't be hidden.
 
-use key_file;
-use machine::Machine;
+use bincode::{deserialize, serialize};
+use hash::hash;
+use key_file::{self, replace};
+use machine::{Machine, Message};
 use network_file::Network;
 use node::{Clock, Node};
 use promises::sync_folder;
 use serde_json;
 use settled::with_end;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
+use spelled;
 use std::fs::{create_dir, read, rename, File, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How it is in a network from `Invitation::open`.
 const STAKE: i64 = 10;
 const TURN_LENGTH: Duration = Duration::from_secs(1);
+
+/// Where a new machine looks for a free port. Systems don't hand these out by themselves, so it
+/// can use the same one again the next time.
+const FIRST_PORT: u16 = 4_001;
 
 /// How others know a machine.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
@@ -102,15 +111,74 @@ impl Invitation {
         Network::read(path)?;
         let invitation: Self = serde_json::from_slice(&read(path)?)
             .map_err(|_| wrong("this file describes a network, but it isn't an invitation"))?;
-        if invitation.turn_length == 0 {
-            return Err(wrong("in this network a turn takes no time"));
-        }
+        invitation.check_turns()?;
         Ok(invitation)
     }
 
     /// Write it to a new file. If there is one already, this leaves it alone and fails.
     pub fn write(&self, path: &Path) -> Result<()> {
         write_new(path, &serde_json::to_vec(self)?)
+    }
+
+    /// A short name that nobody else can give to another network. It is a hash of everything in the
+    /// invitation. Whoever has it can ask any machine for the rest, and see if it was changed.
+    ///
+    /// It is half as long as other hashes, so that people can hand it on. That is still far too long
+    /// to find another invitation with the same name.
+    pub fn name(&self) -> [u8; 16] {
+        let mut name = [0; 16];
+        name.copy_from_slice(&hash(&serialize(&("loomi network", self.to_bytes())).unwrap())[..16]);
+        name
+    }
+
+    /// How machines send it. It is shorter than the file.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        serialize(&(&self.network, self.start, self.turn_length, &self.machines)).unwrap()
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let (network, start, turn_length, machines) =
+            deserialize(bytes).map_err(|_| wrong("what it sent isn't an invitation"))?;
+        let invitation = Invitation { network, start, turn_length, machines };
+        invitation.check_turns()?;
+        Ok(invitation)
+    }
+
+    fn check_turns(&self) -> Result<()> {
+        self.network.check()?;
+        if self.turn_length == 0 {
+            return Err(wrong("in this network a turn takes no time"));
+        }
+        Ok(())
+    }
+
+    /// Ask the machine at this address what network it is in. Fails if it isn't the one with this
+    /// name. So it has to come from somebody you trust, and the machine doesn't have to be.
+    pub fn ask(address: SocketAddr, name: &[u8; 16], patience: Duration) -> Result<Self> {
+        let socket = UdpSocket::bind(if address.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" })?;
+        socket.set_read_timeout(Some(Duration::from_millis(500)))?;
+        let (start, mut buffer, mut token) = (Instant::now(), vec![0; 65_536], None);
+        while start.elapsed() < patience {
+            // It may be off for a moment, so an error is no reason to stop.
+            let _ = socket.send_to(&serialize(&Message::Invite(token)).unwrap(), address);
+            let bytes = match socket.recv_from(&mut buffer) {
+                Ok((len, from)) if from == address => &buffer[..len],
+                _ => continue,
+            };
+            match deserialize(bytes) {
+                Ok(Message::Token(new)) => token = Some(new),
+                Ok(Message::Paper(paper)) => {
+                    let invitation = Self::from_bytes(&paper)?;
+                    if invitation.name() == *name {
+                        return Ok(invitation);
+                    }
+                    return Err(wrong(&format!("the machine at {} belongs to another network. that \
+                        one is called {}", address, spelled::network(&invitation.name()))));
+                }
+                _ => {}
+            }
+        }
+        Err(Error::new(ErrorKind::TimedOut, format!("nobody answers at {}", address)))
     }
 
     pub fn clock(&self) -> Clock {
@@ -122,9 +190,15 @@ impl Invitation {
         self.machines.iter().map(|card| card.address).collect()
     }
 
-    /// Can the machine with this card take part?
-    fn check(&self, card: &Card) -> Result<()> {
+    /// Does this machine have a say in the network, or is it only a guest?
+    pub fn has_stake(&self, card: &Card) -> bool {
+        self.network.stakes().get(&card.key).map_or(false, |stake| *stake > 0)
+    }
+
+    /// Can the machine with this card take part? One that isn't in here can only come as a guest.
+    fn check(&self, card: &Card, is_guest: bool) -> Result<()> {
         match self.machines.iter().find(|other| other.key == card.key) {
+            None if is_guest => Ok(()),
             None => Err(wrong("this machine isn't in this invitation")),
             Some(known) if known.address != card.address => {
                 Err(wrong("in this invitation this machine has another address"))
@@ -155,6 +229,22 @@ impl Home {
         Ok(Home { folder: folder.to_path_buf(), card })
     }
 
+    /// The same at an address that it picks by itself: the one of this computer on the way to
+    /// `door`, and a port that is free.
+    pub fn create_near(folder: &Path, door: SocketAddr) -> Result<Self> {
+        let way = UdpSocket::bind(if door.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" })?;
+        // This sends nothing. It only makes the system pick the way.
+        way.connect(door)?;
+        let mut address = way.local_addr()?;
+        for port in FIRST_PORT..32_768 {
+            address.set_port(port);
+            if UdpSocket::bind(address).is_ok() {
+                return Self::create(folder, address);
+            }
+        }
+        Err(Error::new(ErrorKind::AddrInUse, "there is no free port on this computer"))
+    }
+
     pub fn open(folder: &Path) -> Result<Self> {
         let card = Card::read(&folder.join("card"))?;
         if key_file::open(&folder.join("key"))?.pubkey() != card.key {
@@ -170,7 +260,19 @@ impl Home {
     /// Take part in this network from now on. A machine only ever belongs to one, because its
     /// ledger and its promises are for that one.
     pub fn join(&self, invitation: &Invitation) -> Result<()> {
-        invitation.check(&self.card)?;
+        invitation.check(&self.card, false)?;
+        self.keep(invitation)
+    }
+
+    /// The same for a machine that came in at the address `door`. It doesn't have to be in the
+    /// invitation. Then it has no stake, so it can't write or vote, but it has all the rest.
+    pub fn join_at(&self, invitation: &Invitation, door: SocketAddr) -> Result<()> {
+        invitation.check(&self.card, true)?;
+        self.keep(invitation)?;
+        replace(&self.folder.join("door"), &serde_json::to_vec(&door)?)
+    }
+
+    fn keep(&self, invitation: &Invitation) -> Result<()> {
         let path = self.folder.join("invitation");
         if path.exists() {
             if Invitation::read(&path)? == *invitation {
@@ -195,8 +297,17 @@ impl Home {
             return Err(Error::new(ErrorKind::NotFound, problem));
         }
         let invitation = Invitation::read(&path)?;
-        invitation.check(&self.card)?;
+        invitation.check(&self.card, true)?;
         Ok(invitation)
+    }
+
+    /// The address it joined at. None if it was given the invitation.
+    fn door(&self) -> Result<Option<SocketAddr>> {
+        match read(&self.folder.join("door")) {
+            Err(ref err) if err.kind() == ErrorKind::NotFound => Ok(None),
+            text => serde_json::from_slice(&text?).map(Some)
+                .map_err(|_| wrong("the file called door in this folder can't be read")),
+        }
     }
 
     /// Switch the machine on, with everything it had when it stopped. If its ledger is damaged,
@@ -241,7 +352,13 @@ impl Home {
         let socket = UdpSocket::bind(address).map_err(|err| {
             Error::new(err.kind(), format!("{} can't be used on this computer: {}", address, err))
         })?;
-        Node::start(machine, socket, &invitation.addrs(), invitation.clock())
+        let mut known = invitation.addrs();
+        if let Some(door) = self.door()?.filter(|door| !known.contains(door)) {
+            known.push(door);
+        }
+        let node = Node::start(machine, socket, &known, invitation.clock())?;
+        node.show(invitation.to_bytes());
+        Ok(node)
     }
 
     fn new_machine(&self, invitation: &Invitation) -> Result<Machine> {
