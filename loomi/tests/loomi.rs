@@ -11039,7 +11039,8 @@ fn a_machine_that_stays_off_loses_a_little() {
     assert_eq!(lost(&[two, two, three, three]), 100);
 
     // Someone who wants to leave has to be there as long as they count. Dan asks in the first period,
-    // and counts in two more. He gets the rest back when it isn't locked any more.
+    // still counts in two more, and misses all three. Two of them cost him something. He gets the rest
+    // back when it isn't locked any more.
     let leave = Transaction::new_stake_withdrawal(&mints[3].keypair(), 1_000, stamps.make(0));
     let leave = (0, Some(Event::Transaction(leave)));
     let mut periods = vec![three; 3];
