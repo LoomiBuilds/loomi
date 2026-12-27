@@ -471,6 +471,30 @@ impl Lines {
         Some(packets)
     }
 
+    fn is_member(&self, who: Option<PublicKey>) -> bool {
+        who.map_or(false, |who| self.members.contains(&who))
+    }
+
+    /// Is there room for one more stranger from this address? If not, the computer that has the most
+    /// lines loses one, or else whoever was silent for long. Many people can be behind one address, but
+    /// they can't keep out those at another one.
+    fn make_room(&mut self, from: &SocketAddr, now: Instant) -> bool {
+        let mut lines: HashMap<IpAddr, Vec<(Instant, u64)>> = HashMap::new();
+        for (id, talk) in self.talks.iter().filter(|(_, talk)| !self.is_member(talk.who)) {
+            lines.entry(talk.address.ip()).or_default().push((talk.last, *id));
+        }
+        if lines.values().map(Vec::len).sum::<usize>() < MAX_STRANGERS {
+            return true;
+        }
+        let own = lines.get(&from.ip()).map_or(0, Vec::len);
+        let most = lines.values().max_by_key(|lines| lines.len()).filter(|most| most.len() > own + 1);
+        let loser = match most {
+            Some(most) => most.iter().min(),
+            None => lines.values().flatten().min().filter(|(last, _)| now >= *last + SILENT),
+        };
+        loser.map_or(false, |(_, id)| self.talks.remove(id).is_some())
+    }
+
     fn hear_letter(
         &mut self,
         mut rest: &[u8],
