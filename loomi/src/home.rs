@@ -233,6 +233,9 @@ impl Home {
                 on that, so they are gone", reopened.unfinished));
         }
         machine.keep_promises(&self.folder.join("promises"))?;
+        if is_aloud {
+            machine.say_aloud();
+        }
 
         let address = self.card.address;
         let socket = UdpSocket::bind(address).map_err(|err| {
