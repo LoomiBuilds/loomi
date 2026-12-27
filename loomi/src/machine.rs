@@ -1935,6 +1935,9 @@ impl Machine {
         if is_old || !has_stake(&voters, &pledge.voter) || self.pledges.contains(&pledge) {
             return;
         }
+        if let Some(stories) = stories {
+            self.catch(stories);
+        }
         // The vote of someone who is enough alone was checked before it got here.
         if !pledge.is_pledge() && !(is_enough && pledge.verify()) {
             self.found(Finding::NotVoted { voter: pledge.voter });
