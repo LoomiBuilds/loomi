@@ -5,7 +5,8 @@
 //!
 //! This is the lockout rule of Solana's Tower BFT, written from memory of the published design.
 //! Time is counted in hashes, as Proof of History does, so nobody can shorten a wait by
-//! changing a clock. Left out for now: signing votes, sending them to other machines, and
+//! changing a clock. Only after a long time when nobody was there it goes on in slots without them,
+//! see `turn`. Left out for now: signing votes, sending them to other machines, and
 //! checking how much of the network agrees.
 
 use entry::Entry;
