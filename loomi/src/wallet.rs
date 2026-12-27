@@ -78,6 +78,13 @@ impl Wallet {
         self.turn = turn;
     }
 
+    /// Read how the history opens. That is only needed if the network has periods of its own, see
+    /// `Event::Period`. Its stamps are other ones then.
+    pub fn read_opening(&mut self, opening: &[Entry]) {
+        let period = opening.get(1).map_or(PERIOD, period_in);
+        self.stamps = Stamps::with_period(&self.seed, &self.stakes, period);
+    }
+
     /// Can this never be written down any more, if it wasn't until now? Only right in a network that
     /// asks for stamps. It goes by what is settled, so there is no turn left where it could turn up.
     pub fn is_too_late(&self, event: &Event) -> bool {
