@@ -88,6 +88,33 @@ impl Invitation {
         Ok(Self::new(Network::open_with_price(owner, tokens, &stakes, price), TURN_LENGTH, machines))
     }
 
+    /// The same, but each machine puts up `stake`, and that is money in the ledger. It comes on top of the
+    /// `tokens`. Then others can put up some too and get a say, and all of them share up to `reward` new
+    /// tokens in each period. See `stake_book`.
+    pub fn open_with_stakes(
+        owner: &KeyPair,
+        tokens: i64,
+        machines: Vec<Card>,
+        price: u64,
+        stake: i64,
+        reward: u64,
+    ) -> Result<Self> {
+        Self::check_machines(&machines)?;
+        let all = stake.checked_mul(machines.len() as i64);
+        let is_countable = all.and_then(|all| all.checked_add(tokens)).is_some();
+        if tokens <= 0 || stake <= 0 || !is_countable {
+            return Err(wrong("the money and the stakes have to be above 0, and not too much to count"));
+        }
+        // A machine that is off loses as much as it would have earned.
+        if reward > all.unwrap_or(0) as u64 {
+            return Err(wrong("the reward for a period is more than all of them put up. then a machine \
+                that is off would lose everything at once"));
+        }
+        let stakes = machines.iter().map(|card| (card.key, stake)).collect();
+        let network = Network::open_with_stakes(owner, tokens, &stakes, price, PERIOD, reward);
+        Ok(Self::new(network, TURN_LENGTH, machines))
+    }
+
     /// Can these be a network together?
     pub fn check_machines(machines: &[Card]) -> Result<()> {
         if machines.is_empty() {
