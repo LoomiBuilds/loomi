@@ -1,6 +1,6 @@
-//! The `fee` crate says what it costs to write something down. The price of a network is in its
-//! opening, right after the money, so everyone who reads the history knows it, and nobody can change
-//! it. A network without one is free, as all of them were at first.
+//! The `fee` crate says what it costs to write something down. The lowest price of a network is
+//! in its opening, right after the money, so everyone who reads the history knows it, and nobody can
+//! change it. A network without one is free, as all of them were at first.
 //!
 //! An ordinary payment is one step, whether it is open or private. So nobody has to pay for being
 //! private. What makes more work for the machines has more steps. This follows Zcash (ZIP-317), where the
