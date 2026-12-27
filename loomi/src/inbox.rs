@@ -151,7 +151,14 @@ pub struct Inbox {
 impl Inbox {
     /// `machines` are the addresses of the other machines of the network.
     pub fn new(machines: &[SocketAddr]) -> Self {
-        Inbox { machines: machines.iter().cloned().collect(), ..Self::default() }
+        let inbox = Self::default();
+        inbox.know(machines);
+        inbox
+    }
+
+    /// From now on, these are the machines of the network.
+    pub fn know(&self, machines: &[SocketAddr]) {
+        *self.machines.write().unwrap() = machines.iter().cloned().collect();
     }
 
     /// Keep a message that was this many `bytes` long. False if there is no room for it.
