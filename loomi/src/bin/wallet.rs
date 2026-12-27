@@ -182,7 +182,7 @@ impl Pocket {
         let addrs: Vec<SocketAddr> = machines.iter().map(|card| card.address).collect();
         let mut wallet = Wallet::new(key, seed, stakes, &addrs)?;
         if let Some(last) = invitation.network.opening.last() {
-            wallet.lock(&last.id, &machines)?;
+            wallet.lock(&last.id, &machines);
         }
         wallet.only_sign();
         wallet.learn(&invitation.network);

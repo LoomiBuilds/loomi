@@ -20,6 +20,15 @@
 //! others send nothing to the old address any more, where somebody else may be by now. Two that move
 //! while both are off find each other again through a third one.
 //!
+//! A machine behind a home router has an address at home, and nobody outside can use that one. When it knocks,
+//! the other side tells it from where that came, and it makes a card for that address. STUN (RFC 8489) and
+//! libp2p find it out in the same way. Nobody can call such a machine first, but it knocks at everyone
+//! else itself, and that opens the way back. Two of those hear of each other from a third one and
+//! knock at the same time, so each opens its own router for the other (Ford, Srisuresh and Kegel, 2005).
+//! That doesn't work if both routers give out a new door for everyone they talk to. Then these
+//! two only hear each other's turns through the others, and not their votes. This only works over lines, see
+//! `wire`. The first machine that it knocks at hears its address at home too.
+//!
 //! Whoever it asks first can stay silent about the others, or tell old addresses. It can't make up
 //! machines with a stake, because each signs its own card.
 
@@ -83,6 +92,8 @@ pub enum News {
     Moved { from: SocketAddr, to: SocketAddr },
     Gone { address: SocketAddr },
     Back { address: SocketAddr },
+    /// Others see this machine at another address than its own.
+    Outside { address: SocketAddr },
 }
 
 impl News {
@@ -92,6 +103,8 @@ impl News {
             News::Gone { address } => format!("the machine at {} didn't answer for {} turns. it may \
                 be off", address, GONE),
             News::Back { address } => format!("the machine at {} is back", address),
+            News::Outside { address } => format!("others see this machine at {}, so there seems to be a \
+                router in between. it can take part like this, but nobody can join through it", address),
         }
     }
 }
@@ -119,6 +132,10 @@ struct Neighbour {
     knocked: Option<u64>,
     /// When it last sent a token. One answer to that in each turn is enough.
     got_token: Option<u64>,
+    /// The card of this machine for the address where that one sees it, if that isn't the usual one, and when
+    /// it last said so.
+    own: Option<SignedCard>,
+    saw: Option<u64>,
     /// The turn in which something made up came from this address, see `finding`.
     lied: Option<u64>,
 }
@@ -137,8 +154,15 @@ impl Neighbour {
             token: None,
             knocked: None,
             got_token: None,
+            own: None,
+            saw: None,
             lied: None,
         }
+    }
+
+    /// The first is what this machine tells everyone.
+    fn own_card<'a>(&'a self, usual: &'a SignedCard) -> &'a SignedCard {
+        self.own.as_ref().unwrap_or(usual)
     }
 
     fn is_guest(&self) -> bool {
@@ -159,6 +183,8 @@ pub struct Neighbours {
     /// What it tells somebody who wants to join.
     paper: Option<Vec<u8>>,
     news: Vec<News>,
+    /// Was there news about a router already?
+    is_outside: bool,
 }
 
 impl Neighbours {
@@ -181,7 +207,32 @@ impl Neighbours {
             staked,
             paper: None,
             news: vec![],
+            is_outside: false,
         }
+    }
+
+    /// The one at `from` says that this machine is at another address than on its card. `sign` makes a card
+    /// for that one. It is only for them: others may see this machine somewhere else. Somebody who lies
+    /// about it can pass that card on. Then whoever hasn't heard from this machine for a while looks for it
+    /// in the wrong place, until it knocks at their door itself.
+    pub fn be_seen<F>(&mut self, from: &SocketAddr, now: u64, sign: F) -> Letters
+    where
+        F: FnOnce() -> SignedCard,
+    {
+        let i = match self.at(from) {
+            // One new card in each turn is enough.
+            Some(i) if self.list[i].knocked.is_some() && self.list[i].saw != Some(now) => i,
+            _ => return vec![],
+        };
+        let card = sign();
+        if card.address != self.own.address && !self.is_outside {
+            self.is_outside = true;
+            self.tell(News::Outside { address: card.address });
+        }
+        let other = &mut self.list[i];
+        other.saw = Some(now);
+        other.own = Some(card.clone());
+        vec![(Message::Knock(card, other.token), *from)]
     }
 
     /// Say who has a stake now. Somebody who came as a guest can have got one since.
@@ -308,7 +359,7 @@ impl Neighbours {
         });
         due.map(|other| {
             other.knocked = Some(now);
-            (Message::Knock(own.clone(), other.token), other.address)
+            (Message::Knock(other.own_card(own).clone(), other.token), other.address)
         }).collect()
     }
 
@@ -327,7 +378,7 @@ impl Neighbours {
                 if !card.verify(&self.network) || !self.add(card, true, now) {
                     return vec![];
                 }
-                vec![(Message::Welcome(self.cards()), from)]
+                vec![(Message::Welcome(self.cards(&from)), from)]
             }
             Message::Invite(token) => {
                 let right = self.token_for(&from);
@@ -341,7 +392,7 @@ impl Neighbours {
                     let other = &mut self.list[i];
                     other.token = Some(token);
                     other.got_token = Some(now);
-                    vec![(Message::Knock(self.own.clone(), Some(token)), from)]
+                    vec![(Message::Knock(other.own_card(&self.own).clone(), Some(token)), from)]
                 }
                 _ => vec![],
             },
@@ -365,9 +416,10 @@ impl Neighbours {
         }
     }
 
-    /// The cards of those with a stake, and its own if it has one.
-    fn cards(&self) -> Vec<SignedCard> {
-        let own = Some(&self.own).into_iter().filter(|own| self.staked.contains(&own.key));
+    /// The cards of those with a stake, and its own if it has one, for whoever is at this address.
+    fn cards(&self, to: &SocketAddr) -> Vec<SignedCard> {
+        let own = self.at(to).map_or(&self.own, |i| self.list[i].own_card(&self.own));
+        let own = Some(own).into_iter().filter(|own| self.staked.contains(&own.key));
         let others = self.list.iter().filter(|other| other.has_stake);
         own.chain(others.filter_map(|other| other.card.as_ref())).take(MAX_CARDS).cloned().collect()
     }
@@ -384,6 +436,12 @@ impl Neighbours {
             if old.number >= card.number && !is_same {
                 return false;
             }
+        }
+        // Whoever is behind a router can be somewhere else for each of the others. So if it was here a short
+        // while ago, what the others say doesn't count.
+        let is_near = |i: usize| self.list[i].is_met && self.list[i].heard + 2 * KNOCK_AGAIN >= now;
+        if !is_here && known.map_or(false, is_near) {
+            return false;
         }
         let there = self.at(&card.address);
         let has_stake = self.staked.contains(&card.key);

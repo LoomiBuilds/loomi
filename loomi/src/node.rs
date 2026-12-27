@@ -40,6 +40,7 @@ use finding::{Finding, Findings};
 use inbox::Inbox;
 use machine::{Machine, Message};
 use neighbours::{Letters, Neighbours, News};
+use road::Road;
 use signature::PublicKey;
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
@@ -104,6 +105,7 @@ impl Node {
         addrs: &[SocketAddr],
         clock: Clock,
     ) -> io::Result<Self> {
+        socket.set_read_timeout(Some(PAUSE))?;
         Self::start_with(machine, Wire::open(socket), addrs, clock)
     }
 
@@ -115,7 +117,19 @@ impl Node {
         addrs: &[SocketAddr],
         clock: Clock,
     ) -> io::Result<Self> {
-        let wire = Wire::locked(socket, machine.me());
+        socket.set_read_timeout(Some(PAUSE))?;
+        Self::start_on(machine, Arc::new(socket), addrs, clock)
+    }
+
+    /// The same on any `road`. It shouldn't wait for long when nothing comes in, because the clock can't be
+    /// looked at in the meantime.
+    pub fn start_on(
+        machine: Machine,
+        road: Arc<dyn Road>,
+        addrs: &[SocketAddr],
+        clock: Clock,
+    ) -> io::Result<Self> {
+        let wire = Wire::locked_on(road, machine.me());
         Self::start_with(machine, wire, addrs, clock)
     }
 
@@ -125,9 +139,7 @@ impl Node {
         addrs: &[SocketAddr],
         clock: Clock,
     ) -> io::Result<Self> {
-        let socket = wire.socket();
-        socket.set_read_timeout(Some(PAUSE))?;
-        let addr = socket.local_addr()?;
+        let addr = wire.road().local_addr()?;
         let neighbours = machine.neighbours(addr, addrs, clock.turn().unwrap_or(0));
         let link = Link {
             wire,
@@ -136,7 +148,7 @@ impl Node {
         };
         let machine = Arc::new(Mutex::new(machine));
         let visitors = Arc::new(AtomicUsize::new(0));
-        let (own_link, own_machine) = (link.try_clone()?, machine.clone());
+        let (own_link, own_machine) = (link.clone(), machine.clone());
         let own_visitors = visitors.clone();
         Ok(Node {
             addr,
@@ -214,6 +226,7 @@ impl Node {
 }
 
 /// The way to the others, and everyone to tell.
+#[derive(Clone)]
 struct Link {
     wire: Wire,
     neighbours: Arc<RwLock<Neighbours>>,
@@ -221,14 +234,6 @@ struct Link {
 }
 
 impl Link {
-    fn try_clone(&self) -> io::Result<Self> {
-        Ok(Link {
-            wire: self.wire.try_clone()?,
-            neighbours: self.neighbours.clone(),
-            findings: self.findings.clone(),
-        })
-    }
-
     fn others(&self) -> Vec<SocketAddr> {
         self.neighbours.read().unwrap().all()
     }
@@ -367,7 +372,7 @@ fn is_private(message: &Message) -> bool {
 fn is_greeting(message: &Message) -> bool {
     match *message {
         Message::Knock(..) | Message::Token(_) | Message::Welcome(_) => true,
-        Message::Invite(_) => true,
+        Message::Invite(_) | Message::Seen(_) => true,
         _ => false,
     }
 }
@@ -396,6 +401,27 @@ fn is_from_wallet(message: &Message) -> bool {
     }
 }
 
+/// Handle a message about who is there.
+fn greet(
+    link: &Link,
+    machine: &Mutex<Machine>,
+    message: Message,
+    from: SocketAddr,
+    now: u64,
+) -> Letters {
+    let mut neighbours = link.neighbours.write().unwrap();
+    if let Message::Seen(address) = message {
+        return neighbours.be_seen(&from, now, || machine.lock().unwrap().card(address, now));
+    }
+    let is_knock = if let Message::Knock(..) = message { true } else { false };
+    let letters = neighbours.receive(message, from, now);
+    // Over a line it is sure who that was, and that they are there. In the open it isn't.
+    if letters.is_empty() && is_knock && link.wire.is_locked() {
+        return vec![(Message::Seen(from), from)];
+    }
+    letters
+}
+
 /// Take in everything that comes, until told to stop.
 fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
     let mut buffer = vec![0; MAX_PACKET];
@@ -421,7 +447,7 @@ fn run(
 ) -> Arc<Mutex<Machine>> {
     let (inbox, stop) = (Arc::new(Inbox::new(&link.members())), Arc::new(AtomicBool::new(false)));
     let listener = {
-        let link = link.try_clone().expect("a socket can be shared");
+        let link = link.clone();
         let (inbox, stop) = (inbox.clone(), stop.clone());
         spawn(move || listen(&link, &inbox, &stop))
     };
@@ -466,7 +492,7 @@ fn run(
         if let Some((message, from)) = inbox.take(PAUSE) {
             let now = clock.turn().unwrap_or(0);
             if is_greeting(&message) {
-                let letters = link.neighbours.write().unwrap().receive(message, from, now);
+                let letters = greet(link, &machine, message, from, now);
                 link.deliver(letters);
                 inbox.know(&link.members());
                 continue;

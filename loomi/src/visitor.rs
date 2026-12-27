@@ -109,11 +109,9 @@ impl Visitor {
     /// From now on, lock everything that goes to the machines and back. `network` is the id of the last
     /// entry of its opening. These cards have to come from somebody who can be trusted, because only the
     /// machines that have those keys can read it. Whoever else is at one of the addresses hears nothing.
-    pub fn lock(&mut self, network: &Hash, machines: &[Card]) -> io::Result<()> {
-        let socket = self.wire.socket().try_clone()?;
-        self.wire = Wire::locked(socket, Me::nobody(network));
+    pub fn lock(&mut self, network: &Hash, machines: &[Card]) {
+        self.wire.lock(Me::nobody(network));
         self.keys = machines.iter().map(|card| (card.address, card.key)).collect();
-        Ok(())
     }
 
     /// How many answers from this machine had a proof that doesn't fit. An old answer isn't
@@ -524,17 +522,12 @@ impl Visitor {
 
     /// Throw away everything that came in already.
     fn forget_unread(&self) {
-        let socket = self.wire.socket();
-        if socket.set_nonblocking(true).is_err() {
-            return;
-        }
         // Someone could keep sending, so stop after a while. What the lines need may be among it, so they
         // still get to see it.
         let (start, mut buffer) = (Instant::now(), vec![0; MAX_PACKET]);
-        while start.elapsed() < WAIT && socket.peek(&mut buffer).is_ok() {
+        while start.elapsed() < WAIT && self.wire.road().has_more() {
             let _ = self.wire.receive(&mut buffer);
         }
-        socket.set_nonblocking(false).expect("it could be switched on");
     }
 
     /// The next message that makes sense, if it comes within `WAIT` after `start`.

@@ -30,6 +30,7 @@ use bincode::serialize;
 use commitment::random_bytes;
 use hash::{hash, Hash};
 use noise::{Answer, Call, Line, Me};
+use road::Road;
 use signature::PublicKey;
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -527,10 +528,11 @@ impl Calling {
     }
 }
 
-/// A socket, and all the lines that go through it. Without lines everything is sent as it is, like the
+/// A road, and all the lines that go over it. Without lines everything is sent as it is, like the
 /// machines did at first.
+#[derive(Clone)]
 pub struct Wire {
-    socket: UdpSocket,
+    road: Arc<dyn Road>,
     lines: Option<Arc<Mutex<(Lines, Instant)>>>,
 }
 
@@ -539,34 +541,40 @@ const LOOK: Duration = Duration::from_millis(100);
 
 impl Wire {
     pub fn open(socket: UdpSocket) -> Self {
-        Wire { socket, lines: None }
+        Wire { road: Arc::new(socket), lines: None }
     }
 
     /// Lock everything that goes through here. `me` is what the others hear about who this is.
     pub fn locked(socket: UdpSocket, me: Me) -> Self {
-        Self::with_lines(socket, Lines::new(me))
+        Self::locked_on(Arc::new(socket), me)
+    }
+
+    /// The same on any `road`.
+    pub fn locked_on(road: Arc<dyn Road>, me: Me) -> Self {
+        Self::with_lines(road, Lines::new(me))
+    }
+
+    /// Lock an open one from now on.
+    pub fn lock(&mut self, me: Me) {
+        *self = Self::locked_on(self.road.clone(), me);
     }
 
     /// For somebody who only wants to ask for an invitation.
     pub fn asking(socket: UdpSocket) -> Self {
-        Self::with_lines(socket, Lines::asking())
+        Self::with_lines(Arc::new(socket), Lines::asking())
     }
 
-    fn with_lines(socket: UdpSocket, lines: Lines) -> Self {
+    fn with_lines(road: Arc<dyn Road>, lines: Lines) -> Self {
         let lines = Arc::new(Mutex::new((lines, Instant::now())));
-        Wire { socket, lines: Some(lines) }
+        Wire { road, lines: Some(lines) }
     }
 
-    pub fn socket(&self) -> &UdpSocket {
-        &self.socket
+    pub fn road(&self) -> &dyn Road {
+        &*self.road
     }
 
     pub fn is_locked(&self) -> bool {
         self.lines.is_some()
-    }
-
-    pub fn try_clone(&self) -> io::Result<Self> {
-        Ok(Wire { socket: self.socket.try_clone()?, lines: self.lines.clone() })
     }
 
     pub fn set_members(&self, members: HashSet<PublicKey>) {
@@ -577,7 +585,7 @@ impl Wire {
 
     fn send_all(&self, packets: Packets) -> io::Result<()> {
         // One that can't be sent is no reason to leave out the others.
-        let sent = packets.iter().map(|(packet, to)| self.socket.send_to(packet, to));
+        let sent = packets.iter().map(|(packet, to)| self.road.send_to(packet, *to));
         sent.fold(Ok(()), |all, sent| all.and(sent.map(|_| ())))
     }
 
@@ -596,13 +604,13 @@ impl Wire {
         if has_line {
             return self.send(bytes, to, None);
         }
-        self.socket.send_to(bytes, to).map(|_| ())
+        self.road.send_to(bytes, to).map(|_| ())
     }
 
     /// Wait for a packet, as long as the socket does. The `buffer` has to have room for any packet. An
     /// error is nearly always that there was nothing to read.
     pub fn receive(&self, buffer: &mut [u8]) -> io::Result<(Vec<u8>, SocketAddr, Sender)> {
-        let received = self.socket.recv_from(buffer);
+        let received = self.road.recv_from(buffer);
         if let Some(ref lines) = self.lines {
             let now = Instant::now();
             let mut lines = lines.lock().unwrap();

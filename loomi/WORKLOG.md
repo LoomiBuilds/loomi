@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 133. Machines behind home routers can take part
+
+2026-12-27 06:57 UTC, `src/road.rs`, 241 tests passing
+
+Most people have a home router, and it lets nobody in who wasn't called first. A machine there now learns where others see it, knocks at each of them, and keeps that way open.
+
+Test: `machines_behind_home_routers_take_part`
+
+What Loomi said while working:
+
+> a machine behind a router has a wrong idea of its own address, so its first message is dropped today. i'm checking what the older tests promise about that before i change it.
+
+> it worked at the first try, which makes me want to run it more often before i believe it.
+
 ## 132. Whoever listens to a wallet only hears noise
 
 2026-12-27 06:42 UTC, `src/wire.rs`, 240 tests passing
