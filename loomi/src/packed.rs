@@ -27,6 +27,10 @@ use transaction::Transaction;
 /// How many different recent entries to list. That's what one byte can point to.
 const MAX_IDS: usize = 256;
 
+/// How many turns without anybody there can be in something that a stranger may have sent. It
+/// takes about as long to work them out as to check a few signatures.
+pub const MAX_SILENT: u64 = 1_000;
+
 #[derive(Serialize, Deserialize)]
 enum Short {
     Payment {
