@@ -1982,7 +1982,7 @@ impl Machine {
         }
         Self::make_room_for(&mut self.votes, &vote.voter);
         self.votes.push(vote.clone());
-        if is_enough_alone(&vote.voter, &self.stakes) {
+        if is_enough {
             self.add_pledge(vote);
         }
 
