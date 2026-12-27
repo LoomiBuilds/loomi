@@ -47,9 +47,11 @@ impl Network {
         let first = create_entry(&seed, 0, vec![]);
         let gift = Transaction::new(owner, owner.pubkey(), tokens, seed);
         let second = create_entry(&first.id, 0, vec![Event::Transaction(gift)]);
-        Self::new(seed, vec![first, second], stakes, HASHES_PER_TURN)
+        let network = Self::new(seed, vec![first, second], stakes, HASHES_PER_TURN);
+        Network { is_stamped: true, ..network }
     }
 
+    /// A network that takes payments without a `stamp`, as all of them did at first.
     pub fn new(
         seed: Hash,
         opening: Vec<Entry>,
