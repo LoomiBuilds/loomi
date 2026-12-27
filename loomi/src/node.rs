@@ -115,6 +115,11 @@ impl Node {
         self.addr
     }
 
+    /// The machines that this one sends everything to, as far as it found them.
+    pub fn others(&self) -> Vec<SocketAddr> {
+        self.link.others()
+    }
+
     fn enter(&self) -> MutexGuard<Machine> {
         self.visitors.fetch_add(1, Ordering::SeqCst);
         let machine = self.machine.lock().unwrap();
