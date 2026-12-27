@@ -9248,6 +9248,137 @@ fn a_network_comes_back_after_all_of_it_was_killed() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Run a command of the `machine` program that ends by itself. Returns if it worked, and the text.
+fn machine_says(args: &[&std::ffi::OsStr]) -> (bool, String) {
+    let done = Command::new(env!("CARGO_BIN_EXE_machine")).args(args).output().unwrap();
+    let text = [done.stdout, done.stderr].concat();
+    (done.status.success(), String::from_utf8(text).unwrap())
+}
+
+/// A machine that somebody started from the command line. It is killed when the test ends.
+struct OnItsOwn(std::process::Child, std::path::PathBuf);
+
+impl OnItsOwn {
+    fn start(home: &std::path::Path, said: std::path::PathBuf) -> Self {
+        let file = fs::File::create(&said).unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_machine"));
+        command.arg("start").arg(home).stdin(std::process::Stdio::null());
+        OnItsOwn(command.stdout(file).spawn().unwrap(), said)
+    }
+
+    fn wait_until_it_says(&self, what: &str) {
+        let start = Instant::now();
+        while !fs::read_to_string(&self.1).unwrap().contains(what) {
+            let text = fs::read_to_string(&self.1).unwrap();
+            assert!(start.elapsed() < Duration::from_secs(60), "no {:?} in\n{}", what, text);
+            sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+impl Drop for OnItsOwn {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn a_machine_can_be_started_on_its_own() {
+    let folder = std::env::temp_dir().join(format!("loomi-home-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = |i: usize| folder.join(format!("home-{}", i));
+    let first_port = 10_000 + (std::process::id() % 9_000) as u16;
+    let addrs = (first_port..20_000).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+    let addrs: Vec<_> = addrs.filter(|addr| UdpSocket::bind(addr).is_ok()).take(5).collect();
+
+    // Each owner makes a home for a machine. A second try can't replace the key in there.
+    for i in 0..5 {
+        let address = addrs[i].to_string();
+        let args = ["new".as_ref(), home(i).as_os_str(), address.as_ref()];
+        let (is_done, text) = machine_says(&args);
+        assert!(is_done && text.contains(&address), "{}", text);
+        let key = fs::read(home(i).join("key")).unwrap();
+        assert!(!machine_says(&args).0);
+        assert!(fs::read(home(i).join("key")).unwrap() == key);
+    }
+    let nowhere = folder.join("nowhere");
+    for address in &["0.0.0.0:4000", "127.0.0.1:0", "my house"] {
+        assert!(!machine_says(&["new".as_ref(), nowhere.as_os_str(), address.as_ref()]).0);
+        assert!(!nowhere.exists());
+    }
+
+    // Four of them open a network. The fifth isn't in it.
+    let mint = Mint::new(1_000);
+    let cards: Vec<_> = (0..4).map(|i| Home::open(&home(i)).unwrap().card().clone()).collect();
+    let stakes: HashMap<_, _> = cards.iter().map(|card| (card.key, 10)).collect();
+    let network = Network::new(mint.seed(), mint.create_entries(), &stakes, 100);
+    let invitation = Invitation::new(network.clone(), Duration::from_millis(500), cards.clone());
+    let paper = folder.join("invitation");
+    invitation.write(&paper).unwrap();
+    assert!(invitation.write(&paper).is_err());
+    assert_eq!(Invitation::read(&paper).unwrap(), invitation);
+    // The check of a saved ledger can read the same file.
+    assert_eq!(Network::read(&paper).unwrap(), network);
+
+    let (is_done, text) = machine_says(&["start".as_ref(), home(0).as_os_str()]);
+    assert!(!is_done && text.contains("has no invitation yet"), "{}", text);
+    for i in 0..4 {
+        // Doing it twice changes nothing.
+        for _ in 0..2 {
+            let (is_done, text) =
+                machine_says(&["join".as_ref(), home(i).as_os_str(), paper.as_os_str()]);
+            assert!(is_done, "{}", text);
+        }
+    }
+    let (is_done, text) = machine_says(&["join".as_ref(), home(4).as_os_str(), paper.as_os_str()]);
+    assert!(!is_done && text.contains("isn't in this invitation"), "{}", text);
+    assert!(!home(4).join("invitation").exists());
+    let other = Invitation::new(network, Duration::from_millis(600), cards);
+    let other_paper = folder.join("other-invitation");
+    other.write(&other_paper).unwrap();
+    let (is_done, text) =
+        machine_says(&["join".as_ref(), home(0).as_os_str(), other_paper.as_os_str()]);
+    assert!(!is_done && text.contains("belongs to another network"), "{}", text);
+
+    // One command each, and they are a network that a wallet can pay on.
+    let mut machines: Vec<_> = (0..4)
+        .map(|i| OnItsOwn::start(&home(i), folder.join(format!("said-{}", i))))
+        .collect();
+    let patience = Duration::from_secs(60);
+    let bank = Wallet::new(mint.keypair(), mint.seed(), stakes, &addrs[..4]).unwrap();
+    let bob = KeyPair::new().pubkey();
+    let first = bank.pay(bob, 100);
+    assert!(bank.prove(&first, patience).is_some());
+    machines.iter().for_each(|machine| machine.wait_until_it_says("things written in it: 1"));
+
+    // Nobody can start the same machine twice, or two of them would speak with one key.
+    let (is_done, text) = machine_says(&["start".as_ref(), home(3).as_os_str()]);
+    assert!(!is_done && text.contains("another machine is using this ledger"), "{}", text);
+
+    // One is killed. The others go on, and it comes back with the same command.
+    drop(machines.pop());
+    let second = bank.pay(bob, 20);
+    assert!(bank.prove(&second, patience).is_some());
+    machines.push(OnItsOwn::start(&home(3), folder.join("said-again")));
+    machines[3].wait_until_it_says("turns in its ledger, and all of them are right");
+    machines[3].wait_until_it_says("things written in it: 2");
+    assert_eq!(bank.balance_of(&bob, patience), Some(120));
+
+    // Nothing in its folder says where the payments came from.
+    drop(machines);
+    for file in fs::read_dir(home(3)).unwrap() {
+        let path = file.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap().to_string();
+        let known = ["key", "card", "invitation", "ledger", "ledger.votes", "promises"];
+        assert!(known.contains(&&name[..]), "what is {}?", name);
+    }
+    let reader = Network::read(&paper).unwrap().machine(KeyPair::new()).unwrap();
+    let check_up = reader.check_ledger(&home(3).join("ledger")).unwrap();
+    assert!(check_up.is_whole(), "{:?}", check_up.explain());
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn the_speed_demo_runs_from_start_to_finish() {
     let demo = Command::new(env!("CARGO_BIN_EXE_speed-demo")).output().unwrap();
