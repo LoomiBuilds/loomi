@@ -166,7 +166,7 @@ impl Event {
             } => payment.verify(last_id),
             Event::HiddenDeposit(ref deposit) => deposit.verify(),
             // Whether it is in the right place is up to the accountant.
-            Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => true,
+            Event::Price(_) | Event::Period(_) | Event::Rules(_) | Event::FirstStakes { .. } => true,
             Event::Here(ref vote) => vote.verify(),
             Event::Ready(ref ready) => ready.verify(),
             Event::Caught { ref stories, .. } => stories.verify(),
