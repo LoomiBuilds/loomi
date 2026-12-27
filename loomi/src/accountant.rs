@@ -171,6 +171,14 @@ impl Accountant {
         *self = acc;
     }
 
+    /// The stakes at the end of a history whose turns were checked, but not whether everybody had the
+    /// money. None if somebody didn't.
+    pub(crate) fn stakes_after(entries: &[Entry]) -> Option<StakeBook> {
+        let mut acc = Self::open(entries, None);
+        entries[2..].iter().try_for_each(|entry| acc.accept_entry(entry)).ok()?;
+        Some(acc.stakes)
+    }
+
     /// Look at who signed the private payments among these, many at once. That is the slow part
     /// of moving hidden coins, and it doesn't have to wait until they move.
     pub(crate) fn check_rings(&mut self, events: &[&Event]) {
