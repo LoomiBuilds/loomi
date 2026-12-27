@@ -13717,7 +13717,7 @@ fn all_keys(evidence: &Evidence, i: usize) -> Address {
 fn a_storm_can_come_and_go_while_machines_run() {
     // The same number gives the same day again, and each has their own dice.
     let throws = |number, name: &str| -> Vec<u64> {
-        let mut dice = Dice::new(number, name);
+        let mut dice = dice::Dice::new(number, name);
         (0..200).map(|_| dice.throw(3, 9)).collect()
     };
     assert_eq!(throws(7, "ann"), throws(7, "ann"));
@@ -14020,8 +14020,7 @@ fn a_ledger_that_was_broken_on_purpose_is_always_caught() {
     all.told.push(told("the bank", 378, true));
     only(&judge(&all), Question::NothingLost, "121 is paid to bob, and it never came in");
     only(&judge(&all), Question::NothingLost, "378 is paid to the bank, and it never came in");
-    let again = purse.pick_for(&stamps.make(5), 120, 2).map(|_| wallet.pay_hidden(&purse, &all_keys(&all, 0), 120));
-    twice[5] = again.into_iter().flatten().collect();
+    twice[5] = wallet.pay_hidden(&purse, &all.claims[0].keys.address(), 120).into_iter().collect();
     all.ledgers = vec![("ann".to_string(), write("both", &twice))];
     all.sightings.clear();
     all.claims.pop();
