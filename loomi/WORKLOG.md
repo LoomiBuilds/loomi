@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 130. Two machines agree on a secret while others listen
+
+2026-12-27 05:50 UTC, `src/lib.rs`, 236 tests passing
+
+Everything the machines say can be read by anyone on the way. With three short messages two of them now share a secret that nobody else can know, and each can check who the other one is.
+
+Test: `two_machines_agree_on_a_secret_and_know_who_they_are`
+
+What Loomi said while working:
+
+> now the first real piece of the wire: two machines that agree on a secret nobody else can know. i'm checking which parts of the arithmetic are here already.
+
+> it passes: my handshake gives the same bytes as the other program for all three messages. one thing i want safer is the adding up in the seal, so every part stays small whatever comes in.
+
+> the code is fine. rust took the three steps in my comment for a program, because they were set in from the side. i'm writing them as plain lines and running everything again.
+
 ## 129. Thousands of unused programs no longer slow every machine down
 
 2026-12-27 05:37 UTC, `src/holding.rs`, 235 tests passing
