@@ -458,7 +458,11 @@ impl Neighbours {
                         self.add(card, false, now);
                     }
                 }
-                self.knock(now)
+                let mut letters = self.knock(now);
+                for address in mem::replace(&mut self.hints, vec![]) {
+                    letters.push((Message::Knock(self.own.clone(), None), address));
+                }
+                letters
             }
             _ => vec![],
         }
