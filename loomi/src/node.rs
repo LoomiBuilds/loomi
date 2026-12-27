@@ -267,7 +267,9 @@ fn run(
         if let Some(now) = turn {
             if turn != last_turn {
                 last_turn = turn;
+                ways.pick(now, link.others.len());
                 let messages = machine.lock().unwrap().take_turn(now);
+                let messages = ways.send(link, messages, true);
                 let (questions, rest): (Vec<_>, Vec<_>) =
                     messages.into_iter().partition(|message| is_private(message));
                 link.send(rest);
