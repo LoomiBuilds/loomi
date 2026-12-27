@@ -596,6 +596,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         clock,
         turns,
         folder,
+        owners: GUESTS + newcomers,
         people,
         jar: Mutex::default(),
         counts: Mutex::default(),
