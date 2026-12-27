@@ -14644,8 +14644,8 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
             turn
         };
         let all: Vec<usize> = (0..8).collect();
-        for _ in 0..3 {
-            live(&mut machines, dice.between(1, 12), &[all.clone()]);
+        for _ in 0..6 {
+            live(&mut machines, dice.between(1, 4), &[all.clone()]);
             let side = dice.below(256);
             let (here, there): (Vec<usize>, Vec<usize>) = all.iter().partition(|i| side >> **i & 1 == 1);
             live(&mut machines, dice.between(1, 9), &[here, there]);
