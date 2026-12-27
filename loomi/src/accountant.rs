@@ -192,7 +192,8 @@ impl Accountant {
         // fields are the same. That entry should be treated as a deposit, not a
         // transfer to oneself.
         let entry1 = &entries[1];
-        acc.process_verified_event(&entry1.events[0], true).unwrap();
+        // That itself is free.
+        acc.carry_out(&entry1.events[0], true).unwrap();
 
         // Whoever signed that also gets to tell the time. Believing the first person to state
         // one would let anybody release the payments that wait for a date.
