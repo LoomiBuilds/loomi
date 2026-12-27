@@ -500,6 +500,8 @@ fn main() {
         println!("  the {} one: {}", which, found("the last line", check_up.explain().pop()));
     }
 
+    open_a_new_network();
+
     println!("\nwhat this doesn't show: all of it ran on one computer, with short periods. the old machine was \
         the same program, told to know only the first rules. a machine can also say that it is ready when it \
         isn't. a payment hides among 8 coins, which is a small crowd, and everyone sees how many coins it \
