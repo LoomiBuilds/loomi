@@ -670,6 +670,7 @@ impl Accountant {
                 ref payment,
                 ref last_id,
             } => self.record_addressed_payment(payment, last_id),
+            Event::Price(_) => Err(AccountingError::BadHistory),
         }
     }
 
