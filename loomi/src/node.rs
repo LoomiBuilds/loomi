@@ -154,7 +154,7 @@ impl Node {
         addrs: &[SocketAddr],
         clock: Clock,
     ) -> io::Result<Self> {
-        Self::start_with(machine, Wire::open_on(road), addrs, clock)
+        Self::start_with(machine, Wire::open_on(road), addrs, &[], clock)
     }
 
     fn start_with(
