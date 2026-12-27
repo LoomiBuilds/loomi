@@ -13,6 +13,7 @@ use entry::Entry;
 use event::Event;
 use hash::Hash;
 use hidden_deposit::HiddenDeposit;
+use hidden_payment::Coin;
 use holding::Holding;
 use home::Card;
 use key_file;
