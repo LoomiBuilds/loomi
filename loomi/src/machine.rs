@@ -1636,8 +1636,9 @@ impl Machine {
 
     /// A turn that has enough pieces, its leader, and the first one that the history it follows doesn't have.
     /// None in place of the turn if the pieces are broken.
-    fn complete_turn(&self, now: u64) -> Option<(TurnKey, u64, Option<Turn>)> {
-        let mut enough = self.pieces.iter().filter(|(key, heap)| {
+    fn complete_turn(&mut self, now: u64) -> Option<(TurnKey, PublicKey, u64, Option<Turn>)> {
+        let key = {
+            let mut enough = self.pieces.iter().filter(|(key, heap)| {
             key.0 <= now && self.branches.contains(&key.1)
                 && heap.pieces.len() >= heap.pieces[0].piece.needed as usize
         });
