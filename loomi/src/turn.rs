@@ -305,7 +305,7 @@ impl TurnRules {
         };
         // The number of entries is one more than the missed turns, for the leader's own.
         if turn.entries.len().checked_sub(1).map(|n| n as u64) != Some(missed)
-            || !turn.entries.iter().all(right_length)
+            || !turn.entries.iter().enumerate().all(right_length)
         {
             return Err(TurnError::WrongLength);
         }
