@@ -12041,7 +12041,7 @@ fn after_the_change_no_payment_shows_which_coin_it_used() {
         let coin = ann.deposit_coin(100, &id);
         (coin.clone(), Event::HiddenDeposit(HiddenDeposit::new(&bank, &coin, id)))
     };
-    // Only ann's own deposits are found without a note, so she keeps this one in mind.
+    // Only ann's own deposits are found without a note, so she keeps these in mind.
     let old_coins: Vec<Coin> = (0..2).map(|_| {
         let (coin, event) = bare(0);
         machines[0].submit(event).unwrap();
