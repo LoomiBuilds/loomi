@@ -739,6 +739,12 @@ impl Machine {
         self.old_way = true;
     }
 
+    /// From now on, tell everyone at once what a wallet hands in. This is only here to show what
+    /// that gives away: whoever hears it knows that it came in at this machine.
+    pub fn say_aloud(&mut self) {
+        self.is_aloud = true;
+    }
+
     fn are_good(old_way: bool, checked: &mut Checked, events: &[&Event]) -> Vec<bool> {
         if old_way {
             events.iter().map(|event| checked.verify(event)).collect()
