@@ -305,11 +305,23 @@ pub struct BadLine {
     road: Arc<dyn Road>,
     going: Arc<Travelling>,
     coming: Arc<Travelling>,
+    chance: Arc<Chance>,
 }
 
 impl BadLine {
     /// `road` is the way from the end of this line on. It shouldn't wait for long when nothing comes in.
     pub fn new(road: Arc<dyn Road>, line: Line) -> Self {
+        Self::with_chance(road, line, Box::new(random_below))
+    }
+
+    /// The same, but what happens to the first packet, the second one and so on comes from these dice.
+    pub fn with_dice(road: Arc<dyn Road>, line: Line, mut dice: Dice) -> Self {
+        Self::with_chance(road, line, Box::new(move |end| dice.below(end)))
+    }
+
+    fn with_chance(road: Arc<dyn Road>, line: Line, chance: Box<dyn FnMut(u64) -> u64 + Send>) -> Self {
+        let chance: Arc<Chance> = Arc::new(Mutex::new(chance));
+        let own_chance = chance.clone();
         let (going, coming) = (Arc::new(Travelling::default()), Arc::new(Travelling::default()));
         // This ends when nobody has the line any more.
         let (out, back, end) = (going.clone(), Arc::downgrade(&coming), road.clone());
