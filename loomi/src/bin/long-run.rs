@@ -387,7 +387,7 @@ impl<'a> Person<'a> {
             let (what, more, words) = match choice {
                 _ if !self.has_asked => ("ask", vec![], "asks for test money".to_string()),
                 0..=34 => ("pay", vec![&hidden[..], &amount[..]], format!("pays {} {} in secret", friend, amount)),
-                45..=59 => ("pay-openly", vec![&open[..], &amount[..]], format!("pays {} {} openly", friend, amount)),
+                35..=46 => ("pay-openly", vec![&open[..], &amount[..]], format!("pays {} {} openly", friend, amount)),
                 60..=71 => ("unhide", vec![&amount[..]], format!("takes {} out of hiding", amount)),
                 72..=81 => ("hide", vec![&amount[..]], format!("hides {}", amount)),
                 82..=91 => ("ask", vec![], "asks for test money".to_string()),
