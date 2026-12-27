@@ -96,7 +96,7 @@ impl CoinBook {
     pub fn apply(&mut self, from: &PublicKey, sig: &Signature, action: &CoinAction) -> bool {
         match *action {
             CoinAction::Create { supply } => {
-                self.balances.insert((*sig, *from), supply);
+                self.set(*sig, *from, supply);
             }
             CoinAction::Send { coin, amount, to } => {
                 if !self.take(coin, from, amount) {
