@@ -226,7 +226,8 @@ fn hand_in(socket: &UdpSocket, events: &[Event], addrs: &[SocketAddr]) {
 }
 
 /// About the biggest thing that one fee can buy without much work: the start of a program that is too long
-/// for one message. She never sends the rest.
+/// for one message. She never sends the rest. Whole programs would be worse than this shows: after each
+/// turn the machines work out again what every program has, so thousands of them slow everyone down.
 fn junk(mallory: &KeyPair, stamps: &Stamps, turn: u64) -> Event {
     let code = vec![Op::Push(Value::Number(7)); 40];
     let parts = Transaction::new_long_program(mallory, &code, stamps.make(turn));
