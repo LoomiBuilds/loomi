@@ -8440,7 +8440,7 @@ fn two_machines_agree_on_a_secret_and_know_who_they_are() {
     // Somebody in the middle can talk to both, but only as somebody else. And a machine of another
     // network gets no answer that it could use.
     let eve = KeyPair::new();
-    let (call, first) = Call::new(&ann_me);
+    let (call, first) = noise::Call::new(&ann_me);
     let (_, second) = Me::new(&eve, &network).answer(&first).unwrap();
     assert_eq!(call.finish(&second).unwrap().1, Some(eve.pubkey()));
     let abroad = Me::new(&ben, &hash(b"another network"));
