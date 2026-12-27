@@ -14,6 +14,7 @@
 
 use addressed_payment::AddressedPayment;
 use bincode::serialize;
+use coin_note::CoinNote;
 use coin_ring::{CoinRing, Member};
 use commitment::Commitment;
 use hidden_payment::{all_different, Coin};
