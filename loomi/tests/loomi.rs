@@ -11805,6 +11805,7 @@ fn everyone_comes_to_the_same_turn_for_new_rules() {
     (45..59).for_each(|turn| live_through(&mut machines, &all, turn));
     assert_eq!(known(&machines), vec![None; 4]);
     (59..61).for_each(|turn| live_through(&mut machines, &all, turn));
+    for (i, entry) in machines[0].history().iter().enumerate().skip(2) { for e in &entry.events { println!("{} {:.60?}", i - 2, match *e { Event::Here(ref v) => format!("here {}", keys.iter().position(|k| *k == v.voter).unwrap()), Event::Ready(ref r) => format!("ready {} {}", keys.iter().position(|k| *k == r.voter).unwrap(), r.version), _ => "?".to_string() }); } }
     let first = (5 + NOTICE) * 10;
     assert_eq!(known(&machines), vec![Some((first, 2)); 4]);
     for machine in &machines {
