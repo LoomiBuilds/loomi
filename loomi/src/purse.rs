@@ -113,6 +113,30 @@ impl Purse {
         Some(picked).filter(|_| sum >= tokens)
     }
 
+    /// What an ordinary payment costs in this network, open or private. See `fee`.
+    pub fn price(&self) -> u64 {
+        self.price
+    }
+
+    /// The same, but enough for `tokens` and the fee of a payment that makes so many new coins. More
+    /// coins can cost more, and then it may take one more coin to pay for that.
+    pub fn pick_with_fee(
+        &self,
+        tokens: u64,
+        made: usize,
+    ) -> Option<(Vec<(Coin, Vec<Member>)>, u64)> {
+        let fee = |used| self.price.checked_mul(steps_of_coins(used, made));
+        let mut guess = fee(1)?;
+        loop {
+            let picked = self.pick(tokens.checked_add(guess)?)?;
+            let needed = fee(picked.len())?;
+            if needed <= guess {
+                return Some((picked, guess));
+            }
+            guess = needed;
+        }
+    }
+
     fn follow(&mut self, payment: &AddressedPayment, keys: &ReceiverKeys) {
         self.remove(&payment.payment.inputs);
         for (output, note) in payment.payment.outputs.iter().zip(&payment.notes) {
