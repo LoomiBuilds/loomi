@@ -1610,7 +1610,6 @@ impl Machine {
                     messages.extend(self.follow());
                 }
                 Err(why) => {
-                    let leader = self.leader(key.0);
                     self.found(Finding::BadTurn { turn: key.0, leader, why });
                 }
             }
