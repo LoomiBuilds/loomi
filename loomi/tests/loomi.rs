@@ -12147,8 +12147,9 @@ fn a_wallet_tells_only_its_own_machine() {
     let (paper, bank) = (folder.join("invitation"), folder.join("bank"));
     assert!(open_a_network(&paper, &bank, "1000", &cards, "otter").0);
     // The last one is a spy. It is in the network, but it only listens and never answers.
-    let spy = UdpSocket::bind(addrs[4]).unwrap();
-    spy.set_nonblocking(true).unwrap();
+    let spy_key = key_file::open(&home(4).join("key")).unwrap();
+    let spy_me = Me::new(&spy_key, &Invitation::read(&paper).unwrap().network.opening[1].id);
+    let spy = Listener::start(addrs[4], spy_me, addrs[..4].to_vec());
     let mut machines: Vec<_> = (0..4).map(|i| {
         let place = home(i);
         assert!(machine_says(&["join".as_ref(), place.as_os_str(), paper.as_os_str()]).0);
