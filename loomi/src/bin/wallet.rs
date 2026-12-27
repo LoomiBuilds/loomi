@@ -224,7 +224,7 @@ impl Pocket {
         println!("there are {} secret coins in the ledger to hide among, and each payment uses {}. \
             that is a small crowd.", self.secret.crowd(), RING_SIZE);
         if self.secret.price() > 0 {
-            println!("a payment costs {}, for everyone the same. one that needs more than two of your \
+            println!("a payment costs {} now, for everyone the same. one that needs more than two of your \
                 coins costs more. nobody gets the fee.", self.secret.price());
         }
         println!("your hidden address: {}", spelled::hidden(&self.wallet.hidden_address()));
