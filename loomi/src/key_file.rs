@@ -88,7 +88,12 @@ fn read_locked(path: &Path, password: &str) -> Result<Vec<u8>> {
         let problem = "this key isn't locked with a password yet";
         return Err(Error::new(ErrorKind::InvalidInput, problem));
     }
-    let locked: Locked = serde_json::from_slice(&text).map_err(|_| damaged())?;
+    open_text(&text, password)
+}
+
+/// What is in a text from `lock_text`.
+pub(crate) fn open_text(text: &[u8], password: &str) -> Result<Vec<u8>> {
+    let locked: Locked = serde_json::from_slice(text).map_err(|_| damaged())?;
     if !locked.is_intact() {
         return Err(damaged());
     }
