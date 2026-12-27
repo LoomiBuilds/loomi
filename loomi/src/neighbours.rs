@@ -183,6 +183,45 @@ impl Neighbours {
         }
     }
 
+    /// Say who should be at an address that was given. If that machine moved, it is found by its key.
+    pub fn expect(&mut self, key: PublicKey, address: &SocketAddr) {
+        let known = self.list.iter().position(|other| other.key == Some(key));
+        match (known, self.at(address)) {
+            // It was faster, and is somewhere else already.
+            (Some(i), Some(j)) if i != j && self.list[j].key.is_none() => {
+                self.list[i].is_given = true;
+                self.list.remove(j);
+            }
+            (None, Some(j)) if self.list[j].key.is_none() => {
+                self.list[j].has_stake = self.staked.contains(&key);
+                self.list[j].key = Some(key);
+            }
+            _ => {}
+        }
+    }
+
+    /// Everything since the last time.
+    pub fn take_news(&mut self) -> Vec<News> {
+        mem::replace(&mut self.news, vec![])
+    }
+
+    fn tell(&mut self, news: News) {
+        if self.news.len() < MAX_NEWS {
+            self.news.push(news);
+        }
+    }
+
+    /// It answered from where it should be.
+    fn meet(&mut self, i: usize, now: u64) {
+        let other = &mut self.list[i];
+        other.is_met = true;
+        other.heard = now;
+        let address = other.address;
+        if mem::replace(&mut other.is_gone, false) && other.has_stake {
+            self.tell(News::Back { address });
+        }
+    }
+
     /// From now on, give this to anyone who asks what network it is.
     pub fn show(&mut self, paper: Vec<u8>) {
         self.paper = Some(paper);
