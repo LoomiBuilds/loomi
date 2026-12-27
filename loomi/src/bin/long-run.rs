@@ -669,8 +669,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         println!("  {}: {}", what, count);
     }
     println!("machines were killed {} times, and the network was cut in two {} times. enough machines were there \
-        in {} of {} turns", machines.kills, plan.splits.len(), (0..=end).filter(|turn| plan.is_enough(*turn)).count(),
-        end + 1);
+        in {} of {} turns", machines.kills, plan.splits.len(), enough, end + 1);
     println!("\nthe checker reads all {} ledgers. it also knows {} things that somebody had proof of, and what was \
         settled at {} moments:\n", MACHINES, proofs, looks);
     verdict.explain().iter().for_each(|line| println!("  {}", line));
