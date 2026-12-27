@@ -227,7 +227,10 @@ impl StakeBook {
     /// written before it, and that decides who counts from the next period but one.
     fn confirm(&mut self, last: u64) {
         let voters = self.voters_in(last);
-        let all: u128 = voters.values().map(|tokens| *tokens as u128).sum();
+        // Without the liars. Otherwise a third of the stake could lie and then stay silent, and nobody
+        // could ever go on without it.
+        let honest = voters.iter().filter(|(voter, _)| !self.is_liar(voter));
+        let all: u128 = honest.map(|(_, tokens)| *tokens as u128).sum();
         let here: u128 = self.here.iter().map(|voter| voters[voter] as u128).sum();
         if here * 3 <= all * 2 {
             return;
