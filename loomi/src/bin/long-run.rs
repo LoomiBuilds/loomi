@@ -403,6 +403,7 @@ impl<'a> Person<'a> {
             let result = match ending {
                 Ending::Done(_) => {
                     self.has_asked |= what == "ask";
+                    self.has_staked |= what == "stake";
                     self.town.count(format!("{} worked", what));
                     "that worked".to_string()
                 }
