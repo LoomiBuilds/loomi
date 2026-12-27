@@ -319,6 +319,9 @@ fn flood(show: &Show, mallory: &KeyPair, mut alice: Wallet, bob: &Address) -> Ve
         let events = machine.history().iter().flat_map(|entry| &entry.events);
         events.filter(|event| is_from(event, &from)).count()
     });
+    // What she sent before may still be on its way.
+    let now = show.now();
+    wait_for("the next turns", || Some(()).filter(|_| show.now() >= now + 3));
     let (before, now) = (count(), show.now());
     let more: Vec<Event> = (0..JUNK).map(|_| junk(mallory, &show.stamps, now)).collect();
     hand_in(&socket, &more, &show.addrs);
