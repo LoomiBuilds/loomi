@@ -3,7 +3,7 @@
 //! There are two kinds, and each says what it is. Everyone sees what is paid to an open address,
 //! and nobody sees who got what was paid to a hidden one. The last eight letters are a check, so
 //! that a typing mistake doesn't send money to nobody. Bitcoin's addresses have a check like that
-//! too.
+//! too. The name of a network is written in the same way.
 
 use hash::hash;
 use one_time_address::{Address, OneTimeAddress};
