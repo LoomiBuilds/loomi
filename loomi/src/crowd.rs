@@ -37,6 +37,10 @@ impl Crowd {
         self.members.retain(|member| !coins.contains(&member.1));
     }
 
+    pub(crate) fn contains(&self, coin: &Commitment) -> bool {
+        self.members.iter().any(|member| member.1 == *coin)
+    }
+
     pub fn len(&self) -> usize {
         self.members.len()
     }
