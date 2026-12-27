@@ -192,6 +192,7 @@ impl StakeBook {
             turns: 0,
             ids: vec![],
             here: HashSet::new(),
+            away: HashSet::new(),
             earned: 0,
             liars: vec![],
             destroyed: 0,
