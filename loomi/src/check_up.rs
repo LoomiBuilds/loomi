@@ -142,6 +142,12 @@ impl CheckUp {
             (KeptVotes::Unreadable, _) => {
                 "the votes next to it are damaged, or they are for another ledger".to_string()
             }
+            (_, None) if self.unknown.is_some() => {
+                "the votes next to it are for turns that this program doesn't know the rules of".to_string()
+            }
+            (_, Some((turn, false))) if self.is_unknown(turn) => format!(
+                "the machines settled turn {}, and this program can't check up to there", turn
+            ),
             (_, None) => "the votes next to it aren't enough to settle anything".to_string(),
             (_, Some((turn, true))) => format!(
                 "more than two thirds of the machines settled it up to turn {}, and their \
