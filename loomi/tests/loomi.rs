@@ -12173,7 +12173,7 @@ fn a_wallet_tells_only_its_own_machine() {
         let (is_done, text) = wallet_says("otter", args);
         assert!(is_done && text.contains(line), "{:?} is missing in\n{}", line, text);
         assert!(!text.contains("no machine of your own"), "{}", text);
-        assert_eq!(heard_from_strangers(&spy, &addrs[..4]), vec![], "the spy heard the wallet");
+        assert_eq!(spy.take(), (0, vec![]), "the spy heard the wallet");
     }
 
     // Bob has only the invitation. He reads the ledger from everyone, because one machine alone
