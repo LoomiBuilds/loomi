@@ -187,7 +187,7 @@ impl Travelling {
         }
         let more = random_below(line.shuffle.as_millis() as u64 + 1);
         let due = Instant::now() + line.delay + Duration::from_millis(more);
-        self.0.lock().unwrap().push((due, packet.to_vec(), other));
+        self.late.lock().unwrap().push((due, packet.to_vec(), other));
     }
 
     /// The first one that is there by now.
