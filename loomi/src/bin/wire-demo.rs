@@ -1,7 +1,7 @@
 //! Cat pays ben in private, twice, and somebody listens right outside her door. The first time her machine
 //! talks in the open, like all of them did at first. The second time everything is locked, she is behind a
 //! home router, on a slow line that loses things, and her address changes while the payment is on its way.
-//! Run it with `cargo run --bin wire-demo`. It takes about a minute, and makes new keys each time.
+//! Run it with `cargo run --bin wire-demo`. It takes less than a minute, and makes new keys each time.
 //!
 //! The machines and the wallets are the real ones, and so is everything that the listener gets to see. The
 //! router and the bad line are imitated, see `road`, because all of this runs on one computer.
