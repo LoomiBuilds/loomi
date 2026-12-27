@@ -75,6 +75,7 @@ pub fn run(args: &[String]) {
         ["new", wallet] => new(Path::new(wallet)),
         ["show", wallet, place] => Pocket::open(wallet, place).and_then(|pocket| pocket.show()),
         ["pay", wallet, place, to, amount] => pay(wallet, place, to, amount),
+        ["ask", wallet, place] => ask(wallet, place),
         ["hide", wallet, place, amount] => hide(wallet, place, amount),
         ["unhide", wallet, place, amount] => unhide(wallet, place, amount),
         ["pay-openly", wallet, place, to, amount] => pay_openly(wallet, place, to, amount),
