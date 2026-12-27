@@ -244,7 +244,7 @@ impl StakeBook {
         let place = vote.slot.checked_sub(first);
         let id = place.and_then(|place| self.ids.get(place as usize));
         id == Some(&vote.id) && !self.here.contains(&vote.voter)
-            && self.voters(self.now()).contains_key(&vote.voter)
+            && self.voters_in(self.now()).contains_key(&vote.voter)
     }
 
     /// Write down that somebody was there. False if this isn't news.
