@@ -333,9 +333,15 @@ fn run(
 
         // Handle one message, or none, and then look at the clock again.
         if let Some((message, from)) = inbox.take(PAUSE) {
-            let is_private = is_private(&message);
             let now = clock.turn().unwrap_or(0);
-            ways.pick(now, link.others.len());
+            if is_greeting(&message) {
+                let letters = link.neighbours.write().unwrap().receive(message, from, now);
+                link.deliver(letters);
+                inbox.know(&link.members());
+                continue;
+            }
+            let is_private = is_private(&message);
+            ways.pick(now, &link.members());
             let messages = match message {
                 Message::Quiet(event) => {
                     let is_first = !link.others.contains(&from);
