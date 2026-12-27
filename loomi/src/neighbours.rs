@@ -20,6 +20,15 @@
 //! others send nothing to the old address any more, where somebody else may be by now. Two that move
 //! while both are off find each other again through a third one.
 //!
+//! A machine behind a home router has an address at home, and nobody outside can use that one. When it knocks,
+//! the other side tells it from where that came, and it makes a card for that address. STUN (RFC 8489) and
+//! libp2p find it out in the same way. Nobody can call such a machine first, but it knocks at everyone
+//! else itself, and that opens the way back. Two of those hear of each other from a third one and
+//! knock at the same time, so each opens its own router for the other (Ford, Srisuresh and Kegel, 2005).
+//! That doesn't work if both routers give out a new door for everyone they talk to. Then these
+//! two only hear each other's turns through the others, and not their votes. This only works over lines, see
+//! `wire`. The first machine that it knocks at hears its address at home too.
+//!
 //! Whoever it asks first can stay silent about the others, or tell old addresses. It can't make up
 //! machines with a stake, because each signs its own card.
 

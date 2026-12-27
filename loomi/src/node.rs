@@ -401,6 +401,27 @@ fn is_from_wallet(message: &Message) -> bool {
     }
 }
 
+/// Handle a message about who is there.
+fn greet(
+    link: &Link,
+    machine: &Mutex<Machine>,
+    message: Message,
+    from: SocketAddr,
+    now: u64,
+) -> Letters {
+    let mut neighbours = link.neighbours.write().unwrap();
+    if let Message::Seen(address) = message {
+        return neighbours.be_seen(&from, now, || machine.lock().unwrap().card(address, now));
+    }
+    let is_knock = if let Message::Knock(..) = message { true } else { false };
+    let letters = neighbours.receive(message, from, now);
+    // Over a line it is sure who that was, and that they are there. In the open it isn't.
+    if letters.is_empty() && is_knock && link.wire.is_locked() {
+        return vec![(Message::Seen(from), from)];
+    }
+    letters
+}
+
 /// Take in everything that comes, until told to stop.
 fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
     let mut buffer = vec![0; MAX_PACKET];
