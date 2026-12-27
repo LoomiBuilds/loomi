@@ -119,21 +119,43 @@ impl Plan {
         }
     }
 
-    /// Can something be settled in this turn?
+    /// Can something be settled in this turn, if only the first machines count?
     pub fn is_enough(&self, turn: u64) -> bool {
-        let on = (0..self.voters).filter(|voter| {
-            self.crashes.iter().all(|crash| crash.machine != *voter || turn < crash.from || turn >= crash.to)
-        });
-        let on: Vec<usize> = on.collect();
-        let split = self.splits.iter().find(|split| split.from <= turn && turn < split.to);
-        let here = split.map_or(0, |split| on.iter().filter(|voter| split.side.contains(voter)).count());
-        here.max(on.len() - here) * 3 > self.voters * 2
+        let stakes: Vec<u64> = (0..self.machines).map(|machine| (machine < self.voters) as u64).collect();
+        self.is_enough_with(turn, &stakes)
     }
 
-    /// From when to when it has to go on, up to the turn `end`.
+    /// The same if each machine has so much stake in this turn.
+    pub fn is_enough_with(&self, turn: u64, stakes: &[u64]) -> bool {
+        let is_on = |machine: usize| {
+            turn >= self.joins[machine]
+                && self.crashes.iter().all(|crash| crash.machine != machine || turn < crash.from || turn >= crash.to)
+        };
+        let split = self.splits.iter().find(|split| split.from <= turn && turn < split.to);
+        let (mut one_side, mut other_side) = (0, 0);
+        for (machine, stake) in stakes.iter().enumerate().filter(|(machine, _)| is_on(*machine)) {
+            if split.map_or(false, |split| split.side.contains(&machine)) {
+                one_side += stake;
+            } else {
+                other_side += stake;
+            }
+        }
+        one_side.max(other_side) * 3 > stakes.iter().sum::<u64>() * 2
+    }
+
+    /// From when to when it has to go on, up to the turn `end`, if only the first machines count.
     pub fn awake(&self, end: u64) -> Vec<(u64, u64)> {
+        Self::join_up((0..=end).filter(|turn| self.is_enough(*turn)))
+    }
+
+    /// The same if `stakes` says how much each machine has in a turn.
+    pub fn awake_with<F: Fn(u64) -> Vec<u64>>(&self, end: u64, stakes: F) -> Vec<(u64, u64)> {
+        Self::join_up((0..=end).filter(|turn| self.is_enough_with(*turn, &stakes(*turn))))
+    }
+
+    fn join_up<I: Iterator<Item = u64>>(turns: I) -> Vec<(u64, u64)> {
         let mut awake: Vec<(u64, u64)> = vec![];
-        for turn in (0..=end).filter(|turn| self.is_enough(*turn)) {
+        for turn in turns {
             match awake.last_mut() {
                 Some(last) if last.1 + 1 == turn => last.1 = turn,
                 _ => awake.push((turn, turn)),
