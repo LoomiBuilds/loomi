@@ -214,7 +214,8 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         Some(best) => best,
         None => {
             problems.push((Question::Whole, "there is no ledger to go by".to_string()));
-            return Verdict { problems, money: Money::default(), settled: None, written: 0, private: 0 };
+            return Verdict { problems, money: Money::default(), settled: None, written: 0, private: 0,
+                stakes: BTreeMap::new() };
         }
     };
     for copy in &copies {
