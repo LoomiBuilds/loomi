@@ -308,8 +308,9 @@ fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> {
         println!("this machine tells everyone at once what a wallet hands in. so all of them can \
             tell that it came from here. use this only to compare.");
     }
-    let node = home.start(is_aloud, |line| println!("{}", line))?;
+    let node = home.start_with(is_aloud, tap.as_ref(), |line| println!("{}", line))?;
     let invitation = home.invitation()?;
+    let clock = invitation.clock();
     let opening = invitation.network.opening.len();
     println!("it is on, at {}.", node.addr());
     // Where stakes are in the ledger, this can change.
