@@ -247,6 +247,7 @@ impl Pocket {
         if left.as_ref().map_or(Ok(false), |events| Self::is_over(&wallet, &invitation, events))? {
             println!("the last time this wallet stopped before it had proof. what isn't in the \
                 ledger by now ran out, so it can never happen any more.");
+            seen.note(&seed, wallet.turns_seen())?;
             unsent.clear()?;
             left = None;
         }
