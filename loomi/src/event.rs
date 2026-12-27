@@ -1,6 +1,7 @@
 //! The `event` crate provides the data structures for log events.
 
 use addressed_payment::AddressedPayment;
+use agreement::SignedVote;
 use bincode::serialize;
 use chrono::prelude::*;
 use hash::{hash, Hash};
