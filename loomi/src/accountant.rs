@@ -329,6 +329,7 @@ impl Accountant {
             Event::HiddenWithdrawal(ref withdrawal) => {
                 self.hidden_coins.backing(&withdrawal.payment.payment)
             }
+            Event::Price(_) => None,
         }
     }
 
