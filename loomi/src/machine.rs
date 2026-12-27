@@ -1874,7 +1874,7 @@ impl Machine {
         let decided = self.decided.as_ref()?;
         let voters = self.voters_for(decided.slot);
         let is_new = self.pledge.as_ref().map_or(true, |pledge| pledge.slot < decided.slot);
-        if !is_new || !has_stake || is_enough_alone(&me, &self.stakes)
+        if !is_new || !has_stake(&voters, &me) || is_enough_alone(&me, &voters)
             || decided.slot < self.last_left() || !self.is_in_history(&decided.id)
         {
             return None;
