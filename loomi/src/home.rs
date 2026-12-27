@@ -515,9 +515,11 @@ impl Home {
         Ok(node)
     }
 
-    fn new_machine(&self, invitation: &Invitation) -> Result<Machine> {
+    fn new_machine(&self, invitation: &Invitation, version: u32) -> Result<Machine> {
         let machine = invitation.network.machine(self.key()?);
-        machine.map_err(|_| wrong("the opening of this network isn't valid"))
+        let mut machine = machine.map_err(|_| wrong("the opening of this network isn't valid"))?;
+        machine.know_version(version);
+        Ok(machine)
     }
 }
 
