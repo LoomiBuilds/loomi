@@ -425,8 +425,14 @@ impl Home {
     }
 
     /// The same, and it hands out the money that belongs to the key `tap`.
-    pub fn start_with<F: FnMut(String)>(
+    pub fn start_with<F: FnMut(String)>(&self, is_aloud: bool, tap: Option<&KeyPair>, tell: F) -> Result<Node> {
+        self.start_knowing(VERSION, is_aloud, tap, tell)
+    }
+
+    /// The same like a program that only knows the rules up to `version`. This is there to try what an old one does.
+    pub fn start_knowing<F: FnMut(String)>(
         &self,
+        version: u32,
         is_aloud: bool,
         tap: Option<&KeyPair>,
         mut tell: F,
