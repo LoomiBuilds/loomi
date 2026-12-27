@@ -194,6 +194,9 @@ fn start(folder: &Path, is_aloud: bool) -> Result<()> {
     // What is settled stays like that, so it never has to be counted again.
     let (mut turns, mut count, mut told) = (0, 0, None);
     loop {
+        for news in node.take_news() {
+            println!("{}", news.explain());
+        }
         for (from, finding) in node.take_findings() {
             println!("{}", explain(&from, &finding));
         }
