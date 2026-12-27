@@ -289,10 +289,20 @@ fn join_at(folder: &Path, door: &str, name: &str) -> Result<()> {
         }
     };
     home.join_at(&invitation, door)?;
-    start(folder, false)
+    start(folder, false, None)
 }
 
-fn start(folder: &Path, is_aloud: bool) -> Result<()> {
+fn start_tap(folder: &Path, wallet: &Path) -> Result<()> {
+    if !wallet.exists() {
+        let problem = format!("there is no wallet called {}", wallet.display());
+        return Err(Error::new(ErrorKind::NotFound, problem));
+    }
+    println!("the password for {}. it can be seen while you type:", wallet.display());
+    let key = key_file::open_locked(wallet, &password::ask()?)?;
+    start(folder, false, Some(key))
+}
+
+fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> {
     let home = Home::open(folder)?;
     if is_aloud {
         println!("this machine tells everyone at once what a wallet hands in. so all of them can \
