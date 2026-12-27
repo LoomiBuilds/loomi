@@ -164,6 +164,8 @@ impl Accountant {
             pending: HashMap::new(),
             time_sources: HashSet::new(),
             last_time: Utc.timestamp(0, 0),
+            price: 0,
+            burned: 0,
         };
 
         // The second item in the ledger is a special transaction where the to and from
