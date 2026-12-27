@@ -33,6 +33,7 @@ use event::Event;
 use hash::Hash;
 use price::period_in;
 use signature::PublicKey;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 /// For how many periods stake stays locked after it stopped counting.
