@@ -60,6 +60,7 @@ use ledger_file::{Damage, LedgerFile, SavedTurn};
 use meter::{Meter, Work};
 use packed::{self, Packed, MAX_SILENT};
 use neighbours::{Neighbours, SignedCard};
+use noise::Me;
 use page::Page;
 use price::period_in;
 use promises::{PromiseFile, Promises, WAITS};
