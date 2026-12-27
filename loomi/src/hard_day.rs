@@ -95,7 +95,7 @@ impl Plan {
 
     /// Should this machine be on, `after` thousandths into this turn?
     pub fn is_on(&self, machine: usize, turn: u64, after: u64) -> bool {
-        !self.crashes.iter().any(|crash| {
+        turn >= self.joins[machine] && !self.crashes.iter().any(|crash| {
             crash.machine == machine && (crash.from, crash.after) <= (turn, after) && turn < crash.to
         })
     }
