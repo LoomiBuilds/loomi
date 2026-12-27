@@ -165,8 +165,12 @@ fn tell_owner(event: &Event, owner: &PublicKey, used: u64, got: u64) -> Option<S
         return Some(parts.join(", and ")).filter(|line| !line.is_empty());
     }
 
+    let fee = match *event {
+        Event::RingPayment { ref payment, .. } => payment.fee,
+        _ => 0,
+    };
     let taken_out = public.map_or(0, |(_, tokens)| tokens);
-    let given = used.saturating_sub(taken_out).saturating_sub(got);
+    let given = used.saturating_sub(taken_out).saturating_sub(fee).saturating_sub(got);
     let mut parts = vec![];
     if let Some((to, tokens)) = public {
         let who = if to == *owner { "you get".to_string() } else { format!("{} gets", short(&to)) };
