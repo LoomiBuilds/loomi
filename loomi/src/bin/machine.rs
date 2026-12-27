@@ -81,10 +81,7 @@ fn open(paper: &Path, wallet: &Path, tokens: &str, cards: &[OsString]) -> Result
     let is_old = wallet.exists();
     println!("{} for {}. it can be seen while you type:",
         if is_old { "the password" } else { "choose a password" }, wallet.display());
-    let mut password = String::new();
-    stdin().read_line(&mut password)?;
-    let password = password.trim_end_matches(&['\r', '\n'][..]);
-    let owner = key_file::open_or_create_locked(wallet, password)?;
+    let owner = key_file::open_or_create_locked(wallet, &password::ask()?)?;
     let invitation = Invitation::open(&owner, tokens, cards)?;
     invitation.write(paper)?;
 
