@@ -549,6 +549,7 @@ impl Accountant {
         if let Some(ref payout) = payment.payout {
             self.pay_out(&payout.to, payout.tokens);
         }
+        self.hidden_total -= payment.fee;
         Ok(())
     }
 
