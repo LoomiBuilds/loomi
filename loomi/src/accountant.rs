@@ -90,10 +90,18 @@ impl Accountant {
     {
         let entries: Vec<Entry> = entries.into_iter().collect();
         let mut acc = Self::open(&entries, ms_per_tick);
-        for event in entries[2..].iter().flat_map(|entry| &entry.events) {
-            acc.process_verified_event(event, false).unwrap();
-        }
+        acc.do_again(&entries[2..]);
         acc
+    }
+
+    /// Carry out entries that were checked before.
+    fn do_again(&mut self, entries: &[Entry]) {
+        for entry in entries {
+            for event in &entry.events {
+                self.process_verified_event(event, false).unwrap();
+            }
+            self.end_turn(entry);
+        }
     }
 
     /// Work out the balances from a history that someone else wrote, and refuse it if it has
