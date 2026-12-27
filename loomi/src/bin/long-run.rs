@@ -800,7 +800,8 @@ impl Run {
                 };
                 Some((read("in the open: ")?, read("in secret: ")?))
             });
-            let (owner, keys) = (self.people[i].open, self.people[i].keys.clone());
+            let key = good(key_file::open_locked(&self.folder.join(format!("{}-wallet", name)), PASSWORD));
+            let (owner, keys) = (key.pubkey(), ReceiverKeys::from_keypair(&key));
             match answer {
                 Some((open, secret)) => claims.push(Claim { who: name.to_string(), owner, keys, open, secret }),
                 None => self.note_problem(format!("the wallet of {} doesn't say what is in it", name)),
