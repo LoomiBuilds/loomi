@@ -28,6 +28,7 @@ use solana::dice::Dice;
 use solana::event::Event;
 use solana::hard_day::Plan;
 use solana::home::{Home, Invitation};
+use solana::jar;
 use solana::judge::{judge, Claim, Evidence, Sighting};
 use solana::key_file;
 use solana::network_file::Network;
