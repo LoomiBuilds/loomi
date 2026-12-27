@@ -65,7 +65,7 @@ const CROWD: usize = 9;
 const PAID: u64 = 25;
 
 /// Stop with an error when something takes longer than this.
-const PATIENCE: Duration = Duration::from_secs(120);
+const PATIENCE: Duration = Duration::from_secs(240);
 
 /// A program that is built to find mistakes in is many times slower, so it gets more time.
 fn turn_length() -> Duration {
