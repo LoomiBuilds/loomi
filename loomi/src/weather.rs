@@ -1,83 +1,104 @@
-//! The `weather` crate makes the lines between machines good or bad while they run, to see how they do. It is in
-//! a file that all of them read again and again. So machines that are programs of their own can have the same
-//! storm at the same time. Nothing but a test uses this. The program `machine` has no way to switch it on.
+//! The `weather` crate is how bad the line of one machine is, and from when to when it can't hear some of the
+//! others. It is only there to try a real machine on a network where things go wrong. If there is a file called
+//! `weather` in the folder of a machine, see `home`, everything that it says and hears goes through that.
+//! Nobody else can switch it on, because it takes somebody who can write in that folder.
 //!
-//! It is only between machines. A wallet is on the same computer as its machine, and nothing gets lost there.
+//! All times are turns of the network, so all machines agree on when a cut begins, also one that was started
+//! again in the middle of it. This is a `BadLine`, and not the internet. What gets lost comes from `dice`.
 
-use road::{Line, Sky};
+use dice::Dice;
+use node::Clock;
+use road::{BadLine, Line, Road};
 use serde_json;
-use settled::with_end;
-use std::fs::{read, rename, write};
-use std::io::Result;
+use std::fs::read;
+use std::io::{Error, ErrorKind, Result};
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
 
-/// How often to look at the file.
-const LOOK_AGAIN: Duration = Duration::from_millis(100);
+/// Nothing gets through between this machine and these, from the turn `from` up to the one before `to`.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Cut {
+    pub from: u64,
+    pub to: u64,
+    pub others: Vec<SocketAddr>,
+}
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Default)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Weather {
-    /// It is only between these.
-    pub machines: Vec<SocketAddr>,
-    /// How many milliseconds everything takes, and how many more it can be by chance.
+    /// What the dice begin with, and what they are called.
+    pub number: u64,
+    pub name: String,
+    /// In milliseconds, each way. The second is how much more it can be, by chance.
     pub delay: u64,
     pub shuffle: u64,
     /// How many of 1,000 parts get lost.
     pub lost: u64,
-    /// The ones that hear nothing from all others, only from each other.
-    pub cut_off: Vec<SocketAddr>,
+    pub cuts: Vec<Cut>,
 }
 
 impl Weather {
-    /// Whoever reads at the same time gets the old one or the new one, and never a part.
-    pub fn write(&self, path: &Path) -> Result<()> {
-        let new = with_end(path, ".new");
-        write(&new, serde_json::to_vec(self)?)?;
-        rename(&new, path)
+    /// None if there is no such file, as nearly always.
+    pub fn read(path: &Path) -> Result<Option<Self>> {
+        let text = match read(path) {
+            Err(ref err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+            text => text?,
+        };
+        let problem = "the file called weather in this folder can't be read";
+        serde_json::from_slice(&text).map(Some).map_err(|_| Error::new(ErrorKind::InvalidData, problem))
     }
 
-    pub fn read(path: &Path) -> Result<Self> {
-        Ok(serde_json::from_slice(&read(path)?)?)
+    pub fn to_bytes(&self) -> Vec<u8> {
+        serde_json::to_vec(self).unwrap()
     }
 
-    fn between(&self, one: &SocketAddr, other: &SocketAddr) -> Option<Line> {
-        let is_far = self.machines.contains(one) && self.machines.contains(other);
-        if is_far && self.cut_off.contains(one) != self.cut_off.contains(other) {
-            return None;
-        }
-        let (delay, shuffle, lost) = if is_far { (self.delay, self.shuffle, self.lost) } else { (0, 0, 0) };
-        Some(Line {
-            delay: Duration::from_millis(delay),
-            shuffle: Duration::from_millis(shuffle),
-            lost,
+    /// The same road, but in this weather. It shouldn't wait for long when nothing comes in.
+    pub fn over(&self, road: Arc<dyn Road>, clock: Clock) -> Arc<dyn Road> {
+        let line = Line {
+            delay: Duration::from_millis(self.delay),
+            shuffle: Duration::from_millis(self.shuffle),
+            lost: self.lost,
             is_narrow: false,
-        })
+        };
+        let line = BadLine::with_dice(road, line, Dice::new(self.number, &self.name));
+        Arc::new(Torn { road: line, cuts: self.cuts.clone(), clock })
     }
 }
 
-/// The weather as it is in this file now.
-pub struct Outside {
-    path: PathBuf,
-    last: Mutex<(Instant, Weather)>,
+/// A road to some places that is cut from time to time.
+struct Torn {
+    road: BadLine,
+    cuts: Vec<Cut>,
+    clock: Clock,
 }
 
-impl Outside {
-    pub fn new(path: &Path) -> Result<Self> {
-        let last = Mutex::new((Instant::now(), Weather::read(path)?));
-        Ok(Outside { path: path.to_path_buf(), last })
+impl Torn {
+    fn is_cut(&self, other: &SocketAddr) -> bool {
+        let turn = self.clock.turn().unwrap_or(0);
+        self.cuts.iter().any(|cut| cut.from <= turn && turn < cut.to && cut.others.contains(other))
     }
 }
 
-impl Sky for Outside {
-    fn between(&self, one: &SocketAddr, other: &SocketAddr) -> Option<Line> {
-        let mut last = self.last.lock().unwrap();
-        if last.0.elapsed() >= LOOK_AGAIN {
-            last.0 = Instant::now();
-            // If it can't be read, it stays as it was.
-            Weather::read(&self.path).into_iter().for_each(|weather| last.1 = weather);
+impl Road for Torn {
+    fn send_to(&self, packet: &[u8], to: SocketAddr) -> Result<usize> {
+        // Nobody says so when a packet is lost, so this doesn't either.
+        if self.is_cut(&to) { Ok(packet.len()) } else { self.road.send_to(packet, to) }
+    }
+
+    fn recv_from(&self, buffer: &mut [u8]) -> Result<(usize, SocketAddr)> {
+        let (len, from) = self.road.recv_from(buffer)?;
+        if self.is_cut(&from) {
+            return Err(Error::new(ErrorKind::WouldBlock, "it was lost on the way"));
         }
-        last.1.between(one, other)
+        Ok((len, from))
+    }
+
+    fn has_more(&self) -> bool {
+        self.road.has_more()
+    }
+
+    fn local_addr(&self) -> Result<SocketAddr> {
+        self.road.local_addr()
     }
 }
