@@ -325,7 +325,8 @@ impl Lines {
 
     /// Is this one of the packets that `receive` is for?
     pub fn is_locked(packet: &[u8]) -> bool {
-        [FIRST, TOKEN, SECOND, THIRD, LETTER].iter().any(|kind| packet.starts_with(kind))
+        let kinds = [FIRST, TOKEN, SECOND, THIRD, LETTER, FIRST_ASKING];
+        kinds.iter().any(|kind| packet.starts_with(kind))
     }
 
     /// Read a packet. Returns what to send now, and the letter if it was one.
