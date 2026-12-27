@@ -10059,6 +10059,26 @@ fn a_machine_can_move_to_another_address() {
 }
 
 #[test]
+fn a_machine_that_moves_right_after_it_started_is_found() {
+    // The others go by the number on its card, which is the turn in which it was switched on. If it
+    // is on again in the same turn, but somewhere else, they can't tell which card is newer.
+    let folder = std::env::temp_dir().join(format!("loomi-quick-{}", std::process::id()));
+    let (old, new) = (SocketAddr::from(([127, 0, 0, 1], 4_001)), SocketAddr::from(([127, 0, 0, 1], 4_002)));
+    let mut home = Home::create(&folder, old).unwrap();
+    let cards = vec![home.card().clone()];
+    let invitation = Invitation::open(&KeyPair::new(), 1_000, cards).unwrap();
+    home.join(&invitation).unwrap();
+    let key = key_file::open(&folder.join("key")).unwrap();
+    let network = hash(b"some network");
+    let first = invitation.clock().turn().unwrap();
+    let before = SignedCard::new(&key, &network, old, first);
+    home.move_to(new).unwrap();
+    let after = SignedCard::new(&key, &network, new, invitation.clock().turn().unwrap());
+    assert!(after.number > before.number, "nobody would believe that it moved");
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_machine_notices_who_is_gone_and_who_moved() {
     let mint = Mint::new(1_000);
     let opening = mint.create_entries();
