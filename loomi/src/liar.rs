@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::io::{Error, ErrorKind, Result};
 use std::net::UdpSocket;
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use transaction::Transaction;
 use turn::{Turn, TurnRules};
 use wire::Wire;
