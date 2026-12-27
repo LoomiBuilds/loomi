@@ -80,7 +80,8 @@ impl Stamps {
     }
 }
 
-fn period(id: &Hash) -> u64 {
+/// The number of the period that is in a stamp.
+pub(crate) fn number(id: &Hash) -> u64 {
     id[..PERIOD_BYTES].iter().fold(0, |number, byte| number << 8 | u64::from(*byte))
 }
 
