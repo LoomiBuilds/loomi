@@ -10058,7 +10058,8 @@ fn a_spy_cannot_tell_who_paid_when_payments_travel_quietly() {
         rest = &rest[place + line.len()..];
     }
     let count = |start: &str| -> usize {
-        let line = text.lines().find(|line| line.trim().starts_with(start)).unwrap();
+        let result = text.split("the spy was right this often").nth(1).unwrap();
+        let line = result.lines().find(|line| line.trim().starts_with(start)).unwrap();
         let mut words = line.split_whitespace().rev();
         assert_eq!((words.next(), words.next()), (Some("42"), Some("of")), "{}", line);
         words.next().unwrap().parse().unwrap()
