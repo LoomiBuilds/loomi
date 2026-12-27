@@ -117,6 +117,107 @@ impl Visitor {
         self.newest.get()
     }
 
+    /// Follow the voters from this opening on. It has to come from somebody who can be trusted, like
+    /// the stakes. This does nothing if the stakes aren't in the ledger, or if it follows them already.
+    pub fn follow(&self, opening: &[Entry], hashes_per_turn: u64) {
+        let mut followed = self.followed.borrow_mut();
+        if let (None, [_, last]) = (followed.as_ref(), opening) {
+            if stakes_in(last).is_some() {
+                let book = StakeBook::new(last);
+                *followed = Some(Followed { book, end: last.id, hashes_per_turn });
+            }
+        }
+    }
+
+    /// Whose stake counts for these votes. None if it isn't known yet.
+    fn voters_for(&self, votes: &[SignedVote]) -> Option<Stakes> {
+        let followed = self.followed.borrow();
+        let book = match *followed {
+            Some(ref followed) => &followed.book,
+            None => return Some(self.stakes.clone()),
+        };
+        // An honest machine only shows votes for the same thing. The slot of a vote is one more than
+        // the number of its turn.
+        let slot = votes.first().map_or(0, |vote| vote.slot);
+        if slot == 0 || votes.iter().any(|vote| vote.slot != slot) {
+            return Some(Stakes::new());
+        }
+        if !book.is_fixed(slot - 1) {
+            self.is_behind.set(true);
+            return None;
+        }
+        Some(book.voters_at(slot - 1).clone())
+    }
+
+    /// If it was `is_behind`, read what is missing. True if there is something new now.
+    fn catch_up(&self) -> bool {
+        self.is_behind.replace(false)
+            && self.machines.iter().any(|machine| self.follow_with(machine).unwrap_or(false))
+    }
+
+    /// Read the turns after the ones that it followed, as this machine shows them. False if they don't
+    /// follow, or if the votes for them aren't enough. None if it didn't show them.
+    fn follow_with(&self, machine: &SocketAddr) -> Option<bool> {
+        let (mut book, known, hashes_per_turn) = {
+            let followed = self.followed.borrow();
+            let followed = followed.as_ref()?;
+            (followed.book.clone(), followed.end, followed.hashes_per_turn)
+        };
+        let start = Instant::now();
+        self.send(&Message::Read(None), machine);
+        let (end, slot, mut page) = loop {
+            if let (Message::Page(page), _) = self.receive(start)? {
+                // Who may vote for this comes out at the end.
+                let vote = page.votes.first().map(|vote| (vote.id, vote.slot));
+                if let Some((end, slot)) = vote {
+                    if self.is_linked(&page, &end, hashes_per_turn) {
+                        break (end, slot, page);
+                    }
+                }
+            }
+        };
+        let missing = slot.checked_sub(book.turns()).filter(|missing| *missing > 0)? as usize;
+        let votes = page.votes.clone();
+        let mut entries = vec![];
+        loop {
+            let after = page.after;
+            let mut before = page.entries;
+            before.extend(entries);
+            entries = before;
+            if entries.len() >= missing {
+                break;
+            }
+            if start.elapsed() > CATCH_UP {
+                return None;
+            }
+            page = self.page_with(&after, machine, |page| {
+                self.is_linked(page, &after, hashes_per_turn)
+            })?;
+        }
+        // The oldest page may begin before what it knows.
+        let first = entries.len() - missing;
+        let before = if first == 0 { page.after } else { entries[first - 1].id };
+        let follows = before == known && entries[first..].iter().all(|entry| book.read(entry));
+        let is_certain = |votes: &[SignedVote]| {
+            let vote = certain(votes, book.voters_at(slot - 1));
+            vote.map_or(false, |vote| vote.id == end && vote.slot == slot)
+        };
+        if !follows || !is_certain(&votes) {
+            self.count_lie(*machine);
+            return Some(false);
+        }
+        *self.followed.borrow_mut() = Some(Followed { book, end, hashes_per_turn });
+        Some(true)
+    }
+
+    /// The same as `is_sound`, but of the events it only checks the ones that matter for who counts.
+    fn is_linked(&self, page: &Page, end: &Hash, hashes_per_turn: u64) -> bool {
+        let mut checked = self.checked.borrow_mut();
+        page.leads_to_with(end, hashes_per_turn, |event| {
+            !is_about_stakes(event) || checked.verify(event)
+        })
+    }
+
     fn is_sound(&self, page: &Page, end: &Hash, hashes_per_turn: u64) -> bool {
         let mut checked = self.checked.borrow_mut();
         page.leads_to_with(end, hashes_per_turn, |event| checked.verify(event))
