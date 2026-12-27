@@ -338,7 +338,9 @@ impl<'a> Person<'a> {
         if done.status.success() {
             Ending::Done(text)
         } else if is_closed {
-            Ending::Closed
+            // It says that before the password is there, so it means nothing.
+            let last = text.lines().filter(|line| !line.contains("it can be seen while you type")).last();
+            Ending::Closed(last.unwrap_or("nothing").to_string())
         } else {
             let problem = String::from_utf8_lossy(&done.stderr).to_string();
             Ending::Refused(problem.lines().last().unwrap_or("it stopped without a word").to_string())
