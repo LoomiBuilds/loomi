@@ -430,8 +430,9 @@ impl Run {
                 } else if self.units[i].is_in || !last.contains("this didn't work: nobody answers") {
                     self.note_problem(format!("{} stopped by itself. the last thing it said: {}", name, last));
                 }
-                // Somebody who couldn't get in tries again a little later.
+                // Somebody who couldn't get in tries again a little later, at another machine.
                 self.units[i].back_at = Some(now + 10);
+                self.units[i].doors += 1;
             }
             if self.units[i].back_at.map_or(false, |turn| turn <= now) {
                 self.switch_on(i);
