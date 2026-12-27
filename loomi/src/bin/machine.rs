@@ -163,8 +163,15 @@ fn start(folder: &Path, is_aloud: bool) -> Result<()> {
             tell that it came from here. use this only to compare.");
     }
     let node = home.start(is_aloud, |line| println!("{}", line))?;
-    let opening = home.invitation()?.network.opening.len();
+    let invitation = home.invitation()?;
+    let opening = invitation.network.opening.len();
     println!("it is on, at {}.", node.addr());
+    if !invitation.has_stake(home.card()) {
+        println!("it has no stake, so it can't write or vote. it checks everything, and your wallet \
+            can use it.");
+    }
+    println!("anyone who should join can say: join <folder> {} {}",
+        node.addr(), spelled::network(&invitation.name()));
     // What is settled stays like that, so it never has to be counted again.
     let (mut turns, mut count, mut told) = (0, 0, None);
     loop {
