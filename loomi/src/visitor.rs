@@ -10,6 +10,9 @@
 //! one group of voters to the next in this way too. To ask for the ledger says nothing about who is
 //! asking, because everyone gets the same.
 //!
+//! After `Visitor::lock` nobody in between can read what it asks, or what the machines answer, see `wire`.
+//! The machines don't hear who is asking. But they see the address, and so does whoever listens.
+//!
 //! What this can't notice: if more than two thirds of the voters from back then left, and got their stake
 //! back, they have nothing to lose any more. They could sign another history from that time. Somebody
 //! who comes with nothing but an old opening, and meets nobody else, would believe it. Whoever
