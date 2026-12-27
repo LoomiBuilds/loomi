@@ -222,7 +222,7 @@ struct Link {
 impl Link {
     fn try_clone(&self) -> io::Result<Self> {
         Ok(Link {
-            socket: self.socket.try_clone()?,
+            wire: self.wire.try_clone()?,
             neighbours: self.neighbours.clone(),
             findings: self.findings.clone(),
         })
