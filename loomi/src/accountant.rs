@@ -400,6 +400,10 @@ impl Accountant {
             Event::HiddenWithdrawal(ref withdrawal) => {
                 self.hidden_coins.backing(&withdrawal.payment.payment)
             }
+            Event::Caught { ref stories, .. } => {
+                let liar = stories.liar();
+                Some(Backing::once("caught", &liar, self.stakes.can_punish(&liar)))
+            }
             Event::Here(ref vote) => {
                 Some(Backing::once("here", &vote.voter, self.stakes.is_news(vote)))
             }
