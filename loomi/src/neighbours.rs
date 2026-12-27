@@ -263,16 +263,17 @@ impl Neighbours {
     /// Something from this machine came from here. Is that a new place, so that it should be told? Once in
     /// each turn is enough.
     pub fn has_strayed(&mut self, key: &PublicKey, from: &SocketAddr) -> bool {
+        if self.at(from).is_some() {
+            return false;
+        }
         let now = self.now;
-        let known = self.list.iter_mut().find(|other| other.key.as_ref() == Some(key));
-        match known {
+        match self.list.iter_mut().find(|other| other.key.as_ref() == Some(key)) {
             Some(ref mut other) if other.is_met && other.strayed != Some(now) => {
                 other.strayed = Some(now);
                 true
             }
             _ => false,
         }
-        && self.at(from).is_none()
     }
 
     /// Say who has a stake now. Somebody who came as a guest can have got one since.
