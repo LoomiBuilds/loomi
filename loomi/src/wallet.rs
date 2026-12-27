@@ -69,6 +69,18 @@ impl Wallet {
         self.only_signs = true;
     }
 
+    /// From now on, hand payments to one machine only, and ask nobody else for proof of them. It
+    /// is picked by chance among those that are on, and it passes them on quietly, see `quiet`.
+    /// That one can tell that they come from this computer. So it is best if it is your own, and
+    /// if `new` was told about no other. Then nobody else ever hears from this wallet.
+    ///
+    /// None if no machine answers in time. Then nothing changes.
+    pub fn hand_to_one(&mut self, patience: Duration) -> Option<SocketAddr> {
+        let picked = self.visitor.pick_one(patience)?;
+        self.helper = Some(picked);
+        Some(picked)
+    }
+
     /// Open the wallet whose key is in this file. The first time, make the key and the file.
     /// See `key_file` for how well it is kept.
     pub fn open(
