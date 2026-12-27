@@ -120,6 +120,7 @@ impl Event {
             Event::Signature { .. } | Event::Timestamp { .. } => None,
             Event::FirstStakes { .. } | Event::Here(_) | Event::Caught { .. } => None,
             Event::Price(_) | Event::Period(_) => None,
+            Event::Ready(ref ready) => Some(&ready.last_id),
             Event::HiddenDeposit(ref deposit) => Some(&deposit.last_id),
             Event::HiddenWithdrawal(ref withdrawal) => Some(&withdrawal.last_id),
             Event::HiddenPayment { ref last_id, .. } => Some(last_id),
