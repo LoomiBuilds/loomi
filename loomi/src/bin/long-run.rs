@@ -129,6 +129,19 @@ fn good<T, E: Display>(result: ::std::result::Result<T, E>) -> T {
     })
 }
 
+/// Come in like a stranger, who only knows the name of the network and an address, and go on as a machine. If nobody
+/// is there, try the next address.
+fn join_late(words: &[String]) {
+    let (folder, name) = (PathBuf::from(&words[0]), good(spelled::read_network(&words[1])));
+    let doors: Vec<SocketAddr> = words[2..].iter().map(|word| good(word.parse::<SocketAddr>())).collect();
+    let mut answers = doors.iter().cycle().take(KNOCKS)
+        .filter_map(|door| Invitation::ask(*door, &name, KNOCK).ok().map(|invitation| (*door, invitation)));
+    let (door, invitation) = good(answers.next().ok_or("nobody lets this machine in"));
+    println!("the machine at {} lets it in.", door);
+    good(good(Home::open(&folder)).join_at(&invitation, door));
+    testnet_program::run_with(&[testnet_program::ONE.into(), folder.into()]);
+}
+
 /// Ports in a row that nobody uses. Runs that start at the same moment look in different places, or they would
 /// find the same ones.
 fn free_addresses() -> Vec<SocketAddr> {
