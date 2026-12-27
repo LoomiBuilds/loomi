@@ -22,6 +22,7 @@ use program::ProgramError;
 use program_book::{ProgramAction, ProgramBook, Work};
 use recorder::Signal;
 use ring_payment::RingPayment;
+use stake_book::{self, StakeAction, StakeBook};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::hash_map::Entry::Occupied;
 use std::collections::{HashMap, HashSet};
