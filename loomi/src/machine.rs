@@ -1820,6 +1820,10 @@ impl Machine {
     fn go_to_best(&mut self) -> Vec<Event> {
         let mut left = vec![];
         loop {
+            // What has the most votes may go on with rules that it doesn't know.
+            if self.stopped.is_some() {
+                return left;
+            }
             let work = self.meter.switch(Some(Work::Voting));
             // Go on from what was decided. If everyone does, it will soon be certain.
             let decided = self.decided.as_ref().map(|decided| decided.id);
