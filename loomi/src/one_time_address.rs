@@ -40,6 +40,22 @@ pub struct Address {
     spend: [u8; 32],
 }
 
+impl Address {
+    pub(crate) fn to_bytes(&self) -> Vec<u8> {
+        [self.view, self.spend].concat()
+    }
+
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() != 64 {
+            return None;
+        }
+        let mut address = Address { view: [0; 32], spend: [0; 32] };
+        address.view.copy_from_slice(&bytes[..32]);
+        address.spend.copy_from_slice(&bytes[32..]);
+        Some(address)
+    }
+}
+
 /// Where a single payment goes, as everyone sees it.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
 pub struct OneTimeAddress {
