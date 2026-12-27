@@ -1977,7 +1977,7 @@ impl Machine {
             self.add_pledge(vote);
         }
 
-        if let Some(decision) = agreed_by_checked(&self.votes, &self.stakes).cloned() {
+        if let Some(decision) = self.agreed(&self.votes) {
             let (old, votes) = mem::replace(&mut self.votes, vec![])
                 .into_iter()
                 .partition(|vote| vote.slot <= decision.slot);
