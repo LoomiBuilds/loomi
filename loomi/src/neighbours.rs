@@ -377,7 +377,7 @@ impl Neighbours {
                 if !card.verify(&self.network) || !self.add(card, true, now) {
                     return vec![];
                 }
-                vec![(Message::Welcome(self.cards()), from)]
+                vec![(Message::Welcome(self.cards(&from)), from)]
             }
             Message::Invite(token) => {
                 let right = self.token_for(&from);
