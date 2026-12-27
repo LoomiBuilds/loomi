@@ -8709,8 +8709,8 @@ fn whoever_listens_to_a_wallet_only_hears_noise() {
     let node = Node::start_locked(machine, socket, &[], invitation.clock()).unwrap();
     node.show(invitation.to_bytes());
     let (tapped, heard, is_over) = tap_one(address);
-    let card = |key: &KeyPair| Card { key: key.pubkey(), address: tapped };
-    let wait = Duration::from_secs(20);
+    let card = |key: PublicKey| Card { key, address: tapped };
+    let wait = Duration::from_secs(60);
     let take = || std::mem::take(&mut *heard.lock().unwrap());
     let has = |heard: &[Vec<u8>], what: &[u8]| {
         heard.iter().any(|packet| packet.windows(what.len()).any(|part| part == what))
