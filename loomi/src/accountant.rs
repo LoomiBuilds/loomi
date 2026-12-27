@@ -120,7 +120,7 @@ impl Accountant {
     pub fn replay(entries: &[Entry], start: &Hash, ms_per_tick: Option<u64>) -> Result<Self> {
         let good_start = entries.len() >= 2 && entries[0].events.is_empty()
             && match entries[1].events[..] {
-                [Event::Transaction(ref tr), ref rules..] => {
+                [Event::Transaction(ref tr), ref rules @ ..] => {
                     Self::is_deposit(true, &tr.from, &tr.plan) && Self::are_rules(rules)
                 }
                 _ => false,
