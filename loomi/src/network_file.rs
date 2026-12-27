@@ -23,6 +23,7 @@ use std::path::Path;
 use stake_book::stakes_in;
 use stamp::PERIOD;
 use transaction::Transaction;
+use versions::{explain_too_new, rules_in, VERSION};
 
 /// The least work there is in a turn of a network from `Network::open`. More would make it slower
 /// to catch up after a gap or to check a saved ledger, and less would make it easier to write a false history.
