@@ -10766,7 +10766,7 @@ fn newcomers_vote_and_those_who_left_do_not() {
     let newest = machines[3].certain().unwrap().clone();
     assert!(newest.slot >= 64 && newest.voter == keys[3], "{}", newest.slot);
     assert_eq!(machines[2].certain().map(|vote| vote.id), Some(newest.id));
-    let since: HashSet<PublicKey> = (40..45).map(|turn| machines[2].leader(turn)).collect();
+    let since: HashSet<PublicKey> = (60..65).map(|turn| machines[2].leader(turn)).collect();
     assert_eq!(since, vec![keys[3]].into_iter().collect());
 
     // Eve only knows how the network opened, and nobody from back then is on. She finds out who
