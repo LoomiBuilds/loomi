@@ -10547,7 +10547,8 @@ fn a_program_that_works_longer_costs_more() {
     // left of it. The money runs out after the last of the three.
     let pay = Transaction::new(&bank, poor.pubkey(), 35, id());
     assert_eq!(cost(&mut machine, &bank, pay), Some(35 + 4));
-    assert_eq!(cost(&mut machine, &poor, call(&poor, three_id, 100)), None);
+    let wish = call(&poor, three_id, 100);
+    assert_eq!(cost(&mut machine, &poor, wish.clone()), None);
     assert_eq!(machine.balance(&poor.pubkey()), 35);
     let pay = Transaction::new(&bank, poor.pubkey(), 1, id());
     assert_eq!(cost(&mut machine, &bank, pay), Some(1 + 4));
