@@ -167,6 +167,7 @@ impl Inbox {
         let mut piles = self.piles.lock().unwrap();
         let is_payment = match message {
             Message::Event(_) | Message::Events(_) | Message::Quiet(_) => true,
+            Message::Wish(_) | Message::QuietWish(_) => true,
             _ => false,
         };
         let is_machine = self.machines.read().unwrap().contains(&from);
