@@ -60,7 +60,8 @@ impl SavedTurn {
     fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let (signed, needed, cut_sig, entries): (_, _, _, Vec<u8>) = deserialize(bytes).ok()?;
         let (number, after, sig) = signed;
-        let entries = unpack(&entries)?;
+        // It can't have missed more turns than there were.
+        let entries = unpack_up_to(&entries, number)?;
         Some(SavedTurn { turn: Turn { number, after, entries, sig }, needed, cut_sig })
     }
 }
