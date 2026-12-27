@@ -15,6 +15,7 @@ use hidden_deposit::HiddenDeposit;
 use hidden_payment::HiddenPayment;
 use hidden_withdrawal::HiddenWithdrawal;
 use historian::Historian;
+use holding::Holdings;
 use ledger::verify_slice;
 use mint::Mint;
 use plan::{Plan, Witness};
