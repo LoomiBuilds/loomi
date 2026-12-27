@@ -22,6 +22,7 @@ use program_book::{Program, ProgramAction, ProgramBook, ProgramId, Work};
 use program_text;
 use retell::{introduce, retell, retell_spending, Told};
 use signature::PublicKey;
+use stake_book::StakeAction;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinId};
 
@@ -210,6 +211,19 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
             price
         ),
         Event::Period(turns) => format!("what it costs can only change every {} turns", turns),
+        Event::FirstStakes { ref stakes, reward } => {
+            let stakes: Vec<_> = stakes
+                .iter()
+                .map(|(owner, tokens)| format!("{} puts up {}", short(owner), tokens))
+                .collect();
+            format!(
+                "so that others can believe them, {}. the ones that are there share up to {} new \
+                 tokens in each period",
+                stakes.join(", "),
+                reward
+            )
+        }
+        Event::Here(ref vote) => format!("{} is there, and voted", short(&vote.voter)),
         Event::HiddenPayment { ref payment, .. } => explain_hidden(payment),
         Event::AddressedPayment { ref payment, .. } => format!(
             "{}, with a note only each receiver can read",
@@ -406,6 +420,12 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
         }
         Plan::Coin(CoinAction::Withdraw { offer }) => {
             return format!("{} takes back the offer {}", from, short(&offer));
+        }
+        Plan::Stake(StakeAction::Put) => {
+            return format!("{} puts up {} as its stake", from, tr.tokens);
+        }
+        Plan::Stake(StakeAction::Take(tokens)) => {
+            return format!("{} asks to get {} of its stake back", from, tokens);
         }
         Plan::Program(ProgramAction::Publish { ref code }) => {
             let id = short(&tr.sig);

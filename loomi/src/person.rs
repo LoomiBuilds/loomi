@@ -47,6 +47,10 @@ impl Follower {
             Event::HiddenWithdrawal(ref withdrawal) => withdrawal.to == self.person,
             Event::HiddenPayment { .. } | Event::AddressedPayment { .. } => false,
             Event::Price(_) | Event::Period(_) => false,
+            Event::FirstStakes { ref stakes, .. } => {
+                stakes.iter().any(|(owner, _)| *owner == self.person)
+            }
+            Event::Here(ref vote) => vote.voter == self.person,
             Event::RingPayment { ref payment, .. } => {
                 payment.payout.as_ref().map_or(false, |payout| payout.to == self.person)
             }
@@ -67,7 +71,7 @@ impl Follower {
                     || self.is_in_way(&otherwise.0, &otherwise.1)
             }
             Plan::Coin(CoinAction::Send { to, .. }) => to == self.person,
-            Plan::Coin(_) => false,
+            Plan::Coin(_) | Plan::Stake(_) => false,
             Plan::Program(ref action) => {
                 let input = action.as_call().map_or(&[][..], |(_, _, input)| input);
                 let code = action.code().unwrap_or(&[]);

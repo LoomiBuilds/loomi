@@ -1,6 +1,7 @@
 //! The `event` crate provides the data structures for log events.
 
 use addressed_payment::AddressedPayment;
+use agreement::SignedVote;
 use bincode::serialize;
 use chrono::prelude::*;
 use hash::{hash, Hash};
@@ -50,6 +51,14 @@ pub enum Event {
     /// How many turns a period of the `stamp` has in this network. Only for the opening too, after the
     /// price. Without it there are 600.
     Period(u64),
+    /// What the first machines put up, and how many tokens there are to earn in each period. Only for the
+    /// opening. This money comes on top of what the first person has. See `stake_book`.
+    FirstStakes {
+        stakes: Vec<(PublicKey, i64)>,
+        reward: u64,
+    },
+    /// A vote that shows that somebody was there in this period.
+    Here(SignedVote),
 }
 
 impl Event {
@@ -88,6 +97,8 @@ impl Event {
             Event::HiddenWithdrawal(_) | Event::RingPayment { .. } => None,
             Event::Price(_) | Event::Period(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(deposit.sig),
+            Event::Here(ref vote) => Some(vote.sig),
+            Event::FirstStakes { .. } => None,
         }
     }
 
@@ -97,6 +108,7 @@ impl Event {
         match *self {
             Event::Transaction(ref tr) => Some(&tr.last_id),
             Event::Signature { .. } | Event::Timestamp { .. } => None,
+            Event::FirstStakes { .. } | Event::Here(_) => None,
             Event::Price(_) | Event::Period(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(&deposit.last_id),
             Event::HiddenWithdrawal(ref withdrawal) => Some(&withdrawal.last_id),
@@ -140,7 +152,8 @@ impl Event {
             } => payment.verify(last_id),
             Event::HiddenDeposit(ref deposit) => deposit.verify(),
             // Whether it is in the right place is up to the accountant.
-            Event::Price(_) | Event::Period(_) => true,
+            Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => true,
+            Event::Here(ref vote) => vote.verify(),
             Event::HiddenWithdrawal(ref withdrawal) => withdrawal.verify(),
             Event::RingPayment {
                 ref payment,

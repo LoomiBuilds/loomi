@@ -22,6 +22,7 @@ use program::ProgramError;
 use program_book::{ProgramAction, ProgramBook, Work};
 use recorder::Signal;
 use ring_payment::RingPayment;
+use stake_book::{self, StakeAction, StakeBook};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::hash_map::Entry::Occupied;
 use std::collections::{HashMap, HashSet};
@@ -50,6 +51,10 @@ pub enum AccountingError {
     Program(ProgramError),
     /// The hashes or signatures of the history are wrong, or it doesn't start the way it should.
     BadHistory,
+    /// This isn't there to take out, or this network has no stakes.
+    NoSuchStake,
+    /// Whoever voted has no stake, was counted already, or voted for something else.
+    NoNews,
     /// This has another fee than everything of its size, or no way to pay one.
     WrongFee,
     SendError,
@@ -81,6 +86,8 @@ pub struct Accountant {
     /// See `price` and `burned`.
     prices: Prices,
     burned: u64,
+    /// The money that machines put up.
+    pub(crate) stakes: StakeBook,
 }
 
 impl Accountant {
@@ -113,12 +120,8 @@ impl Accountant {
     pub fn replay(entries: &[Entry], start: &Hash, ms_per_tick: Option<u64>) -> Result<Self> {
         let good_start = entries.len() >= 2 && entries[0].events.is_empty()
             && match entries[1].events[..] {
-                [Event::Transaction(ref tr)] => Self::is_deposit(true, &tr.from, &tr.plan),
-                [Event::Transaction(ref tr), Event::Price(price)] => {
-                    price > 0 && Self::is_deposit(true, &tr.from, &tr.plan)
-                }
-                [Event::Transaction(ref tr), Event::Price(price), Event::Period(period)] => {
-                    price > 0 && period > 0 && Self::is_deposit(true, &tr.from, &tr.plan)
+                [Event::Transaction(ref tr), ref rules @ ..] => {
+                    Self::is_deposit(true, &tr.from, &tr.plan) && Self::are_rules(rules)
                 }
                 _ => false,
             };
@@ -138,9 +141,25 @@ impl Accountant {
         Ok(())
     }
 
-    /// This entry is over, and its events were carried out. How full it was can change the price.
+    /// This entry is over, and its events were carried out. How full it was can change the price,
+    /// and at the end of a period the machines get what they earned.
     pub(crate) fn end_turn(&mut self, entry: &Entry) {
         self.prices.end_turn(entry);
+        for (owner, tokens) in self.stakes.end_turn(entry) {
+            self.balances.give(owner, tokens as i64);
+        }
+    }
+
+    /// Can these come after the money in the opening? Each at most once, and in this order.
+    fn are_rules(events: &[Event]) -> bool {
+        let places = events.iter().map(|event| match *event {
+            Event::Price(price) if price > 0 => Some(1),
+            Event::Period(period) if period > 0 => Some(2),
+            Event::FirstStakes { ref stakes, .. } if stake_book::are_good(stakes) => Some(3),
+            _ => None,
+        });
+        let places: Option<Vec<i32>> = places.collect();
+        places.map_or(false, |places| places.windows(2).all(|pair| pair[0] < pair[1]))
     }
 
     /// Work out everything again from a history that was checked before. What is remembered about
@@ -186,6 +205,7 @@ impl Accountant {
             last_time: Utc.timestamp(0, 0),
             prices: Prices::new(&entries[1]),
             burned: 0,
+            stakes: StakeBook::new(&entries[1]),
         };
 
         // The second item in the ledger is a special transaction where the to and from
@@ -221,9 +241,25 @@ impl Accountant {
     }
 
     /// How much was paid in fees so far. That money is gone. Together with everyone's open money, what
-    /// is hidden and what programs hold, it is always as much as there was at the start.
+    /// is hidden, what programs hold and what is `staked`, it is always as much as there was at the
+    /// start and what was `earned` since.
     pub fn burned(&self) -> u64 {
         self.burned
+    }
+
+    /// Whose stake counts in the next turn.
+    pub fn voters(&self) -> HashMap<PublicKey, i64> {
+        self.stakes.voters(self.prices.turns() / self.prices.period())
+    }
+
+    /// All the money that machines put up and didn't get back yet.
+    pub fn staked(&self) -> u64 {
+        self.stakes.total()
+    }
+
+    /// How many new tokens the machines got for their work so far.
+    pub fn earned(&self) -> u64 {
+        self.stakes.earned()
     }
 
     /// What this event has to pay. A private payment has it written down already, so that one is
@@ -293,7 +329,10 @@ impl Accountant {
             | Event::AddressedPayment { .. }
             | Event::HiddenWithdrawal(_)
             | Event::RingPayment { .. } => {}
-            Event::Price(_) | Event::Period(_) => return Err(AccountingError::BadHistory),
+            Event::Here(_) => {}
+            Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => {
+                return Err(AccountingError::BadHistory);
+            }
         }
         self.process_verified_event(event, false)
     }
@@ -353,7 +392,10 @@ impl Accountant {
             Event::HiddenWithdrawal(ref withdrawal) => {
                 self.hidden_coins.backing(&withdrawal.payment.payment)
             }
-            Event::Price(_) | Event::Period(_) => None,
+            Event::Here(ref vote) => {
+                Some(Backing::once("here", &vote.voter, self.stakes.is_news(vote)))
+            }
+            Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => None,
         }
     }
 
@@ -372,6 +414,7 @@ impl Accountant {
         let result = match tr.plan {
             Plan::Coin(ref action) => Some(self.process_coin_action(tr, action)),
             Plan::Program(ref action) => Some(self.process_program_action(tr, action, fee)),
+            Plan::Stake(ref action) => Some(self.process_stake_action(tr, action)),
             _ => None,
         };
         if let Some(result) = result {
@@ -395,6 +438,19 @@ impl Accountant {
             self.pending.insert(tr.sig, plan);
         }
 
+        Ok(())
+    }
+
+    /// That whoever puts something up has it was checked before.
+    fn process_stake_action(&mut self, tr: &Transaction, action: &StakeAction) -> Result<()> {
+        let is_done = match *action {
+            StakeAction::Put => self.stakes.put(tr.from, tr.tokens as u64),
+            StakeAction::Take(tokens) => self.stakes.take(&tr.from, tokens),
+        };
+        if !is_done {
+            return Err(AccountingError::NoSuchStake);
+        }
+        self.balances.take(tr.from, tr.tokens);
         Ok(())
     }
 
@@ -696,7 +752,14 @@ impl Accountant {
                 ref payment,
                 ref last_id,
             } => self.record_addressed_payment(payment, last_id),
-            Event::Price(_) | Event::Period(_) => Err(AccountingError::BadHistory),
+            Event::Here(ref vote) => if self.stakes.count(vote) {
+                Ok(())
+            } else {
+                Err(AccountingError::NoNews)
+            },
+            Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => {
+                Err(AccountingError::BadHistory)
+            }
         }
     }
 

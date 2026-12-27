@@ -6,6 +6,7 @@
 use chrono::prelude::*;
 use program_book::ProgramAction;
 use signature::PublicKey;
+use stake_book::StakeAction;
 use std::mem;
 use user_coin::CoinAction;
 
@@ -51,6 +52,8 @@ pub enum Plan {
     },
     /// Do something with a program that lives in the ledger.
     Program(ProgramAction),
+    /// Put up money as a stake, or ask for it back.
+    Stake(StakeAction),
 }
 
 impl Plan {
@@ -108,7 +111,7 @@ impl Plan {
 
     pub fn is_complete(&self) -> bool {
         match *self {
-            Plan::Pay(_) | Plan::Coin(_) | Plan::Program(_) => true,
+            Plan::Pay(_) | Plan::Coin(_) | Plan::Program(_) | Plan::Stake(_) => true,
             _ => false,
         }
     }
@@ -125,6 +128,7 @@ impl Plan {
             Plan::Coin(CoinAction::Buy { .. }) => spendable_tokens > 0,
             Plan::Coin(ref action) => spendable_tokens == 0 && action.verify(),
             Plan::Program(ref action) => action.verify(spendable_tokens),
+            Plan::Stake(ref action) => action.verify(spendable_tokens),
             // One person signing twice is not two people agreeing.
             Plan::Both {
                 ref signers,

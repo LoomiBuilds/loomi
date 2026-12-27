@@ -1,0 +1,222 @@
+//! The `stake_book` crate keeps the money that machines put up. Whoever has a stake can lose it, so
+//! others have a reason to believe them. It is money from the ledger, and everyone reads the same
+//! ledger, so all come to the same stakes.
+//!
+//! Everything here goes by the periods of the `stamp`. What somebody puts in counts from the next but
+//! one, so it is known long before who counts in a period, and all agree on it. What
+//! somebody takes out stops counting then too, but it stays locked for `LOCKED` periods more. A cheat
+//! would leave before the proof arrives otherwise. Ethereum lets nobody out at once for this reason.
+//!
+//! Machines earn something for each period in which they were there. The proof of that is a vote:
+//! each can have one written down in every period, for a turn of that same period. It has made these
+//! votes anyway, so it signs nothing new, and one for a turn that isn't in this history doesn't count.
+//! Ethereum pays for votes like this too. The opening says how many tokens are made for that in a
+//! period, and they are shared by stake. The share of someone who wasn't there isn't made at all, so
+//! nobody gains by keeping somebody else's vote out.
+//!
+//! These tokens are new. So where machines earn something, there gets to be more money, and everyone
+//! can see how much. They don't come from the fees, or a big machine could fill turns with its own
+//! payments and get a part of that back.
+//!
+//! None of this can be private. Everyone sees which machine has how much at stake, when it was there
+//! and what it earned.
+//!
+//! What is missing: machines still go by the stakes that the network opened with. And nobody loses
+//! anything yet.
+
+use agreement::SignedVote;
+use entry::Entry;
+use event::Event;
+use hash::Hash;
+use price::period_in;
+use signature::PublicKey;
+use std::collections::{HashMap, HashSet};
+
+/// For how many periods stake stays locked after it stopped counting.
+pub const LOCKED: u64 = 20;
+
+/// It takes this many periods until a change counts.
+const AHEAD: u64 = 2;
+
+const NEVER: u64 = 0xffff_ffff_ffff_ffff;
+
+/// What somebody does with their own stake. The rest is in the `Transaction`.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
+pub enum StakeAction {
+    /// Put in the `tokens` of the transaction.
+    Put,
+    /// Ask to get this much back.
+    Take(u64),
+}
+
+impl StakeAction {
+    pub fn verify(&self, tokens: i64) -> bool {
+        match *self {
+            StakeAction::Put => tokens > 0,
+            StakeAction::Take(amount) => tokens == 0 && amount > 0,
+        }
+    }
+}
+
+/// Some money that was put in at once. If only some of it is taken out, it becomes two parts.
+struct Part {
+    owner: PublicKey,
+    tokens: u64,
+    /// It counts from this period on, and before `until`. In the period `free` the owner gets it back.
+    from: u64,
+    until: u64,
+    free: u64,
+}
+
+pub struct StakeBook {
+    period: u64,
+    /// How many tokens there are to earn in a period, for all of them together.
+    reward: u64,
+    /// None of this is allowed if the opening says nothing about stakes.
+    is_open: bool,
+    parts: Vec<Part>,
+    turns: u64,
+    /// The last entry of each turn in this period.
+    ids: Vec<Hash>,
+    /// Who was there in this period.
+    here: HashSet<PublicKey>,
+    earned: u64,
+}
+
+/// The stakes in the opening, and what there is to earn.
+pub fn stakes_in(opening: &Entry) -> Option<(&[(PublicKey, i64)], u64)> {
+    let mut stakes = opening.events.iter().filter_map(|event| match *event {
+        Event::FirstStakes { ref stakes, reward } => Some((&stakes[..], reward)),
+        _ => None,
+    });
+    stakes.next()
+}
+
+/// Can a network open with these? Everyone is in there once, and somebody has to be.
+pub(crate) fn are_good(stakes: &[(PublicKey, i64)]) -> bool {
+    let owners: HashSet<_> = stakes.iter().map(|(owner, _)| owner).collect();
+    let is_enough = stakes.iter().all(|(_, tokens)| *tokens > 0);
+    !stakes.is_empty() && owners.len() == stakes.len() && is_enough
+}
+
+impl StakeBook {
+    pub fn new(opening: &Entry) -> Self {
+        let found = stakes_in(opening);
+        let (stakes, reward) = found.unwrap_or((&[], 0));
+        let part = |&(owner, tokens): &(PublicKey, i64)| {
+            Part { owner, tokens: tokens as u64, from: 0, until: NEVER, free: NEVER }
+        };
+        StakeBook {
+            period: period_in(opening),
+            reward,
+            is_open: found.is_some(),
+            parts: stakes.iter().map(part).collect(),
+            turns: 0,
+            ids: vec![],
+            here: HashSet::new(),
+            earned: 0,
+        }
+    }
+
+    /// The period of the next turn.
+    fn now(&self) -> u64 {
+        self.turns / self.period
+    }
+
+    /// Whose stake counts in this period, and how much it is. It is final up to the next period from
+    /// now. After that it can still change.
+    pub fn voters(&self, period: u64) -> HashMap<PublicKey, i64> {
+        let mut voters = HashMap::new();
+        for part in self.parts.iter().filter(|part| part.from <= period && period < part.until) {
+            *voters.entry(part.owner).or_insert(0) += part.tokens as i64;
+        }
+        voters
+    }
+
+    /// All that is in here, also what doesn't count yet or any more.
+    pub fn total(&self) -> u64 {
+        self.parts.iter().map(|part| part.tokens).sum()
+    }
+
+    /// How many new tokens were made for the machines so far.
+    pub fn earned(&self) -> u64 {
+        self.earned
+    }
+
+    /// The caller takes the tokens from the owner. False if this network has no stakes.
+    pub(crate) fn put(&mut self, owner: PublicKey, tokens: u64) -> bool {
+        if self.is_open {
+            let from = self.now() + AHEAD;
+            self.parts.push(Part { owner, tokens, from, until: NEVER, free: NEVER });
+        }
+        self.is_open
+    }
+
+    /// False if the owner doesn't have so much in here that isn't on its way out already, or if nobody
+    /// would be left. Without anyone who counts, there would never be another turn.
+    pub(crate) fn take(&mut self, owner: &PublicKey, tokens: u64) -> bool {
+        let is_theirs = |part: &&mut Part| part.owner == *owner && part.until == NEVER;
+        let has: u64 = self.parts.iter_mut().filter(is_theirs).map(|part| part.tokens).sum();
+        let until = self.now() + AHEAD;
+        let all: i64 = self.voters(until).values().sum();
+        if tokens > has || tokens >= all as u64 {
+            return false;
+        }
+        let mut left = tokens;
+        let mut leaving = vec![];
+        // The newest goes first.
+        for part in self.parts.iter_mut().rev().filter(is_theirs) {
+            let tokens = left.min(part.tokens);
+            left -= tokens;
+            part.tokens -= tokens;
+            leaving.push(Part { owner: *owner, tokens, from: part.from, until, free: until + LOCKED });
+        }
+        self.parts.extend(leaving);
+        self.parts.retain(|part| part.tokens > 0);
+        true
+    }
+
+    /// Does this vote show that somebody with a stake is there, and is it the first one in this
+    /// period? Whether its signature is good is checked elsewhere.
+    pub(crate) fn is_news(&self, vote: &SignedVote) -> bool {
+        // The slot of a vote is one more than the number of its turn.
+        let first = self.now() * self.period + 1;
+        let place = vote.slot.checked_sub(first);
+        let id = place.and_then(|place| self.ids.get(place as usize));
+        id == Some(&vote.id) && !self.here.contains(&vote.voter)
+            && self.voters(self.now()).contains_key(&vote.voter)
+    }
+
+    /// Write down that somebody was there. False if this isn't news.
+    pub(crate) fn count(&mut self, vote: &SignedVote) -> bool {
+        self.is_news(vote) && self.here.insert(vote.voter)
+    }
+
+    /// Count a turn after its events. Returns who gets how much. That is something only at the end
+    /// of a period: what they earned in it, and the stake that isn't locked any more.
+    pub(crate) fn end_turn(&mut self, entry: &Entry) -> Vec<(PublicKey, u64)> {
+        if !self.is_open {
+            return vec![];
+        }
+        let period = self.now();
+        self.ids.push(entry.id);
+        self.turns += 1;
+        if self.now() == period {
+            return vec![];
+        }
+        let voters = self.voters(period);
+        let all: u128 = voters.values().map(|tokens| *tokens as u128).sum();
+        let share = |tokens: i64| (self.reward as u128 * tokens as u128 / all.max(1)) as u64;
+        let here = voters.into_iter().filter(|(voter, _)| self.here.contains(voter));
+        let mut paid: Vec<_> = here.map(|(voter, tokens)| (voter, share(tokens))).collect();
+        self.earned += paid.iter().map(|(_, tokens)| tokens).sum::<u64>();
+        self.ids.clear();
+        self.here.clear();
+        let now = self.now();
+        paid.extend(self.parts.iter().filter(|part| part.free <= now).map(|part| {
+            (part.owner, part.tokens)
+        }));
+        self.parts.retain(|part| part.free > now);
+        paid
+    }
+}

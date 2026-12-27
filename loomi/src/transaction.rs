@@ -6,6 +6,7 @@ use hash::Hash;
 use plan::{Condition, Payment, Plan};
 use program::{check, Op, SomeCoins, Value};
 use program_book::{cut, ProgramAction, ProgramId};
+use stake_book::StakeAction;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use user_coin::{CoinAction, CoinId};
 
@@ -219,6 +220,33 @@ impl Transaction {
         let mut tr = Transaction {
             from: from_keypair.pubkey(),
             plan: Plan::Program(action),
+            tokens,
+            last_id,
+            sig: Signature::default(),
+        };
+        tr.sign(from_keypair);
+        tr
+    }
+
+    /// Put up some money for the machine with this key. See `stake_book`.
+    pub fn new_stake(from_keypair: &KeyPair, tokens: i64, last_id: Hash) -> Self {
+        Self::new_stake_action(from_keypair, StakeAction::Put, tokens, last_id)
+    }
+
+    /// Ask to get some of that back. It takes a while.
+    pub fn new_stake_withdrawal(from_keypair: &KeyPair, tokens: u64, last_id: Hash) -> Self {
+        Self::new_stake_action(from_keypair, StakeAction::Take(tokens), 0, last_id)
+    }
+
+    fn new_stake_action(
+        from_keypair: &KeyPair,
+        action: StakeAction,
+        tokens: i64,
+        last_id: Hash,
+    ) -> Self {
+        let mut tr = Transaction {
+            from: from_keypair.pubkey(),
+            plan: Plan::Stake(action),
             tokens,
             last_id,
             sig: Signature::default(),

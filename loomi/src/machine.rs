@@ -134,6 +134,9 @@ const RECENT_TURNS: u64 = 8;
 /// everyone a different vote about some far away time, and nothing newer would ever replace it.
 const VOTES_AHEAD: u64 = 2;
 
+/// How many turns to wait before asking again to have a vote written down.
+const SAY_HERE_AGAIN: u64 = 4;
+
 /// How many sets of balances to keep while nothing is decided.
 const MAX_TREES: usize = 32;
 
@@ -351,6 +354,8 @@ pub struct Machine {
     caught: HashMap<PublicKey, (TwoStories, usize)>,
     /// Where its time goes. Nothing it does depends on this.
     meter: Meter,
+    /// When it last asked to have its vote written down.
+    said_here: Option<u64>,
     /// See `work_the_old_way`.
     old_way: bool,
     /// See `say_aloud`.
@@ -414,6 +419,7 @@ impl Machine {
             heard: vec![],
             caught: HashMap::new(),
             meter: Meter::default(),
+            said_here: None,
             old_way: false,
             is_aloud: false,
             findings: vec![],
@@ -820,6 +826,12 @@ impl Machine {
         self.accountant.hidden_total
     }
 
+    /// What somebody has at stake now, by its own copy of the ledger. Who has a turn and whose vote
+    /// counts still goes by the stakes that it was made with.
+    pub fn stake(&self, owner: &PublicKey) -> i64 {
+        self.accountant.voters().get(owner).cloned().unwrap_or(0)
+    }
+
     /// How many events it had to check in full, good or bad. Seeing one again doesn't count.
     pub fn checks(&self) -> usize {
         self.checked.count()
@@ -1032,6 +1044,22 @@ impl Machine {
         lost.collect()
     }
 
+    /// Have its last vote written down, if nobody did that in this period yet. It earns something for
+    /// that, see `stake_book`. The vote may be for a turn that the others don't follow, or get lost, so
+    /// try again after a while.
+    fn say_here(&mut self, now: u64) -> Option<Message> {
+        if self.said_here.map_or(false, |turn| now < turn + SAY_HERE_AGAIN) {
+            return None;
+        }
+        let vote = self.newest_votes.get(&self.keypair.pubkey())?;
+        if !self.accountant.stakes.is_news(vote) {
+            return None;
+        }
+        let event = Event::Here(vote.clone());
+        self.said_here = Some(now);
+        self.submit(event)
+    }
+
     /// Call this once in every turn. If it is this machine's own, it writes it. A `Message::Quiet`
     /// in here is one that got lost on its way, so give it to another machine than the last time.
     pub fn take_turn(&mut self, now: u64) -> Vec<Message> {
@@ -1051,6 +1079,7 @@ impl Machine {
         }
         messages.extend(self.pledge.clone().map(Message::Pledge));
         messages.extend(self.pass_on_votes(now));
+        messages.extend(self.say_here(now));
         self.asks = 0;
         messages.extend(self.ask(now));
         let is_written = self.last_written.map_or(false, |turn| now <= turn);
@@ -1060,13 +1089,12 @@ impl Machine {
         self.last_written = Some(now);
         let before = self.meter.switch(Some(Work::Moving));
         // The turns that nobody took come first. They can change the price.
-        let missed = now - self.next_turn();
-        let empty = Entry::new_silent(&self.last_id());
-        (0..missed).for_each(|_| self.accountant.end_turn(&empty));
+        let missed = self.rules.missed(&self.history, now).expect("this turn isn't over");
+        missed.iter().for_each(|entry| self.accountant.end_turn(entry));
         let events = self.choose_events();
         self.meter.switch(Some(Work::Hashing));
         let turn = self.rules
-            .write(&self.history, &self.keypair, now, events)
+            .write_after(&self.history, missed, &self.keypair, now, events)
             .expect("it is this machine's turn");
         turn.entries.last().into_iter().for_each(|entry| self.accountant.end_turn(entry));
         self.meter.switch(Some(Work::Pieces));

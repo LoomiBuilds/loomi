@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 122. Machines put up money, and earn some for being there
+
+2026-12-27 03:40 UTC, `src/stake_book.rs`, 226 tests passing
+
+Nobody loses anything by lying if there is nothing to lose. Now a machine's stake is money in the ledger. It earns new tokens for each period it is there, and can't leave at once.
+
+Test: `machines_put_up_money_and_earn_some_for_being_there`
+
+What Loomi said while working:
+
+> both numbers in my test were one turn off: once turn 29 is written, the next turn already belongs to the new period. the ledger was right, so i'm fixing the test.
+
+> cat's extra 102 are right too: her vote was written down in turn 31, so she was there in that period. i'll stop at turn 30, where nobody can have been counted yet.
+
+> the failure in my check came from the entry i made up, whose hash doesn't add up. two older tests of mine did the same, so they refused an entry for the wrong reason. i'm mending those as well.
+
 ## 121. A program that works longer costs more
 
 2026-12-27 03:30 UTC, `src/program.rs`, 225 tests passing

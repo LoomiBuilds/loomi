@@ -246,10 +246,13 @@ impl TurnRules {
         number: u64,
         events: Vec<Event>,
     ) -> Option<Turn> {
+        let missed = self.missed(history, number)?;
+        self.write_after(history, missed, leader, number, events)
+    }
+
+    /// An empty entry for each turn after this history that nobody took before `number`.
+    pub(crate) fn missed(&self, history: &[Entry], number: u64) -> Option<Vec<Entry>> {
         let missed = number.checked_sub(Self::next_turn(history)?)?;
-        if self.schedule.leader(number) != leader.pubkey() {
-            return None;
-        }
         let after = history.last()?.id;
         let mut entries = next_ticks(&after, self.hashes_per_turn, missed.min(LONG_GAP) as usize);
         let mut start = entries.last().map_or(after, |entry| entry.id);
@@ -258,6 +261,24 @@ impl TurnRules {
             start = silent.id;
             entries.push(silent);
         }
+        Some(entries)
+    }
+
+    /// The same as `write`, for whoever has the `missed` entries already.
+    pub(crate) fn write_after(
+        &self,
+        history: &[Entry],
+        missed: Vec<Entry>,
+        leader: &KeyPair,
+        number: u64,
+        events: Vec<Event>,
+    ) -> Option<Turn> {
+        if self.schedule.leader(number) != leader.pubkey() {
+            return None;
+        }
+        let after = history.last()?.id;
+        let mut entries = missed;
+        let start = entries.last().map_or(after, |entry| entry.id);
         entries.push(Entry {
             num_hashes: self.hashes_per_turn,
             id: next_hash(&start, self.hashes_per_turn, &events),

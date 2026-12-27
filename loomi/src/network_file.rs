@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use std::fs::{read, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::Path;
+use stake_book::stakes_in;
 use stamp::PERIOD;
 use transaction::Transaction;
 
@@ -68,6 +69,30 @@ impl Network {
         price: u64,
         period: u64,
     ) -> Self {
+        Self::open_with(owner, tokens, stakes, price, period, None)
+    }
+
+    /// The same, but the stakes are money in the ledger. It comes on top of the `tokens`, and
+    /// machines share up to `reward` new tokens in each period for being there. See `stake_book`.
+    pub fn open_with_stakes(
+        owner: &KeyPair,
+        tokens: i64,
+        stakes: &HashMap<PublicKey, i64>,
+        price: u64,
+        period: u64,
+        reward: u64,
+    ) -> Self {
+        Self::open_with(owner, tokens, stakes, price, period, Some(reward))
+    }
+
+    fn open_with(
+        owner: &KeyPair,
+        tokens: i64,
+        stakes: &HashMap<PublicKey, i64>,
+        price: u64,
+        period: u64,
+        reward: Option<u64>,
+    ) -> Self {
         let mut random = [0; 32];
         random_bytes(&mut random);
         let seed = hash(&random);
@@ -78,8 +103,13 @@ impl Network {
         if price > 0 {
             start.push(Event::Price(price));
         }
-        if price > 0 && period != PERIOD {
+        if (price > 0 || reward.is_some()) && period != PERIOD {
             start.push(Event::Period(period));
+        }
+        if let Some(reward) = reward {
+            let mut stakes: Vec<_> = stakes.iter().map(|(owner, stake)| (*owner, *stake)).collect();
+            stakes.sort();
+            start.push(Event::FirstStakes { stakes, reward });
         }
         let second = create_entry(&first.id, 0, start);
         let network = Self::new(seed, vec![first, second], stakes, HASHES_PER_TURN);
@@ -134,6 +164,10 @@ impl Network {
         }
         if self.opening.is_empty() {
             return wrong("this network has no opening");
+        }
+        // Whoever changed one of the two would have a machine that agrees with nobody.
+        if self.opening.get(1).and_then(stakes_in).map_or(false, |found| found.0 != &self.stakes[..]) {
+            return wrong("the stakes in this file aren't the ones that the ledger opens with");
         }
         Ok(())
     }
