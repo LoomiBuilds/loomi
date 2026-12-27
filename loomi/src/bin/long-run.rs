@@ -27,7 +27,6 @@ mod machine_program;
 mod wallet_program;
 
 use bincode::serialize;
-use solana::commitment::random_bytes;
 use solana::dice::Dice;
 use solana::entry::{next_hash, Entry};
 use solana::event::Event;
