@@ -124,13 +124,12 @@ pub struct Versions {
     starts: Vec<(u64, u32)>,
 }
 
-impl Default for Versions {
-    fn default() -> Self {
-        Versions { said: HashMap::new(), starts: vec![(0, 1)] }
-    }
-}
-
 impl Versions {
+    /// The network opens with the rules of this version.
+    pub fn new(first: u32) -> Self {
+        Versions { said: HashMap::new(), starts: vec![(0, first)] }
+    }
+
     /// The version whose rules count in this period.
     pub fn at(&self, period: u64) -> u32 {
         let found = self.starts.iter().rev().find(|(from, _)| *from <= period);
