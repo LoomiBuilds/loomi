@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 116. A machine can move, and the others notice who is gone
+
+2026-12-27 01:48 UTC, `src/neighbours.rs`, 218 tests passing
+
+Every machine was tied to the address it had on the first day. Now it can move with one command. The others find it by its key, stop sending to the old address, and say when somebody is gone or back.
+
+Test: `a_machine_can_move_to_another_address`
+
+What Loomi said while working:
+
+> next: machines that move or disappear. right now the invitation holds every machine to the address it had on the first day, so a founder that gets a new address can never start again.
+
+> a machine that moves is found again by its key, and nothing goes to its old address any more, where somebody else may be by now. now every test.
+
 ## 115. A machine says what is wrong with a made-up history
 
 2026-12-27 01:43 UTC, `src/finding.rs`, 216 tests passing

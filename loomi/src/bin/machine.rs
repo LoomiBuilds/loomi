@@ -8,6 +8,11 @@
 //! machine that comes in like this has everything, and wallets can use it, but it has no stake, so
 //! it can't write or vote. The others see its address.
 //!
+//! If it gets another address, this tells it. The others hear of it from the machine itself, when it
+//! starts again:
+//!
+//!     cargo run --bin machine move <folder> <address>
+//!
 //! These are for the machines that a network starts with:
 //!
 //!     cargo run --bin machine new <folder> <address>        make a new one
@@ -63,6 +68,7 @@ pub fn run(args: &[OsString]) {
         (Some(&"new"), 3) => new(Path::new(&args[1]), words[2]),
         (Some(&"join"), 3) => join(Path::new(&args[1]), Path::new(&args[2])),
         (Some(&"join"), 4) => join_at(Path::new(&args[1]), words[2], words[3]),
+        (Some(&"move"), 3) => move_to(Path::new(&args[1]), words[2]),
         (Some(&"start"), 2) => start(Path::new(&args[1]), false),
         (Some(&"start"), 3) if words[2] == "aloud" => start(Path::new(&args[1]), true),
         (Some(&"open"), n) if n > 4 => {
@@ -70,7 +76,7 @@ pub fn run(args: &[OsString]) {
         }
         _ => {
             eprintln!("say one of these: join <folder> <address> <name>, new <folder> <address>, \
-                join <folder> <invitation>, start <folder>, or open <invitation> <wallet> <money> <card> <card> ...");
+                join <folder> <invitation>, start <folder>, move <folder> <address>, or open <invitation> <wallet> <money> <card> <card> ...");
             exit(2);
         }
     };
@@ -92,6 +98,15 @@ fn new(folder: &Path, address: &str) -> Result<()> {
         folder.display(), home.card().address);
     println!("give the file called card to whoever makes the invitation. the file called key is \
         its secret, so give that to nobody.");
+    Ok(())
+}
+
+fn move_to(folder: &Path, address: &str) -> Result<()> {
+    let mut home = Home::open(folder)?;
+    let old = home.card().address;
+    home.move_to(read_address(address)?)?;
+    println!("this machine was at {}, and is at {} from the next start on. it tells the others by \
+        itself then. as long as it still runs, it is at the old address.", old, home.card().address);
     Ok(())
 }
 
@@ -179,6 +194,9 @@ fn start(folder: &Path, is_aloud: bool) -> Result<()> {
     // What is settled stays like that, so it never has to be counted again.
     let (mut turns, mut count, mut told) = (0, 0, None);
     loop {
+        for news in node.take_news() {
+            println!("{}", news.explain());
+        }
         for (from, finding) in node.take_findings() {
             println!("{}", explain(&from, &finding));
         }

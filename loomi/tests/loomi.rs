@@ -46,7 +46,7 @@ use solana::machine::{Machine, Message};
 use solana::members;
 use solana::meter::{Meter, Work, ALL_WORK};
 use solana::mint::Mint;
-use solana::neighbours::{Letters, SignedCard, GONE, MAX_GUESTS};
+use solana::neighbours::{Letters, News, SignedCard, GONE, MAX_GUESTS};
 use solana::network_file::Network;
 use solana::node::{Clock, Node};
 use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, ReceiverKeys};
@@ -9990,6 +9990,128 @@ fn a_new_machine_gets_past_a_liar_at_the_door() {
         assert!(!node.take_findings().iter().any(|(from, _)| from.is_some()));
         node.stop();
     });
+}
+
+#[test]
+fn a_machine_can_move_to_another_address() {
+    let folder = std::env::temp_dir().join(format!("loomi-move-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = |name: &str| folder.join(name);
+    let names = ["ann", "ben", "cat", "dan"];
+    let first_port = 10_000 + ((std::process::id() + 4_000) % 9_000) as u16;
+    let addrs = (first_port..20_000).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+    let addrs: Vec<_> = addrs.filter(|addr| UdpSocket::bind(addr).is_ok()).take(5).collect();
+    let says = |words: &[&str]| {
+        let words: Vec<String> = words.iter().map(|word| {
+            if names.contains(word) { home(word).to_str().unwrap().to_string() } else { word.to_string() }
+        }).collect();
+        machine_says(&words.iter().map(|word| word.as_ref()).collect::<Vec<_>>())
+    };
+    for (name, addr) in names.iter().zip(&addrs) {
+        assert!(says(&["new", name, &addr.to_string()]).0);
+    }
+    let cards: Vec<_> = names.iter().map(|name| home(name).join("card")).collect();
+    let (paper, bank) = (home("invitation"), home("bank"));
+    assert!(open_a_network(&paper, &bank, "1000", &cards, "otter").0);
+    let run = |name: &str, said: &str| OnItsOwn::start(&home(name), home(said));
+    let mut machines: HashMap<&str, OnItsOwn> = names.iter().map(|name| {
+        assert!(says(&["join", name, paper.to_str().unwrap()]).0);
+        (*name, run(name, &format!("said-{}", name)))
+    }).collect();
+    machines["dan"].wait_until_it_says("settled up to turn");
+
+    // Dan's machine is switched off and gets another address. Somebody else has the old one now.
+    let (old, new) = (addrs[3], addrs[4].to_string());
+    drop(machines.remove("dan"));
+    let (is_done, text) = says(&["move", "dan", "0.0.0.0:4000"]);
+    assert!(!is_done && text.contains("can't reach"), "{}", text);
+    let (is_done, text) = says(&["move", "dan", &new]);
+    assert!(is_done && text.contains(&format!("was at {}, and is at {}", old, new)), "{}", text);
+    let stranger = UdpSocket::bind(old).unwrap();
+    stranger.set_nonblocking(true).unwrap();
+    machines.insert("dan", run("dan", "said-dan-again"));
+    let moved = format!("the machine at {} moved to {}", old, new);
+    for name in &["ann", "ben", "cat"] {
+        machines[name].wait_until_it_says(&moved);
+    }
+
+    // Ben starts again. His invitation still has the old address, but he finds dan.
+    drop(machines.remove("ben"));
+    machines.insert("ben", run("ben", "said-ben-again"));
+    machines["ben"].wait_until_it_says(&moved);
+    // Whoever has the old address now gets nothing from any of them.
+    sleep(Duration::from_millis(500));
+    heard_from_strangers(&stranger, &[]);
+    sleep(Duration::from_millis(2_500));
+    assert_eq!(heard_from_strangers(&stranger, &[]), vec![]);
+
+    // Without cat it takes all three of the others to settle anything, so dan has to be with them.
+    drop(machines.remove("cat"));
+    let owner = key_file::open_locked(&bank, "otter").unwrap();
+    let network = Invitation::read(&paper).unwrap().network;
+    let bank = Wallet::new(owner, network.seed, network.stakes(), &addrs[4..]).unwrap();
+    let paid = bank.pay(KeyPair::new().pubkey(), 5);
+    assert!(bank.prove(&paid, Duration::from_secs(60)).is_some());
+    drop(machines);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_machine_notices_who_is_gone_and_who_moved() {
+    let mint = Mint::new(1_000);
+    let opening = mint.create_entries();
+    let network = opening[1].id;
+    let keys: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let at = |port: u16| SocketAddr::from(([127, 0, 0, 1], port));
+    let machine = Machine::new(keys[0].keypair(), &opening, &mint.seed(), &stakes, 50).unwrap();
+    let mut list = machine.neighbours(at(1), &[at(2), at(3)], 0);
+    list.expect(keys[1].pubkey(), &at(2));
+    list.expect(keys[2].pubkey(), &at(3));
+    let knock = |list: &mut solana::neighbours::Neighbours, key: &KeyPair, port, number, now| {
+        let card = SignedCard::new(key, &network, at(port), number);
+        let token = match list.receive(Message::Knock(card.clone(), None), at(port), now).pop() {
+            Some((Message::Token(token), _)) => token,
+            other => panic!("{:?}", other),
+        };
+        list.receive(Message::Knock(card, Some(token)), at(port), now)
+    };
+    let (one, two, guest) = (keys[1].keypair(), keys[2].keypair(), KeyPair::new());
+
+    // Everyone is there, and that is no news.
+    knock(&mut list, &one, 2, 0, 1);
+    knock(&mut list, &two, 3, 0, 1);
+    knock(&mut list, &guest, 50, 0, 1);
+    list.take_turn(1);
+    assert_eq!((list.take_news(), list.all().len()), (vec![], 3));
+
+    // One stops answering, and comes back later. Nobody talks about the guest.
+    knock(&mut list, &two, 3, 0, GONE);
+    list.take_turn(GONE + 2);
+    assert_eq!(list.take_news(), vec![News::Gone { address: at(2) }]);
+    list.take_turn(GONE + 3);
+    assert_eq!((list.take_news(), list.all()), (vec![], vec![at(2), at(3)]));
+    knock(&mut list, &one, 2, GONE + 5, GONE + 5);
+    assert_eq!(list.take_news(), vec![News::Back { address: at(2) }]);
+
+    // The other two change places. Each is found by its key, and nobody is there twice.
+    knock(&mut list, &one, 4, GONE + 6, GONE + 6);
+    knock(&mut list, &two, 2, GONE + 7, GONE + 7);
+    knock(&mut list, &one, 3, GONE + 8, GONE + 8);
+    assert_eq!(list.take_news(), vec![
+        News::Moved { from: at(2), to: at(4) },
+        News::Moved { from: at(3), to: at(2) },
+        News::Moved { from: at(4), to: at(3) },
+    ]);
+    assert_eq!(list.members(), vec![at(3), at(2)]);
+
+    // Nobody else can move a machine, not even with a card that was real once.
+    let old = SignedCard::new(&one, &network, at(2), 0);
+    list.take_turn(GONE + 20);
+    list.receive(Message::Token(hash(b"token")), at(2), GONE + 20);
+    let forged = SignedCard { key: one.pubkey(), ..SignedCard::new(&guest, &network, at(9), 9_999) };
+    list.receive(Message::Welcome(vec![old, forged]), at(2), GONE + 20);
+    assert_eq!((list.take_news(), list.members()), (vec![], vec![at(3), at(2)]));
 }
 
 #[test]

@@ -16,6 +16,10 @@
 //! What this gives away: the address of a machine is known to every machine it talks to. The ones
 //! with a stake are passed on to anybody who knocks, and guests aren't passed on to anyone.
 //!
+//! A machine that moves has the same key at another address. It knocks there with a newer card, and the
+//! others send nothing to the old address any more, where somebody else may be by now. Two that move
+//! while both are off find each other again through a third one.
+//!
 //! Whoever it asks first can stay silent about the others, or tell old addresses. It can't make up
 //! machines with a stake, because each signs its own card.
 
@@ -25,6 +29,7 @@ use hash::{hash, Hash};
 use machine::Message;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::HashSet;
+use std::mem;
 use std::net::SocketAddr;
 
 /// How many without a stake one machine sends everything to.
@@ -71,8 +76,33 @@ impl SignedCard {
     }
 }
 
+/// Something that whoever runs the machine may want to know. It is only about machines with a stake.
+/// Who comes and goes as a guest is nobody's business.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub enum News {
+    Moved { from: SocketAddr, to: SocketAddr },
+    Gone { address: SocketAddr },
+    Back { address: SocketAddr },
+}
+
+impl News {
+    pub fn explain(&self) -> String {
+        match *self {
+            News::Moved { from, to } => format!("the machine at {} moved to {}", from, to),
+            News::Gone { address } => format!("the machine at {} didn't answer for {} turns. it may \
+                be off", address, GONE),
+            News::Back { address } => format!("the machine at {} is back", address),
+        }
+    }
+}
+
+/// How much news to keep for somebody who never takes it.
+const MAX_NEWS: usize = 100;
+
 struct Neighbour {
     address: SocketAddr,
+    /// Who it is. It can be known before there is a card.
+    key: Option<PublicKey>,
     /// None as long as only the address is known.
     card: Option<SignedCard>,
     /// Did the owner of this machine name the address? Then it is sent everything from the start.
@@ -80,6 +110,8 @@ struct Neighbour {
     has_stake: bool,
     /// Did it answer from this address?
     is_met: bool,
+    /// Did it answer before, and then stop?
+    is_gone: bool,
     /// The turn in which it was last heard.
     heard: u64,
     /// What it wants to see in a knock.
@@ -95,10 +127,12 @@ impl Neighbour {
     fn new(address: SocketAddr) -> Self {
         Neighbour {
             address,
+            key: None,
             card: None,
             is_given: false,
             has_stake: false,
             is_met: false,
+            is_gone: false,
             heard: 0,
             token: None,
             knocked: None,
@@ -124,6 +158,7 @@ pub struct Neighbours {
     list: Vec<Neighbour>,
     /// What it tells somebody who wants to join.
     paper: Option<Vec<u8>>,
+    news: Vec<News>,
 }
 
 impl Neighbours {
@@ -145,6 +180,46 @@ impl Neighbours {
             secret,
             staked,
             paper: None,
+            news: vec![],
+        }
+    }
+
+    /// Say who should be at an address that was given. If that machine moved, it is found by its key.
+    pub fn expect(&mut self, key: PublicKey, address: &SocketAddr) {
+        let known = self.list.iter().position(|other| other.key == Some(key));
+        match (known, self.at(address)) {
+            // It was faster, and is somewhere else already.
+            (Some(i), Some(j)) if i != j && self.list[j].key.is_none() => {
+                self.list[i].is_given = true;
+                self.list.remove(j);
+            }
+            (None, Some(j)) if self.list[j].key.is_none() => {
+                self.list[j].has_stake = self.staked.contains(&key);
+                self.list[j].key = Some(key);
+            }
+            _ => {}
+        }
+    }
+
+    /// Everything since the last time.
+    pub fn take_news(&mut self) -> Vec<News> {
+        mem::replace(&mut self.news, vec![])
+    }
+
+    fn tell(&mut self, news: News) {
+        if self.news.len() < MAX_NEWS {
+            self.news.push(news);
+        }
+    }
+
+    /// It answered from where it should be.
+    fn meet(&mut self, i: usize, now: u64) {
+        let other = &mut self.list[i];
+        other.is_met = true;
+        other.heard = now;
+        let address = other.address;
+        if mem::replace(&mut other.is_gone, false) && other.has_stake {
+            self.tell(News::Back { address });
         }
     }
 
@@ -198,8 +273,16 @@ impl Neighbours {
     /// Call this in every turn. It says who has to be asked, and forgets those who are gone.
     pub fn take_turn(&mut self, now: u64) -> Letters {
         self.list.retain(|other| !other.is_guest() || other.heard + GONE >= now);
-        for other in &mut self.list {
-            other.is_met = other.is_met && other.heard + GONE >= now;
+        for i in 0..self.list.len() {
+            let other = &mut self.list[i];
+            if other.is_met && other.heard + GONE < now {
+                other.is_met = false;
+                other.is_gone = true;
+                let address = other.address;
+                if other.has_stake {
+                    self.tell(News::Gone { address });
+                }
+            }
         }
         self.knock(now)
     }
@@ -252,10 +335,7 @@ impl Neighbours {
             Message::Welcome(cards) => {
                 // Only from somebody that this machine knocked at.
                 match self.at(&from) {
-                    Some(i) if self.list[i].token.is_some() => {
-                        self.list[i].is_met = true;
-                        self.list[i].heard = now;
-                    }
+                    Some(i) if self.list[i].token.is_some() => self.meet(i, now),
                     _ => return vec![],
                 }
                 for card in cards.into_iter().take(MAX_CARDS) {
@@ -285,8 +365,7 @@ impl Neighbours {
         if card.key == self.own.key || card.address == self.own.address {
             return false;
         }
-        let has_key = |other: &Neighbour| other.card.as_ref().map_or(false, |old| old.key == card.key);
-        let known = self.list.iter().position(has_key);
+        let known = self.list.iter().position(|other| other.key == Some(card.key));
         if let Some(old) = known.and_then(|i| self.list[i].card.as_ref()) {
             let is_same = old.number == card.number && old.address == card.address;
             if old.number >= card.number && !is_same {
@@ -298,7 +377,7 @@ impl Neighbours {
         let index = match (known, there) {
             (Some(i), Some(j)) if i != j => {
                 // Somebody else was at the address that it moved to. Only it itself can show that.
-                if !is_here && self.list[j].card.is_some() {
+                if !is_here && self.list[j].key.is_some() {
                     return false;
                 }
                 self.list[i].is_given |= self.list[j].is_given;
@@ -307,7 +386,7 @@ impl Neighbours {
             }
             (Some(i), _) => i,
             (None, Some(j)) => {
-                if !is_here && self.list[j].card.is_some() {
+                if !is_here && self.list[j].key.is_some() {
                     return false;
                 }
                 j
@@ -322,18 +401,24 @@ impl Neighbours {
             }
         };
         let other = &mut self.list[index];
-        if other.address != card.address {
-            other.address = card.address;
+        let from = other.address;
+        let to = card.address;
+        if from != to {
+            other.address = to;
             other.is_met = false;
+            other.is_gone = false;
             other.token = None;
             other.knocked = None;
         }
-        if is_here {
-            other.is_met = true;
-            other.heard = now;
-        }
         other.has_stake = has_stake;
+        other.key = Some(card.key);
         other.card = Some(card);
+        if from != to && has_stake {
+            self.tell(News::Moved { from, to });
+        }
+        if is_here {
+            self.meet(index, now);
+        }
         true
     }
 }

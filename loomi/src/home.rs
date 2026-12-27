@@ -195,10 +195,10 @@ impl Invitation {
         self.network.stakes().get(&card.key).map_or(false, |stake| *stake > 0)
     }
 
-    /// Can the machine with this card take part? One that isn't in here can only come as a guest.
-    fn check(&self, card: &Card, is_guest: bool) -> Result<()> {
+    /// Can the machine with this card take part from the start? One that isn't in here can only come as
+    /// a guest, see `Home::join_at`. Once it is in, it can move.
+    fn check(&self, card: &Card) -> Result<()> {
         match self.machines.iter().find(|other| other.key == card.key) {
-            None if is_guest => Ok(()),
             None => Err(wrong("this machine isn't in this invitation")),
             Some(known) if known.address != card.address => {
                 Err(wrong("in this invitation this machine has another address"))
@@ -216,10 +216,7 @@ pub struct Home {
 impl Home {
     /// Make a new folder, with a new key in it. It never uses a folder that is there already.
     pub fn create(folder: &Path, address: SocketAddr) -> Result<Self> {
-        if address.port() == 0 || address.ip().is_unspecified() {
-            let problem = "others can't reach a machine at this address";
-            return Err(Error::new(ErrorKind::InvalidInput, problem));
-        }
+        check_address(&address)?;
         create_dir(folder)?;
         let key = key_file::create(&folder.join("key"))?.pubkey();
         let card = Card { key, address };
@@ -257,17 +254,26 @@ impl Home {
         &self.card
     }
 
+    /// From the next start on, this machine is at another address. Its key stays the same, so the others
+    /// see that it is still the same machine. It tells them by itself.
+    pub fn move_to(&mut self, address: SocketAddr) -> Result<()> {
+        check_address(&address)?;
+        let card = Card { key: self.card.key, address };
+        replace(&self.folder.join("card"), &serde_json::to_vec(&card)?)?;
+        self.card = card;
+        Ok(())
+    }
+
     /// Take part in this network from now on. A machine only ever belongs to one, because its
     /// ledger and its promises are for that one.
     pub fn join(&self, invitation: &Invitation) -> Result<()> {
-        invitation.check(&self.card, false)?;
+        invitation.check(&self.card)?;
         self.keep(invitation)
     }
 
     /// The same for a machine that came in at the address `door`. It doesn't have to be in the
     /// invitation. Then it has no stake, so it can't write or vote, but it has all the rest.
     pub fn join_at(&self, invitation: &Invitation, door: SocketAddr) -> Result<()> {
-        invitation.check(&self.card, true)?;
         self.keep(invitation)?;
         replace(&self.folder.join("door"), &serde_json::to_vec(&door)?)
     }
@@ -296,9 +302,7 @@ impl Home {
             let problem = "this machine has no invitation yet. it has to join a network first";
             return Err(Error::new(ErrorKind::NotFound, problem));
         }
-        let invitation = Invitation::read(&path)?;
-        invitation.check(&self.card, true)?;
-        Ok(invitation)
+        Invitation::read(&path)
     }
 
     /// The address it joined at. None if it was given the invitation.
@@ -352,11 +356,14 @@ impl Home {
         let socket = UdpSocket::bind(address).map_err(|err| {
             Error::new(err.kind(), format!("{} can't be used on this computer: {}", address, err))
         })?;
-        let mut known = invitation.addrs();
+        // If it moved, somebody else may be at the address that it had in the invitation.
+        let others = invitation.machines.iter().filter(|card| card.key != self.card.key);
+        let mut known: Vec<SocketAddr> = others.clone().map(|card| card.address).collect();
         if let Some(door) = self.door()?.filter(|door| !known.contains(door)) {
             known.push(door);
         }
         let node = Node::start(machine, socket, &known, invitation.clock())?;
+        others.for_each(|card| node.expect(card.key, &card.address));
         node.show(invitation.to_bytes());
         Ok(node)
     }
@@ -365,6 +372,14 @@ impl Home {
         let machine = invitation.network.machine(key_file::open(&self.folder.join("key"))?);
         machine.map_err(|_| wrong("the opening of this network isn't valid"))
     }
+}
+
+fn check_address(address: &SocketAddr) -> Result<()> {
+    if address.port() == 0 || address.ip().is_unspecified() {
+        let problem = "others can't reach a machine at this address";
+        return Err(Error::new(ErrorKind::InvalidInput, problem));
+    }
+    Ok(())
 }
 
 fn wrong(problem: &str) -> Error {

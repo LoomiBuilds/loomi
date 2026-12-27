@@ -33,7 +33,8 @@ use event::Event;
 use finding::{Finding, Findings};
 use inbox::Inbox;
 use machine::{Machine, Message};
-use neighbours::{Letters, Neighbours};
+use neighbours::{Letters, Neighbours, News};
+use signature::PublicKey;
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -130,6 +131,17 @@ impl Node {
     /// blame. See `finding`.
     pub fn take_findings(&self) -> Vec<(Option<SocketAddr>, Finding)> {
         self.link.findings.lock().unwrap().take()
+    }
+
+    /// Say whose machine should be at an address that was given to `start`. If it moved since then, this
+    /// is how it is found, and nothing more is sent to where it was.
+    pub fn expect(&self, key: PublicKey, address: &SocketAddr) {
+        self.link.neighbours.write().unwrap().expect(key, address);
+    }
+
+    /// Which machines moved, are gone or came back, since the last time.
+    pub fn take_news(&self) -> Vec<News> {
+        self.link.neighbours.write().unwrap().take_news()
     }
 
     /// From now on, give this invitation to anyone who asks for it.
