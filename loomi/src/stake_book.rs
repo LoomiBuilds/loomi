@@ -200,7 +200,7 @@ impl StakeBook {
             earned: 0,
             liars: vec![],
             destroyed: 0,
-            versions: Versions::default(),
+            versions: Versions::new(rules_in(opening)),
         }
     }
 
