@@ -8938,6 +8938,34 @@ fn a_router_starts_again_and_the_others_go_on_with_the_machine_behind_it() {
 }
 
 #[test]
+fn somebody_listens_on_the_wire_while_a_private_payment_arrives() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_wire-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+    let mut rest = &text[..];
+    for line in &[
+        "somebody listens on the wire",
+        "here is a private payment. pass it on quietly",
+        "now they know that the private payment in turn ",
+        "behind a home router now",
+        "others see this machine at ",
+        "and that took her vote",
+        "her router starts again",
+        " moved to ",
+        "ben opens his wallet, and finds 24 in it",
+        "her line lost ",
+        "the listener could read 0 of ",
+        "all three machines have the same ",
+        "what a listener still sees",
+    ] {
+        let place = rest.find(line);
+        assert!(place.is_some(), "{:?} is missing in\n{}", line, text);
+        rest = &rest[place.unwrap() + line.len()..];
+    }
+}
+
+#[test]
 fn a_long_letter_gets_through_although_some_parts_are_lost() {
     let network = hash(b"a network");
     let at = |port: u16| SocketAddr::from(([127, 0, 0, 1], port));
