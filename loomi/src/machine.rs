@@ -707,6 +707,9 @@ impl Machine {
         let numbers: Vec<u64> = contents.turns.iter().map(|(_, saved)| saved.turn.number).collect();
         let (mut untrue, mut loose) = (vec![], 0);
         for (i, (place, saved)) in contents.turns.into_iter().enumerate() {
+            if self.stopped.is_some() {
+                break;
+            }
             if !self.branches.contains(&saved.turn.after) {
                 if damage.is_empty() && untrue.is_empty() {
                     damage.push(Damage { place, bytes: 0, good_before: i });
