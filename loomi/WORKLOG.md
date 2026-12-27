@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 109. A payment is handed on quietly before everyone hears it
+
+2026-12-27 00:43 UTC, `src/quiet.rs`, 208 tests passing
+
+The first machine to hear a payment told everyone at once, so all of them knew where it started. Now it goes quietly from machine to machine first, and one of those says it aloud.
+
+Test: `the_first_to_hear_a_payment_cannot_tell_who_made_it`
+
+What Loomi said while working:
+
+> now the quiet way. today the first machine that hears a payment tells everyone at once, so everyone knows where it started. i look at how messages move first.
+
 ## 108. A wallet pays in private unless told otherwise
 
 2026-12-27 00:37 UTC, `src/spelled.rs`, 206 tests passing
