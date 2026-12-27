@@ -440,10 +440,17 @@ impl StakeBook {
         let voters = self.voters(period);
         let all: u128 = voters.values().map(|tokens| *tokens as u128).sum();
         let share = |tokens: i64| (self.reward as u128 * tokens as u128 / all.max(1)) as u64;
-        let here = voters.into_iter().filter(|(voter, _)| self.here.contains(voter));
-        let mut paid: Vec<_> = here.map(|(voter, tokens)| (voter, share(tokens))).collect();
+        let shares = voters.into_iter().map(|(voter, tokens)| (voter, share(tokens)));
+        let (mut paid, absent): (Vec<_>, Vec<_>) =
+            shares.partition(|(voter, _)| self.here.contains(voter));
         self.earned += paid.iter().map(|(_, tokens)| tokens).sum::<u64>();
-        self.confirm(period);
+        for voter in &self.here {
+            self.away.remove(voter);
+        }
+        // The next period has to confirm what they lose now, so this comes after.
+        if self.confirm(period) {
+            self.miss(absent);
+        }
         self.ids.clear();
         self.here.clear();
         let now = self.now();
