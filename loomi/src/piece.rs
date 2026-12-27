@@ -188,20 +188,50 @@ pub fn join_bytes(pieces: &[Piece], leader: &PublicKey) -> Option<Vec<u8>> {
         return None;
     }
 
-    let shares = shares_of(&points);
-    let mut data = vec![];
-    for index in 0..first.needed {
-        // A real piece that arrived is used as it is. Only the missing ones are worked out.
-        match points.iter().find(|point| point.0 == index) {
-            Some(point) => data.extend_from_slice(point.1),
-            None => data.extend(point_on_curve(&points, &shares, index)),
-        }
-    }
+    let mut data = rebuild(&points);
     data.truncate(first.len as usize);
     if hash(&data) != first.batch {
         return None;
     }
     Some(data)
+}
+
+/// All the real pieces in a row, from as many different ones as there are real ones.
+fn rebuild(points: &[(u8, &[u8])]) -> Vec<u8> {
+    let shares = shares_of(points);
+    let mut data = vec![];
+    for index in 0..points.len() as u8 {
+        // A real piece that arrived is used as it is. Only the missing ones are worked out.
+        match points.iter().find(|point| point.0 == index) {
+            Some(point) => data.extend_from_slice(point.1),
+            None => data.extend(point_on_curve(points, &shares, index)),
+        }
+    }
+    data
+}
+
+/// Only the bytes, for two who are sure of each other already, see `wire`. None for the same reasons as
+/// in `split`.
+pub(crate) fn cut_plain(mut data: Vec<u8>, needed: u8, extra: u8) -> Option<Vec<Vec<u8>>> {
+    let total = u16::from(needed) + u16::from(extra);
+    if needed == 0 || total > 256 || data.is_empty() {
+        return None;
+    }
+    let size = piece_size(data.len() as u64, needed) as usize;
+    data.resize(size * needed as usize, 0);
+    let real: Vec<(u8, &[u8])> = (0..needed).zip(data.chunks(size)).collect();
+    let shares = shares_of(&real);
+    let spare = (u16::from(needed)..total).map(|x| point_on_curve(&real, &shares, x as u8));
+    Some(real.iter().map(|piece| piece.1.to_vec()).chain(spare).collect())
+}
+
+/// Put together what `cut_plain` cut. `parts` are exactly as many as are needed, all different and equally
+/// long, each with its place. `len` is how long it was.
+pub(crate) fn join_plain(parts: &[(u8, Vec<u8>)], len: usize) -> Vec<u8> {
+    let points: Vec<(u8, &[u8])> = parts.iter().map(|part| (part.0, &part.1[..])).collect();
+    let mut data = rebuild(&points);
+    data.truncate(len);
+    data
 }
 
 /// The part of how much each point counts that is the same at every `x`. The points must all be at
