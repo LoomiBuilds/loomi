@@ -312,8 +312,9 @@ impl Visitor {
     /// How much of a coin does somebody have, or how much money does a program hold? None if
     /// nobody could prove anything in time.
     pub fn amount_of(&self, holding: &Holding, patience: Duration) -> Option<u64> {
-        self.ask_about(holding, patience, |statement| {
-            let (amount, vote) = statement.verify_holding(holding, &self.stakes)?;
+        let question = Message::Holding(holding.clone());
+        self.ask_for_statement(&question, patience, |statement, voters| {
+            let (amount, vote) = statement.verify_holding(holding, voters)?;
             Some((vote.slot, amount))
         })
     }
