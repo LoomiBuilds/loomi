@@ -405,6 +405,20 @@ impl Run {
         self.units[i].back_at = None;
     }
 
+    /// While this machine was off, something else took its port. Give it another one.
+    fn move_away(&mut self, i: usize) {
+        let to = found((14_000..19_000).find(|port| is_free(*port)), "there is no free port");
+        let to = SocketAddr::from(([127, 0, 0, 1], to));
+        let line = format!("storm weather move {} {}", self.units[i].folder, to);
+        let mut mover = Running::start(&self.folder, &line, &self.screen(i));
+        while mover.is_done().is_none() {
+            sleep(TICK);
+        }
+        let old = self.units[i].address.take();
+        self.weather.machines.retain(|address| Some(*address) != old);
+        self.say(&format!("somebody else has the port of {}, so it moves to {}", self.units[i].name, to));
+    }
+
     /// All of it, from the first turn to the verdict. Returns whether nothing went wrong.
     fn go(mut self) -> bool {
         (0..FOUNDERS).for_each(|i| self.switch_on(i));
