@@ -194,7 +194,7 @@ pub fn join_bytes(pieces: &[Piece], leader: &PublicKey) -> Option<Vec<u8>> {
         // A real piece that arrived is used as it is. Only the missing ones are worked out.
         match points.iter().find(|point| point.0 == index) {
             Some(point) => data.extend_from_slice(point.1),
-            None => data.extend(point_on_curve(&points, index)),
+            None => data.extend(point_on_curve(&points, &shares, index)),
         }
     }
     data.truncate(first.len as usize);
