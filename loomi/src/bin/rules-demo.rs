@@ -144,8 +144,8 @@ impl Show {
             keys,
             nodes: versions.iter().map(|_| None).collect(),
         };
-        for (i, socket) in sockets.into_iter().enumerate() {
-            show.start(i, if i == OLD { 1 } else { VERSION }, socket);
+        for (i, (socket, version)) in sockets.into_iter().zip(versions).enumerate() {
+            show.start(i, *version, socket);
         }
         show
     }
