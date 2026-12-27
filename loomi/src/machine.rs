@@ -39,7 +39,7 @@
 //! as a whole can go on where it was. See `ledger_file` for what is in there.
 
 use accountant::{Accountant, Result};
-use agreement::{agreed_by_checked, is_enough_alone, SignedVote};
+use agreement::{agreed_at, is_enough_alone, SignedVote};
 use balance_tree::BalanceTree;
 use bincode::{serialize, serialized_size};
 use branches::Branches;
