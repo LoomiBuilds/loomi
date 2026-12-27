@@ -541,8 +541,11 @@ fn all_at_once<F: Fn(&mut Person) + Sync>(people: &mut Vec<Person>, machines: &m
 /// Make everything new, live through it, and check it. Returns if all went well.
 fn run(folder: &Path, number: u64, turns: u64) -> bool {
     println!("the number of this run is {}. to play it again: long-run {} {}", number, number, turns);
-    let plan = Plan::new(number, turns, VOTERS, MACHINES);
-    let addrs = free_addresses();
+    let is_long = turns >= LONG * PERIOD;
+    let newcomers = if is_long { NEWCOMERS } else { 0 };
+    let count = VOTERS + GUESTS + newcomers;
+    let plan = Plan::new(number, turns, VOTERS, count).with_newcomers(newcomers);
+    let addrs = free_addresses(count);
     let homes: Vec<Home> = addrs.iter().enumerate()
         .map(|(i, addr)| good(Home::create(&folder.join(format!("machine-{}", i + 1)), *addr)))
         .collect();
