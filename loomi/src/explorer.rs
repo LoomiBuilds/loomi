@@ -195,7 +195,8 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
                 "someone uses {}, and makes {}{}{}. which one it was and the amounts are hidden",
                 rings.join(", and "),
                 coin_names(&created),
-                payout.unwrap_or_default()
+                payout.unwrap_or_default(),
+                fee
             )
         }
         Event::HiddenPayment { ref payment, .. } => explain_hidden(payment),
