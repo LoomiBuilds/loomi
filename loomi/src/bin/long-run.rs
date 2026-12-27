@@ -290,6 +290,19 @@ impl<'a> Person<'a> {
         self.town.folder.join(NAMES[self.i])
     }
 
+    /// Do they have a machine of their own by now?
+    fn has_machine(&self) -> bool {
+        self.i < GUESTS && self.town.turn() >= self.town.plan.joins[VOTERS + self.i]
+    }
+
+    /// Their own machine, or the invitation.
+    fn place(&self) -> PathBuf {
+        match self.has_machine() {
+            true => self.town.folder.join(format!("machine-{}", VOTERS + self.i + 1)),
+            false => self.town.folder.join("invitation"),
+        }
+    }
+
     /// The payments that this wallet has to send again if it stops now.
     fn unsent(&self) -> Option<Vec<Event>> {
         Unsent::next_to(&self.wallet()).read(&self.town.network.seed, PASSWORD).ok()?
