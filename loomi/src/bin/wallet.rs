@@ -184,7 +184,7 @@ impl Pocket {
         wallet.learn(&invitation.network);
         wallet.it_is(invitation.clock().turn().unwrap_or(0));
         match wallet.hand_to_one(HELLO) {
-            Some(_) if is_own => {}
+            Some(_) if own.is_some() => {}
             Some(picked) => println!("you gave no machine of your own. so all of them see that \
                 this computer reads the ledger, and if you pay, the one at {} sees that it comes \
                 from here.", picked),
