@@ -27,6 +27,23 @@ pub struct Network {
 }
 
 impl Network {
+    /// Start a new history in which `owner` has all the money there will ever be. Everyone who
+    /// gets this file can read how much that is, and whose it is.
+    ///
+    /// The seed is random, so no two networks have the same history. But a payment doesn't say
+    /// yet which network it is for. If a key has money in two, one can be used again in the other.
+    /// Ethereum had to mend the same thing (EIP-155).
+    pub fn open(owner: &KeyPair, tokens: i64, stakes: &HashMap<PublicKey, i64>) -> Self {
+        let mut random = [0; 32];
+        random_bytes(&mut random);
+        let seed = hash(&random);
+        // The same two entries that a `Mint` makes, but for a key that somebody has already.
+        let first = create_entry(&seed, 0, vec![]);
+        let gift = Transaction::new(owner, owner.pubkey(), tokens, seed);
+        let second = create_entry(&first.id, 0, vec![Event::Transaction(gift)]);
+        Self::new(seed, vec![first, second], stakes, HASHES_PER_TURN)
+    }
+
     pub fn new(
         seed: Hash,
         opening: Vec<Entry>,
