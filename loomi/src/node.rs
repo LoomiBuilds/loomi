@@ -46,6 +46,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::thread::{sleep, spawn, JoinHandle};
 use std::time::{Duration, SystemTime};
+use wire::{Sender, Wire};
 
 /// More than the biggest UDP packet there can be.
 const MAX_PACKET: usize = 64 * 1024;
