@@ -67,6 +67,7 @@ pub mod transaction;
 pub mod turn;
 pub mod two_stories;
 pub mod two_views;
+pub mod unsent;
 pub mod user_coin;
 pub mod visitor;
 pub mod vote_tower;
