@@ -45,6 +45,20 @@ pub fn read_open(text: &str) -> Result<PublicKey, String> {
     bytes.map(|bytes| PublicKey::clone_from_slice(&bytes)).ok_or(MISTAKE.to_string())
 }
 
+/// See `Invitation::name`.
+pub fn network(name: &[u8; 16]) -> String {
+    spell(NETWORK, name)
+}
+
+pub fn read_network(text: &str) -> Result<[u8; 16], String> {
+    let problem = "this isn't the name of a network. there is a typing mistake in it, or a part of \
+        it is missing";
+    let bytes = read(NETWORK, text).filter(|bytes| bytes.len() == 16).ok_or(problem.to_string())?;
+    let mut name = [0; 16];
+    name.copy_from_slice(&bytes);
+    Ok(name)
+}
+
 fn spell(kind: &str, bytes: &[u8]) -> String {
     let all = [bytes, &check(kind, bytes)].concat();
     let letters: String = all.iter().map(|byte| format!("{:02x}", byte)).collect();
