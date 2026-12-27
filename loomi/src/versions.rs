@@ -37,7 +37,7 @@ use hash::Hash;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::{HashMap, HashSet};
 
-/// The newest rules that this program knows. Every network starts with the first.
+/// The newest rules that this program knows.
 pub const VERSION: u32 = 2;
 
 /// From this version on, no payment may show which coin it uses, if that coin could hide in a ring. The
