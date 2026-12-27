@@ -95,6 +95,20 @@ struct Part {
     taken: u64,
     /// In this period the owner gets it back.
     free: u64,
+    /// How much more it can lose until then, for each token that was at stake when this one lied.
+    /// Zero if it didn't.
+    was: u64,
+}
+
+/// Somebody who told two stories.
+#[derive(Clone)]
+struct Liar {
+    owner: PublicKey,
+    /// The period in which that was written down.
+    period: u64,
+    /// What it had in here, and what everyone had together.
+    tokens: u64,
+    all: u64,
 }
 
 #[derive(Clone)]
