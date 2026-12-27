@@ -50,8 +50,26 @@ pub enum Next {
     Nothing,
 }
 
-struct Held {
-    event: Event,
+/// What can travel like this.
+pub trait Secret: Clone {
+    /// The same for every copy, and different for everything else.
+    fn seal(&self) -> Vec<u8>;
+}
+
+impl Secret for Event {
+    fn seal(&self) -> Vec<u8> {
+        Event::seal(self)
+    }
+}
+
+impl Secret for Wish {
+    fn seal(&self) -> Vec<u8> {
+        Wish::seal(self)
+    }
+}
+
+struct Held<T> {
+    event: T,
     /// Did it come from a wallet, and not from another machine?
     is_first: bool,
     /// The turn in which it stops waiting.
