@@ -271,6 +271,8 @@ struct Person<'a> {
     proven: Vec<Vec<u8>>,
     /// What it says it has at the end, open and hidden.
     says: Option<(u64, u64)>,
+    /// How much of which coin it had when it last said so.
+    coins: Vec<(String, u64)>,
 }
 
 impl<'a> Person<'a> {
@@ -280,7 +282,7 @@ impl<'a> Person<'a> {
             false => town.folder.join("invitation"),
         };
         let dice = Dice::new(number, NAMES[i]);
-        Person { i, town, place, dice, has_asked: false, pending: vec![], proven: vec![], says: None }
+        Person { i, town, place, dice, has_asked: false, pending: vec![], proven: vec![], says: None, coins: vec![] }
     }
 
     fn wallet(&self) -> PathBuf {
