@@ -240,7 +240,7 @@ impl Show {
 
 /// Somebody with hidden money.
 struct Person {
-    key: KeyPair,
+    key: Mint,
     hidden: ReceiverKeys,
 }
 
