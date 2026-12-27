@@ -194,6 +194,19 @@ impl Pocket {
         Ok(Pocket { wallet, invitation, unsent, password, secret, open })
     }
 
+    /// Are all of these either written down, or too late for that?
+    fn is_over(wallet: &Wallet, invitation: &Invitation, events: &[Event]) -> Result<bool> {
+        let network = &invitation.network;
+        if !network.is_stamped {
+            return Ok(false);
+        }
+        let (opening, length) = (&network.opening, network.hashes_per_turn);
+        let late = || Error::new(ErrorKind::TimedOut, "the machines didn't show their ledger");
+        let written = wallet.are_written(events, opening, length, PATIENCE).ok_or_else(late)?;
+        let is_over = |(event, is_there): (&Event, bool)| is_there || wallet.is_too_late(event);
+        Ok(events.iter().zip(written).all(is_over))
+    }
+
     fn look(wallet: &Wallet, invitation: &Invitation) -> Result<(Purse, u64)> {
         let network = &invitation.network;
         let found = wallet.everything(&network.opening, network.hashes_per_turn, PATIENCE);
