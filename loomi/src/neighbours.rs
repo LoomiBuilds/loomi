@@ -75,8 +75,33 @@ impl SignedCard {
     }
 }
 
+/// Something that whoever runs the machine may want to know. It is only about machines with a stake.
+/// Who comes and goes as a guest is nobody's business.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub enum News {
+    Moved { from: SocketAddr, to: SocketAddr },
+    Gone { address: SocketAddr },
+    Back { address: SocketAddr },
+}
+
+impl News {
+    pub fn explain(&self) -> String {
+        match *self {
+            News::Moved { from, to } => format!("the machine at {} moved to {}", from, to),
+            News::Gone { address } => format!("the machine at {} didn't answer for {} turns. it may \
+                be off", address, GONE),
+            News::Back { address } => format!("the machine at {} is back", address),
+        }
+    }
+}
+
+/// How much news to keep for somebody who never takes it.
+const MAX_NEWS: usize = 100;
+
 struct Neighbour {
     address: SocketAddr,
+    /// Who it is. It can be known before there is a card.
+    key: Option<PublicKey>,
     /// None as long as only the address is known.
     card: Option<SignedCard>,
     /// Did the owner of this machine name the address? Then it is sent everything from the start.
