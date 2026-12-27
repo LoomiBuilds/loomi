@@ -400,6 +400,9 @@ impl Accountant {
     /// What would pay for this event as things are now? None if it was carried out already, or
     /// its coins are gone. This is only a quick look, to tell what deserves a place in line.
     pub(crate) fn backing(&self, event: &Event) -> Option<Backing> {
+        if self.shows_the_coin(event) {
+            return None;
+        }
         let fee = match self.fee(event) {
             Ok(fee) => fee.min(i64::max_value() as u64) as i64,
             // Whoever is behind doesn't know the price yet, and may think that this one is wrong.
