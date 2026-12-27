@@ -296,7 +296,20 @@ fn start(folder: &Path, is_aloud: bool) -> Result<()> {
         node.addr(), spelled::network(&invitation.name()));
     // What is settled stays like that, so it never has to be counted again.
     let (mut turns, mut count, mut told) = (0, 0, None);
+    let mut told_change = None;
     loop {
+        let (known, change, stopped) = node.look(|machine| {
+            (machine.knows_version(), machine.settled_change(), machine.too_old())
+        });
+        if let Some(stopped) = stopped {
+            eprintln!("{}", explain_stop(stopped, known));
+            node.stop();
+            exit(TOO_OLD);
+        }
+        if change.is_some() && change != told_change {
+            change.into_iter().for_each(|change| println!("{}", explain_change(change, known)));
+            told_change = change;
+        }
         for news in node.take_news() {
             println!("{}", news.explain());
         }
