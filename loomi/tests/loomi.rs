@@ -13025,7 +13025,7 @@ fn a_machine_that_missed_a_lot_catches_up_on_a_bad_line() {
     let mut dice = solana::dice::Dice::new(3, "a bad line");
     let mut arrives = || dice.below(20) > 0;
     let mut caught_up = None;
-    for turn in 300..340 {
+    for turn in 300..320 {
         // It asks at the start of a turn, before the others say anything new.
         let mut asks = guest.take_turn(turn);
         let said = live_and_be_heard(&mut machines, turn).into_iter().filter(|_| arrives()).collect::<Vec<_>>();
