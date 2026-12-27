@@ -248,6 +248,15 @@ impl BadLine {
         });
         BadLine { line, road, going, coming }
     }
+
+    /// How many packets it was given, and how many of those it lost, in both directions.
+    pub fn count(&self) -> (usize, usize) {
+        let both = [&self.going, &self.coming];
+        let sum = |count: fn(&Travelling) -> &AtomicUsize| {
+            both.iter().map(|way| count(way).load(Ordering::Relaxed)).sum()
+        };
+        (sum(|way| &way.all), sum(|way| &way.lost))
+    }
 }
 
 impl Road for BadLine {
