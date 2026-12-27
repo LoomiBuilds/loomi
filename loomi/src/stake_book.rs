@@ -45,7 +45,7 @@ use std::collections::{HashMap, HashSet};
 /// For how many periods stake stays locked after it stopped counting.
 pub const LOCKED: u64 = 20;
 
-/// It takes this many periods until a change counts.
+/// It is final who counts in this period and in the next one.
 const AHEAD: u64 = 2;
 
 const NEVER: u64 = 0xffff_ffff_ffff_ffff;
