@@ -13762,6 +13762,29 @@ fn a_storm_can_come_and_go_while_machines_run() {
     fs::remove_file(&file).unwrap();
 }
 
+#[test]
+fn a_machine_whose_port_is_taken_can_move_and_go_on() {
+    let folder = std::env::temp_dir().join(format!("loomi-taken-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let free = || UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    let (home, paper, bank, old) = (folder.join("cat"), folder.join("invitation"), folder.join("bank"), free());
+    assert!(machine_says(&["new".as_ref(), home.as_os_str(), old.as_ref()]).0);
+    assert!(open_a_network(&paper, &bank, "1000", &[home.join("card")], "otter").0);
+    assert!(machine_says(&["join".as_ref(), home.as_os_str(), paper.as_os_str()]).0);
+
+    // While it was off, something else took its port. It says what cat can do about that.
+    let other = UdpSocket::bind(&old).unwrap();
+    let (is_on, text) = machine_says(&["start".as_ref(), home.as_os_str()]);
+    assert!(!is_on && text.contains(&old) && text.contains("say move <folder> <address>"), "{}", text);
+    let new = free();
+    assert!(machine_says(&["move".as_ref(), home.as_os_str(), new.as_ref()]).0);
+    let machine = OnItsOwn::start(&home, folder.join("said"));
+    machine.wait_until_it_says(&format!("it is on, at {}", new));
+    machine.wait_until_it_says("settled up to turn");
+    drop((machine, other));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 fn evidence<'a>(network: &'a Network, ledgers: &[(&str, &std::path::Path)]) -> Evidence<'a> {
     Evidence {
         network,
