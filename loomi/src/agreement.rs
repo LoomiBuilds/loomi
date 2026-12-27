@@ -100,7 +100,7 @@ impl SignedVote {
 
     /// Pledge what this vote is for, with another label, so neither can pass for the other. When
     /// that is allowed is up to the `machine`.
-    pub(crate) fn pledge(&self, keypair: &KeyPair) -> Self {
+    pub fn pledge(&self, keypair: &KeyPair) -> Self {
         let mut pledge = SignedVote { voter: keypair.pubkey(), ..self.clone() };
         pledge.sig = Signature::clone_from_slice(keypair.sign(&self.get_pledge_data()).as_ref());
         pledge
