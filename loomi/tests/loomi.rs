@@ -12429,13 +12429,12 @@ fn private_payments_work_when_no_file_can_be_opened() {
         return;
     }
 
-    let mint = Mint::new(10);
-    let bank = KeyPair::new();
-    let ann = ReceiverKeys::from_keypair(&bank);
-    let owner = bank.pubkey();
-    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let bank = Mint::new(10_000);
+    let ann = ReceiverKeys::from_keypair(&bank.keypair());
+    let (owner, seed) = (bank.pubkey(), bank.seed());
+    let stakes: HashMap<_, _> = vec![(owner, 10)].into_iter().collect();
     // Sockets count as files too, so the wallet gets its own before.
-    let mut wallet = Wallet::new(bank, hash(b"none yet"), stakes.clone(), &[]).unwrap();
+    let mut wallet = Wallet::new(bank.keypair(), seed, stakes.clone(), &[]).unwrap();
     wallet.only_sign();
     let mut files = vec![];
     while let Ok(file) = fs::File::open("/dev/null") {
