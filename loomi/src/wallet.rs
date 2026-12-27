@@ -164,6 +164,16 @@ impl Wallet {
         self.submit_event(Event::HiddenDeposit(deposit))
     }
 
+    /// Hide money when there may be too few coins to hide among. It makes as many as are missing,
+    /// or only one if there are enough. That makes paying in private possible, but not good yet:
+    /// everyone can see who made all these coins. It gets better when others hide money as well.
+    pub fn hide_in_parts(&self, purse: &Purse, tokens: u64) -> Vec<Event> {
+        let count = (RING_SIZE.saturating_sub(purse.crowd()) as u64).max(1).min(tokens);
+        // The first ones get what is left over.
+        let sizes = (0..count).map(|i| tokens / count + (i < tokens % count) as u64);
+        sizes.map(|size| self.hide(size)).collect()
+    }
+
     /// Where others can send hidden money. It never appears in the ledger, so it can be handed
     /// out many times.
     pub fn hidden_address(&self) -> Address {
