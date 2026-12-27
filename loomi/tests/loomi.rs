@@ -10269,7 +10269,7 @@ fn everything_costs_a_little_and_a_flood_runs_out_of_money() {
     }
     assert!(!changed.verify() && secret.verify());
     for (i, &(fee, change)) in [(0, 70), (2, 68), (50, 20)].iter().enumerate() {
-        let odd = build(fee, 1, change).unwrap();
+        let odd = build(fee, change).unwrap();
         assert!(odd.verify());
         machine.submit(odd.clone());
         machine.take_turn(1 + i as u64);
