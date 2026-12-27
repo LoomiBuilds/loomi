@@ -294,6 +294,17 @@ fn start(folder: &Path, is_aloud: bool) -> Result<()> {
         for (from, finding) in node.take_findings() {
             println!("{}", explain(&from, &finding));
         }
+        let new_say = if is_open { look() } else { say };
+        if new_say != say {
+            match new_say {
+                0 => println!("it has no say any more, so you can switch it off."),
+                stake if stake < say => println!("its stake went down to {}. a machine that is off \
+                    for long loses a little, and so does one that asks for some of it.", stake),
+                stake => println!("it has a say, with a stake of {}. leave it on, because it loses a \
+                    little when it is off for long.", stake),
+            }
+            say = new_say;
+        }
         if let Some((now, more)) = node.look(|machine| settled_since(machine, opening, turns)) {
             turns = now;
             count += more;
