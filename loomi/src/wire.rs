@@ -23,7 +23,8 @@
 //! filled up, so that a vote and a small payment look the same. A long one still looks long.
 //!
 //! What this doesn't stop: somebody with many real addresses can use up all the answers that a machine
-//! gives in a second. The machine can still call others then, and it keeps the lines that it has.
+//! gives in a second, or all the lines that it has for strangers. The machine can still call others then,
+//! and it keeps the lines with those that have a stake.
 
 use bincode::serialize;
 use commitment::random_bytes;
