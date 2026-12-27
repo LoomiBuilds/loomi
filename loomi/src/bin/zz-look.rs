@@ -1,32 +1,36 @@
 extern crate solana;
-use solana::hash::Hash;
+use solana::event::Event;
 use solana::home::Home;
-use solana::ledger_file::LedgerFile;
+use solana::judge::who_counts;
+use solana::network_file::Network;
+use solana::signature::{KeyPair, KeyPairUtil};
 use std::env::args;
 use std::fs;
 use std::path::Path;
 
-fn short(k: &[u8]) -> String { k[..2].iter().map(|b| format!("{:02x}", b)).collect() }
-
 fn main() {
     let a: Vec<String> = args().collect();
-    let homes: Vec<_> = (1..10).filter_map(|i| Home::open(&Path::new(&a[1]).join(format!("machine-{}", i))).ok()).collect();
-    let (s, e): (u64, u64) = (a[2].parse().unwrap(), a[3].parse().unwrap());
-    let mut all = std::collections::BTreeMap::new();
-    for i in 1..10 {
-        let path = Path::new(&a[1]).join(format!("machine-{}/ledger", i));
-        let bytes = fs::read(&path).unwrap();
-        let name = Hash::clone_from_slice(&bytes[15..47]);
-        let (contents, _) = LedgerFile::look(&path, &name).unwrap();
-        for (_, saved) in &contents.turns {
-            let t = &saved.turn;
-            if t.number >= s && t.number < e {
-                let who = saved.turn.entries.last().unwrap().id;
-                let missed = t.entries.len() - 1;
-                all.entry((t.number, short(&who), short(&t.after), missed)).or_insert_with(Vec::new).push(i);
-            }
-        }
+    let root = Path::new(&a[1]);
+    let homes: Vec<_> = (1..10).map(|i| Home::open(&root.join(format!("machine-{}", i))).unwrap()).collect();
+    let name = |key: &_| homes.iter().position(|h| h.card().key == *key).map_or(0, |i| i + 1);
+    let network = Network::read(&root.join("invitation")).unwrap();
+    let (s, e): (usize, usize) = (a[2].parse().unwrap(), a[3].parse().unwrap());
+    for (from, voters) in who_counts(&network, &[("x".to_string(), root.join("machine-1/ledger"))]) {
+        let mut v: Vec<_> = voters.iter().map(|(k, s)| (name(k), *s)).collect();
+        v.sort();
+        println!("from {}: {:?}", from, v);
     }
-    for ((n, id, after, missed), who) in all { println!("turn {} {} after {} (+{} missed) on {:?}", n, id, after, missed, who); }
-    println!("{}", homes.len());
+    let mut machine = network.machine(KeyPair::new()).unwrap();
+    fs::copy(root.join("machine-1/ledger"), "/tmp/look-ledger").unwrap();
+    fs::copy(root.join("machine-1/ledger.votes"), "/tmp/look-ledger.votes").unwrap();
+    machine.keep_ledger(Path::new("/tmp/look-ledger")).unwrap();
+    for (turn, entry) in machine.history().iter().skip(2).enumerate().filter(|(t, _)| *t >= s && *t < e) {
+        let words: Vec<String> = entry.events.iter().map(|ev| match *ev {
+            Event::Here(ref v) => format!("here m{} slot {}", name(&v.voter), v.slot),
+            Event::Caught { ref by, .. } => format!("caught by m{}", name(by)),
+            Event::Ready(ref r) => format!("ready m{}", name(&r.voter)),
+            ref other => format!("{:?}", other).chars().take(12).collect(),
+        }).collect();
+        println!("turn {} by m{} hashes {}: {}", turn, name(&machine.leader(turn as u64)), entry.num_hashes, words.join(", "));
+    }
 }
