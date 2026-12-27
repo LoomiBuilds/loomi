@@ -43,6 +43,17 @@ impl Network {
     /// The seed is random, so no two networks have the same history. Each payment has to say which
     /// network it is for, and runs out after a while. See `stamp`.
     pub fn open(owner: &KeyPair, tokens: i64, stakes: &HashMap<PublicKey, i64>) -> Self {
+        Self::open_with_price(owner, tokens, stakes, 0)
+    }
+
+    /// The same for a network where everything that is written costs a little. See `fee`. If the
+    /// price is zero, nothing costs anything.
+    pub fn open_with_price(
+        owner: &KeyPair,
+        tokens: i64,
+        stakes: &HashMap<PublicKey, i64>,
+        price: u64,
+    ) -> Self {
         let mut random = [0; 32];
         random_bytes(&mut random);
         let seed = hash(&random);
