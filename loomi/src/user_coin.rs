@@ -150,7 +150,7 @@ impl CoinBook {
     pub(crate) fn take(&mut self, coin: CoinId, from: &PublicKey, amount: u64) -> bool {
         match self.balance(&coin, from).checked_sub(amount) {
             Some(left) => {
-                self.balances.insert((coin, *from), left);
+                self.set(coin, *from, left);
                 true
             }
             None => false,
