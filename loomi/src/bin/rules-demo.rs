@@ -308,7 +308,9 @@ fn main() {
         exit(1);
     }
     let bank = KeyPair::new();
-    let mut show = Show::new(&bank);
+    let mut versions = [VERSION; MACHINES];
+    versions[OLD] = 1;
+    let mut show = Show::new("first", &bank, 1, &versions);
     println!("four machines start one network. machines 1, 2 and 3 have a new version of the program. nobody \
         updated machine 4.");
 
