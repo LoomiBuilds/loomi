@@ -1697,8 +1697,8 @@ impl Machine {
         missed * 3 > total(&voters) || recent.contains(&&self.keypair.pubkey())
     }
 
-    /// If something is missing, say what is here. That is where the last answer ended, and
-    /// then turns of this history, each time twice as far back.
+    /// If something is missing, say what is here. That is where each branch ends, because it may have got
+    /// somewhere on one that it doesn't follow yet. Then come turns of this history, each time twice as far back.
     fn ask(&mut self, now: u64) -> Option<Message> {
         // Those who vote now may all have come after what is here.
         let is_far_behind = self.heard_ahead.map_or(false, |slot| self.is_too_far(slot));
