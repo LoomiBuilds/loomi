@@ -101,6 +101,15 @@ fn new(folder: &Path, address: &str) -> Result<()> {
     Ok(())
 }
 
+fn move_to(folder: &Path, address: &str) -> Result<()> {
+    let mut home = Home::open(folder)?;
+    let old = home.card().address;
+    home.move_to(read_address(address)?)?;
+    println!("this machine was at {}, and is at {} from the next start on. it tells the others by \
+        itself then. as long as it still runs, it is at the old address.", old, home.card().address);
+    Ok(())
+}
+
 fn open(paper: &Path, wallet: &Path, tokens: &str, cards: &[OsString]) -> Result<()> {
     // Look at everything first, so that a mistake doesn't leave half of it behind.
     if paper.exists() {
