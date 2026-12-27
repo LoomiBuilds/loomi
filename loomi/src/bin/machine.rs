@@ -199,6 +199,11 @@ fn open(
     let price = read_number(rules.price, "the fee has to be a number, or 0 for none")?.unwrap_or(0);
     let stake = read_number(rules.stake, "what each machine puts up has to be a number")?;
     let reward = read_number(rules.reward, "the reward has to be a number, or 0 for none")?;
+    let gift = read_number(rules.gift, "how much a gift is has to be a number")?;
+    if gift.map_or(false, |gift| gift <= price) {
+        let problem = "a gift has to be more than what a payment costs";
+        return Err(Error::new(ErrorKind::InvalidInput, problem));
+    }
     if stake.is_none() && reward.is_some() {
         let problem = "with nothing at stake there is no reward. say how much each machine puts up";
         return Err(Error::new(ErrorKind::InvalidInput, problem));
