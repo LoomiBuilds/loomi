@@ -81,7 +81,18 @@ impl Plan {
             splits.push(Split { side: (0..machines).filter(|i| some >> i & 1 == 1).collect(), from: turn, to });
             turn = to + dice.between(20, 80);
         }
-        Plan { number, turns, crashes, splits, voters, machines }
+        Plan { number, turns, crashes, splits, arrivals: vec![0; machines], voters, machines }
+    }
+
+    /// The last `count` machines come later, in the first half, when there is a history that they have to catch up on.
+    /// Everything else stays as it was.
+    pub fn with_newcomers(mut self, count: usize) -> Self {
+        let mut dice = Dice::new(self.number, "newcomers");
+        let first = CALM.min(self.turns / 2);
+        for arrival in self.arrivals.iter_mut().rev().take(count) {
+            *arrival = dice.between(first, self.turns / 2);
+        }
+        self
     }
 
     /// Should this machine be on, `after` thousandths into this turn?
