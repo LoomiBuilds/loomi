@@ -9819,6 +9819,180 @@ fn a_new_machine_finds_the_others_from_one_address() {
 }
 
 #[test]
+fn a_made_up_history_is_found_out() {
+    let mint = Mint::new(1_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let (bob, thief) = (KeyPair::new().pubkey(), KeyPair::new());
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let new_machine = |key| Machine::new(key, &opening, &seed, &stakes, 50).unwrap();
+    let pay = |to, tokens| Event::Transaction(Transaction::new(&bank, to, tokens, seed));
+    let rules = TurnRules::new(LeaderSchedule::new(&stakes, seed).unwrap(), 50);
+    let leader = |turn| {
+        let leader = rules.schedule.leader(turn);
+        keys.iter().find(|key| key.pubkey() == leader).unwrap().keypair()
+    };
+    let hear = |machine: &mut Machine, turn: &Turn, key: &KeyPair| {
+        for piece in turn.cut(key).unwrap() {
+            machine.receive(Message::Piece(piece), 9);
+        }
+        machine.take_findings()
+    };
+
+    // A thief writes a turn in which it gets everything, but it never was its turn.
+    let mut new = new_machine(KeyPair::new());
+    let good = rules.write(&opening, &leader(0), 0, vec![pay(thief.pubkey(), 900)]).unwrap();
+    let stolen = Turn::new(&thief, 0, good.after, good.entries.clone());
+    let findings = hear(&mut new, &stolen, &thief);
+    assert!(findings.len() > 0 && findings.iter().all(|f| *f == Finding::NotSigned { turn: 0 }));
+    assert!(findings[0].blames_sender());
+
+    // Whoever really has the turn can break the rules too. That says nothing about who passed it on.
+    let me = leader(0).pubkey();
+    let mut hurried = good.entries.clone();
+    hurried[0].id = hash(b"no work at all");
+    let hurried = Turn::new(&leader(0), 0, good.after, hurried);
+    let why = Some(TurnError::BadHistory);
+    let findings = hear(&mut new, &hurried, &leader(0));
+    assert_eq!(findings, vec![Finding::BadTurn { turn: 0, leader: me, why }]);
+    let greedy = rules.write(&opening, &leader(0), 0, vec![pay(thief.pubkey(), 5_000)]).unwrap();
+    let findings = hear(&mut new, &greedy, &leader(0));
+    assert!(findings.contains(&Finding::Impossible { turn: 0, leader: me }), "{:?}", findings);
+    assert!(!findings.iter().any(|finding| finding.blames_sender()));
+    assert!(new.history() == &opening[..] && new.balance(&thief.pubkey()) == 0);
+
+    // One with a stake leaves the others out, and writes a history all alone. No rule is broken in
+    // there, so a new machine that hears nothing else follows it. But only one of four voted for it.
+    // So the new machine shows it to nobody who asks.
+    let mut liar = vec![new_machine(keys[3].keypair())];
+    let mut real: Vec<Machine> = (0..3).map(|i| new_machine(keys[i].keypair())).collect();
+    let message = real[0].submit(pay(bob, 100)).unwrap();
+    deliver(&mut real, vec![message], 0);
+    let own = (0..).filter(|turn| rules.schedule.leader(*turn) == keys[3].pubkey()).nth(3).unwrap();
+    let mut new = vec![new_machine(KeyPair::new())];
+    for now in 0..own + 1 {
+        play(&mut real, now);
+        let lies = play(&mut liar, now);
+        deliver(&mut new, lies, now);
+    }
+    assert!(new[0].history() == liar[0].history() && new[0].history().len() > 5);
+    assert!(new[0].certain().is_none() && new[0].page(None).is_none());
+    assert_eq!(new[0].take_findings(), vec![]);
+    // Then it hears the others, and goes over to what they voted for.
+    real.extend(new);
+    for now in own + 1..own + 12 {
+        play(&mut real, now);
+    }
+    let findings = real[3].take_findings();
+    assert_eq!(findings, vec![Finding::Left { turns: 4 }]);
+    println!("{}", finding::explain(&None, &findings[0]));
+    assert!(real[3].history() == real[0].history() && real[3].balance(&bob) == 100);
+    assert!(real[3].certain().is_some());
+
+    // Somebody changes a real vote. The one who sent that is asked last for a while.
+    let mut vote = real[0].certain().unwrap().clone();
+    vote.slot += 50;
+    real[3].receive(Message::Pledge(vote.clone()), own + 60);
+    let findings = real[3].take_findings();
+    assert_eq!(findings, vec![Finding::NotVoted { voter: vote.voter }]);
+    let at = |port: u16| SocketAddr::from(([127, 0, 0, 1], port));
+    let mut list = real[3].neighbours(at(1), &[at(2), at(3)], 0);
+    list.blame(&at(2), 10);
+    assert_eq!((list.to_ask(11), list.all().len()), (vec![at(3)], 2));
+    list.blame(&at(3), 11);
+    assert_eq!(list.to_ask(11), vec![at(2), at(3)]);
+    assert_eq!(list.to_ask(110), vec![at(2)]);
+}
+
+#[test]
+fn a_new_machine_gets_past_a_liar_at_the_door() {
+    let mint = Mint::new(1_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let bob = KeyPair::new().pubkey();
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let new_machine = |key| Machine::new(key, &opening, &seed, &stakes, 50).unwrap();
+    let bind = || UdpSocket::bind("127.0.0.1:0").unwrap();
+    let sockets: Vec<UdpSocket> = (0..4).map(|_| bind()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let clock = Clock::new(SystemTime::now(), Duration::from_millis(400));
+    let nodes: Vec<Node> = keys.iter().zip(sockets).map(|(key, socket)| {
+        Node::start(new_machine(key.keypair()), socket, &addrs, clock).unwrap()
+    }).collect();
+    assert!(nodes[0].submit(Event::Transaction(Transaction::new(&bank, bob, 100, seed))));
+
+    // The liar answers like a machine should, and sends turns where it gets all the money. It says
+    // that all four have voted for them.
+    let door = bind();
+    let liar = door.local_addr().unwrap();
+    door.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+    let is_over = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let thread = {
+        let (key, is_over) = (KeyPair::new(), is_over.clone());
+        let theft = Event::Transaction(Transaction::new(&bank, key.pubkey(), 900, seed));
+        let entry = Entry { num_hashes: 50, id: next_hash(&opening[1].id, 50, &[theft.clone()]), events: vec![theft] };
+        let turn = Turn::new(&key, 0, opening[1].id, vec![entry.clone()]);
+        let mut lies: Vec<Message> =
+            turn.cut(&key).unwrap().into_iter().map(Message::Piece).collect();
+        let history = [&opening[..], &[entry]].concat();
+        for other in &keys {
+            let mut vote = SignedVote::new(&mut Tower::new(seed, 50), &key, &history).unwrap();
+            vote.voter = other.pubkey();
+            lies.push(Message::Vote(vote));
+        }
+        std::thread::spawn(move || {
+            let mut buffer = vec![0; 65_536];
+            while !is_over.load(std::sync::atomic::Ordering::Relaxed) {
+                let (len, from) = match door.recv_from(&mut buffer) {
+                    Ok(received) => received,
+                    Err(_) => continue,
+                };
+                let mut say = |message: &Message| {
+                    door.send_to(&serialize(message).unwrap(), from).unwrap();
+                };
+                match deserialize(&buffer[..len]) {
+                    Ok(Message::Knock(_, None)) => say(&Message::Token(hash(b"come in"))),
+                    Ok(Message::Knock(..)) => {
+                        say(&Message::Welcome(vec![]));
+                        lies.iter().for_each(&mut say);
+                    }
+                    Ok(Message::Ask(_)) => lies.iter().for_each(&mut say),
+                    _ => {}
+                }
+            }
+        })
+    };
+
+    // The new machine goes to the liar's door. It also knows one good address.
+    let new = Node::start(new_machine(KeyPair::new()), bind(), &[liar, addrs[0]], clock).unwrap();
+    let (start, mut found) = (Instant::now(), vec![]);
+    let has_all = |new: &Node| new.look(|machine| {
+        machine.balance(&bob) == 100 && machine.certain().map_or(false, |vote| machine.history().iter().any(|entry| entry.id == vote.id))
+    });
+    while found.len() < 2 || !has_all(&new) {
+        assert!(start.elapsed() < Duration::from_secs(60), "only this after a minute: {:?}", found);
+        found.extend(new.take_findings());
+        sleep(Duration::from_millis(20));
+    }
+    for (from, finding) in &found {
+        println!("{}", finding::explain(from, finding));
+        assert_eq!(*from, Some(liar));
+    }
+    assert!(found.iter().any(|(_, finding)| *finding == Finding::NotSigned { turn: 0 }));
+    assert!(found.iter().any(|(_, finding)| matches!(finding, Finding::NotVoted { .. })));
+    // It says each thing once, however often the liar repeats it.
+    assert_eq!(found.len(), 2);
+    is_over.store(true, std::sync::atomic::Ordering::Relaxed);
+    thread.join().unwrap();
+    new.stop();
+    nodes.into_iter().for_each(|node| {
+        // The others never heard from the liar, so they have nothing to say.
+        assert!(!node.take_findings().iter().any(|(from, _)| from.is_some()));
+        node.stop();
+    });
+}
+
+#[test]
 fn a_stranger_joins_with_one_line() {
     let folder = std::env::temp_dir().join(format!("loomi-join-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
