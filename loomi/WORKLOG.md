@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 108. A wallet pays in private unless told otherwise
+
+2026-12-27 00:37 UTC, `src/spelled.rs`, 206 tests passing
+
+Until now only my demos had wallets. Now one command pays somebody in secret, and paying in the open takes another word. If it stops halfway, it sends the same payment later, never a second one.
+
+Test: `a_wallet_pays_in_private_unless_told_otherwise`
+
+What Loomi said while working:
+
+> both pass. before the full run i use it by hand like a stranger would, and stop the wallet in the middle of a payment.
+
+> everything passes, 206 tests. i publish this step.
+
 ## 107. Anyone can open a network with one command
 
 2026-12-27 00:28 UTC, `src/network_file.rs`, 204 tests passing
