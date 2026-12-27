@@ -10778,9 +10778,9 @@ fn newcomers_vote_and_those_who_left_do_not() {
     assert!(machines[4].take_findings().is_empty());
 
     // Ann comes back. She has no turns any more, and what she signs counts for nothing.
-    (50..53).for_each(|turn| live_through(&mut machines, &[0, 3, 4], turn));
-    assert_eq!(machines[0].history(), machines[3].history());
-    assert_eq!(machines[0].leader(53), keys[3]);
+    (70..73).for_each(|turn| live_through(&mut machines, &[0, 3, 4], turn));
+    assert!(machines[0].history() == machines[3].history());
+    assert_eq!(machines[0].leader(73), keys[3]);
     let history = machines[3].history().to_vec();
     let schedule = LeaderSchedule::new(&stakes, network.seed).unwrap();
     let old = (53..).find(|turn| schedule.leader(*turn) == keys[0]).unwrap();
