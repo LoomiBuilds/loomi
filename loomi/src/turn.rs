@@ -211,6 +211,8 @@ impl TurnPiece {
 pub struct TurnRules {
     pub schedule: LeaderSchedule,
     pub(crate) hashes_per_turn: u64,
+    /// If there are these, whatever is written down has to have one.
+    pub(crate) stamps: Option<Stamps>,
 }
 
 impl TurnRules {
