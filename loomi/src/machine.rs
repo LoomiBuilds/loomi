@@ -2129,6 +2129,7 @@ impl Machine {
         let written = turn.entries.last().map_or(0, packed::size);
         if written + ROOM < MAX_TURN_BYTES && self.leader(turn.number) != self.keypair.pubkey() {
             self.had_room = Some(turn.number);
+            self.left_out = true;
         }
         for event in turn.entries.iter().flat_map(|entry| &entry.events) {
             self.waiting.remove(&event.seal());
