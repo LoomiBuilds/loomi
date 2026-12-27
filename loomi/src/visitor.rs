@@ -106,6 +106,11 @@ impl Visitor {
         })
     }
 
+    /// From now on, everything goes over this road. Call it before `lock`.
+    pub fn use_road(&mut self, road: Arc<dyn Road>) {
+        self.wire = Wire::open_on(road);
+    }
+
     /// From now on, lock everything that goes to the machines and back. `network` is the id of the last
     /// entry of its opening. These cards have to come from somebody who can be trusted, because only the
     /// machines that have those keys can read it. Whoever else is at one of the addresses hears nothing.
