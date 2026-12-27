@@ -47,6 +47,9 @@ pub enum Event {
     },
     /// What everything costs in this network. Only the opening can say that. See `fee`.
     Price(u64),
+    /// How many turns a period of the `stamp` has in this network. Only for the opening too, after the
+    /// price. Without it there are 600.
+    Period(u64),
 }
 
 impl Event {
