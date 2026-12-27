@@ -148,9 +148,7 @@ impl Accountant {
     pub(crate) fn start_again(&mut self, entries: &[Entry]) {
         let mut acc = Self::open(entries, None);
         acc.hidden_coins.learn_rings_from(&mut self.hidden_coins);
-        for event in entries[2..].iter().flat_map(|entry| &entry.events) {
-            acc.process_verified_event(event, false).unwrap();
-        }
+        acc.do_again(&entries[2..]);
         *self = acc;
     }
 
