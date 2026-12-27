@@ -287,7 +287,15 @@ fn run(
         if let Some((message, from)) = inbox.take(PAUSE) {
             let is_private = is_private(&message);
             let now = clock.turn().unwrap_or(0);
-            let messages = machine.lock().unwrap().receive(message, now);
+            ways.pick(now, link.others.len());
+            let messages = match message {
+                Message::Quiet(event) => {
+                    let is_first = !link.others.contains(&from);
+                    machine.lock().unwrap().hand_on(event, is_first, now)
+                }
+                message => machine.lock().unwrap().receive(message, now),
+            };
+            let messages = ways.send(link, messages, false);
             if is_private {
                 for message in &messages {
                     link.send_to(message, &[from]);
