@@ -786,6 +786,11 @@ impl Machine {
     /// Take a turn from the file. Whoever can write to the disk could have changed it, so it is
     /// checked like one from another machine.
     fn load(&mut self, saved: SavedTurn) -> bool {
+        if self.stopped.is_some() {
+            // A newer program wrote this, and this one can't tell whether it is right.
+            self.loose.entry(saved.turn.after).or_insert_with(Vec::new).push(saved);
+            return true;
+        }
         let SavedTurn { turn, needed, cut_sig } = saved;
         let id = turn.entries.last().map(|entry| entry.id);
         if id.map_or(false, |id| self.branches.contains(&id)) {
