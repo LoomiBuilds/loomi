@@ -33,6 +33,7 @@ use solana::turn::Turn;
 use solana::two_views::explain_to_stranger;
 use solana::visitor::Visitor;
 use solana::vote_tower::Tower;
+use solana::wire::Wire;
 use std::env::{args, args_os, current_exe, temp_dir};
 use std::ffi::OsString;
 use std::fmt::Display;
