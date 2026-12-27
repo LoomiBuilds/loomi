@@ -964,7 +964,8 @@ impl Machine {
         lost.collect()
     }
 
-    /// Call this once in every turn. If it is this machine's own, it writes it.
+    /// Call this once in every turn. If it is this machine's own, it writes it. A `Message::Quiet`
+    /// in here is one that got lost on its way, so give it to another machine than the last time.
     pub fn take_turn(&mut self, now: u64) -> Vec<Message> {
         self.now = now;
         // Something may have come in before its time, by this machine's clock.
