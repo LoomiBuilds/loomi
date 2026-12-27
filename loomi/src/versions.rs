@@ -21,8 +21,12 @@
 //! was off. Its folder stays as it is, and the new version goes on from there. Zcash's programs do
 //! something like this too, as far as I know, but they stop at a date that is built into them.
 //!
+//! A new network has nothing old to look after, so it can open with the newest rules, see `rules_in`. Then
+//! they count from its first turn on.
+//!
 //! What this can't do: a machine can say that it is ready although it isn't. And it only works in a network
 //! that has its stakes in the ledger, because the others have no periods in which something is confirmed.
+//! Those keep the rules that they opened with.
 //! Everyone sees which machine runs which version. Somebody who knows of a mistake in an old one can
 //! see who still has it.
 
