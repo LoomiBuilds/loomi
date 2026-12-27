@@ -240,8 +240,13 @@ impl TurnRules {
             return None;
         }
         let after = history.last()?.id;
-        let mut entries = next_ticks(&after, self.hashes_per_turn, missed as usize);
-        let start = entries.last().map_or(after, |entry| entry.id);
+        let mut entries = next_ticks(&after, self.hashes_per_turn, missed.min(LONG_GAP) as usize);
+        let mut start = entries.last().map_or(after, |entry| entry.id);
+        for _ in LONG_GAP..missed {
+            let silent = Entry::new_silent(&start);
+            start = silent.id;
+            entries.push(silent);
+        }
         entries.push(Entry {
             num_hashes: self.hashes_per_turn,
             id: next_hash(&start, self.hashes_per_turn, &events),
