@@ -58,8 +58,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const VOTERS: usize = 4;
 const GUESTS: usize = 2;
 
-/// So many more come later, if the run takes at least this many periods. Before that no stake could count.
+/// So many more come later, if the run takes at least this many periods. Before that no stake could count. There is one
+/// more of the first machines then, and that one is the liar. More than two thirds are left without it.
 const NEWCOMERS: usize = 2;
+const LIARS: usize = 1;
 const LONG: u64 = 4;
 
 /// No run has more machines than this.
