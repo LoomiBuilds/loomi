@@ -13707,6 +13707,311 @@ fn a_wallet_knows_when_a_lost_payment_cannot_happen_any_more() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+fn evidence<'a>(network: &'a Network, ledgers: &[(&str, &std::path::Path)]) -> Evidence<'a> {
+    Evidence {
+        network,
+        ledgers: ledgers.iter().map(|(who, path)| (who.to_string(), path.to_path_buf())).collect(),
+        sightings: vec![],
+        proven: vec![],
+        claims: vec![],
+        awake: vec![],
+        patience: 5,
+    }
+}
+
+#[test]
+fn a_checker_that_believes_no_machine_counts_the_same_money() {
+    let folder = std::env::temp_dir().join(format!("loomi-judge-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (bank, dan_mint) = (KeyPair::new(), Mint::new(10));
+    let mut mints: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    mints.push(dan_mint);
+    let network = Network::open_with_stakes(&bank, 100_000, &stakes, 2, 10, 400).with_rules(VERSION);
+    let paths: Vec<_> = (0..5).map(|i| folder.join(format!("ledger-{}", i))).collect();
+    let mut machines: Vec<Machine> = mints.iter().zip(&paths).map(|(mint, path)| {
+        let mut machine = network.machine(mint.keypair()).unwrap();
+        machine.keep_ledger(path).unwrap();
+        machine
+    }).collect();
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let open = |key: KeyPair| {
+        let mut wallet = Wallet::new(key, network.seed, stakes.clone(), &[]).unwrap();
+        wallet.only_sign();
+        wallet.read_opening(&network.opening);
+        wallet
+    };
+    let hand_in = |machines: &mut Vec<Machine>, on: &[usize], event: Event, turn: u64| {
+        on.iter().for_each(|i| drop(machines[*i].receive(Message::Event(event.clone()), turn)));
+    };
+    let pay = |tr: Transaction| Event::Transaction(tr);
+    let (all, bob, dan) = ([0, 1, 2, 3, 4], KeyPair::new(), mints[4].keypair());
+    let bank_wallet = open(KeyPair::from_pkcs8(untrusted_copy(&bank)).unwrap());
+
+    // Everything that can be done with money happens at least once: hidden and open payments, a payment that
+    // waits, a coin, a program, and a stake from somebody new.
+    (0..2).for_each(|turn| live_through(&mut machines, &all, turn));
+    let count = Transaction::new_coin(&bank, 500, stamps.make(2));
+    let program = vec![Op::Push(Value::Person(bob.pubkey())), Op::Push(Value::Number(30)), Op::Pay];
+    let program = Transaction::new_program(&bank, program, stamps.make(2));
+    let waits = Transaction::new_purchase(&bank, bob.pubkey(), 700, stamps.make(2));
+    let kept = Transaction::new_purchase(&bank, bob.pubkey(), 11, stamps.make(2));
+    let first = vec![
+        pay(Transaction::new(&bank, dan.pubkey(), 5_000, stamps.make(2))),
+        pay(count.clone()), pay(program.clone()), pay(waits.clone()), pay(kept),
+    ];
+    let hidden = (0..9).map(|_| bank_wallet.hide(1_000));
+    first.into_iter().chain(hidden).for_each(|event| hand_in(&mut machines, &all, event, 2));
+    (2..6).for_each(|turn| live_through(&mut machines, &all, turn));
+    let sign = Event::Signature {
+        from: bank.pubkey(),
+        tx_sig: waits.sig,
+        sig: Signature::clone_from_slice(bank.sign(&waits.sig).as_ref()),
+    };
+    let ann = open(KeyPair::new());
+    let bank_keys = ReceiverKeys::from_keypair(&bank);
+    let purse = Purse::new(machines[0].history(), &bank.pubkey(), &bank_keys);
+    let second = vec![
+        sign,
+        pay(Transaction::new_coin_payment(&bank, count.sig, bob.pubkey(), 20, stamps.make(6))),
+        pay(Transaction::new_program_call(&bank, program.sig, 100, vec![], stamps.make(6))),
+        pay(Transaction::new_stake(&dan, 1_000, stamps.make(6))),
+        bank_wallet.pay_hidden(&purse, &ann.hidden_address(), 1_500).unwrap(),
+    ];
+    second.into_iter().for_each(|event| hand_in(&mut machines, &all, event, 6));
+    (6..12).for_each(|turn| live_through(&mut machines, &all, turn));
+
+    // Cat is off for three periods, and that costs her something. Ben takes a part of his stake out. Ann takes
+    // some of her hidden money into the open.
+    let mut ann = ann;
+    ann.it_is(12);
+    let ann_keys = |wallet: &Wallet, machine: &Machine| -> u64 {
+        wallet.hidden_story(&[], 0, Duration::from_secs(0));
+        machine.hidden_total()
+    };
+    let _ = ann_keys;
+    let most = [0, 1, 3, 4];
+    let take = Transaction::new_stake_withdrawal(&mints[1].keypair(), 400, stamps.make(12));
+    hand_in(&mut machines, &most, pay(take), 12);
+    (12..45).for_each(|turn| live_through(&mut machines, &most, turn));
+
+    // The fourth machine signs two turns with the same number, and loses its stake. It is off from then on.
+    let liar = mints[3].keypair();
+    let tell = |to: PublicKey| {
+        let events = vec![pay(Transaction::new(&liar, to, 0, stamps.make(45)))];
+        let entry = Entry { num_hashes: 1, id: hash(&to), events };
+        Turn::new(&liar, 45, network.seed, vec![entry]).cut(&liar).unwrap()[0].signed()
+    };
+    let stories = TwoStories::from_turns(liar.pubkey(), &tell(bob.pubkey()), &tell(dan.pubkey())).unwrap();
+    let honest = [0, 1, 2, 4];
+    hand_in(&mut machines, &honest, Event::Caught { stories, by: bob.pubkey() }, 45);
+    (45..75).for_each(|turn| live_through(&mut machines, &honest, turn));
+    // Then everyone sleeps until the stakes come back, and is there for some turns more.
+    (330..342).for_each(|turn| live_through(&mut machines, &honest, turn));
+
+    let ledgers: Vec<(&str, &std::path::Path)> =
+        vec![("ann", &paths[0]), ("ben", &paths[1]), ("cat", &paths[2]), ("dan", &paths[4])];
+    let verdict = judge(&evidence(&network, &ledgers));
+    println!("{}", verdict.explain().join("\n"));
+    assert!(verdict.is_good());
+    assert!(verdict.settled.unwrap() > 335 && verdict.private == 1, "{:?}", verdict.settled);
+
+    // The machines count with other code, and come to the same in every place.
+    let end = verdict.settled.unwrap() as usize + 3;
+    let acc = Accountant::replay(&machines[0].history()[..end], &network.seed, None).unwrap();
+    let money = &verdict.money;
+    let theirs = (acc.burned(), acc.earned(), acc.destroyed(), acc.staked(), acc.hidden_total);
+    let mine = (money.fees, money.earned, money.destroyed, money.staked, money.hidden);
+    assert_eq!(mine, (theirs.0 as i128, theirs.1 as i128, theirs.2 as i128, theirs.3 as i128, theirs.4 as i128));
+    assert_eq!((money.open, money.waiting, money.in_programs),
+        (acc.balances.values().map(|tokens| *tokens as i128).sum(), 11, 70));
+    // Somebody was fined, somebody was caught, and ben got his 400 back.
+    assert!(money.destroyed > 1_000 - 31 && money.staked < 4_000, "{:?}", money);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_ledger_that_was_broken_on_purpose_is_always_caught() {
+    let folder = std::env::temp_dir().join(format!("loomi-broken-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let bank = Mint::new(10);
+    let mints: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank.keypair(), 10_000, &stakes, 2, 10, 0).with_rules(VERSION);
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let mut wallet = Wallet::new(bank.keypair(), network.seed, stakes.clone(), &[]).unwrap();
+    wallet.only_sign();
+    wallet.read_opening(&network.opening);
+    wallet.it_is(5);
+
+    // The voters here sign whatever they are given. So these are ledgers of a network in which everybody lies or
+    // has the same mistake, and still nothing gets past.
+    let go_on = |turns: &[Vec<Event>]| {
+        let mut history = network.opening.clone();
+        for events in turns {
+            let (num_hashes, last) = (network.hashes_per_turn, history[history.len() - 1].id);
+            history.push(Entry { num_hashes, id: next_hash(&last, num_hashes, events), events: events.clone() });
+        }
+        history
+    };
+    let votes_for = |history: &[Entry], voters: &[Mint]| -> Vec<SignedVote> {
+        voters.iter().map(|mint| {
+            let mut tower = Tower::new(network.seed, network.hashes_per_turn);
+            SignedVote::new(&mut tower, &mint.keypair(), history).unwrap().pledge(&mint.keypair())
+        }).collect()
+    };
+    let save = |name: &str, history: &[Entry], proving: Vec<SignedVote>, left_out: Option<usize>| {
+        let path = folder.join(name);
+        let ledger = hash(name.as_bytes());
+        let mut file = LedgerFile::open(&path, &ledger).unwrap().0;
+        for (i, entry) in history.iter().enumerate().skip(2).filter(|(i, _)| Some(*i) != left_out) {
+            let turn = Turn::new(&mints[0].keypair(), i as u64 - 2, history[i - 1].id, vec![entry.clone()]);
+            file.add(&SavedTurn { turn, needed: 1, cut_sig: Signature::default() }).unwrap();
+        }
+        file.sync().unwrap();
+        let settled = Settled { ledger, deciding: vec![], proving, caught: vec![] };
+        SettledFile::new(&path).write(&settled).unwrap();
+        path
+    };
+    let write = |name: &str, turns: &[Vec<Event>]| {
+        let history = go_on(turns);
+        save(name, &history, votes_for(&history, &mints), None)
+    };
+    let look = |paths: &[&std::path::Path]| {
+        let ledgers: Vec<(&str, &std::path::Path)> = ["ann", "ben"].iter().cloned().zip(paths.iter().cloned()).collect();
+        judge(&evidence(&network, &ledgers))
+    };
+    let says = |verdict: &Verdict, question: Question, words: &str| {
+        let all = verdict.explain().join("\n");
+        let is_there = verdict.about(question).iter().any(|problem| problem.contains(words));
+        assert!(is_there && all.contains("no, this isn't true") && all.contains(words), "{:?}\n{}", words, all);
+    };
+    let only = |verdict: &Verdict, question: Question, words: &str| {
+        says(verdict, question, words);
+        assert!(verdict.problems.iter().all(|(about, _)| *about == question), "{:?}", verdict.explain());
+    };
+
+    // A good one first.
+    let bob = ReceiverKeys::new();
+    let hides: Vec<Event> = (0..9).map(|_| wallet.hide(500)).collect();
+    let mut turns = vec![vec![], hides.clone(), vec![]];
+    let keys = ReceiverKeys::from_keypair(&bank.keypair());
+    let purse = Purse::new(&go_on(&turns), &bank.pubkey(), &keys);
+    let secret = wallet.pay_hidden(&purse, &bob.address(), 120).unwrap();
+    let paid = Event::Transaction(Transaction::new(&bank.keypair(), mints[0].pubkey(), 40, stamps.make(5)));
+    turns.extend(vec![vec![secret.clone()], vec![paid.clone()], vec![], vec![]]);
+    let good = write("good", &turns);
+    assert!(look(&[&good]).is_good(), "{:?}", look(&[&good]).explain());
+    let history = go_on(&turns);
+    let claim = |open, secret| Claim {
+        who: "the bank".to_string(), owner: bank.pubkey(), keys: ReceiverKeys::from_keypair(&bank.keypair()), open, secret,
+    };
+    let seen = |at, turn: u64, id| Sighting { who: "cat".to_string(), at, turn, id };
+    let right = |turn: u64| history[turn as usize + 2].id;
+    let mut all = evidence(&network, &[("ann", &good), ("ben", &good)]);
+    all.claims = vec![claim(10_000 - 9 * 502 - 42, 4_500 - 122)];
+    all.sightings = vec![seen(6, 5, right(5)), seen(7, 6, right(6))];
+    all.proven = vec![("bob".to_string(), secret.seal())];
+    all.awake = vec![(0, 7)];
+    assert!(judge(&all).is_good(), "{:?}", judge(&all).explain());
+
+    // 1. Two machines settled different things.
+    let mut other = turns.clone();
+    other[5] = vec![Event::Transaction(Transaction::new(&bank.keypair(), mints[1].pubkey(), 1, stamps.make(5)))];
+    let other = write("other", &other);
+    only(&look(&[&good, &other]), Question::SameHistory, "settled different things in turn 5");
+
+    // 2. Something that was settled is gone.
+    all.sightings.push(seen(7, 6, right(5)));
+    all.proven.push(("eve".to_string(), hash(b"a payment").to_vec()));
+    let verdict = judge(&all);
+    only(&verdict, Question::NothingLost, "cat had settled turn 6");
+    only(&verdict, Question::NothingLost, "eve had proof of a payment");
+    all.sightings.pop();
+    all.proven.pop();
+
+    // 3. A hidden coin or a payment is used twice.
+    let mut twice = turns.clone();
+    twice[5] = vec![secret.clone()];
+    says(&look(&[&write("coin", &twice)]), Question::NothingTwice, "a hidden coin is spent a second time");
+    twice[5] = vec![paid.clone()];
+    says(&look(&[&write("payment", &twice)]), Question::NothingTwice, "the same payment of 40");
+
+    // 4. Somebody pays with money that isn't there, open or hidden, or doesn't pay the fee.
+    let mut rich = turns.clone();
+    rich[2] = vec![Event::Transaction(Transaction::new(&mints[2].keypair(), bank.pubkey(), 50, stamps.make(2)))];
+    says(&look(&[&write("rich", &rich)]), Question::MoneyAddsUp, "pays 52, and is 52 short");
+    let mut unmade = turns.clone();
+    unmade[1].pop();
+    unmade[1].remove(0);
+    unmade[1].truncate(1);
+    says(&look(&[&write("unmade", &unmade)]), Question::MoneyAddsUp, "a hidden coin that nobody made");
+    // Everyone counted wrong in the same way.
+    let votes = votes_for(&history, &mints).into_iter().zip(&mints).map(|(vote, mint)| {
+        SignedVote { balances: Some(hash(b"other balances")), ..vote }.pledge(&mint.keypair())
+    }).collect();
+    only(&look(&[&save("counted", &history, votes, None)]), Question::MoneyAddsUp, "signed other balances");
+
+    // 5. A wallet says something else, by a single token.
+    all.claims = vec![claim(10_000 - 9 * 502 - 42, 4_500 - 121)];
+    only(&judge(&all), Question::WalletsAgree, "4379 in secret, and in the ledger it is 5440 and 4378");
+    all.claims = vec![];
+
+    // 6. Enough machines were there, and nothing was settled any more, or nobody saw anything.
+    all.awake = vec![(0, 20)];
+    all.sightings.push(seen(12, 6, right(6)));
+    only(&judge(&all), Question::KeptGoing, "in turn 12 enough machines were on, and only turn 6 was settled");
+    all.awake = vec![(30, 40)];
+    only(&judge(&all), Question::KeptGoing, "nobody saw anything settled from turn 30");
+
+    // 7. The file isn't whole, or something in it isn't real.
+    let mut bytes = fs::read(&good).unwrap();
+    let place = bytes.len() / 2;
+    bytes[place] ^= 1;
+    let damaged = folder.join("damaged");
+    fs::write(&damaged, &bytes).unwrap();
+    fs::copy(SettledFile::new(&good).path(), SettledFile::new(&damaged).path()).unwrap();
+    only(&look(&[&good, &damaged]), Question::Whole, "bytes are damaged from byte");
+    says(&look(&[&good, &damaged]), Question::Whole, "is missing");
+    let gap = save("gap", &history, votes_for(&history, &mints), Some(5));
+    only(&look(&[&gap]), Question::Whole, "the turn before turn 4 is missing");
+    let half = save("half", &history, votes_for(&history, &mints[..2]), None);
+    only(&look(&[&half]), Question::Whole, "have 2000 of 4000 behind them, and that isn't enough");
+    // One voter signs four times. That is still one.
+    let mut again = votes_for(&history, &mints[..1]);
+    (0..3).for_each(|_| again.push(again[0].clone()));
+    only(&look(&[&save("again", &history, again, None)]), Question::Whole, "have 1000 of 4000");
+    let alone = folder.join("alone");
+    fs::copy(&good, &alone).unwrap();
+    only(&look(&[&alone]), Question::Whole, "the votes next to it are missing");
+    // Less work than a turn takes, and a payment for another network.
+    let mut quick = history.clone();
+    let id = next_hash(&history[7].id, 3, &[]);
+    quick.truncate(8);
+    quick.push(Entry { num_hashes: 3, id, events: vec![] });
+    let quick = save("quick", &quick, votes_for(&history, &mints).into_iter().zip(&mints).map(|(vote, mint)| {
+        SignedVote { id, ..vote }.pledge(&mint.keypair())
+    }).collect(), None);
+    says(&look(&[&quick]), Question::Whole, "turn 6: its hashes don't follow");
+    let abroad = Stamps::with_period(&hash(b"another network"), &stakes, 10).make(5);
+    let mut foreign = turns.clone();
+    foreign[5] = vec![Event::Transaction(Transaction::new(&bank.keypair(), mints[1].pubkey(), 1, abroad))];
+    only(&look(&[&write("foreign", &foreign)]), Question::Whole, "for another network or another time");
+    // Somebody changed an amount after it was signed.
+    let mut forged = turns.clone();
+    if let Event::Transaction(ref mut tr) = forged[4][0] {
+        tr.tokens = 41;
+        tr.plan = Plan::new_payment(41, mints[0].pubkey());
+    }
+    let forged = go_on(&forged);
+    let end = forged[forged.len() - 1].id;
+    let votes = votes_for(&history, &mints).into_iter().zip(&mints).map(|(vote, mint)| {
+        SignedVote { id: end, ..vote }.pledge(&mint.keypair())
+    }).collect();
+    says(&look(&[&save("forged", &forged, votes, None)]), Question::Whole, "turn 4: a signature or a proof in it is wrong");
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn a_stranger_joins_with_one_line() {
     let folder = std::env::temp_dir().join(format!("loomi-join-{}", std::process::id()));
