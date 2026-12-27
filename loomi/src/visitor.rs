@@ -107,6 +107,7 @@ impl Visitor {
             keys: HashMap::new(),
             wire: Wire::open(socket),
             newest: Cell::new(0),
+            saw_older: Cell::new(false),
             lies: RefCell::new(HashMap::new()),
             checked: RefCell::new(Checked::default()),
             followed: RefCell::new(None),
