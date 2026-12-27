@@ -10270,17 +10270,17 @@ fn everything_costs_a_little_and_a_flood_runs_out_of_money() {
         payment.fee = 0;
     }
     assert!(!changed.verify() && secret.verify());
-    for odd in vec![build(0, 70).unwrap(), build(2, 68).unwrap(), build(50, 20).unwrap()] {
+    for (i, &(fee, change)) in [(0, 70), (2, 68), (50, 20)].iter().enumerate() {
+        let odd = build(fee, 1, change).unwrap();
         assert!(odd.verify());
         machine.submit(odd.clone());
-        machine.take_turn(1);
+        machine.take_turn(1 + i as u64);
         assert!(!written(&machine, &odd));
     }
     // The fee has to come from somewhere.
-    assert!(build(3, 70).is_none());
+    assert!(build(3, 1, 70).is_none());
     machine.submit(secret.clone()).unwrap();
-    machine.take_turn(2);
-    machine.take_turn(3);
+    machine.take_turn(4);
     assert!(written(&machine, &secret));
     assert_eq!(flood.iter().filter(|event| written(&machine, event)).count(), 13);
     assert_eq!(machine.balance(&flooder.pubkey()), 1);
