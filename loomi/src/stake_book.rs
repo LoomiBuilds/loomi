@@ -284,9 +284,66 @@ impl StakeBook {
         self.earned
     }
 
-    /// The caller takes the tokens from the owner. False if this network has no stakes.
+    /// How much the liars lost. That money is gone.
+    pub fn destroyed(&self) -> u64 {
+        self.destroyed
+    }
+
+    fn is_liar(&self, owner: &PublicKey) -> bool {
+        self.liars.iter().any(|liar| liar.owner == *owner)
+    }
+
+    /// Does this one have something to lose, and hasn't been punished yet?
+    pub(crate) fn can_punish(&self, liar: &PublicKey) -> bool {
+        !self.is_liar(liar) && self.parts.iter().any(|part| part.owner == *liar)
+    }
+
+    /// Take half of all that the liar has in here, and send it away. Whether it really lied is checked
+    /// elsewhere. Returns the reward for whoever showed it, or None if this isn't possible.
+    pub(crate) fn punish(&mut self, liar: &PublicKey) -> Option<u64> {
+        if !self.can_punish(liar) {
+            return None;
+        }
+        let (period, all) = (self.now(), self.total());
+        let (mut tokens, mut lost) = (0, 0);
+        for part in self.parts.iter_mut().filter(|part| part.owner == *liar) {
+            tokens += part.tokens;
+            lost += part.tokens - part.tokens / 2;
+            part.was = part.tokens;
+            part.tokens /= 2;
+            part.taken = part.taken.min(period);
+            // If it was locked for a while already, that starts again.
+            if part.free != NEVER {
+                part.free = part.free.max(period + LOCKED);
+            }
+        }
+        self.liars.push(Liar { owner: *liar, period, tokens, all });
+        self.here.remove(liar);
+        let reward = (tokens / REWARD_PART).max(1);
+        self.destroyed += lost - reward;
+        Some(reward)
+    }
+
+    /// How much of this part comes back in the end. Everyone who lied up to `LOCKED` periods before or
+    /// after this one counts. It isn't given back before that is over.
+    fn left_of(&self, part: &Part) -> u64 {
+        let liar = match self.liars.iter().find(|liar| liar.owner == part.owner) {
+            Some(liar) => liar,
+            None => return part.tokens,
+        };
+        let near = |other: &&Liar| {
+            other.period <= liar.period + LOCKED && liar.period <= other.period + LOCKED
+        };
+        let together: u128 = self.liars.iter().filter(near).map(|liar| liar.tokens as u128).sum();
+        let more = part.was as u128 * together * TOGETHER / (liar.all as u128).max(1);
+        part.tokens - more.min(part.tokens as u128) as u64
+    }
+
+    /// The caller takes the tokens from the owner. False if this network has no stakes, or if the
+    /// owner lied before.
     pub(crate) fn put(&mut self, owner: PublicKey, tokens: u64) -> bool {
-        if self.is_open {
+        let may_put = self.is_open && !self.is_liar(&owner);
+        if may_put {
             let put = Some(self.now());
             self.parts.push(Part { owner, tokens, put, taken: NEVER, free: NEVER, was: 0 });
         }
