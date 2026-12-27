@@ -60,8 +60,7 @@ impl Stranger {
             }
             Event::RingPayment { ref payment, .. } => {
                 let spent = self.most_in_rings(payment);
-                let public = payment.payout.as_ref().map_or(0, |payout| payout.tokens);
-                self.make(&payment.hidden.payment, spent, public);
+                self.make(&payment.hidden.payment, spent, payment.public());
             }
             Event::HiddenWithdrawal(ref taken) => {
                 let payment = &taken.payment.payment;
