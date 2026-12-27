@@ -1286,6 +1286,9 @@ impl Machine {
     /// in here is one that got lost on its way, so give it to another machine than the last time.
     pub fn take_turn(&mut self, now: u64) -> Vec<Message> {
         self.now = now;
+        if self.too_old().is_some() {
+            return vec![];
+        }
         // Something may have come in before its time, by this machine's clock.
         let mut messages = self.add_turns(now);
         messages.extend(self.say_again(now));
