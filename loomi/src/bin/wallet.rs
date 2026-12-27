@@ -386,6 +386,41 @@ fn pay(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
     Ok(())
 }
 
+/// Ask for test money, and wait until it is there.
+fn ask(wallet: &str, place: &str) -> Result<()> {
+    let pocket = Pocket::open(wallet, place)?;
+    let (wallet, network) = (&pocket.wallet, &pocket.invitation.network);
+    let gift = match pocket.invitation.gift {
+        Some(gift) => gift,
+        None => return wrong("nobody hands out test money in this network"),
+    };
+    println!("your computer has to work for it a little, so that nobody can take all of it at once.");
+    let mut wish = wallet.wish(gift, LEAST_WORK);
+    println!("it asks for {} now. the wish says which new coin to pay into, but not whose it is.", gift);
+    let start = Instant::now();
+    while start.elapsed() < WAIT_FOR_GIFT {
+        // The machine passes the same one on only once.
+        wallet.ask(&wish);
+        // Others may ask too, and whoever worked most comes first. Every new wish has to travel through the
+        // network again, and whoever listens there could learn from it. So only a much better one is sent.
+        let mut better = wish.clone();
+        better.dig(TRIES);
+        if better.work() >= wish.work() + 2 {
+            wish = better;
+        }
+        sleep(Duration::from_secs(1));
+        let purse = wallet.purse(&network.opening, network.hashes_per_turn, PATIENCE);
+        if let Some(purse) = purse.filter(|purse| wallet.is_granted(&wish, purse)) {
+            println!("{} came in, and this wallet has {} in secret now. whoever gave it doesn't know who you \
+                are. they do know which coin in the ledger it is.", gift, purse.total());
+            return Ok(());
+        }
+    }
+    let problem = "nothing came yet. maybe many people ask, or there is nothing left to give. it can still \
+        come later, and then this wallet finds it. you can ask again too";
+    Err(Error::new(ErrorKind::TimedOut, problem))
+}
+
 fn hide(wallet: &str, place: &str, amount: &str) -> Result<()> {
     let amount = read_amount(amount)?;
     let pocket = Pocket::open(wallet, place)?;
