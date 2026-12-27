@@ -230,8 +230,8 @@ pub mod entries {
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(data: D) -> Result<Vec<Entry>, D::Error> {
-        let packed = Vec::deserialize(data)?;
-        unpack_entries(packed).ok_or_else(|| D::Error::custom("no such recent entry"))
+        let (kept, gaps) = <(Vec<PackedEntry>, Vec<Gap>)>::deserialize(data)?;
+        fill_in(kept, gaps, MAX_SILENT).ok_or_else(|| D::Error::custom("no such entries"))
     }
 }
 
