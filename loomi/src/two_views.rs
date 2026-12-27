@@ -106,6 +106,7 @@ fn tell_stranger(event: &Event, stranger: &Stranger) -> Option<String> {
             format!("someone pays someone in secret. {}", named(payment))
         }
         Event::Transaction(_) | Event::Signature { .. } | Event::Timestamp { .. } => return None,
+        Event::Price(_) => return None,
     })
 }
 
@@ -157,7 +158,7 @@ fn tell_owner(event: &Event, owner: &PublicKey, used: u64, got: u64) -> Option<S
             .collect();
         if got > 0 {
             parts.push(format!(
-                "someone sends you {} in secret. only you and the sender know that",
+                "someone sends you {} in secret. nobody else can see how much, or that it is you",
                 got
             ));
         }
