@@ -385,7 +385,7 @@ impl Neighbours {
             }
             (Some(i), _) => i,
             (None, Some(j)) => {
-                if !is_here && self.list[j].card.is_some() {
+                if !is_here && self.list[j].key.is_some() {
                     return false;
                 }
                 j
