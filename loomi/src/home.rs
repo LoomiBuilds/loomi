@@ -494,7 +494,7 @@ impl Home {
                     address, say move <folder> <address>",
                 _ => "",
             };
-            Error::new(err.kind(), format!("{} can't be used on this computer: {}{}", address, err, ""))
+            Error::new(err.kind(), format!("{} can't be used on this computer: {}{}", address, err, advice))
         })?;
         socket.set_read_timeout(Some(PAUSE))?;
         let road: Arc<dyn Road> = if is_rented {
