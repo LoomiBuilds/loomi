@@ -308,7 +308,7 @@ impl Accountant {
                 }
                 let balance = self.get_balance(&deposit.from).unwrap_or(0);
                 let tokens = deposit.tokens.min(i64::max_value() as u64) as i64;
-                Some(Backing::new("balance", &deposit.from, balance, tokens))
+                Some(Backing::new("balance", &deposit.from, balance, tokens.saturating_add(fee)))
             }
             Event::Signature { from, tx_sig, .. } => {
                 let is_asked = self.is_asked_to_sign(from, &tx_sig);
