@@ -18,7 +18,6 @@
 //! anyway. And somebody with much faster computers than all others can take every gift for as long as they
 //! go on. Then the others wait.
 
-use accountant::Accountant;
 use coin_note::CoinNote;
 use crowd::random_below;
 use entry::Entry;
