@@ -341,7 +341,8 @@ impl Lines {
         }
         let (kind, rest) = packet.split_at(4);
         let packets = match [kind[0], kind[1], kind[2], kind[3]] {
-            FIRST => self.hear_call(rest, from, now),
+            FIRST => self.hear_call(rest, from, false, now),
+            FIRST_ASKING => self.hear_call(rest, from, true, now),
             TOKEN => self.hear_token(rest, from, now),
             SECOND => self.hear_answer(rest, from, now),
             THIRD => self.hear_third(rest, from, now),
