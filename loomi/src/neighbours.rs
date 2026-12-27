@@ -194,8 +194,12 @@ pub struct Neighbours {
     /// What it tells somebody who wants to join.
     paper: Option<Vec<u8>>,
     news: Vec<News>,
-    /// Was there news about a router already?
-    is_outside: bool,
+    /// Where others see this machine, if that was news, and when.
+    outside: Option<(SocketAddr, u64)>,
+    /// The turn it is.
+    now: u64,
+    /// Where somebody may be who moved, to knock there once.
+    hints: Vec<SocketAddr>,
 }
 
 impl Neighbours {
