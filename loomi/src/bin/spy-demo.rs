@@ -390,7 +390,6 @@ fn start_spy(folder: &Path, invitation: &Invitation, notes: &Notes)
         clock: invitation.clock(),
         notes: notes.clone(),
     };
-    good(spy.socket.set_read_timeout(Some(Duration::from_millis(10))));
     let is_over = Arc::new(AtomicBool::new(false));
     let own_is_over = is_over.clone();
     (is_over, spawn(move || spy.run(&own_is_over)))
