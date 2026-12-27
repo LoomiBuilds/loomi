@@ -103,6 +103,8 @@ impl News {
             News::Gone { address } => format!("the machine at {} didn't answer for {} turns. it may \
                 be off", address, GONE),
             News::Back { address } => format!("the machine at {} is back", address),
+            News::Outside { address } => format!("others see this machine at {}, so there seems to be a \
+                router in between. it can take part like this, but nobody can join through it", address),
         }
     }
 }
