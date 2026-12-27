@@ -61,6 +61,12 @@ use std::collections::{HashMap, HashSet};
 /// For how many periods stake stays locked after it stopped counting.
 pub const LOCKED: u64 = 20;
 
+/// Showing that somebody lied earns one part in this many of what the liar had.
+const REWARD_PART: u64 = 32;
+
+/// Everyone who lied loses this many times the share of all the liars.
+const TOGETHER: u128 = 3;
+
 /// It is final who counts in this period and in the next one.
 const AHEAD: u64 = 2;
 
