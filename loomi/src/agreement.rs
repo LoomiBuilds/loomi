@@ -162,6 +162,22 @@ pub(crate) fn agreed_by_checked<'a>(
     count(votes.iter(), stakes)
 }
 
+/// The same when the voters change with the ledger. `stakes_at` says who counts at a slot, or None
+/// if that isn't known, and then nothing is agreed on there.
+pub(crate) fn agreed_at<'a, 'b>(
+    votes: &'a [SignedVote],
+    stakes_at: &dyn Fn(u64) -> Option<Cow<'b, HashMap<PublicKey, i64>>>,
+) -> Option<&'a SignedVote> {
+    let slots: HashSet<u64> = votes.iter().map(|vote| vote.slot).collect();
+    let mut slots: Vec<u64> = slots.into_iter().collect();
+    slots.sort();
+    // The furthest slot where enough of its own voters agree.
+    slots.into_iter().rev().filter_map(|slot| {
+        let stakes = stakes_at(slot)?;
+        count(votes.iter().filter(|vote| vote.slot == slot), &stakes)
+    }).next()
+}
+
 fn count<'a, I>(votes: I, stakes: &HashMap<PublicKey, i64>) -> Option<&'a SignedVote>
 where
     I: Iterator<Item = &'a SignedVote>,
