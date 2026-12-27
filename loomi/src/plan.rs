@@ -6,6 +6,7 @@
 use chrono::prelude::*;
 use program_book::ProgramAction;
 use signature::PublicKey;
+use stake_book::StakeAction;
 use std::mem;
 use user_coin::CoinAction;
 
