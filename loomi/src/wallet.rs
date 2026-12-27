@@ -8,7 +8,6 @@
 
 use accountant::Accountant;
 use coin_note::CoinNote;
-use commitment::Blinding;
 use entry::Entry;
 use event::Event;
 use hash::Hash;
