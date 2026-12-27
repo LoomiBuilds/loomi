@@ -188,6 +188,7 @@ struct Talk {
 
 impl Talk {
     fn lock(&mut self, letter: &[u8]) -> Packets {
+        eprintln!("LOCK {} {}", letter.len(), letter.get(0).unwrap_or(&99));
         self.heard = None;
         let len = (letter.len() + 4 + FILLED_TO - 1) / FILLED_TO * FILLED_TO;
         let mut filled = (letter.len() as u32).to_le_bytes().to_vec();
