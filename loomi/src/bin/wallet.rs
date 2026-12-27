@@ -26,7 +26,7 @@
 extern crate solana;
 
 use solana::event::Event;
-use solana::home::Invitation;
+use solana::home::{Home, Invitation};
 use solana::key_file;
 use solana::one_time_address::ReceiverKeys;
 use solana::password;
