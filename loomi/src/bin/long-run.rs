@@ -472,7 +472,6 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         turns,
         folder,
         people,
-        is_over: AtomicBool::new(false),
         counts: Mutex::default(),
     };
     let mut people: Vec<Person> = (0..NAMES.len()).map(|i| Person::new(i, &town, number)).collect();
