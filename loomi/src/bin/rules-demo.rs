@@ -319,6 +319,56 @@ fn tell_trail(history: &[Entry], coin: &Commitment) -> usize {
     steps.len()
 }
 
+/// Nothing old is in this one, so the newest rules count from its first turn on.
+fn open_a_new_network() {
+    let bank = KeyPair::new();
+    let mut show = Show::new("new", &bank, VERSION, &[VERSION; 3]);
+    println!("\nsomebody opens a new network with three machines. it starts with version {} of the rules.",
+        VERSION);
+    let (dave, eve) = (Person::new(), Person::new());
+    let mut gifts = vec![gift(&bank, &dave.hidden, &show.stamps).1];
+    gifts.extend((0..CROWD).map(|_| gift(&bank, &ReceiverKeys::new(), &show.stamps).1));
+    show.write(&gifts);
+    show.say(&format!("dave and {} others have a hidden coin with {} in it.", CROWD, COIN));
+
+    // Nobody can make a coin that could never hide, and nobody can name the one that pays.
+    let id = show.stamps.make(show.now());
+    let bare = HiddenDeposit::new(&bank, &dave.hidden.deposit_coin(FIRST_KIND, &id), id);
+    let bare = Event::HiddenDeposit(bare);
+    let daves = open_gift(&gifts[0], &dave);
+    let (named, _) = pay_the_old_way(&show, &daves, &dave, &eve, 60);
+    let refused = [bare, named];
+    show.on().for_each(|node| drop(node.submit_all(refused.to_vec())));
+    let start = show.now();
+    show.say("the bank tries to make a coin of the first kind, and dave tries to pay eve 60 in the old way. \
+        every machine hears of both.");
+    show.wait_until(start + 5);
+    for i in 0..show.nodes.len() {
+        let history = show.history(i);
+        check("refusing the old ways", !refused.iter().any(|event| has(&history, event)));
+        let turns = history.len() as u64 - 2;
+        let gone = Err(AccountingError::ShowsTheCoin);
+        check("refusing the old kind of coin from the start", show.takes(&history, &refused[0], 0) == gone);
+        check("refusing the old way to pay", show.takes(&history, &refused[1], turns) == gone);
+    }
+    show.say("nobody has written them down. a coin of the first kind would have been refused in turn 0 too.");
+
+    let mut wallet = show.wallet(dave.key.keypair());
+    let purse = show.read(&mut wallet);
+    let paid = found("dave's payment", wallet.pay_hidden(&purse, &eve.hidden.address(), 60));
+    show.write(&[paid]);
+    let history = show.history(0);
+    check("dave's payment", (dave.total(&history), eve.total(&history)) == (COIN - 60, 60));
+    show.say("dave pays eve 60 in the way that hides the coin. that is written down, and eve finds her 60.");
+
+    println!("  eve tries to pay dave 5 with an old wallet:");
+    let mut old_wallet = show.wallet(eve.key.keypair());
+    old_wallet.know_version(1);
+    let purse = show.read(&mut old_wallet);
+    refuse_to_pay(&old_wallet, &purse, &dave, 5, 0);
+    show.switch_off();
+}
+
 fn main() {
     // This fails if there is something already, because that could be somebody's ledger.
     if let Err(err) = create_dir(folder()) {
