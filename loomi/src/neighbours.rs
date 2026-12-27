@@ -115,6 +115,8 @@ pub struct Neighbours {
     secret: [u8; 32],
     staked: HashSet<PublicKey>,
     list: Vec<Neighbour>,
+    /// What it tells somebody who wants to join.
+    paper: Option<Vec<u8>>,
 }
 
 impl Neighbours {
