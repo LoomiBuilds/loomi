@@ -12146,38 +12146,111 @@ fn after_the_change_no_payment_shows_which_coin_it_used() {
 fn a_new_network_opens_with_the_newest_rules() {
     let folder = std::env::temp_dir().join(format!("loomi-newest-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
-    let (key, mint) = (KeyPair::new(), Mint::new(10));
+    let (key, mint) = (Mint::new(1), Mint::new(1));
     let address = SocketAddr::from(([127, 0, 0, 1], 9));
     let cards = vec![Card { key: mint.pubkey(), address }];
     // One has its stakes in the ledger and the other doesn't. That one could never change its rules later.
+    let owner = key.keypair();
     let invitations = vec![
-        Invitation::open_with_stakes(&key, 10_000, cards.clone(), 0, 1_000, 10).unwrap(),
-        Invitation::open(&key, 10_000, cards.clone()).unwrap(),
+        Invitation::open_with_stakes(&owner, 10_000, cards.clone(), 0, 1_000, 10).unwrap(),
+        Invitation::open(&owner, 10_000, cards.clone()).unwrap(),
     ];
-    let ann = ReceiverKeys::from_keypair(&key);
+    let (ann, bob) = (ReceiverKeys::from_keypair(&owner), ReceiverKeys::new());
     for (i, invitation) in invitations.iter().enumerate() {
         let network = &invitation.network;
-        let mut machine = network.machine(mint.keypair()).unwrap();
         let ledger = folder.join(format!("ledger-{}", i));
+        let mut machine = network.machine(mint.keypair()).unwrap();
         machine.keep_ledger(&ledger).unwrap();
         assert_eq!((machine.version_at(0), machine.version_at(100_000)), (2, 2));
-        let stamps = Stamps::new(&network.seed, &network.stakes());
-        let id = stamps.make(0);
+        let id = Stamps::new(&network.seed, &network.stakes()).make(0);
 
-        // Ann has enough hidden coins for a crowd from the first turn on.
-        let mut wallet = Wallet::new(
-            KeyPair::from_pkcs8(&key_bytes(&key, &folder)).unwrap(), network.seed, network.stakes(), &[address],
-        ).unwrap();
+        // Nobody can make a coin that can't hide, not even in the very first turn.
+        let bare = HiddenDeposit::new(&owner, &ann.deposit_coin(100, &id), id);
+        let mut refused = vec![Event::HiddenDeposit(bare)];
+        let mut wallet =
+            Wallet::new(key.keypair(), network.seed, network.stakes(), &[address]).unwrap();
         wallet.learn(network);
         wallet.only_sign();
-        wallet.it_is(0);
         let hidden: Vec<Event> = (0..9).map(|_| wallet.hide(100)).collect();
-        let bare = HiddenDeposit::new(&key, &ann.deposit_coin(100, &id), id);
-        let bare = Event::HiddenDeposit(bare);
-        assert!(machine.submit(bare.clone()).is_none());
+        assert!(machine.submit(refused[0].clone()).is_none());
         hidden.iter().for_each(|event| assert!(machine.submit(event.clone()).is_some()));
         machine.take_turn(0);
+
+        // Nobody can pay in a way that names the coin, and the way without that works at once.
+        let coins: Vec<Coin> = hidden.iter().map(|event| match *event {
+            Event::HiddenDeposit(ref deposit) => {
+                deposit.note.as_ref().unwrap().open(&ann, &deposit.coin).unwrap().0
+            }
+            _ => unreachable!(),
+        }).collect();
+        let payment = AddressedPayment::new(&coins[..1], &[(bob.address(), 100)], &id).unwrap();
+        refused.push(Event::AddressedPayment { payment, last_id: id });
+        let me = key.pubkey();
+        let taken = HiddenWithdrawal::new(&coins[1..2], &ann.address(), me, 40, id).unwrap();
+        refused.push(Event::HiddenWithdrawal(taken));
+        refused.push(Event::new_hidden_payment(&coins[2..3], &[Coin::new(100)], id).unwrap());
+        let purse = Purse::new(machine.history(), &me, &ann);
+        let paid = wallet.pay_hidden(&purse, &bob.address(), 150).unwrap();
+        assert!(refused.iter().all(|event| machine.submit(event.clone()).is_none()));
+        assert!(machine.submit(paid.clone()).is_some());
+        (1..5).for_each(|turn| drop(machine.take_turn(turn)));
+        assert_eq!(Purse::new(machine.history(), &me, &bob).total(), 150);
+        // If a leader wrote one down anyway, everybody would refuse its turn.
+        for event in &refused {
+            let mut history = machine.history()[..3].to_vec();
+            let (last, events) = (history[2].id, vec![event.clone()]);
+            history.push(Entry { num_hashes: 2, id: next_hash(&last, 2, &events), events });
+            let result = Accountant::replay(&history, &network.seed, None).map(|_| ());
+            assert_eq!(result, Err(AccountingError::ShowsTheCoin));
+        }
+        // All know these rules, so nobody has to say it, and there is no change to come.
+        let mut events = machine.history().iter().flat_map(|entry| &entry.events);
+        assert!(!events.any(|event| match *event { Event::Ready(_) => true, _ => false }));
+        assert_eq!((machine.next_version(), machine.too_old()), (None, None));
+        let words = explain(machine.history(), &network.seed).join("\n");
+        assert!(words.contains("version 2 of the rules counts here from the first turn on"), "{}", words);
+
+        // A program that only knows the first rules doesn't write or follow a single turn.
+        let mut old = network.machine(mint.keypair()).unwrap();
+        old.know_version(1);
+        assert!(old.take_turn(0).is_empty() && old.submit(paid).is_none());
+        assert_eq!((old.too_old(), old.history().len()), (Some((0, 2)), 2));
+        let mut reader = network.machine(KeyPair::new()).unwrap();
+        reader.know_version(1);
+        let check_up = reader.check_ledger(&ledger).unwrap();
+        assert_eq!((check_up.unknown, check_up.is_whole()), (Some((0, 2, 5)), true));
+
+        // Somebody has a network that is newer than this program. It says so before anything else, to a
+        // machine and to a wallet, because both read this file.
+        let newer = network.clone().with_rules(3);
+        assert!(newer.opening[1].id != network.opening[1].id && newer.seed == network.seed);
+        let paper = folder.join(format!("newer-{}", i));
+        Invitation::new(newer, Duration::from_secs(1), cards.clone()).write(&paper).unwrap();
+        let problem = Invitation::read(&paper).unwrap_err().to_string();
+        assert!(problem.contains("version 3") && problem.contains("get the new version"), "{}", problem);
+        // Saying the same twice changes nothing.
+        assert!(network.clone().with_rules(2) == *network);
     }
+
+    // Only the opening can say it, once, and not if it is the first version anyway.
+    let network = &invitations[0].network;
+    let opens = |events: Vec<Event>, more: Option<Event>| {
+        let mut history = vec![network.opening[0].clone()];
+        history.push(create_entry(&history[0].id, 0, events));
+        if let Some(event) = more {
+            let (last, events) = (history[1].id, vec![event]);
+            history.push(Entry { num_hashes: 2, id: next_hash(&last, 2, &events), events });
+        }
+        Accountant::replay(&history, &network.seed, None).is_ok()
+    };
+    let good = network.opening[1].events.clone();
+    let with = |event| good.iter().cloned().chain(vec![event]).collect::<Vec<_>>();
+    assert!(opens(good.clone(), None));
+    assert!(!opens(with(Event::Rules(2)), None) && !opens(good.clone(), Some(Event::Rules(2))));
+    let first = network.clone().with_rules(1).opening[1].events.clone();
+    assert_eq!(first.len() + 1, good.len());
+    assert!(opens(first.clone(), None));
+    assert!(!opens(first.into_iter().chain(vec![Event::Rules(1)]).collect(), None));
     fs::remove_dir_all(&folder).unwrap();
 }
 
