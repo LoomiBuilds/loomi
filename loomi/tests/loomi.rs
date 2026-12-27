@@ -11008,12 +11008,12 @@ fn a_machine_that_stays_off_loses_a_little() {
     // The same without machines, to say exactly who is there in which period. Something else can be
     // written at the start of one.
     let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let add = |history: &mut Vec<Entry>, events: Vec<Event>| {
+        let last = history[history.len() - 1].id;
+        history.push(Entry { num_hashes: 2, id: next_hash(&last, 2, &events), events });
+    };
     let live = |periods: &[&[usize]], (when, event): (usize, Option<Event>)| {
         let mut history = network.opening.clone();
-        let add = |history: &mut Vec<Entry>, events: Vec<Event>| {
-            let last = history[history.len() - 1].id;
-            history.push(Entry { num_hashes: 2, id: next_hash(&last, 2, &events), events });
-        };
         for (period, here) in periods.iter().enumerate() {
             let first = event.iter().filter(|_| period == when).cloned().collect();
             add(&mut history, first);
