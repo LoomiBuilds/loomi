@@ -440,6 +440,7 @@ fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
     while !stop.load(Ordering::Relaxed) {
         // An error is nearly always that nothing came in.
         if let Ok((bytes, from, sender)) = link.wire.receive(&mut buffer) {
+            link.notice(&from, sender);
             // Anyone can send anything here. What doesn't make sense is skipped.
             if let Ok(message) = deserialize(&bytes) {
                 let is_welcome = link.is_welcome(&message, &from, sender);
