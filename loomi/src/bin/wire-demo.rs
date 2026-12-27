@@ -340,7 +340,11 @@ fn in_the_open(demo: &Demo) -> (Vec<Machine>, Event, Vec<SocketAddr>) {
     let heard = std::mem::replace(&mut *notes.lock().unwrap(), vec![]);
     let mut told = HashSet::new();
     for note in &heard {
-        let words = read(note).and_then(|message| in_words(&message));
+        let words = read(note).and_then(|message| match message {
+            // It comes back to her when somebody passes it on. That tells the listener nothing.
+            Message::Quiet(_) if !note.is_out => None,
+            message => in_words(&message),
+        });
         // One of each kind and direction is enough.
         let kind = |words: &str| words.trim_end_matches(char::is_numeric).to_string();
         let words = words.filter(|words| told.insert((kind(words), note.is_out)));
