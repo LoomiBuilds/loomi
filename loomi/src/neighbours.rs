@@ -39,6 +39,10 @@ const KNOCK_AGAIN: u64 = 10;
 /// Somebody who said nothing for this many turns is gone.
 pub const GONE: u64 = 60;
 
+/// Somebody who lied is asked last for this many turns. Not forever, because somebody else could have
+/// used their address.
+const ASKED_LAST: u64 = 100;
+
 /// Where a machine is, signed by itself.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct SignedCard {
