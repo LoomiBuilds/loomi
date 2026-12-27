@@ -491,6 +491,6 @@ fn show(folder: &Path) {
     println!("\nwhat a spy can still do: if your machine happens to hand its payments to the spy, it \
         is right about you until that changes. it can't be sure of it, but it is a good guess. \
         with only seven people that happens often. several spies together see more, and so \
-        does somebody who can watch all the wires, because the messages aren't encrypted. your own \
-        machine always knows. and all of this ran on one computer.");
+        does somebody who can watch all the wires: what the machines say is locked, but not when they \
+        say it, and what a wallet tells its machine is still open. your own machine always knows. and all of this ran on one computer.");
 }
