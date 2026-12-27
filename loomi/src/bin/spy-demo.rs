@@ -20,7 +20,6 @@ mod wallet_program;
 
 use bincode::{deserialize, serialize};
 use solana::coin_note::CoinNote;
-use solana::commitment::Blinding;
 use solana::event::Event;
 use solana::hash::{hash, Hash};
 use solana::hidden_deposit::HiddenDeposit;
