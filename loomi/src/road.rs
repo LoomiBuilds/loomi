@@ -212,6 +212,8 @@ pub struct Line {
     pub shuffle: Duration,
     /// How many of 1,000 parts get lost.
     pub lost: u64,
+    /// Does everything get lost that doesn't fit into one part?
+    pub is_narrow: bool,
 }
 
 /// A road that is as bad as this `Line`, in both directions.
