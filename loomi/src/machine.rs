@@ -83,6 +83,7 @@ use two_stories::TwoStories;
 use versions::{Ready, NOTICE, VERSION};
 use vote_tower::Tower;
 use waiting::Waiting;
+use wish::Wish;
 
 /// How many bytes of `Packed` events go into one turn. The rest wait for the next one. A `Page` has to
 /// fit into one packet of 65,507 bytes, so this leaves room for about thirty votes.
