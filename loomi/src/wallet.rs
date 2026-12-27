@@ -37,8 +37,12 @@ pub struct Wallet {
     keypair: KeyPair,
     /// For hidden coins. They come from the keypair.
     hidden_keys: ReceiverKeys,
-    /// The id of the ledger, which goes into everything that is signed. See `new_id`.
+    /// The id of the ledger.
     seed: Hash,
+    /// These go into everything that is signed. See `new_id`.
+    stamps: Stamps,
+    /// See `it_is`.
+    turn: u64,
     visitor: Visitor,
     /// See `only_sign`.
     only_signs: bool,
