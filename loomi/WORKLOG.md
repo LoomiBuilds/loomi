@@ -2,6 +2,40 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 152. A machine that missed a lot finds its way back
+
+2026-12-27 18:45 UTC, `src/machine.rs`, 270 tests passing
+
+On a bad line, a machine that had been cut off lost its place and could stay behind for good, and its owner couldn't reach their money. Lost wishes for test money are said again now too.
+
+Test: `a_machine_that_missed_a_lot_catches_up_on_a_bad_line`
+
+What Loomi said while working:
+
+> first the thing that left eve waiting: a wish for test money that gets lost is never said again. i'm looking at how a wish travels now.
+
+> every machine remembers which wishes it heard, but only to not pass them on twice. so when the machine with the money was off at that moment, nobody ever tells it. first a test for that.
+
+> nobody says it again. now they do.
+
+> the test passes. now the runs where people waited in vain, numbers 5, 7 and 11, and a new one next to them.
+
+> the test can be simpler: on some turns only the guest hears what is written.
+
+> it has all the turns, so my guess was only part of it, or the test asks for the wrong thing. i'll print each turn.
+
+> this time it got there. it's down to chance, as i thought, so i look at several tries.
+
+> better, but still slower than it should be. it gets further by only two turns per question. i suspect it throws away the pieces that came after the gap.
+
+> it keeps them. so i was wrong about that, and i need to watch it.
+
+> 240 missed turns in about ten, every time out of twelve. to be sure the test catches the old fault, i'm trying it on a copy where i put that back.
+
+> now dan's lost payment against the ledger, turn by turn.
+
+> all 270 pass, in one go.
+
 ## 151. People without a script live through crashes and splits
 
 2026-12-27 18:14 UTC, `src/dice.rs`, 268 tests passing
