@@ -79,7 +79,7 @@ use std::path::{Path, PathBuf};
 use turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use stamp::Stamps;
 use two_stories::TwoStories;
-use versions::{Ready, VERSION};
+use versions::{Ready, NOTICE, VERSION};
 use vote_tower::Tower;
 use waiting::Waiting;
 
