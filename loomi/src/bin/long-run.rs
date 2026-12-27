@@ -10,7 +10,7 @@
 //! Every machine and every wallet is the real program, a process of its own with its own folder. Machines are killed
 //! without warning, and so are some wallets while they pay. Every machine has a bad line, see `weather`.
 //!
-//! If the checker finds something, the folder stays where it is, and this ends with an error.
+//! If the checker finds something, or if a payment ran out before it was settled, the folder stays where it is, and this ends with an error.
 
 extern crate bincode;
 extern crate solana;
