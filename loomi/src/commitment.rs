@@ -23,9 +23,7 @@ impl Blinding {
     /// Use each one for a single commitment. Panics rather than go on without randomness.
     pub fn random() -> Self {
         let mut bytes = [0u8; 64];
-        File::open("/dev/urandom")
-            .and_then(|mut source| source.read_exact(&mut bytes))
-            .expect("read random bytes");
+        random_bytes(&mut bytes);
         Blinding(Scalar::from_bytes_mod_order_wide(&bytes))
     }
 
