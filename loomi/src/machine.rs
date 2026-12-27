@@ -467,9 +467,39 @@ impl Machine {
     }
 
     /// This is usually the `VERSION` of this program. With another one it can play a machine that is older or
-    /// newer than that. It says so in the ledger by itself when it has a stake.
+    /// newer than that. It says so in the ledger by itself when it has a stake. If it has a ledger of its own,
+    /// say this first.
     pub fn know_version(&mut self, version: u32) {
         self.version = version;
+    }
+
+    /// The newest rules that it knows.
+    pub fn knows_version(&self) -> u32 {
+        self.version
+    }
+
+    /// The first turn with rules that this machine doesn't know, and their version, if that turn is here. It
+    /// follows nothing from then on and says nothing. Only a new version of the program helps, so its owner
+    /// should switch it off. See `versions`.
+    pub fn too_old(&self) -> Option<(u64, u32)> {
+        self.stopped.or_else(|| self.unknown_at(self.now))
+    }
+
+    /// The same for some turn, by the history that it follows.
+    fn unknown_at(&self, turn: u64) -> Option<(u64, u32)> {
+        self.accountant.stakes.first_beyond(self.version).filter(|(first, _)| *first <= turn)
+    }
+
+    /// The first turn with new rules, and their version, if there is a change to come and nothing can undo that
+    /// any more.
+    pub fn settled_change(&self) -> Option<(u64, u32)> {
+        let (first, version) = self.next_version()?;
+        let certain = self.certain.as_ref()?;
+        // It was decided when the period was over that comes so long before. A vote's slot is one more than
+        // the number of its turn.
+        let decided = first - (NOTICE - 1) * period_in(&self.branches.opening()[1]);
+        let is_settled = certain.slot >= decided && self.is_in_history(&certain.id);
+        Some((first, version)).filter(|_| is_settled)
     }
 
     /// The version of the rules that count in this turn. See `versions`.
