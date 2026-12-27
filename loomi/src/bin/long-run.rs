@@ -381,6 +381,9 @@ impl<'a> Person<'a> {
             let (is_hasty, haste) = (self.dice.below(4) == 0, self.dice.between(100, 8_000));
             sleep(Duration::from_millis(wait));
             let (friend, hidden, open) = &self.town.people[(self.i + 1 + other) % NAMES.len()];
+            let coin = self.coins.get(other % self.coins.len().max(1)).map(|(coin, _)| coin.clone());
+            let coin_words = format!("sends {} {} of a coin", friend, amount);
+            let jar = self.town.jar.lock().unwrap().clone();
             let (what, more, words) = match choice {
                 _ if !self.has_asked => ("ask", vec![], "asks for test money".to_string()),
                 0..=44 => ("pay", vec![&hidden[..], &amount[..]], format!("pays {} {} in secret", friend, amount)),
