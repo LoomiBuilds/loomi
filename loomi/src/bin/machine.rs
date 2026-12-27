@@ -320,7 +320,7 @@ pub fn start_knowing(version: u32, folder: &Path, is_aloud: bool, tap: Option<Ke
         println!("this machine tells everyone at once what a wallet hands in. so all of them can \
             tell that it came from here. use this only to compare.");
     }
-    let node = home.start_with(is_aloud, tap.as_ref(), |line| println!("{}", line))?;
+    let node = home.start_knowing(version, is_aloud, tap.as_ref(), |line| println!("{}", line))?;
     let invitation = home.invitation()?;
     let clock = invitation.clock();
     let opening = invitation.network.opening.len();
