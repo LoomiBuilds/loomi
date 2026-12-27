@@ -96,7 +96,8 @@ impl Visitor {
         Ok(Visitor {
             stakes,
             machines: machines.to_vec(),
-            socket,
+            keys: HashMap::new(),
+            wire: Wire::open(socket),
             newest: Cell::new(0),
             lies: RefCell::new(HashMap::new()),
             checked: RefCell::new(Checked::default()),
