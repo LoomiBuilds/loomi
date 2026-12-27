@@ -14623,6 +14623,35 @@ fn a_payment_isnt_lost_with_the_machine_that_looked_after_it() {
 }
 
 #[test]
+fn a_machine_back_from_a_side_road_counts_its_own_vote() {
+    let bank = Mint::new(10_000);
+    let mints: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::new(bank.seed(), bank.create_entries(), &stakes, 50);
+    let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    // It takes four of the five. Machine 4 is alone for some turns, and writes and votes on a road of its own.
+    let cut = (8..).find(|turn| machines[0].leader(*turn) == mints[3].pubkey()).unwrap();
+    (0..cut).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
+    for turn in cut..cut + 3 {
+        live_through(&mut machines, &[3], turn);
+        live_through(&mut machines, &[0, 1, 2, 4], turn);
+    }
+    // It is off, and the others go on until nobody remembers that road.
+    (cut + 3..cut + 12).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 4], turn));
+    let slot = |machine: &Machine| machine.certain().map_or(0, |vote| vote.slot);
+    assert!(slot(&machines[0]) > cut + 3, "they didn't go on");
+
+    // Machine 5 is off for good. Three aren't enough, so they vote a few times and then wait.
+    (cut + 12..cut + 22).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+    let stuck = slot(&machines[0]);
+    assert!(stuck < cut + 15, "{} of {}", stuck, cut);
+    // Machine 4 is back, and four are enough. Nobody may wait for somebody who waits for them.
+    (cut + 22..cut + 32).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    let after: Vec<u64> = machines[..4].iter().map(slot).collect();
+    assert!(after.iter().all(|slot| *slot > cut + 25), "all four are there, and they settled {:?}, from {}", after, cut);
+}
+
+#[test]
 fn a_ledger_that_was_broken_on_purpose_is_always_caught() {
     let folder = std::env::temp_dir().join(format!("loomi-broken-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
