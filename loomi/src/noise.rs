@@ -261,7 +261,7 @@ pub struct Me {
     secret: Secret,
     /// The public key of the machine, and its signature under the key for this run. Or nothing.
     paper: Vec<u8>,
-    context: Vec<u8>,
+    network: Hash,
 }
 
 /// What a machine signs. A key for one network says nothing in another.
