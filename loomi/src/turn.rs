@@ -221,7 +221,13 @@ impl TurnRules {
         TurnRules {
             schedule,
             hashes_per_turn,
+            stamps: None,
         }
+    }
+
+    /// May this be written down in this turn? That says nothing about signatures or money.
+    pub fn allows(&self, event: &Event, turn: u64) -> bool {
+        self.stamps.as_ref().map_or(true, |stamps| stamps.allows(event, turn))
     }
 
     /// The first turn that isn't in this history. None if the history has no opening.
