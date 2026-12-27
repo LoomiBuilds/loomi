@@ -165,7 +165,7 @@ impl Show {
     }
 
     fn ledger(&self, i: usize) -> PathBuf {
-        folder().join(format!("ledger-{}", i + 1))
+        folder().join(format!("{}-ledger-{}", self.name, i + 1))
     }
 
     fn now(&self) -> u64 {
