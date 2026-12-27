@@ -144,7 +144,7 @@ impl Node {
         clock: Clock,
     ) -> io::Result<Self> {
         let wire = Wire::locked_on(road, machine.me());
-        Self::start_with(machine, wire, addrs, clock)
+        Self::start_with(machine, wire, addrs, &[], clock)
     }
 
     /// The same without a lock. That is only there to compare.
