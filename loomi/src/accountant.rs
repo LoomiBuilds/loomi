@@ -458,11 +458,7 @@ impl Accountant {
 
     /// Use up hidden coins and add what they pay for to a public balance.
     pub fn process_hidden_withdrawal(&mut self, withdrawal: HiddenWithdrawal) -> Result<()> {
-        self.record_hidden_withdrawal(&withdrawal)?;
-        self.historian
-            .sender
-            .send(Signal::Event(Event::HiddenWithdrawal(withdrawal)))
-            .map_err(|_| AccountingError::SendError)
+        self.accept_and_record(Event::HiddenWithdrawal(withdrawal))
     }
 
     /// The coin record checks the proofs. If they are ever broken, someone could make up hidden
