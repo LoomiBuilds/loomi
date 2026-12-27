@@ -160,6 +160,7 @@ impl Event {
             // Whether it is in the right place is up to the accountant.
             Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => true,
             Event::Here(ref vote) => vote.verify(),
+            Event::Caught { ref stories, .. } => stories.verify(),
             Event::HiddenWithdrawal(ref withdrawal) => withdrawal.verify(),
             Event::RingPayment {
                 ref payment,
