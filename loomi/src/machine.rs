@@ -423,7 +423,9 @@ impl Machine {
     /// From now on, only take payments that are for this network and haven't run out, see `stamp`. All
     /// machines have to do the same, so say this before anything else.
     pub fn ask_for_stamps(&mut self) {
-        self.rules.stamps = Some(Stamps::new(self.tower.start_hash(), &self.stakes));
+        let period = period_in(&self.branches.opening()[1]);
+        let seed = self.tower.start_hash();
+        self.rules.stamps = Some(Stamps::with_period(seed, &self.stakes, period));
     }
 
     /// From now on, write down every vote and every turn in this file before anyone hears of it.
