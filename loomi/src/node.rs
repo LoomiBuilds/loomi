@@ -404,6 +404,7 @@ impl Ways {
 fn is_private(message: &Message) -> bool {
     match *message {
         Message::Event(_) | Message::Events(_) | Message::Quiet(_) => false,
+        Message::Wish(_) | Message::QuietWish(_) => false,
         Message::Piece(_) | Message::Vote(_) => false,
         Message::Pledge(_) | Message::Caught(_) => false,
         _ => true,
