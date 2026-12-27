@@ -289,7 +289,7 @@ impl Wallet {
         let change = [(self.hidden_address(), sum - tokens - fee)];
         let last_id = self.new_id();
         let payout = Some(Payout { to, tokens });
-        let payment = RingPayment::with_payout(&spent, &change, payout, &last_id)?;
+        let payment = RingPayment::with_fee(&spent, &change, payout, fee, &last_id)?;
         Some(self.submit_event(Event::RingPayment { payment, last_id }))
     }
 
