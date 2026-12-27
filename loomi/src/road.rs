@@ -14,8 +14,12 @@
 //! travel in one part. If one part is lost, so is the packet. So long ones get lost much more often, and
 //! many routers throw them all away (RFC 8900).
 
+//!
+//! `Rented` is for a real computer that others reach at an address which it doesn't have itself. Most rented
+//! servers are like that: whatever is in front of them has that address, and passes on what comes in.
+
 use crowd::random_below;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicUsize, Ordering};
