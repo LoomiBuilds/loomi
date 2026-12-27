@@ -437,11 +437,7 @@ impl Accountant {
             return Err(AccountingError::InvalidTransfer);
         }
 
-        self.process_verified_hidden_deposit(&deposit)?;
-        self.historian
-            .sender
-            .send(Signal::Event(Event::HiddenDeposit(deposit)))
-            .map_err(|_| AccountingError::SendError)
+        self.accept_and_record(Event::HiddenDeposit(deposit))
     }
 
     fn process_verified_hidden_deposit(&mut self, deposit: &HiddenDeposit) -> Result<()> {
