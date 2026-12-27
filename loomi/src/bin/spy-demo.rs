@@ -122,7 +122,7 @@ impl Spy {
         let bytes = serialize(message).unwrap();
         for receiver in receivers {
             // The other one may be switched off.
-            let _ = self.socket.send_to(&bytes, receiver);
+            let _ = self.wire.send(&bytes, *receiver, None);
         }
     }
 
