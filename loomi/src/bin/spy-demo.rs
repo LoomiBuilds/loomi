@@ -148,7 +148,8 @@ impl Spy {
                 let someone = self.others[now as usize % PEOPLE];
                 self.say(said, someone);
             }
-            let (len, sender) = match self.socket.recv_from(&mut buffer) {
+            // It is one of the machines, so what they say to it is locked for it, and not against it.
+            let (bytes, sender, _) = match self.wire.receive(&mut buffer) {
                 Ok(received) => received,
                 Err(_) => continue,
             };
