@@ -56,7 +56,7 @@ pub fn lock(path: &Path, password: &str) -> Result<()> {
     let pkcs8 = read_plain(path)?;
     // Don't lock something that is broken, because after that it is harder to repair.
     keypair(&pkcs8)?;
-    replace(path, &locked_text(&pkcs8, password)?)
+    replace(path, &lock_text(&pkcs8, password)?)
 }
 
 /// An old copy of the file still opens with the old password.
