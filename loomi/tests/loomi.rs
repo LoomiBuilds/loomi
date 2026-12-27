@@ -13067,6 +13067,101 @@ fn a_whole_test_network_opens_with_one_command() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn a_hard_day_can_be_played_again() {
+    // The same number breaks the same things at the same time, and another one others.
+    let plan = HardDay::new(7, 1_000, 4, 6);
+    assert_eq!(plan, HardDay::new(7, 1_000, 4, 6));
+    assert_ne!(plan.crashes, HardDay::new(8, 1_000, 4, 6).crashes);
+    assert!(plan.crashes.len() > 10 && plan.splits.len() > 5);
+    for crash in &plan.crashes {
+        let on = |turn, after| plan.is_on(crash.machine, turn, after);
+        assert!(!on(crash.from, crash.after) && !on(crash.to - 1, 0) && on(crash.to, 0));
+        assert!(crash.after == 0 || on(crash.from, crash.after - 1));
+    }
+    // In the end all are on, and nothing is cut any more.
+    assert!((0..6).all(|i| plan.is_on(i, 1_000, 0)) && plan.is_enough(1_000));
+
+    // It takes three of the four that vote, and they have to hear each other.
+    let mut day = HardDay { crashes: vec![], splits: vec![], ..plan };
+    let off = |machine| Crash { machine, from: 10, after: 500, to: 20 };
+    let cut = |side: &[usize]| Split { side: side.to_vec(), from: 30, to: 40 };
+    day.crashes = vec![off(0), off(5)];
+    day.splits = vec![cut(&[1, 4])];
+    assert_eq!(day.awake(50), vec![(0, 50)]);
+    day.crashes.push(off(3));
+    day.splits = vec![cut(&[0, 1, 4])];
+    assert_eq!(day.awake(50), vec![(0, 9), (20, 29), (40, 50)]);
+
+    // What is in the folder of a machine says the same as the plan. This is how its line is then.
+    let bind = || {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+        Arc::new(socket)
+    };
+    let sockets: Vec<_> = (0..6).map(|_| bind()).collect();
+    let addrs: Vec<SocketAddr> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let calm = |mut weather: Weather| {
+        weather.lost = 0;
+        serde_json_round(&weather)
+    };
+    let at_turn = |turn: u64| Clock::new(SystemTime::now() - Duration::from_secs(1_000 * turn), Duration::from_secs(1_000));
+    for (turn, is_cut) in vec![(29, false), (30, true), (39, true), (40, false)] {
+        let road = calm(day.weather(0, &addrs)).over(sockets[0].clone(), at_turn(turn));
+        let hears = |i: usize| {
+            sockets[i].send_to(b"hello", addrs[0]).unwrap();
+            road.send_to(b"hello", addrs[i]).unwrap();
+            let start = Instant::now();
+            let (mut in_there, mut out_there, mut buffer) = (false, false, [0; 100]);
+            while start.elapsed() < Duration::from_millis(300) {
+                in_there |= road.recv_from(&mut buffer).map(|(_, from)| from == addrs[i]).unwrap_or(false);
+                out_there |= Road::recv_from(&*sockets[i], &mut buffer).is_ok();
+            }
+            assert_eq!(in_there, out_there);
+            in_there
+        };
+        assert!(hears(1) && hears(4));
+        assert_eq!((hears(2), hears(3), hears(5)), (!is_cut, !is_cut, !is_cut));
+    }
+}
+
+/// What comes out again after it was written to a file.
+fn serde_json_round(weather: &Weather) -> Weather {
+    let path = std::env::temp_dir().join(format!("loomi-weather-{}", std::process::id()));
+    fs::write(&path, weather.to_bytes()).unwrap();
+    let read = Weather::read(&path).unwrap().unwrap();
+    assert_eq!(read, *weather);
+    fs::remove_file(&path).unwrap();
+    assert_eq!(Weather::read(&path).unwrap(), None);
+    read
+}
+
+#[test]
+fn people_without_a_script_live_through_a_hard_day() {
+    // The first number with which a machine is killed and the network is cut in two within these turns.
+    let turns = 50;
+    let is_hard = |plan: HardDay| !plan.splits.is_empty() && plan.crashes.iter().any(|crash| crash.machine < 4);
+    let number = (1..).find(|number| is_hard(HardDay::new(*number, turns, 4, 6))).unwrap();
+    let (number, turns) = (number.to_string(), turns.to_string());
+    let run = Command::new(env!("CARGO_BIN_EXE_long-run")).args(&[&number, &turns]).output().unwrap();
+    let text = String::from_utf8(run.stdout).unwrap();
+    assert!(run.status.success(), "{}\n{}", text, String::from_utf8_lossy(&run.stderr));
+    for line in &[
+        &format!("the number of this run is {}", number)[..],
+        " is killed",
+        "the network is cut in two",
+        "the network is whole again",
+        "the checker reads all 6 ledgers",
+        "yes: every machine has the same history",
+        "yes: nothing that was settled ever went away again",
+        "yes: every wallet has what the ledger says",
+        "nothing went wrong in this run",
+    ] {
+        assert!(text.contains(line), "{:?} is missing in\n{}", line, text);
+    }
+    assert!(!text.contains("no, this isn't true"), "{}", text);
+}
+
 /// How somebody far away sees a rented server. They send to its address on the internet, and what is in front of
 /// the server passes that on to the real one. The server sees them at 127.0.0.2, which stands for far away.
 #[cfg(target_os = "linux")]
