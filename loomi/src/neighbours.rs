@@ -109,6 +109,8 @@ struct Neighbour {
     has_stake: bool,
     /// Did it answer from this address?
     is_met: bool,
+    /// Did it answer before, and then stop?
+    is_gone: bool,
     /// The turn in which it was last heard.
     heard: u64,
     /// What it wants to see in a knock.
