@@ -58,7 +58,7 @@ const VOTERS: usize = 4;
 const GUESTS: usize = 2;
 const MACHINES: usize = VOTERS + GUESTS;
 
-/// The first of these have a machine of their own. The rest use the ones of the network.
+/// The first of these get a machine of their own. The rest use the ones of the network.
 const NAMES: [&str; 5] = ["ann", "bob", "cat", "dan", "eve"];
 
 const TURN: Duration = Duration::from_secs(1);
