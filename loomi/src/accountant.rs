@@ -764,6 +764,11 @@ impl Accountant {
                 ref payment,
                 ref last_id,
             } => self.record_addressed_payment(payment, last_id),
+            Event::Caught { ref stories, by } => {
+                let reward = self.stakes.punish(&stories.liar()).ok_or(AccountingError::NoNews)?;
+                self.balances.give(by, reward as i64);
+                Ok(())
+            }
             Event::Here(ref vote) => if self.stakes.count(vote) {
                 Ok(())
             } else {
