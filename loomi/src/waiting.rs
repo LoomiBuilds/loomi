@@ -12,9 +12,10 @@
 //! spending money that is still on its way, so a few of them stay. Ethereum's nodes keep two such
 //! groups too, as far as I know. In both, whoever has the most in line loses their newest first.
 //!
-//! What this doesn't stop: someone who really has money can spread it over many accounts, and
-//! hold a place with each token. That should cost something, but there are no fees here yet. And
-//! a crowd of made-up people can push out someone else whose money hasn't come in yet.
+//! What this doesn't stop: someone who really has money can spread it over many accounts. Where
+//! nothing costs anything, they can hold a place with each token. Where things have a `fee`, a place
+//! takes enough money for that, and it is gone when the event is written. But waiting costs nothing.
+//! And a crowd of made-up people can push out someone else whose money hasn't come in yet.
 
 use bincode::serialize;
 use event::Event;
