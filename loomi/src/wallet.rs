@@ -24,6 +24,7 @@ use program_book::ProgramId;
 use proof::Proof;
 use purse::{with_change, Purse};
 use ring_payment::{Payout, RingPayment, RING_SIZE};
+use road::Road;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::HashMap;
 use std::io;
