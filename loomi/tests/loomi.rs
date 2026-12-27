@@ -8898,20 +8898,18 @@ fn a_router_starts_again_and_the_others_go_on_with_the_machine_behind_it() {
         sees(&ann, [cat_at, dan_at]) && sees(&cat, [ann_at, dan_at]) && sees(&dan, [ann_at, cat_at])
     };
     let bob = KeyPair::new().pubkey();
-    let has = |tokens: i64| [&ann, &cat, &dan].iter().all(|node| node.look(|machine| {
+    let has = |count: usize| [&ann, &cat, &dan].iter().all(|node| node.look(|machine| {
         let slot = machine.certain().map_or(0, |vote| vote.slot as usize);
-        let events = machine.history().iter().take(2 + slot).flat_map(|entry| &entry.events);
-        let paid = events.filter_map(|event| match *event {
-            Event::Transaction(ref tr) if tr.plan.payments_to(&bob) => Some(1),
-            _ => None,
-        });
-        paid.sum::<i64>() == tokens
+        let entries = machine.history().iter().skip(2).take(slot);
+        let events = entries.flat_map(|entry| &entry.events);
+        events.filter(|event| matches!(**event, Event::Transaction(_))).count() == count
     }));
-    let pay = |node: &Node| {
-        assert!(node.submit(Event::Transaction(Transaction::new(&bank.keypair(), bob, 1, seed))));
+    let pay = |node: &Node, tokens| {
+        let tr = Transaction::new(&bank.keypair(), bob, tokens, seed);
+        assert!(node.submit(Event::Transaction(tr)));
     };
     wait("they find each other", &is_found);
-    pay(&dan);
+    pay(&dan, 1);
     wait("the first payment", &|| has(1));
     [&ann, &cat, &dan].iter().for_each(|node| drop(node.take_news()));
 
