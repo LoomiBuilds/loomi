@@ -309,6 +309,9 @@ fn read_copy(network: &Network, who: &str, path: &PathBuf) -> (Option<Copy>, Vec
         }
     }
     choices.sort_by_key(|vote| vote.slot);
+    // The votes for a turn can come in before the turn. If a machine is switched off right then, its file has the ones
+    // for an older turn too. Then only the newest is still missing, and nothing is wrong.
+    let mut not_here_yet = vec![];
     for vote in choices.into_iter().rev() {
         let history = match follow_back(network, &turns, &vote.id) {
             Ok(history) => history,
