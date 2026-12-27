@@ -30,8 +30,10 @@
 //! Who has a turn is drawn from these stakes too, always with the seed of the network. Somebody who
 //! joins could try many keys until one gets the turns they want. This doesn't prevent that.
 //!
-//! What is missing: wallets still go by the stakes that the network opened with. And nobody loses
-//! anything yet.
+//! Somebody who only knows the opening can follow the voters from there, see `StakeBook::read` and
+//! `Visitor`. Each change comes with the signatures of those who counted before.
+//!
+//! What is missing: nobody loses anything yet.
 
 use agreement::SignedVote;
 use entry::Entry;
