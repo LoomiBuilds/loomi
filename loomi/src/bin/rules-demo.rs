@@ -455,7 +455,7 @@ fn main() {
     println!("\nwhat this doesn't show: all of it ran on one computer, with short periods. the old machine was \
         the same program, told to know only the first rules. a machine can also say that it is ready when it \
         isn't. a payment hides among 8 coins, which is a small crowd, and everyone sees how many coins it \
-        used. what was paid in the old way before the change stays in the ledger, and can be followed for \
+        used. ann paid right after she moved a coin, and a stranger could guess that one from the time. what was paid in the old way before the change stays in the ledger, and can be followed for \
         ever.");
     let _ = remove_dir_all(folder());
 }
