@@ -131,6 +131,7 @@ impl Neighbour {
             is_given: false,
             has_stake: false,
             is_met: false,
+            is_gone: false,
             heard: 0,
             token: None,
             knocked: None,
