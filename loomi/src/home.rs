@@ -294,8 +294,17 @@ impl Home {
             return Err(Error::new(ErrorKind::NotFound, problem));
         }
         let invitation = Invitation::read(&path)?;
-        invitation.check(&self.card)?;
+        invitation.check(&self.card, true)?;
         Ok(invitation)
+    }
+
+    /// The address it joined at. None if it was given the invitation.
+    fn door(&self) -> Result<Option<SocketAddr>> {
+        match read(&self.folder.join("door")) {
+            Err(ref err) if err.kind() == ErrorKind::NotFound => Ok(None),
+            text => serde_json::from_slice(&text?).map(Some)
+                .map_err(|_| wrong("the file called door in this folder can't be read")),
+        }
     }
 
     /// Switch the machine on, with everything it had when it stopped. If its ledger is damaged,
