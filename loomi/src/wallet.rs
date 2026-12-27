@@ -29,6 +29,7 @@ use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use stamp::{Stamps, PERIOD};
 use transaction::Transaction;
