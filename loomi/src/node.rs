@@ -311,7 +311,11 @@ fn run(
         if let Some(now) = turn {
             if turn != last_turn {
                 last_turn = turn;
-                ways.pick(now, link.others.len());
+                let letters = link.neighbours.write().unwrap().take_turn(now);
+                link.deliver(letters);
+                let members = link.members();
+                inbox.know(&members);
+                ways.pick(now, &members);
                 let messages = machine.lock().unwrap().take_turn(now);
                 let messages = ways.send(link, messages, true);
                 let (questions, rest): (Vec<_>, Vec<_>) =
