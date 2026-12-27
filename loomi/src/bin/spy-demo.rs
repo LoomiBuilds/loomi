@@ -1,7 +1,7 @@
 //! Seven people pay a baker in secret, each from a machine of their own. An eighth machine is a spy,
 //! which notes who it hears each payment from first and guesses who paid. First payments travel the
-//! old way, and then quietly, see `quiet`. Run it with `cargo run --bin spy-demo`. It takes a few
-//! minutes, and makes new keys each time.
+//! old way, and then quietly, see `quiet`. Run it with `cargo run --bin spy-demo`. It takes a minute
+//! or two, and makes new keys each time.
 //!
 //! The machines and the wallets are the real programs, each a process of its own. They are built
 //! into this one, so that it can start them with nothing else around. The spy is a full member of
