@@ -111,7 +111,7 @@ pub struct Neighbours {
     network: Hash,
     own: SignedCard,
     /// Nobody else knows this. It makes the tokens.
-    secret: Hash,
+    secret: [u8; 32],
     staked: HashSet<PublicKey>,
     list: Vec<Neighbour>,
 }
