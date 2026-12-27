@@ -28,6 +28,7 @@ use hash::Hash;
 use holding::Holding;
 use home::Card;
 use machine::Message;
+use noise::Me;
 use page::{Chapter, Page};
 use program::Value;
 use proof::{Proof, Statement};
