@@ -1003,6 +1003,25 @@ impl Machine {
         }
     }
 
+    /// Have it written down who told two stories, so that they lose their stake. Whoever shows it first
+    /// gets the reward. If the turn that has it gets lost, it is still to do, so try again.
+    fn say_caught(&mut self, now: u64) -> Vec<Message> {
+        if self.said_caught.map_or(false, |turn| now < turn + SAY_HERE_AGAIN) {
+            return vec![];
+        }
+        let by = self.keypair.pubkey();
+        let stakes = &self.accountant.stakes;
+        let known = self.caught.iter().filter(|(liar, _)| **liar != by && stakes.can_punish(*liar));
+        let events: Vec<Event> = known
+            .map(|(_, (stories, _))| Event::Caught { stories: stories.clone(), by })
+            .collect();
+        if events.is_empty() {
+            return vec![];
+        }
+        self.said_caught = Some(now);
+        self.submit_all(events)
+    }
+
     /// Pass on what was caught. A message can get lost, so do it a few times. Somebody may be off
     /// all that time, so do it again later, and each time wait twice as long.
     fn tell_on(&mut self) -> Vec<Message> {
