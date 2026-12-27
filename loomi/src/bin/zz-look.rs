@@ -27,6 +27,7 @@ fn main() {
     for i in 1..10 {
         let home = root.join(format!("machine-{}", i));
         let mut m = network.machine(Home::open(&home).unwrap().key().unwrap()).unwrap();
+        let start = std::time::Instant::now();
         let r = m.keep_ledger(&home.join("ledger")).map(|r| r.turns);
         let p = m.keep_promises(&home.join("promises"));
         println!("m{} {:?} {:?}", i, r, p);
