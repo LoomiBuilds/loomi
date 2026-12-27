@@ -204,19 +204,30 @@ pub fn join_bytes(pieces: &[Piece], leader: &PublicKey) -> Option<Vec<u8>> {
     Some(data)
 }
 
+/// The part of how much each point counts that is the same at every `x`. The points must all be at
+/// different places. Dividing is slow, so gather everything to divide by and do it once.
+fn shares_of(points: &[(u8, &[u8])]) -> Vec<u8> {
+    let share = |&(here, _): &(u8, &[u8])| {
+        let others = points.iter().filter(|point| point.0 != here);
+        invert(others.fold(1, |below, &(there, _)| multiply(below, here ^ there)))
+    };
+    points.iter().map(share).collect()
+}
+
 /// Draw the curve through `points` and return its height at `x`, for every byte (Lagrange
-/// interpolation). The points must all be at different places.
-fn point_on_curve(points: &[(u8, &[u8])], x: u8) -> Vec<u8> {
+/// interpolation). `shares` are the `shares_of` these points.
+fn point_on_curve(points: &[(u8, &[u8])], shares: &[u8], x: u8) -> Vec<u8> {
+    // For each point, the distances from `x` to all that come after it, multiplied.
+    let mut after = vec![1; points.len()];
+    for i in (1..points.len()).rev() {
+        after[i - 1] = multiply(after[i], x ^ points[i].0);
+    }
+    let mut before = 1;
     let mut heights = vec![0; points[0].1.len()];
-    for &(here, bytes) in points {
+    for ((&(here, bytes), share), after) in points.iter().zip(shares).zip(after) {
         // How much this point counts at `x`: all of it if `x` is here, none at the others.
-        // Dividing is slow, so gather everything to divide by and do it once.
-        let (mut above, mut below) = (1, 1);
-        for &(there, _) in points.iter().filter(|point| point.0 != here) {
-            above = multiply(above, x ^ there);
-            below = multiply(below, here ^ there);
-        }
-        let weight = multiply(above, invert(below));
+        let weight = multiply(multiply(before, after), *share);
+        before = multiply(before, x ^ here);
         // A byte has only 256 values, so work out each answer once and look it up after that. Those with
         // one bit are multiplied. All others are a sum of two that are there already.
         let mut answers = [0; 256];
