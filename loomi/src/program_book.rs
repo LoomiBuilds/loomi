@@ -11,7 +11,7 @@ use program::{check, check_up_to, run_with, Belongings, Call, CoinPayment, NextC
               Outcome, ProgramError, Result, SomeCoins, Value, MAX_CALLS, MAX_INPUTS,
               MAX_LONG_CODE_BYTES, MEMORY_SLOTS};
 use signature::{PublicKey, Signature};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem;
 use user_coin::CoinId;
 
