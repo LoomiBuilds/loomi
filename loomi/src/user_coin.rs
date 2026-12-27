@@ -79,6 +79,16 @@ impl CoinBook {
         self.balances.iter().map(|(&(coin, owner), amount)| (coin, owner, *amount))
     }
 
+    /// What may have changed since the last time that somebody asked.
+    pub(crate) fn take_changed<'a>(&'a mut self) -> impl Iterator<Item = Holding> + 'a {
+        self.changed.drain().map(|(coin, owner)| Holding::Coin { coin, owner })
+    }
+
+    fn set(&mut self, coin: CoinId, owner: PublicKey, amount: u64) {
+        self.balances.insert((coin, owner), amount);
+        self.changed.insert((coin, owner));
+    }
+
     /// Carry out an action signed by `from` in a transaction with the signature `sig`.
     /// The caller checks that signature, and that it hasn't been used before.
     /// Returns false, and changes nothing, if `from` doesn't have enough.
