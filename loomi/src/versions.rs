@@ -24,6 +24,11 @@
 //! A new network has nothing old to look after, so it can open with the newest rules, see `rules_in`. Then
 //! they count from its first turn on.
 //!
+//! A wallet does the same. What it would sign could be against the new rules, or give away more than it
+//! should. So it goes by what the voters confirmed, stops paying in the same turn, and says why. If the new
+//! rules come with a kind of message that an old program can't read, it can't read that far. Then all it
+//! notices is that nobody gives it an answer it understands.
+//!
 //! What this can't do: a machine can say that it is ready although it isn't. And it only works in a network
 //! that has its stakes in the ledger, because the others have no periods in which something is confirmed.
 //! Those keep the rules that they opened with.
