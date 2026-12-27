@@ -393,6 +393,7 @@ impl Machine {
             caught: HashMap::new(),
             meter: Meter::default(),
             old_way: false,
+            is_aloud: false,
         })
     }
 
