@@ -154,6 +154,8 @@ impl Neighbour {
             token: None,
             knocked: None,
             got_token: None,
+            own: None,
+            saw: None,
             lied: None,
         }
     }
