@@ -126,6 +126,10 @@ fn main() {
     match args().nth(1).as_ref().map(|word| &word[..]) {
         // Every process that this starts is this same program, with one of these words in front.
         Some(testnet_program::ONE) => testnet_program::run_with(&args_os().skip(1).collect::<Vec<OsString>>()),
+        Some(OLD_ONE) => {
+            let tap = args_os().nth(3).map(PathBuf::from);
+            good(testnet_program::be_one(OLD, &PathBuf::from(good(args_os().nth(2).ok_or("which folder?"))), tap.as_deref()));
+        }
         Some(LATE) => join_late(&args().skip(2).collect::<Vec<_>>()),
         Some(LIAR) => lie(&args().skip(2).collect::<Vec<_>>()),
         Some("wallet") => wallet_program::run(&args().skip(2).collect::<Vec<_>>()),
