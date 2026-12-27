@@ -117,8 +117,22 @@ impl Node {
         addrs: &[SocketAddr],
         clock: Clock,
     ) -> io::Result<Self> {
+        Self::start_among(machine, socket, addrs, &[], clock)
+    }
+
+    /// The same, but it knows whose machine should be at some of these addresses, before it calls the first
+    /// one. With `expect` after the start it can be too late: a call for anyone at all is out already, and
+    /// goes on for a while although that machine moved long ago.
+    pub fn start_among(
+        machine: Machine,
+        socket: UdpSocket,
+        addrs: &[SocketAddr],
+        cards: &[Card],
+        clock: Clock,
+    ) -> io::Result<Self> {
         socket.set_read_timeout(Some(PAUSE))?;
-        Self::start_on(machine, Arc::new(socket), addrs, clock)
+        let wire = Wire::locked_on(Arc::new(socket), machine.me());
+        Self::start_with(machine, wire, addrs, cards, clock)
     }
 
     /// The same on any `road`. It shouldn't wait for long when nothing comes in, because the clock can't be
