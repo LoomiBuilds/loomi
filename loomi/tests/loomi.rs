@@ -10635,8 +10635,9 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
         }
     }
     (11..20).for_each(|turn| live_through(&mut machines, &[0, 1], turn));
-    // If the last turn was cat's, somebody has to make up for it before the period is over.
-    live_through(&mut machines, &[0, 1, 2], 20);
+    // If the last turn was cat's, somebody has to make up for it before the period is over. She may
+    // have the next one too, and has to catch up first.
+    (20..27).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
     assert_eq!(amounts(&machines[0]), vec![400, 200, 100]);
     assert_eq!(machines[0].balance(&dan.pubkey()), 200);
     // Neither counts before the voters have confirmed it in the next period, and then a period more.
