@@ -203,7 +203,7 @@ impl Travelling {
 
     fn has_more(&self) -> bool {
         let now = Instant::now();
-        self.0.lock().unwrap().iter().any(|(due, _, _)| *due <= now)
+        self.late.lock().unwrap().iter().any(|(due, _, _)| *due <= now)
     }
 }
 
