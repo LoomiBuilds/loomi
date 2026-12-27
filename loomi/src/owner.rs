@@ -47,6 +47,7 @@ impl Owned {
             leaving,
             counts: books.voters().get(&owner).cloned().unwrap_or(0).max(0) as u64,
             can_put: books.stakes.can_put(&owner),
+            can_leave: books.stakes.can_take(&owner, stake),
             key,
         }
     }
