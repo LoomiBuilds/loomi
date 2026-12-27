@@ -196,11 +196,10 @@ impl Wallet {
     /// same signature, and the accountant takes each signature only once. So without this, a
     /// second payment of the same amount to the same person would be lost.
     ///
-    /// Ethereum numbers each account's transactions for this, and Solana puts in a recent hash,
-    /// which also lets a payment expire. Here nobody looks at what is in it, so random is enough.
-    fn new_id(&self) -> Hash {
-        // A blinding is 32 random bytes, and it is used for nothing else.
-        extend_and_hash(&self.seed, &Blinding::random().0.to_bytes())
+    /// Ethereum numbers each account's transactions for this, and Solana puts in a recent hash.
+    /// This is a `stamp`, which also says for which network it is and until when.
+    pub fn new_id(&self) -> Hash {
+        self.stamps.make(self.turn.max(self.visitor.turns()))
     }
 
     /// Turn public money into a hidden coin of your own. Everyone sees this, and how much it is.
