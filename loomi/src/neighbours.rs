@@ -16,6 +16,10 @@
 //! What this gives away: the address of a machine is known to every machine it talks to. The ones
 //! with a stake are passed on to anybody who knocks, and guests aren't passed on to anyone.
 //!
+//! A machine that moves has the same key at another address. It knocks there with a newer card, and the
+//! others send nothing to the old address any more, where somebody else may be by now. Two that move
+//! while both are off find each other again through a third one.
+//!
 //! Whoever it asks first can stay silent about the others, or tell old addresses. It can't make up
 //! machines with a stake, because each signs its own card.
 
