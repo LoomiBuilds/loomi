@@ -36,6 +36,7 @@ use std::fs::{read, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use turn::Turn;
+use user_coin::CoinId;
 
 /// The first bytes of a ledger file, before the name of the ledger.
 const MARK_BYTES: usize = 15;
@@ -112,6 +113,8 @@ pub struct Claim {
     pub keys: ReceiverKeys,
     pub open: u64,
     pub secret: u64,
+    /// How much it has of each coin that people made. What it has none of can be left out.
+    pub coins: Vec<(CoinId, u64)>,
 }
 
 /// All that there is to go by.
@@ -306,11 +309,15 @@ fn read_copy(network: &Network, who: &str, path: &PathBuf) -> (Option<Copy>, Vec
         }
     }
     choices.sort_by_key(|vote| vote.slot);
+    // The votes for a turn can come in before the turn. If a machine is switched off right then, its file has the ones
+    // for an older turn too. Then only the newest is still missing, and nothing is wrong.
+    let mut not_here_yet = vec![];
     for vote in choices.into_iter().rev() {
         let history = match follow_back(network, &turns, &vote.id) {
             Ok(history) => history,
             Err(problem) => {
-                problems.push(problem);
+                let is_here = turns.contains_key(&vote.id);
+                if is_here { problems.push(problem) } else { not_here_yet.push(problem) }
                 continue;
             }
         };
@@ -320,18 +327,22 @@ fn read_copy(network: &Network, who: &str, path: &PathBuf) -> (Option<Copy>, Vec
         let voters = books.voters_at(turn);
         let mut signers = HashSet::new();
         let mut agree = 0;
-        for one in votes.iter().filter(|one| one.choice() == vote.choice() && one.is_pledge()) {
-            if signers.insert(one.voter) {
-                agree += voters.get(&one.voter).map_or(0, |stake| *stake as u128);
+        let all: u128 = voters.values().map(|stake| *stake as u128).sum();
+        for one in votes.iter().filter(|one| one.choice() == vote.choice()) {
+            let stake = voters.get(&one.voter).map_or(0, |stake| *stake as u128);
+            // Whoever has enough alone waits for nobody, so its vote already is its pledge.
+            let is_pledge = one.is_pledge() || (stake * 3 > all * 2 && one.verify());
+            if is_pledge && signers.insert(one.voter) {
+                agree += stake;
             }
         }
-        let all: u128 = voters.values().map(|stake| *stake as u128).sum();
         if agree * 3 > all * 2 {
             let copy = Copy { who: who.to_string(), vote: vote.clone(), history };
             return (Some(copy), problems);
         }
         problems.push(format!("the votes for turn {} have {} of {} behind them, and that isn't enough", turn, agree, all));
     }
+    problems.extend(not_here_yet);
     problems.push("nothing in it is settled".to_string());
     (None, problems)
 }
@@ -460,7 +471,13 @@ fn check_claim(claim: &Claim, books: &SecondBooks, history: &[Entry]) -> Option<
     }
     let open = books.open.get(&claim.owner).cloned().unwrap_or(0);
     if (open, secret) == (claim.open as i128, claim.secret) {
-        return None;
+        let theirs = books.coins.iter().filter(|(_, owner, amount)| *owner == claim.owner && *amount > 0);
+        let there: HashMap<CoinId, u64> = theirs.map(|(coin, _, amount)| (coin, amount)).collect();
+        let said: HashMap<CoinId, u64> = claim.coins.iter().cloned().filter(|(_, amount)| *amount > 0).collect();
+        let amount = |all: &HashMap<CoinId, u64>, coin: &CoinId| all.get(coin).cloned().unwrap_or(0);
+        let wrong = there.keys().chain(said.keys()).find(|coin| amount(&there, coin) != amount(&said, coin))?;
+        return Some(format!("{} says {} of the coin {}, and in the ledger it is {}", claim.who, amount(&said, wrong),
+            short(wrong), amount(&there, wrong)));
     }
     Some(format!("{} says {} open and {} in secret, and in the ledger it is {} and {}", claim.who, claim.open,
         claim.secret, open, secret))

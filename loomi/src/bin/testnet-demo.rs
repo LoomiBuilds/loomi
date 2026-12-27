@@ -426,7 +426,7 @@ fn show(folder: &Path) {
     let claims = [(&mia, 63), (&ben, 135)].iter().map(|(one, secret)| {
         let key = one.keypair();
         let (owner, keys) = (key.pubkey(), ReceiverKeys::from_keypair(&key));
-        Claim { who: one.name.to_string(), owner, keys, open: 0, secret: *secret }
+        Claim { who: one.name.to_string(), owner, keys, open: 0, secret: *secret, coins: vec![] }
     }).collect();
     check_all(&invitation.network, ledgers, claims);
     let key = good(network.open_tap(password));

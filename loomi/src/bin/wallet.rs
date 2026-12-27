@@ -9,6 +9,14 @@
 //!     cargo run --bin wallet pay-openly <wallet> <machine> <address> <amount>
 //!     cargo run --bin wallet forget <wallet>
 //!
+//! Anyone can make a coin of their own, and use a program that lives in the ledger. All of this is paid with open
+//! money, and everyone sees who does it. There are no hidden ones of these coins yet:
+//!
+//!     cargo run --bin wallet make-coin <wallet> <machine> <how many>
+//!     cargo run --bin wallet send-coin <wallet> <machine> <coin> <open address> <how many>
+//!     cargo run --bin wallet publish <wallet> <machine> <file>              a program in plain words
+//!     cargo run --bin wallet call <wallet> <machine> <program> <money> <what to say to it> ...
+//!
 //! These are for somebody who has a machine too, in a network that has stakes. See `owner`:
 //!
 //!     cargo run --bin wallet stake <wallet> <machine> <amount>              put up money for it
@@ -37,27 +45,33 @@
 
 extern crate solana;
 
+use solana::accountant::{Accountant, AccountingError};
 use solana::event::Event;
 use solana::home::{Card, Home, Invitation};
 use solana::key_file;
 use solana::one_time_address::ReceiverKeys;
 use solana::owner::Owned;
 use solana::password;
+use solana::plan::Plan;
 use solana::price::period_in;
+use solana::program::{ProgramError, Value};
+use solana::program_text;
 use solana::purse::Purse;
 use solana::ring_payment::RING_SIZE;
 use solana::seen::Seen;
-use solana::signature::{KeyPair, KeyPairUtil};
+use solana::signature::{KeyPair, KeyPairUtil, Signature};
 use solana::spelled;
 use solana::stake_book::{stakes_in, LOCKED};
 use solana::stamp::PERIOD;
 use solana::unsent::Unsent;
+use solana::user_coin::CoinAction;
 use solana::versions::{explain_wallet_change, explain_wallet_stop, VERSION};
 use solana::visitor::WAIT;
 use solana::wallet::Wallet;
 use solana::wish::LEAST_WORK;
 use std::cell::RefCell;
 use std::env::args;
+use std::fs::read_to_string;
 use std::io::{Error, ErrorKind, Result};
 use std::net::SocketAddr;
 use std::path::Path;
@@ -91,6 +105,10 @@ pub fn run(args: &[String]) {
         ["hide", wallet, place, amount] => hide(wallet, place, amount),
         ["unhide", wallet, place, amount] => unhide(wallet, place, amount),
         ["pay-openly", wallet, place, to, amount] => pay_openly(wallet, place, to, amount),
+        ["make-coin", wallet, place, amount] => make_coin(wallet, place, amount),
+        ["send-coin", wallet, place, coin, to, amount] => send_coin(wallet, place, coin, to, amount),
+        ["publish", wallet, place, file] => publish(wallet, place, file),
+        ["call", wallet, place, program, tokens, ref input @ ..] => call(wallet, place, program, tokens, input),
         ["stake", wallet, place, amount] => stake(wallet, place, amount),
         ["unstake", wallet, place, amount] => unstake(wallet, place, amount),
         ["collect", wallet, place] => collect(wallet, place),
@@ -99,7 +117,9 @@ pub fn run(args: &[String]) {
             eprintln!("say one of these: new <wallet>, show <wallet> <machine>, \
                 pay <wallet> <machine> <address> <amount>, ask <wallet> <machine>, hide <wallet> <machine> <amount>, \
                 unhide <wallet> <machine> <amount>, \
-                pay-openly <wallet> <machine> <address> <amount>, or forget <wallet>. with a \
+                pay-openly <wallet> <machine> <address> <amount>, make-coin <wallet> <machine> <how many>, \
+                send-coin <wallet> <machine> <coin> <address> <how many>, publish <wallet> <machine> <file>, \
+                call <wallet> <machine> <program> <money> <what to say to it>, or forget <wallet>. with a \
                 machine of your own: stake <wallet> <machine> <amount>, unstake <wallet> <machine> \
                 <amount or all>, collect <wallet> <machine>. \
                 for <machine>, give the folder of your own machine, or the invitation if you \
@@ -187,6 +207,8 @@ struct Pocket {
     password: String,
     secret: Purse,
     open: u64,
+    /// Everything that is in the open.
+    books: Accountant,
     /// The machine of whoever has this wallet, if there is one.
     own: Option<Owned>,
 }
@@ -265,7 +287,7 @@ impl Pocket {
         let open = books.get_balance(&wallet.pubkey()).unwrap_or(0).max(0) as u64;
         let own = own.map(|key| Owned::new(key, &books));
         let seen = RefCell::new(seen);
-        Ok(Pocket { wallet, invitation, unsent, seen, password, secret, open, own })
+        Ok(Pocket { wallet, invitation, unsent, seen, password, secret, open, books, own })
     }
 
     /// Are some of these not written down, and all of those too late for it?
@@ -316,6 +338,12 @@ impl Pocket {
     fn show(&self) -> Result<()> {
         println!("in secret: {}", self.secret.total());
         println!("in the open: {}", self.open);
+        let owner = self.wallet.pubkey();
+        let coins = self.books.coins.iter().filter(|(_, who, amount)| *who == owner && *amount > 0);
+        let mut coins: Vec<String> =
+            coins.map(|(coin, _, amount)| format!("of the coin {}: {}", spelled::coin(&coin), amount)).collect();
+        coins.sort();
+        coins.iter().for_each(|line| println!("{}", line));
         println!("there are {} secret coins in the ledger to hide among, and each payment uses {}. \
             that is a small crowd.", self.secret.crowd(), RING_SIZE);
         if self.secret.price() > 0 {
@@ -371,6 +399,38 @@ impl Pocket {
                 the fee of {}", self.open, amount, fee));
         }
         Ok(())
+    }
+
+    /// Send something that the network may refuse. It tries that out in its own books first: nobody writes down
+    /// what isn't allowed, so this would wait for proof in vain. Only what others do in the same moment can still
+    /// come in between. Returns the signature, which is the name of whatever this makes.
+    fn try_and_send(&mut self, event: Event) -> Result<Signature> {
+        let tr = match event {
+            Event::Transaction(ref tr) => tr.clone(),
+            _ => return wrong("this can't be tried out"),
+        };
+        let (sig, plan) = (tr.sig, tr.plan.clone());
+        self.books.process_transaction(tr).or_else(|err| match (err, plan) {
+            (AccountingError::Program(ProgramError::NoSuchProgram), _) => wrong("there is no program with this name"),
+            (AccountingError::Program(ProgramError::TooExpensive), _) => {
+                wrong(format!("this wallet has {} in the open, and that isn't enough for how long the program runs",
+                    self.open))
+            }
+            (AccountingError::Program(err), _) => {
+                wrong(format!("the program refuses this ({:?}). nothing was sent", err))
+            }
+            (AccountingError::InsufficientFunds, Plan::Coin(CoinAction::Send { coin, amount, .. }))
+                if self.books.coins.balance(&coin, &self.wallet.pubkey()) < amount =>
+            {
+                wrong("this wallet doesn't have that much of this coin")
+            }
+            (AccountingError::InsufficientFunds, _) => {
+                wrong(format!("this wallet has {} in the open, and that isn't enough for this and the fee", self.open))
+            }
+            (err, _) => wrong(format!("the network wouldn't take this ({:?})", err)),
+        })?;
+        self.send(&[event])?;
+        Ok(sig)
     }
 
     /// Say what these cost, if they did.
@@ -454,6 +514,11 @@ fn ask(wallet: &str, place: &str) -> Result<()> {
                 are. they do know which coin in the ledger it is.", gift, purse.total());
             return Ok(());
         }
+        // A wish holds for two periods at most. Whoever hands out the money can be off for longer than that.
+        if wallet.is_wish_over(&wish) {
+            println!("that wish ran out before anybody granted it. so this wallet makes a new one.");
+            wish = wallet.wish(gift, LEAST_WORK);
+        }
     }
     let problem = "nothing came yet. maybe many people ask, or there is nothing left to give. it can still \
         come later, and then this wallet finds it. you can ask again too";
@@ -534,6 +599,65 @@ fn collect(wallet: &str, place: &str) -> Result<()> {
         }
         None => wrong(format!("your machine has {}, and that isn't more than the fee", own.open)),
     }
+}
+
+fn make_coin(wallet: &str, place: &str, amount: &str) -> Result<()> {
+    let amount = read_amount(amount)?;
+    let mut pocket = Pocket::open(wallet, place)?;
+    let event = pocket.wallet.make_coin(amount);
+    let coin = pocket.try_and_send(event)?;
+    println!("you made a coin. there are {} of it, and there will never be more. it is worth what others give for \
+        it. everyone can see who made it, and who has how much. it is called {}", amount, spelled::coin(&coin));
+    Ok(())
+}
+
+fn send_coin(wallet: &str, place: &str, coin: &str, to: &str, amount: &str) -> Result<()> {
+    let (coin, to) = (spelled::read_coin(coin).or_else(wrong)?, spelled::read_open(to).or_else(wrong)?);
+    let amount = read_amount(amount)?;
+    let mut pocket = Pocket::open(wallet, place)?;
+    let event = pocket.wallet.send_coin(coin, to, amount);
+    pocket.try_and_send(event)?;
+    println!("{} of this coin are sent. everyone can see who sent them, who got them and how many.", amount);
+    Ok(())
+}
+
+fn publish(wallet: &str, place: &str, file: &str) -> Result<()> {
+    // This only takes what fits in one message.
+    let code = program_text::parse(&read_to_string(file)?);
+    let code = code.or_else(|mistake| wrong(format!("{}, {}", file, mistake)))?;
+    let mut pocket = Pocket::open(wallet, place)?;
+    let event = pocket.wallet.publish(code);
+    let program = pocket.try_and_send(event)?;
+    println!("the program is in the ledger, and nobody can change it or take it away. everyone can read it, see who \
+        published it, and use it. it is called {}", spelled::program(&program));
+    Ok(())
+}
+
+fn call(wallet: &str, place: &str, program: &str, tokens: &str, input: &[&str]) -> Result<()> {
+    let program = spelled::read_program(program).or_else(wrong)?;
+    let tokens = if tokens == "0" { 0 } else { read_amount(tokens)? };
+    let input = input.iter().map(|word| read_value(word)).collect::<Result<Vec<Value>>>()?;
+    let mut pocket = Pocket::open(wallet, place)?;
+    let event = pocket.wallet.call(program, tokens as i64, input);
+    pocket.try_and_send(event)?;
+    println!("the program did it, and {} went into it. everyone can see who called it and what they said to it.", tokens);
+    Ok(())
+}
+
+/// Something to say to a program: a number, somebody's open address, a coin or another program.
+fn read_value(text: &str) -> Result<Value> {
+    if text.starts_with("open-") {
+        return spelled::read_open(text).map(Value::Person).or_else(wrong);
+    }
+    if text.starts_with("coin-") {
+        return spelled::read_coin(text).map(Value::Coin).or_else(wrong);
+    }
+    if text.starts_with("program-") {
+        return spelled::read_program(text).map(Value::Coin).or_else(wrong);
+    }
+    text.parse().map(Value::Number).or_else(|_| {
+        wrong(format!("{} isn't a number, an open address, or the name of a coin or a program", text))
+    })
 }
 
 fn pay_openly(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {

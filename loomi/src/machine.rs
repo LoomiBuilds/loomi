@@ -395,6 +395,9 @@ pub struct Machine {
     /// Pledges for something later than what is certain.
     pledges: Vec<SignedVote>,
     certain: Option<SignedVote>,
+    /// The pledges for the last turn before `certain` that was in the ledger when a later one was settled. They are
+    /// kept in case that later one isn't here yet.
+    proven_here: Vec<SignedVote>,
     /// The pledges that `certain` comes from, to show to someone who has no copy of the ledger.
     proving: Vec<SignedVote>,
     /// One for each history it had. The oldest is the one that is certain, if this machine had
@@ -479,6 +482,7 @@ impl Machine {
             pledge: None,
             left: 0,
             pledges: vec![],
+            proven_here: vec![],
             certain: None,
             proving: vec![],
             trees: vec![],
@@ -802,10 +806,13 @@ impl Machine {
             return;
         }
         let before = self.meter.switch(Some(Work::Saving));
+        // The proof for a turn that isn't here yet says nothing about the ones that are.
+        let is_here = self.certain.as_ref().map_or(true, |certain| self.branches.contains(&certain.id));
+        let before_it = if is_here { &[] } else { &self.proven_here[..] };
         let settled = Settled {
             ledger: self.ledger_name(),
             deciding: self.deciding_votes.clone(),
-            proving: self.proving.clone(),
+            proving: before_it.iter().chain(&self.proving).cloned().collect(),
             caught: self.caught.values().map(|(stories, _)| stories.clone()).collect(),
         };
         if let Some(Err(err)) = self.settled.as_ref().map(|file| file.write(&settled)) {
@@ -2249,6 +2256,9 @@ impl Machine {
                 .into_iter()
                 .partition(|pledge| pledge.slot <= certain.slot);
             self.pledges = new;
+            if self.certain.as_ref().map_or(false, |last| self.branches.contains(&last.id)) {
+                self.proven_here = mem::replace(&mut self.proving, vec![]);
+            }
             self.proving = old;
             self.proving.retain(|pledge| pledge.choice() == certain.choice());
             if let Some(index) = self.trees.iter().position(|trees| trees.id == certain.id) {

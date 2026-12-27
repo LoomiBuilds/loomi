@@ -10,7 +10,8 @@
 //! Every machine and every wallet is the real program, a process of its own with its own folder. Machines are killed
 //! without warning, and so are some wallets while they pay. Every machine has a bad line, see `weather`.
 //!
-//! What nobody does in here yet: make coins, use programs, put up stake, join later, lie, or change the rules.
+//! People pay in secret and openly, make coins of their own, and keep money in a jar, which is a program in the
+//! ledger. What nobody does in here yet: put up stake, join later, lie, or change the rules.
 //!
 //! If the checker finds something, or if a payment ran out before it was settled, the folder stays where it is, and this ends with an error.
 
@@ -27,6 +28,7 @@ use solana::dice::Dice;
 use solana::event::Event;
 use solana::hard_day::Plan;
 use solana::home::{Home, Invitation};
+use solana::jar;
 use solana::judge::{judge, Claim, Evidence, Sighting};
 use solana::key_file;
 use solana::network_file::Network;
@@ -36,7 +38,7 @@ use solana::signature::{KeyPair, KeyPairUtil};
 use solana::spelled;
 use solana::unsent::Unsent;
 use solana::versions::VERSION;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env::{args, args_os, current_exe, temp_dir};
 use std::ffi::OsString;
 use std::fmt::Display;
@@ -235,6 +237,8 @@ struct Town<'a> {
     folder: &'a Path,
     /// The name of each, their hidden address and their open one.
     people: Vec<(&'static str, String, String)>,
+    /// The last program that somebody published, by its name.
+    jar: Mutex<Option<String>>,
     counts: Mutex<BTreeMap<String, usize>>,
 }
 
@@ -268,6 +272,8 @@ struct Person<'a> {
     proven: Vec<Vec<u8>>,
     /// What it says it has at the end, open and hidden.
     says: Option<(u64, u64)>,
+    /// How much of which coin it had when it last said so.
+    coins: Vec<(String, u64)>,
 }
 
 impl<'a> Person<'a> {
@@ -277,7 +283,7 @@ impl<'a> Person<'a> {
             false => town.folder.join("invitation"),
         };
         let dice = Dice::new(number, NAMES[i]);
-        Person { i, town, place, dice, has_asked: false, pending: vec![], proven: vec![], says: None }
+        Person { i, town, place, dice, has_asked: false, pending: vec![], proven: vec![], says: None, coins: vec![] }
     }
 
     fn wallet(&self) -> PathBuf {
@@ -347,23 +353,58 @@ impl<'a> Person<'a> {
         }
     }
 
+    /// Remember what a wallet said about coins and programs.
+    fn learn(&mut self, what: &str, text: &str) {
+        let name = text.lines().filter_map(|line| line.split(" is called ").nth(1)).next().map(|name| name.to_string());
+        match (what, name) {
+            ("show", _) => {
+                let lines = text.lines().filter_map(|line| line.strip_prefix("of the coin "));
+                self.coins = lines.filter_map(|line| {
+                    let (coin, amount) = line.split_once(": ")?;
+                    Some((coin.to_string(), amount.parse().ok()?))
+                }).collect();
+            }
+            // How many there are doesn't matter here. The next look at the wallet says it.
+            ("make-coin", Some(coin)) => self.coins.push((coin, 1)),
+            ("publish", Some(program)) => *self.town.jar.lock().unwrap() = Some(program),
+            _ => {}
+        }
+    }
+
     /// One thing after the other, until the hard days are over.
     fn live(&mut self) {
+        let jar_text = self.town.folder.join("jar.txt").display().to_string();
         while self.town.turn() < self.town.turns {
             // Every choice is made before it shows what comes of it. So the next one always finds the same dice.
             let wait = self.dice.between(1, 8_000);
             let (choice, other) = (self.dice.below(100), self.dice.below(NAMES.len() as u64 - 1) as usize);
-            let amount = self.dice.between(1, 60).to_string();
+            let amount = self.dice.between(1, 60);
+            // Out of hiding comes more at once, or nobody would have open money for a coin or a jar.
+            let (is_even, amount, more_open) = (amount % 2 == 0, amount.to_string(), (amount * 3).to_string());
             let (is_hasty, haste) = (self.dice.below(4) == 0, self.dice.between(100, 8_000));
             sleep(Duration::from_millis(wait));
             let (friend, hidden, open) = &self.town.people[(self.i + 1 + other) % NAMES.len()];
+            let coin = self.coins.get(other % self.coins.len().max(1)).map(|(coin, _)| coin.clone());
+            let coin_words = format!("sends {} {} of a coin", friend, amount);
+            let jar = self.town.jar.lock().unwrap().clone();
             let (what, more, words) = match choice {
                 _ if !self.has_asked => ("ask", vec![], "asks for test money".to_string()),
-                0..=44 => ("pay", vec![&hidden[..], &amount[..]], format!("pays {} {} in secret", friend, amount)),
-                45..=59 => ("pay-openly", vec![&open[..], &amount[..]], format!("pays {} {} openly", friend, amount)),
-                60..=71 => ("unhide", vec![&amount[..]], format!("takes {} out of hiding", amount)),
-                72..=81 => ("hide", vec![&amount[..]], format!("hides {}", amount)),
-                82..=91 => ("ask", vec![], "asks for test money".to_string()),
+                0..=34 => ("pay", vec![&hidden[..], &amount[..]], format!("pays {} {} in secret", friend, amount)),
+                35..=46 => ("pay-openly", vec![&open[..], &amount[..]], format!("pays {} {} openly", friend, amount)),
+                47..=57 => ("unhide", vec![&more_open[..]], format!("takes {} out of hiding", more_open)),
+                58..=64 => ("hide", vec![&amount[..]], format!("hides {}", amount)),
+                65..=74 => match coin {
+                    Some(ref coin) => ("send-coin", vec![&coin[..], &open[..], &amount[..]], coin_words),
+                    None => ("make-coin", vec!["1000"], "makes a coin".to_string()),
+                },
+                75..=84 => match jar {
+                    None => ("publish", vec![&jar_text[..]], "publishes a jar".to_string()),
+                    Some(ref jar) if is_even => {
+                        ("call", vec![&jar[..], &amount[..], "0"], format!("puts {} into a jar", amount))
+                    }
+                    Some(ref jar) => ("call", vec![&jar[..], "0", &amount[..]], format!("takes {} out of a jar", amount)),
+                },
+                85..=92 => ("ask", vec![], "asks for test money".to_string()),
                 _ => ("show", vec![], "looks at the wallet".to_string()),
             };
             let left = Duration::from_secs(self.town.turns.saturating_sub(self.town.turn()) + 20);
@@ -371,7 +412,8 @@ impl<'a> Person<'a> {
             let from = self.town.turn();
             let ending = self.wallet_does(what, &more, patience.min(left));
             let result = match ending {
-                Ending::Done(_) => {
+                Ending::Done(text) => {
+                    self.learn(what, &text);
                     self.has_asked |= what == "ask";
                     self.town.count(format!("{} worked", what));
                     "that worked".to_string()
@@ -403,6 +445,7 @@ impl<'a> Person<'a> {
                         line.parse().ok()
                     };
                     self.says = after("in the open: ").and_then(|open| Some((open, after("in secret: ")?)));
+                    self.learn("show", &text);
                     if self.says.is_some() && self.unsent().is_none() {
                         return;
                     }
@@ -456,6 +499,8 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         good(write(folder.join(format!("machine-{}", i + 1)).join("weather"), weather.to_bytes()));
     }
 
+    good(write(folder.join("jar.txt"), jar::text()));
+
     let clock = invitation.clock();
     let mut machines = Machines {
         folder,
@@ -476,6 +521,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         turns,
         folder,
         people,
+        jar: Mutex::default(),
         counts: Mutex::default(),
     };
     let mut people: Vec<Person> = (0..NAMES.len()).map(|i| Person::new(i, &town, number)).collect();
@@ -499,7 +545,8 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         let key = person.key();
         let (owner, keys) = (key.pubkey(), ReceiverKeys::from_keypair(&key));
         let (open, secret) = person.says?;
-        Some(Claim { who: NAMES[person.i].to_string(), owner, keys, open, secret })
+        let coins = person.coins.iter().map(|(coin, amount)| (good(spelled::read_coin(coin)), *amount)).collect();
+        Some(Claim { who: NAMES[person.i].to_string(), owner, keys, open, secret, coins })
     }).collect::<Vec<_>>();
     if claims.len() < people.len() {
         problems.push(format!("{} people couldn't get at their wallet at the end", people.len() - claims.len()));
@@ -509,6 +556,8 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         .collect::<Vec<_>>();
     let (sightings, awake) = (machines.sightings.clone(), plan.awake(end));
     let (looks, proofs) = (sightings.len(), proven.len());
+    let coins: BTreeSet<&String> = people.iter().flat_map(|person| &person.coins).map(|(coin, _)| coin).collect();
+    println!("people have {} kinds of coins that they made themselves\n", coins.len());
     let network = &invitation.network;
     let verdict = judge(&Evidence { network, ledgers, sightings, proven, claims, awake, patience: PATIENCE });
 

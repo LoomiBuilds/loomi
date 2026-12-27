@@ -468,6 +468,12 @@ impl Wallet {
         }
     }
 
+    /// Did this wish run out? Then nobody grants it any more, and only a new one helps. It goes by what is settled. A
+    /// gift that was given in the last moment can still come, and then somebody who asks again gets two.
+    pub fn is_wish_over(&self, wish: &Wish) -> bool {
+        self.visitor.turns() > self.stamps.last_turn(&wish.last_id)
+    }
+
     /// Is the coin from this wish in the ledger that `purse` was made from?
     pub fn is_granted(&self, wish: &Wish, purse: &Purse) -> bool {
         wish.commitment().map_or(false, |coin| purse.has_seen(&coin))

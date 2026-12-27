@@ -41,6 +41,7 @@ use solana::hidden_withdrawal::HiddenWithdrawal;
 use solana::holding::{self, Holding};
 use solana::home::{Card, Home, Invitation};
 use solana::inbox::{Inbox, MAX_PILE_BYTES};
+use solana::jar;
 use solana::judge::{judge, Claim, Evidence, Question, Sighting, Verdict};
 use solana::key_file;
 use solana::leader_schedule::LeaderSchedule;
@@ -12550,8 +12551,16 @@ fn test_money_is_given_to_somebody_who_never_says_who_they_are() {
     let address = serialize(&ann.address()).unwrap();
     let is_in = |what: &[u8], all: &[u8]| all.windows(what.len()).any(|part| part == what);
     assert!(address.chunks(32).all(|half| !is_in(half, &bytes(&anns))));
-    // Both start with the stamp, and that has the network and the period in it.
-    assert!(!bytes(&anns)[32..].windows(8).any(|part| part != &100u64.to_le_bytes()[..] && is_in(part, &bytes(&other)[32..])));
+    // Both start with the stamp, and that has the network and the period in it. After the note comes the amount, and
+    // that is the same for everyone. So look at what is before and after it. A part with most of the amount and one more
+    // byte would be in both by chance now and then.
+    let whole = bytes(&anns);
+    // After it come 32 bytes of the secret, and the number that was found.
+    let amount = whole.len() - 48..whole.len() - 40;
+    assert_eq!(whole[amount.clone()], 100u64.to_le_bytes());
+    for own in &[&whole[32..amount.start], &whole[amount.end..]] {
+        assert!(!own.windows(8).any(|part| is_in(part, &bytes(&other)[32..])));
+    }
 
     // Junk doesn't get in: too little work, work that was done for another coin, another amount, another
     // network, or one that ran out.
@@ -12981,6 +12990,137 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Ports that nobody uses, one for each of these names, and a machine with that name at each of them.
+fn homes_in(folder: &std::path::Path, names: &[&str], first_port: u16) -> Vec<Home> {
+    let first_port = first_port + (std::process::id() % 900) as u16;
+    let addrs = (first_port..32_000).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+    let addrs = addrs.filter(|addr| UdpSocket::bind(addr).is_ok());
+    names.iter().zip(addrs).map(|(name, addr)| Home::create(&folder.join(name), addr).unwrap()).collect()
+}
+
+#[test]
+fn a_wish_that_ran_out_is_made_again() {
+    let folder = std::env::temp_dir().join(format!("loomi-ran-out-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let names = ["ann", "ben", "cat"];
+    let homes = homes_in(&folder, &names, 9_100);
+    let bank = key_file::open_or_create_locked(&folder.join("bank"), "otter").unwrap();
+    let cards: Vec<Card> = homes.iter().map(|home| home.card().clone()).collect();
+    let stakes = cards.iter().map(|card| (card.key, 1_000)).collect();
+    let network = Network::open_with_stakes(&bank, 10_000, &stakes, 2, 12, 0).with_rules(VERSION);
+    let paper = Invitation::new(network, Duration::from_millis(250), cards).with_gift(100).unwrap();
+    homes.iter().for_each(|home| home.join(&paper).unwrap());
+    let start = |name: &str| OnItsOwn::start(&folder.join(name), folder.join(format!("said-{}", name)));
+    let mut machines: Vec<OnItsOwn> = names.iter().map(|name| start(name)).collect();
+    machines[1].wait_until_it_says("settled up to turn");
+
+    // Dan asks, and nobody is there who gives. A wish holds for two periods at most, and he waits longer.
+    let turn = || paper.clock().turn().unwrap();
+    assert!(wallet_says("kettle", &["new", folder.join("dan").to_str().unwrap()]).0);
+    let mut dan = start_in(&folder, env!("CARGO_BIN_EXE_wallet"), &["ask", "dan", "ben"], "kettle", "said-dan");
+    dan.wait_until_it_says("it asks for 100 now");
+    let asked = turn();
+    while turn() < asked + 28 {
+        sleep(Duration::from_millis(50));
+    }
+    drop(machines.remove(0));
+    let args = ["start", "ann", "tap", "bank"];
+    let tap = start_in(&folder, env!("CARGO_BIN_EXE_machine"), &args, "otter", "said-tap");
+    tap.wait_until_it_says("of test money left to give");
+
+    let start = Instant::now();
+    while dan.0.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(40) {
+        sleep(Duration::from_millis(50));
+    }
+    let text = fs::read_to_string(&dan.1).unwrap();
+    assert!(text.contains("that wish ran out") && text.contains("100 came in"), "{}", text);
+    drop((dan, tap, machines));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_wallet_makes_a_coin_and_keeps_money_in_a_program() {
+    let folder = std::env::temp_dir().join(format!("loomi-jar-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = homes_in(&folder, &["ann"], 8_000).remove(0);
+    let keys: Vec<KeyPair> = ["bank", "bob"].iter()
+        .map(|name| key_file::open_or_create_locked(&folder.join(name), "otter").unwrap()).collect();
+    let stakes = Some((home.card().key, 1_000)).into_iter().collect();
+    let network = Network::open_with_stakes(&keys[0], 10_000, &stakes, 2, 600, 0).with_rules(VERSION);
+    let paper = Invitation::new(network, Duration::from_millis(200), vec![home.card().clone()]);
+    home.join(&paper).unwrap();
+    let ann = folder.join("ann");
+    let machine = OnItsOwn::start(&ann, folder.join("said"));
+    machine.wait_until_it_says("settled up to turn");
+
+    let run = |who: &str, what: &str, more: &[&str]| {
+        let wallet = folder.join(who);
+        let mut words = vec![what, wallet.to_str().unwrap(), ann.to_str().unwrap()];
+        words.extend(more);
+        wallet_says("otter", &words)
+    };
+    let does = |who: &str, what: &str, more: &[&str]| {
+        let (is_done, text) = run(who, what, more);
+        assert!(is_done, "{} {:?}\n{}", what, more, text);
+        text
+    };
+    let fails = |who: &str, what: &str, more: &[&str], problem: &str| {
+        let (is_done, text) = run(who, what, more);
+        assert!(!is_done && text.contains(problem), "{} {:?}\n{}", what, more, text);
+    };
+    let name_in = |text: &str| -> String {
+        let line = text.lines().find(|line| line.contains(" is called ")).unwrap();
+        line.split_whitespace().last().unwrap().to_string()
+    };
+
+    // The bank makes a coin of its own, and gives bob some of it. Everyone sees that, and it says so.
+    let bob = spelled::open(&keys[1].pubkey());
+    let text = does("bank", "make-coin", &["1000"]);
+    assert!(text.contains("everyone can see"), "{}", text);
+    let coin = name_in(&text);
+    does("bank", "send-coin", &[&coin, &bob, "250"]);
+    assert!(does("bank", "show", &[]).contains(&format!("of the coin {}: 750\n", coin)));
+    assert!(does("bob", "show", &[]).contains(&format!("of the coin {}: 250\n", coin)));
+    fails("bank", "send-coin", &[&coin, &bob, "751"], "doesn't have that much of this coin");
+    fails("bank", "send-coin", &[&coin[..coin.len() - 1], &bob, "1"], "typing mistake");
+    // Bob has some of the coin, and nothing to pay the fee with.
+    fails("bob", "send-coin", &[&coin, &bob, "1"], "open");
+
+    // It publishes a jar, and that keeps money for whoever brings some, and gives nobody more than that.
+    let file = folder.join("jar.txt");
+    fs::write(&file, jar::text()).unwrap();
+    let file = file.to_str().unwrap();
+    let jar = name_in(&does("bank", "publish", &[file]));
+    does("bank", "pay-openly", &[&bob, "50"]);
+    does("bank", "call", &[&jar, "500", "0"]);
+    does("bob", "call", &[&jar, "20", "0"]);
+    // Whatever the program refuses isn't even sent. So the wallet has nothing to repeat the next time.
+    fails("bob", "call", &[&jar, "0", "21"], "the program refuses");
+    fails("bob", "call", &[&jar, "0", "-1"], "the program refuses");
+    assert!(!folder.join("bob.unsent").exists());
+    does("bob", "call", &[&jar, "0", "15"]);
+    let text = does("bob", "show", &[]);
+    assert!(text.contains(&format!("in the open: {}\n", 50 - 20 - 2 - 2 + 15)), "{}", text);
+    fails("bob", "call", &[&jar, "1", "a word"], "isn't a number");
+    fails("bob", "call", &[&coin.replace("coin-", "program-"), "1"], "typing mistake");
+
+    // The checker finds the same in the ledger, and notices a wallet that says something else.
+    drop(machine);
+    let mut all = evidence(&paper.network, &[("ann", &ann.join("ledger"))]);
+    let claim = |amount| Claim {
+        who: "bob".to_string(), owner: keys[1].pubkey(), keys: ReceiverKeys::from_keypair(&keys[1]), open: 41, secret: 0,
+        coins: vec![(spelled::read_coin(&coin).unwrap(), amount)],
+    };
+    all.claims = vec![claim(250)];
+    let verdict = judge(&all);
+    assert!(verdict.is_good() && verdict.money.in_programs == 505, "{}", verdict.explain().join("\n"));
+    all.claims = vec![claim(249)];
+    let verdict = judge(&all);
+    let wrong = verdict.about(Question::WalletsAgree);
+    assert!(wrong.len() == 1 && wrong[0].contains("249") && wrong[0].contains("250"), "{:?}", wrong);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 /// All of them live through this turn like in `live_through`. Returns everything that was said.
 fn live_and_be_heard(machines: &mut [Machine], turn: u64) -> Vec<Message> {
     let mut said: Vec<(usize, Message)> = vec![];
@@ -13054,6 +13194,54 @@ fn a_machine_that_missed_a_lot_catches_up_on_a_bad_line() {
     let turns = guest.history().len();
     let turn = caught_up.unwrap_or_else(|| panic!("it never catches up, and has {} turns", turns));
     println!("it has everything again after {} turns", turn - 299);
+}
+
+#[test]
+fn a_machine_that_only_heard_the_votes_can_still_prove_what_it_has() {
+    let folder = std::env::temp_dir().join(format!("loomi-only-votes-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 10)).collect();
+    let network = Network::open(&bank.keypair(), 10_000, &stakes);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let (anns, guests) = (folder.join("ann"), folder.join("guest"));
+    machines[0].keep_ledger(&anns).unwrap();
+    let key = KeyPair::new();
+    let mut guest = network.machine(key).unwrap();
+    guest.keep_ledger(&guests).unwrap();
+    for turn in 0..10 {
+        live_and_be_heard(&mut machines, turn).into_iter().for_each(|message| drop(guest.receive(message, turn)));
+    }
+    // Of the next two turns, only the votes get to the guest. Then the guest is switched off.
+    for turn in 10..12 {
+        for message in live_and_be_heard(&mut machines, turn) {
+            if let Message::Vote(_) | Message::Pledge(_) = message {
+                guest.receive(message, turn);
+            }
+        }
+    }
+    let settled = guest.certain().unwrap().clone();
+    assert!(settled.slot > 10 && !guest.history().iter().any(|entry| entry.id == settled.id));
+    drop((guest, machines));
+
+    let look = |path: &std::path::Path| judge(&evidence(&network, &[("ann", &anns), ("the guest", path)]));
+    let verdict = look(&guests);
+    assert!(verdict.is_good(), "{}", verdict.explain().join("\n"));
+    // It forgot nothing of what it heard either, so it knows what to ask for.
+    let mut again = network.machine(KeyPair::new()).unwrap();
+    let reopened = again.keep_ledger(&guests).unwrap();
+    assert_eq!((reopened.turns, reopened.settled), (10, Some(settled.slot - 1)));
+
+    // But if the end of the ledger is gone, that still shows.
+    let bytes = fs::read(&anns).unwrap();
+    let short = folder.join("short");
+    fs::write(&short, &bytes[..bytes.len() / 2]).unwrap();
+    fs::copy(folder.join("ann.votes"), folder.join("short.votes")).unwrap();
+    let verdict = look(&short);
+    assert!(verdict.about(Question::Whole).iter().any(|problem| problem.contains("isn't in there")),
+        "{}", verdict.explain().join("\n"));
+    fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]
@@ -14252,6 +14440,7 @@ fn a_ledger_that_was_broken_on_purpose_is_always_caught() {
     let history = go_on(&turns);
     let claim = |open, secret| Claim {
         who: "the bank".to_string(), owner: bank.pubkey(), keys: ReceiverKeys::from_keypair(&bank.keypair()), open, secret,
+        coins: vec![],
     };
     let seen = |at, turn: u64, id| Sighting { who: "cat".to_string(), at, turn, id };
     let right = |turn: u64| history[turn as usize + 2].id;

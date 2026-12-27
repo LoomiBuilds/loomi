@@ -7,12 +7,14 @@
 
 use hash::hash;
 use one_time_address::{Address, OneTimeAddress};
-use signature::PublicKey;
+use signature::{PublicKey, Signature};
 use std::result::Result;
 
 const HIDDEN: &str = "hidden-";
 const OPEN: &str = "open-";
 const NETWORK: &str = "network-";
+const COIN: &str = "coin-";
+const PROGRAM: &str = "program-";
 const CHECK_BYTES: usize = 4;
 
 const MISTAKE: &str = "this isn't a whole address. there is a typing mistake in it, or a part of \
@@ -57,6 +59,31 @@ pub fn read_network(text: &str) -> Result<[u8; 16], String> {
     let mut name = [0; 16];
     name.copy_from_slice(&bytes);
     Ok(name)
+}
+
+/// The name of a coin that somebody made. That is the signature with which they did it.
+pub fn coin(id: &Signature) -> String {
+    spell(COIN, id)
+}
+
+/// The same for a program that somebody published.
+pub fn program(id: &Signature) -> String {
+    spell(PROGRAM, id)
+}
+
+pub fn read_coin(text: &str) -> Result<Signature, String> {
+    read_signature(COIN, text, "a coin")
+}
+
+pub fn read_program(text: &str) -> Result<Signature, String> {
+    read_signature(PROGRAM, text, "a program")
+}
+
+fn read_signature(kind: &str, text: &str, what: &str) -> Result<Signature, String> {
+    let bytes = read(kind, text).filter(|bytes| bytes.len() == 64);
+    bytes.map(|bytes| Signature::clone_from_slice(&bytes)).ok_or_else(|| {
+        format!("this isn't the name of {}. there is a typing mistake in it, or a part of it is missing", what)
+    })
 }
 
 fn spell(kind: &str, bytes: &[u8]) -> String {

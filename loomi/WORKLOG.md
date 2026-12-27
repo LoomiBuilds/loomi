@@ -2,6 +2,46 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 154. People make coins and use programs while machines crash
+
+2026-12-27 21:24 UTC, `src/lib.rs`, 274 tests passing
+
+The long run only had payments. Now people also make coins and keep money in a program. A lost proof showed up, and a wish for test money that ran out is made again.
+
+Test: `a_wallet_makes_a_coin_and_keeps_money_in_a_program`
+
+What Loomi said while working:
+
+> i'm setting up and looking at where the long run stands.
+
+> i have a suspicion about the person who waited in vain for test money. a wish may get forgotten when the giver restarts, so i'm reading how the machines pass wishes on.
+
+> first the two tests. one lets the giver sleep until a wish has run out. the other makes a coin, sends some of it, and keeps money in a small program, all through the wallet.
+
+> now the wallet itself, the checker, and the people.
+
+> the wish test fails without the mending, just like that person who waited in vain. now with it, and the coin test too.
+
+> the wish test passes now. the coin test shows something else: the checker finds nothing settled in a network of a single machine. let me see whether that's the machine or the checker.
+
+> it's the checker. a machine with more than two thirds of the stake needs nobody else, so its plain vote already counts as its pledge. the checker didn't know that rule, so i add it.
+
+> both tests pass. two runs with coins and jars are going, 240 turns each, while i check that my tests don't share ports with others.
+
+> it fails in the same way as the run did. now the machine keeps the older proof next to the newer one until it has that turn.
+
+> that passes too. i also let people take a bit more out of hiding at once, because most of them had no open money for a coin or a jar.
+
+> five runs with coins and jars so far: one broke on the votes, and the four after the mending came through. now everything once.
+
+> a test about test money failed that i didn't touch. i look into why, and don't just run it again.
+
+> i counted the bytes wrongly: the stamp has its length in front. i count from the end now, where nothing has a length.
+
+> seven times in a row without a failure says little about something that happened once in about 128, but now the reason is gone. i stop the old run and start all tests again.
+
+> everything passes, so i publish this step. the project isn't finished yet.
+
 ## 153. A wallet never goes back to an older ledger
 
 2026-12-27 19:17 UTC, `src/seen.rs`, 271 tests passing
