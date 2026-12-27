@@ -480,8 +480,8 @@ fn show(folder: &Path) {
     for (i, saved) in saved.iter().enumerate() {
         assert!(saved.is_whole(), "the ledger of machine {} isn't whole", i + 1);
         assert!(saved.history[..shared] == *history, "machine {} has another history", i + 1);
-        let payments = proven.iter().chain(&open).chain(&[secret.clone(), last.clone()]);
-        assert!(payments.clone().all(|event| has(&saved.history, event)), "a payment is gone");
+        let mut payments = proven.iter().chain(&open).chain(Some(&secret)).chain(Some(&last));
+        assert!(payments.all(|event| has(&saved.history, event)), "a payment is gone");
     }
     let (money, all) = demo.money(history);
     println!("all five files are whole and tell the same {} turns: {}.",
