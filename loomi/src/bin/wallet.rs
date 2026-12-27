@@ -45,6 +45,7 @@ use solana::spelled;
 use solana::stake_book::{stakes_in, LOCKED};
 use solana::stamp::PERIOD;
 use solana::unsent::Unsent;
+use solana::versions::{explain_wallet_change, explain_wallet_stop, VERSION};
 use solana::wallet::Wallet;
 use std::env::args;
 use std::io::{Error, ErrorKind, Result};
