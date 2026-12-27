@@ -70,6 +70,7 @@ use receipt::{history_root, Receipt, RunningRoot};
 use settled::{with_end, Settled, SettledFile};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::remove_file;
 use std::io;
