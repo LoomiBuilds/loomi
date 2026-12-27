@@ -1032,6 +1032,22 @@ impl Machine {
         lost.collect()
     }
 
+    /// Have its last vote written down, if nobody did that in this period yet. It earns something for
+    /// that, see `stake_book`. The vote may be for a turn that the others don't follow, or get lost, so
+    /// try again after a while.
+    fn say_here(&mut self, now: u64) -> Option<Message> {
+        if self.said_here.map_or(false, |turn| now < turn + SAY_HERE_AGAIN) {
+            return None;
+        }
+        let vote = self.newest_votes.get(&self.keypair.pubkey())?;
+        if !self.accountant.stakes.is_news(vote) {
+            return None;
+        }
+        let event = Event::Here(vote.clone());
+        self.said_here = Some(now);
+        self.submit(event)
+    }
+
     /// Call this once in every turn. If it is this machine's own, it writes it. A `Message::Quiet`
     /// in here is one that got lost on its way, so give it to another machine than the last time.
     pub fn take_turn(&mut self, now: u64) -> Vec<Message> {
