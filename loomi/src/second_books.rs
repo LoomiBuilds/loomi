@@ -226,6 +226,11 @@ impl<'a> SecondBooks<'a> {
         self.voters_in(turn / self.period)
     }
 
+    /// From which turn on whose stake counts.
+    pub fn all_voters(&self) -> Vec<(u64, Voters)> {
+        self.voters.iter().map(|(period, voters)| (period * self.period, voters.clone())).collect()
+    }
+
     fn voters_in(&self, period: u64) -> &Voters {
         &self.voters.iter().rev().find(|(from, _)| *from <= period).expect("the first count from the start").1
     }
