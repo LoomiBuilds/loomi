@@ -11891,11 +11891,11 @@ fn a_machine_with_old_rules_stops_in_time_and_goes_on_later() {
     machines.push(make(4, 1));
     let on = [0, 1, 2, 3];
     let first = (1 + NOTICE) * 10;
-    (0..first).for_each(|turn| live_through(&mut machines, &on, turn));
-    for (i, machine) in machines[..4].iter().enumerate() {
-        // All of them can tell their owners in time, and none has stopped.
-        assert_eq!((machine.settled_change(), machine.too_old()), (Some((first, 2)), None), "{}", i);
-    }
+    (0..25).for_each(|turn| live_through(&mut machines, &on, turn));
+    // All of them can tell their owners long before.
+    assert!(machines[..4].iter().all(|machine| machine.settled_change() == Some((first, 2))));
+    (25..first).for_each(|turn| live_through(&mut machines, &on, turn));
+    assert!(machines[..4].iter().all(|machine| machine.too_old().is_none()));
     let known = machines[3].history().to_vec();
     assert_eq!(known.len() as u64, 2 + first);
     machines[3].take_findings();
