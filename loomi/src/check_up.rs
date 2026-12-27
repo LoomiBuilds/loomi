@@ -61,7 +61,12 @@ impl CheckUp {
     pub fn is_whole(&self) -> bool {
         self.damage.is_empty() && self.untrue.is_empty() && self.loose == 0
             && self.votes != KeptVotes::Unreadable
-            && self.settled.map_or(true, |(_, is_here)| is_here)
+            && self.settled.map_or(true, |(turn, is_here)| is_here || self.is_unknown(turn))
+    }
+
+    /// Does this turn have rules that this program doesn't know?
+    fn is_unknown(&self, turn: u64) -> bool {
+        self.unknown.map_or(false, |(first, _, _)| turn >= first)
     }
 
     /// The same in plain words.
