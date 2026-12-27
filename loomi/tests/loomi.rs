@@ -13085,7 +13085,7 @@ fn a_hard_day_can_be_played_again() {
     assert!((0..6).all(|i| plan.is_on(i, 1_000, 0)) && plan.is_enough(1_000));
 
     // It takes three of the four that vote, and they have to hear each other.
-    let mut day = HardDay { crashes: vec![], splits: vec![], ..plan };
+    let mut day = plan;
     let off = |machine| Crash { machine, from: 10, after: 500, to: 20 };
     let cut = |side: &[usize]| Split { side: side.to_vec(), from: 30, to: 40 };
     day.crashes = vec![off(0), off(5)];
