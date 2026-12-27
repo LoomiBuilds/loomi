@@ -225,7 +225,7 @@ impl<'a> Machines<'a> {
             }
         }
         let after = (self.since.elapsed().as_millis() * 1_000 / TURN.as_millis()).min(999) as u64;
-        for i in 0..MACHINES {
+        for i in 0..self.running.len() {
             let is_on = self.plan.is_on(i, turn, after);
             if !is_on && self.running[i].is_some() {
                 self.kill(i);
