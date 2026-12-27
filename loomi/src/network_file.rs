@@ -31,6 +31,9 @@ pub struct Network {
     pub opening: Vec<Entry>,
     stakes: Vec<(PublicKey, i64)>,
     pub hashes_per_turn: u64,
+    /// Does a payment need a `stamp`? The files from before that don't say anything about it.
+    #[serde(default)]
+    pub is_stamped: bool,
 }
 
 impl Network {
