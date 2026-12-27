@@ -1334,6 +1334,13 @@ impl Machine {
                 break;
             }
             let event = self.waiting.pop().expect("somebody is first in line");
+            if !self.rules.allows(&event, self.now) {
+                // It waited for too long, and now it can never happen.
+                if !self.old_way {
+                    packed.undo();
+                }
+                continue;
+            }
             if self.accountant.accept_event(&event).is_ok() {
                 bytes += size;
                 chosen.push(event);
