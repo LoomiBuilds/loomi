@@ -83,6 +83,8 @@ struct Neighbour {
     knocked: Option<u64>,
     /// When it last sent a token. One answer to that in each turn is enough.
     got_token: Option<u64>,
+    /// The turn in which something made up came from this address, see `finding`.
+    lied: Option<u64>,
 }
 
 impl Neighbour {
