@@ -47,6 +47,9 @@ pub struct CheckUp {
     pub untrue: Vec<Untrue>,
     pub unfinished: u64,
     pub votes: KeptVotes,
+    /// The first turn with rules that this program doesn't know, their version, and how many turns there
+    /// are from there on. It can't check those, so it says nothing about them.
+    pub unknown: Option<(u64, u32, usize)>,
     /// The last turn that the votes settle, and whether the history gets there.
     pub settled: Option<(u64, bool)>,
     pub hidden_total: u64,
@@ -54,11 +57,17 @@ pub struct CheckUp {
 
 impl CheckUp {
     /// Is there nothing to mend? A turn that was cut off at the end doesn't count, because no
-    /// machine ever voted for that one. Nor does it count if there are no votes at all.
+    /// machine ever voted for that one. Nor does it count if there are no votes at all. If there are turns
+    /// with `unknown` rules, this is only about the ones before them.
     pub fn is_whole(&self) -> bool {
         self.damage.is_empty() && self.untrue.is_empty() && self.loose == 0
             && self.votes != KeptVotes::Unreadable
-            && self.settled.map_or(true, |(_, is_here)| is_here)
+            && self.settled.map_or(true, |(turn, is_here)| is_here || self.is_unknown(turn))
+    }
+
+    /// Does this turn have rules that this program doesn't know?
+    fn is_unknown(&self, turn: u64) -> bool {
+        self.unknown.map_or(false, |(first, _, _)| turn >= first)
     }
 
     /// The same in plain words.
@@ -108,6 +117,12 @@ impl CheckUp {
                  this, or something in it isn't valid", untrue.number, untrue.place
             ));
         }
+        if let Some((first, version, count)) = self.unknown {
+            lines.push(format!(
+                "from turn {} on, version {} of the rules counts, and this program doesn't know it. so \
+                 it can't say whether the {} turns from there on are right", first, version, count
+            ));
+        }
         if self.loose > 0 {
             lines.push(format!(
                 "{} good turns come after what is missing. they can be used again when that is \
@@ -127,6 +142,12 @@ impl CheckUp {
             (KeptVotes::Unreadable, _) => {
                 "the votes next to it are damaged, or they are for another ledger".to_string()
             }
+            (_, None) if self.unknown.is_some() => {
+                "the votes next to it are for turns that this program doesn't know the rules of".to_string()
+            }
+            (_, Some((turn, false))) if self.is_unknown(turn) => format!(
+                "the machines settled turn {}, and this program can't check up to there", turn
+            ),
             (_, None) => "the votes next to it aren't enough to settle anything".to_string(),
             (_, Some((turn, true))) => format!(
                 "more than two thirds of the machines settled it up to turn {}, and their \
@@ -136,7 +157,10 @@ impl CheckUp {
                 "missing: the machines settled turn {}, and this history doesn't have it", turn
             ),
         });
-        lines.push(if self.is_whole() {
+        lines.push(if self.is_whole() && self.unknown.is_some() {
+            "the part that this program can check is whole. get its new version to check the rest"
+                .to_string()
+        } else if self.is_whole() {
             "this ledger is whole".to_string()
         } else {
             "this ledger is not whole. a machine can keep the good turns and ask others for the \

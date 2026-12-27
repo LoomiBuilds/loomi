@@ -106,6 +106,12 @@ impl Purse {
         self.crowd.len()
     }
 
+    /// Your coins that have no address. They can't be in a ring, so `pick` leaves them out. See
+    /// `Wallet::bring_in`.
+    pub fn without_address(&self) -> Vec<Coin> {
+        self.coins.iter().filter(|(image, _)| image.is_none()).map(|(_, coin)| coin.clone()).collect()
+    }
+
     /// Take the oldest coins until there is enough, each with a ring around it. None if there
     /// isn't enough, or if there are too few coins to hide among.
     fn pick(&self, tokens: u64) -> Option<Vec<(Coin, Vec<Member>)>> {

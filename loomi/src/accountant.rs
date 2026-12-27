@@ -31,6 +31,7 @@ use std::collections::{HashMap, HashSet};
 use std::result;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinBook};
+use versions::HIDDEN_SENDERS;
 use waiting::Backing;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -60,6 +61,8 @@ pub enum AccountingError {
     NoNews,
     /// This has another fee than everything of its size, or no way to pay one.
     WrongFee,
+    /// This shows which hidden coin it uses, or makes one that can't hide, and that isn't allowed any more.
+    ShowsTheCoin,
     SendError,
 }
 
@@ -332,6 +335,9 @@ impl Accountant {
     /// returned true. New events and the ones in somebody else's history both come through
     /// here, so a machine accepts from others exactly what it would write down itself.
     pub(crate) fn accept_event(&mut self, event: &Event) -> Result<()> {
+        if self.shows_the_coin(event) {
+            return Err(AccountingError::ShowsTheCoin);
+        }
         match *event {
             Event::Transaction(ref tr) => {
                 if self.get_balance(&tr.from).unwrap_or(0) < tr.tokens {
@@ -366,6 +372,22 @@ impl Accountant {
         self.process_verified_event(event, false)
     }
 
+    /// Is this one of the old ways to use hidden money, and are they over in the next turn? See
+    /// `HIDDEN_SENDERS`.
+    fn shows_the_coin(&self, event: &Event) -> bool {
+        if self.stakes.version_at(self.stakes.turns()) < HIDDEN_SENDERS {
+            return false;
+        }
+        match *event {
+            Event::HiddenDeposit(ref deposit) => deposit.note.is_none(),
+            Event::HiddenPayment { .. } | Event::HiddenWithdrawal(_) => true,
+            Event::AddressedPayment { ref payment, .. } => {
+                self.hidden_coins.could_hide(&payment.payment.inputs)
+            }
+            _ => false,
+        }
+    }
+
     /// Does a waiting payment change if this person signs it? Try it on a copy, so a signature
     /// that changes nothing can be refused.
     fn is_asked_to_sign(&self, from: PublicKey, tx_sig: &Signature) -> bool {
@@ -379,6 +401,9 @@ impl Accountant {
     /// What would pay for this event as things are now? None if it was carried out already, or
     /// its coins are gone. This is only a quick look, to tell what deserves a place in line.
     pub(crate) fn backing(&self, event: &Event) -> Option<Backing> {
+        if self.shows_the_coin(event) {
+            return None;
+        }
         let fee = match self.fee(event) {
             Ok(fee) => fee.min(i64::max_value() as u64) as i64,
             // Whoever is behind doesn't know the price yet, and may think that this one is wrong.

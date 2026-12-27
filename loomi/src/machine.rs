@@ -707,6 +707,9 @@ impl Machine {
         let numbers: Vec<u64> = contents.turns.iter().map(|(_, saved)| saved.turn.number).collect();
         let (mut untrue, mut loose) = (vec![], 0);
         for (i, (place, saved)) in contents.turns.into_iter().enumerate() {
+            if self.stopped.is_some() {
+                break;
+            }
             if !self.branches.contains(&saved.turn.after) {
                 if damage.is_empty() && untrue.is_empty() {
                     damage.push(Damage { place, bytes: 0, good_before: i });
@@ -720,7 +723,13 @@ impl Machine {
         self.follow_settled(old);
 
         let path = self.branches.path(&self.last_id()).expect("its own history is known");
-        let left_out = self.kept.len() - path.len();
+        // One of the turns that it can't check may be among those that it kept.
+        let first = self.stopped.map(|(first, _)| first);
+        let is_known = |number: &u64| first.map_or(true, |first| *number < first);
+        let kept = self.kept.values().flat_map(|pieces| pieces.first()).map(|piece| piece.number);
+        let turns = kept.filter(is_known).count();
+        let newer = numbers.iter().filter(|number| !is_known(number)).count();
+        let left_out = turns - path.len();
         let around = damage.iter().map(|damage| {
             let before = damage.good_before.checked_sub(1).map(|i| numbers[i]);
             (before, numbers.get(damage.good_before).cloned())
@@ -728,7 +737,8 @@ impl Machine {
         Ok(CheckUp {
             around: around.collect(),
             opening: self.branches.opening().len(),
-            turns: self.kept.len(),
+            turns,
+            unknown: self.stopped.map(|(first, version)| (first, version, newer)),
             left_out,
             loose,
             damage,

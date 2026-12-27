@@ -32,7 +32,17 @@ use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::{HashMap, HashSet};
 
 /// The newest rules that this program knows. Every network starts with the first.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
+
+/// From this version on, no payment may show which coin it uses, if that coin could hide in a ring. The
+/// first ways to pay with hidden money did that, and anyone could follow a coin from one payment to
+/// the next. Each one of those also makes the crowd smaller for everybody else, because then a coin is
+/// known to be gone. Monero made its rings a must for the same reason, some years after it began.
+///
+/// A coin without an address can't be in a ring. The first ones were like that, and their owners would lose
+/// them if there was no way out. So an `AddressedPayment` may still use those up, and it makes coins that
+/// have an address. Whoever does this shows which old coin it was, one last time. No new ones can be made.
+pub const HIDDEN_SENDERS: u32 = 2;
 
 /// The new rules start this many periods after the one in which enough confirmed that they are ready. With
 /// ordinary periods, everyone knows of it for fifty minutes before.

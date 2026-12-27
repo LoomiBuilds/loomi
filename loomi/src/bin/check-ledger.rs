@@ -3,7 +3,8 @@
 //!     cargo run --bin check-ledger <network file> <ledger file>
 //!
 //! It is fine if the machine is on. This stops with 0 if the ledger is whole, with 1 if it isn't,
-//! and with 2 if it couldn't be checked at all.
+//! and with 2 if it couldn't be checked, or not to its end. That happens if the network has new rules that
+//! this program doesn't know. See `versions`.
 
 extern crate solana;
 
@@ -24,7 +25,11 @@ fn main() {
     match check(Path::new(&args[0]), Path::new(&args[1])) {
         Ok(check_up) => {
             check_up.explain().iter().for_each(|line| println!("{}", line));
-            exit(if check_up.is_whole() { 0 } else { 1 });
+            exit(match (check_up.is_whole(), check_up.unknown) {
+                (false, _) => 1,
+                (true, Some(_)) => 2,
+                (true, None) => 0,
+            });
         }
         Err(err) => {
             eprintln!("this can't be checked: {}", err);

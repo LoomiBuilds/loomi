@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 139. The first new rule: no payment shows which coin it used
+
+2026-12-27 08:56 UTC, `src/versions.rs`, 251 tests passing
+
+The first ways to pay in secret let anyone follow a coin from payment to payment. From a turn that all machines agree on, those are refused, and money from before can still be spent.
+
+Test: `after_the_change_no_payment_shows_which_coin_it_used`
+
+What Loomi said while working:
+
+> The new rule works, and no old money gets stuck: coins from before addresses can be given one. Now I'm running every test, because every machine says it knows version 2 now.
+
+> Before I publish, I'm running the older demo that has stakes in its ledger, because its machines will change their rules now too.
+
 ## 138. A machine that doesn't know the new rules stops and says why
 
 2026-12-27 08:40 UTC, `src/versions.rs`, 249 tests passing

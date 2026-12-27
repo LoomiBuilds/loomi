@@ -11801,6 +11801,8 @@ fn everyone_comes_to_the_same_turn_for_new_rules() {
     let known = |machines: &[Machine]| -> Vec<Option<(u64, u32)>> {
         machines.iter().map(Machine::next_version).collect()
     };
+    // This program knows more than that by now.
+    machines.iter_mut().for_each(|machine| machine.know_version(1));
 
     // As long as all have the version that the network started with, nobody says a word about it.
     (0..12).for_each(|turn| live_through(&mut machines, &all, turn));
@@ -11979,6 +11981,7 @@ fn a_machine_with_old_rules_stops_even_if_everyone_slept_through_the_change() {
         let make = |mint: &Mint| network.machine(mint.keypair()).unwrap();
         let mut machines: Vec<Machine> = mints.iter().map(make).collect();
         machines[..3].iter_mut().for_each(|machine| machine.know_version(2));
+        machines[3].know_version(1);
         let (all, first) = ([0, 1, 2, 3], (1 + NOTICE) * 10);
         (0..19).for_each(|turn| live_through(&mut machines, &all, turn));
         assert!(machines.iter().all(|machine| machine.settled_change().is_none()));
@@ -11995,6 +11998,187 @@ fn a_machine_with_old_rules_stops_even_if_everyone_slept_through_the_change() {
         assert!(machines[0].history().starts_with(&known));
         assert!(machines[0].certain().unwrap().slot + 5 > awake + 20);
     }
+}
+
+#[test]
+fn after_the_change_no_payment_shows_which_coin_it_used() {
+    let folder = std::env::temp_dir().join(format!("loomi-new-rules-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let bank = KeyPair::new();
+    let (network, mints) = open_with_stakes(&bank, &[1_000; 4]);
+    let make = |mint: &Mint| network.machine(mint.keypair()).unwrap();
+    let mut machines: Vec<Machine> = mints.iter().map(make).collect();
+    let ledger = folder.join("ledger");
+    machines[0].keep_ledger(&ledger).unwrap();
+    let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
+    let on = [0, 1, 2, 3];
+    // This is the first turn with the new rules. All four machines know them.
+    let first = (1 + NOTICE) * 10;
+
+    // Ann has a wallet, and her machine is out of reach. The bank gives her ten coins, one of them of the first
+    // kind, without an address.
+    let nobody = [SocketAddr::from(([127, 0, 0, 1], 9))];
+    let (ann_key, bob) = (KeyPair::new(), ReceiverKeys::new());
+    let (ann, ann_open) = (ReceiverKeys::from_keypair(&ann_key), ann_key.pubkey());
+    let mut wallet = Wallet::new(ann_key, network.seed, network.stakes(), &nobody).unwrap();
+    wallet.learn(&network);
+    wallet.only_sign();
+    let purse = |machine: &Machine| Purse::new(machine.history(), &ann_open, &ann);
+    let hide = |to: &ReceiverKeys, turn| {
+        let (coin, note) = CoinNote::new(&to.address(), 100).unwrap();
+        let mine = note.open(to, &coin.commitment()).unwrap().0;
+        let id = stamps.make(turn);
+        (mine, Event::HiddenDeposit(HiddenDeposit::with_note(&bank, &coin, Some(note), id)))
+    };
+    let mut owned = vec![];
+    for _ in 0..9 {
+        let (coin, event) = hide(&ann, 0);
+        machines[0].submit(event.clone()).unwrap();
+        owned.push(coin);
+    }
+    let bare = |turn| {
+        let id = stamps.make(turn);
+        let coin = ann.deposit_coin(100, &id);
+        (coin.clone(), Event::HiddenDeposit(HiddenDeposit::new(&bank, &coin, id)))
+    };
+    // Only ann's own deposits are found without a note, so she keeps these in mind.
+    let old_coins: Vec<Coin> = (0..2).map(|_| {
+        let (coin, event) = bare(0);
+        machines[0].submit(event).unwrap();
+        coin
+    }).collect();
+    let named = |coin: &Coin, turn| {
+        let id = stamps.make(turn);
+        let payment = AddressedPayment::new(&[coin.clone()], &[(bob.address(), 100)], &id).unwrap();
+        Event::AddressedPayment { payment, last_id: id }
+    };
+    let withdraw = |coin: &Coin, turn| {
+        let id = stamps.make(turn);
+        Event::HiddenWithdrawal(HiddenWithdrawal::new(
+            &[coin.clone()], &ann.address(), bank.pubkey(), 40, id).unwrap())
+    };
+    let first_kind = |coin: &Coin, turn| {
+        Event::new_hidden_payment(&[coin.clone()], &[Coin::new(100)], stamps.make(turn)).unwrap()
+    };
+    live_through(&mut machines, &on, 0);
+    (1..first - 1).for_each(|turn| live_through(&mut machines, &on, turn));
+    assert_eq!((machines[0].hidden_total(), purse(&machines[0]).total()), (1_100, 900));
+
+    // One turn before the change, a payment may still say which coin it uses.
+    let paid = named(&owned[0], first - 1);
+    on.iter().for_each(|i| drop(machines[*i].submit(paid.clone())));
+    live_through(&mut machines, &on, first - 1);
+    let is_there = |machine: &Machine, event: &Event| {
+        machine.history().iter().any(|entry| entry.events.contains(event))
+    };
+    assert!(is_there(&machines[1], &paid));
+
+    // From the next turn on nobody writes down any of the old ways.
+    let refused = vec![
+        named(&owned[1], first),
+        withdraw(&owned[2], first),
+        first_kind(&old_coins[0], first),
+        bare(first).1,
+    ];
+    for event in &refused {
+        on.iter().for_each(|i| drop(machines[*i].submit(event.clone())));
+    }
+    (first..first + 5).for_each(|turn| live_through(&mut machines, &on, turn));
+    assert!(refused.iter().all(|event| !is_there(&machines[0], event)));
+    assert_eq!(machines[0].hidden_total(), 1_100);
+    // If a leader did, everybody would refuse its turn. With the old rules it would have been fine.
+    let write = |turns: u64, event: &Event| {
+        let mut history = machines[0].history()[..2 + turns as usize].to_vec();
+        let last = history[history.len() - 1].id;
+        let events = vec![event.clone()];
+        history.push(Entry { num_hashes: 2, id: next_hash(&last, 2, &events), events });
+        Accountant::replay(&history, &network.seed, None).map(|_| ())
+    };
+    for event in &refused {
+        assert_eq!(write(first, event), Err(AccountingError::ShowsTheCoin));
+        assert_eq!(write(first - 1, event), Ok(()));
+    }
+
+    // No money is lost. Coins from before the change pay as before, in a ring.
+    wallet.it_is(first + 5);
+    let ring = wallet.pay_hidden(&purse(&machines[0]), &bob.address(), 150).unwrap();
+    // One from before there were addresses gets one, and after that it can hide as well.
+    let id = stamps.make(first + 5);
+    let to = [(ann.address(), 100), (ann.address(), 0)];
+    let payment = AddressedPayment::new(&[old_coins[0].clone()], &to, &id).unwrap();
+    let moved = Event::AddressedPayment { payment, last_id: id };
+    // But not together with a coin that could hide.
+    let both = [old_coins[1].clone(), owned[3].clone()];
+    let payment = AddressedPayment::new(&both, &[(ann.address(), 200)], &id).unwrap();
+    let mixed = Event::AddressedPayment { payment, last_id: id };
+    for event in &[&ring, &moved, &mixed] {
+        on.iter().for_each(|i| drop(machines[*i].submit((*event).clone())));
+    }
+    (first + 5..first + 10).for_each(|turn| live_through(&mut machines, &on, turn));
+    let machine = &machines[0];
+    assert!(is_there(machine, &ring) && is_there(machine, &moved) && !is_there(machine, &mixed));
+    assert_eq!((purse(machine).total(), machine.hidden_total()), (900 - 100 - 150 + 100, 1_100));
+    let theirs = Purse::new(machine.history(), &bank.pubkey(), &bob);
+    assert_eq!(theirs.total(), 250);
+    assert!(machines.iter().all(|other| other.history() == machine.history()));
+
+    // Whoever checks the saved ledger with this program sees that all is right. An old program says that
+    // it can only check the first part, and doesn't call the rest damaged or wrong.
+    let turns = (first + 10) as usize;
+    let check = |version| {
+        let mut reader = network.machine(KeyPair::new()).unwrap();
+        reader.know_version(version);
+        reader.check_ledger(&ledger).unwrap()
+    };
+    let good = check(2);
+    assert_eq!((good.is_whole(), good.unknown, good.turns), (true, None, turns));
+    let old = check(1);
+    assert_eq!((old.unknown, old.turns), (Some((first, 2, 10)), first as usize));
+    assert!(old.damage.is_empty() && old.untrue.is_empty() && old.is_whole());
+    assert_eq!((old.loose, old.left_out, old.history.len() as u64), (0, 0, first + 2));
+    let words = old.explain().join("\n");
+    assert!(words.contains("version 2 of the rules counts"), "{}", words);
+    assert!(words.contains("check the rest") && !words.contains("this ledger is whole"), "{}", words);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_wallet_gives_an_old_coin_an_address() {
+    // Ann hid this money herself, before coins had addresses. No ring can have it, so she couldn't pay
+    // with it in private.
+    let key = KeyPair::new();
+    let ann = ReceiverKeys::from_keypair(&key);
+    let mint = Mint::new(10);
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 1_000)].into_iter().collect();
+    let network = Network::open_with_stakes(&key, 10_000, &stakes, 0, 10, 0);
+    let mut machine = network.machine(mint.keypair()).unwrap();
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    for &tokens in &[70, 30] {
+        let id = stamps.make(0);
+        let deposit = HiddenDeposit::new(&key, &ann.deposit_coin(tokens, &id), id);
+        machine.submit(Event::HiddenDeposit(deposit)).unwrap();
+    }
+    let first = (1 + NOTICE) * 10;
+    (0..first + 1).for_each(|turn| drop(machine.take_turn(turn)));
+    assert_eq!(machine.version_at(first), 2);
+    let owner = key.pubkey();
+    let nobody = [SocketAddr::from(([127, 0, 0, 1], 9))];
+    let mut wallet = Wallet::new(key, network.seed, stakes, &nobody).unwrap();
+    wallet.learn(&network);
+    wallet.only_sign();
+    wallet.it_is(first + 1);
+    let before = Purse::new(machine.history(), &owner, &ann);
+    assert_eq!((before.total(), before.without_address().len(), before.crowd()), (100, 2, 0));
+
+    // Each coin moves on its own, so nobody sees that they belong together.
+    let moves = wallet.bring_in(&before);
+    assert_eq!(moves.len(), 2);
+    moves.iter().for_each(|event| assert!(machine.submit(event.clone()).is_some()));
+    machine.take_turn(first + 1);
+    let after = Purse::new(machine.history(), &owner, &ann);
+    assert_eq!((after.total(), after.without_address().len(), after.crowd()), (100, 0, 4));
+    assert!(wallet.bring_in(&after).is_empty());
+    assert_eq!(machine.hidden_total(), 100);
 }
 
 #[test]
@@ -12634,6 +12818,8 @@ fn a_machine_gets_a_say_and_nobody_sees_whose_it_is() {
                 staked.push(tr.plan.clone());
             }
             Event::Here(_) => {}
+            // The machines say which rules they know. That is about them, and not about who paid.
+            Event::Ready(ref ready) => assert!(ready.voter != owner.pubkey()),
             ref other => panic!("{:?}", other),
         }
     }
