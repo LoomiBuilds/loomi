@@ -244,7 +244,8 @@ impl StakeBook {
                 part.free = from + LOCKED;
             }
         }
-        if *self.voters_in(from) != next {
+        // If the only one who counts is a liar, there is nobody else to go on.
+        if !next.is_empty() && *self.voters_in(from) != next {
             self.fixed.push((from, next));
         }
     }
