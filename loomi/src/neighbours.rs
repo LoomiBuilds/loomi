@@ -99,6 +99,7 @@ impl Neighbour {
             token: None,
             knocked: None,
             got_token: None,
+            lied: None,
         }
     }
 
