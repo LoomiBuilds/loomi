@@ -1574,9 +1574,9 @@ impl Machine {
             }
             Message::Ask(known) => self.answer(&known),
             Message::Answered(last) => {
-                self.answered = Some(last);
-                // If a part of the answer got lost, wait for the next turn to ask again.
+                // If a part of the answer got lost, wait for the next turn to ask again, from the same place.
                 if self.branches.contains(&last) {
+                    self.answered = Some(last);
                     self.ask(now).into_iter().collect()
                 } else {
                     vec![]
