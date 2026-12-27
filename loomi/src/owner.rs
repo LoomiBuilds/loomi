@@ -33,6 +33,8 @@ pub struct Owned {
     pub counts: u64,
     /// Not if stakes aren't in the ledger here, or if it told two stories.
     pub can_put: bool,
+    /// Can it ask for all of its stake? Not if nobody else would be left.
+    pub can_leave: bool,
 }
 
 impl Owned {
