@@ -617,9 +617,11 @@ impl Lines {
         talk.last = now;
         // Nobody else can write this, so if it comes from another address, that is where they are.
         talk.address = from;
-        let mut len = [0; 4];
-        len.copy_from_slice(filled.get(..4)?);
-        let letter = filled[4..].get(..u32::from_le_bytes(len) as usize)?;
+        if read_u32(&filled)? == IS_PART {
+            talk.heard = talk.heard.or(Some(now));
+            filled = talk.collect(&filled[4..], now)?;
+        }
+        let letter = filled.get(4..)?.get(..read_u32(&filled)? as usize)?;
         if letter.is_empty() {
             return None;
         }
