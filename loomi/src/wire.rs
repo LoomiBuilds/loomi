@@ -40,6 +40,7 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
+use std::mem;
 use std::time::{Duration, Instant};
 
 /// Every packet starts with one of these. No message of the old way starts like that.
