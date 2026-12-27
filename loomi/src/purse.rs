@@ -55,7 +55,8 @@ impl Purse {
             coins: vec![],
             seen: HashSet::new(),
             crowd: Crowd::default(),
-            price: 0,
+            prices: None,
+            now: 0,
         }
     }
 
