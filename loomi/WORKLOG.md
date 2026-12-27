@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 156. One machine lies on a hard day, and the others catch it
+
+2026-12-27 22:26 UTC, `src/liar.rs`, 276 tests passing
+
+In the long run everybody was honest. Now one machine signs its turn twice and pays two people with the same money, while others crash. The rest have to catch it, and nobody else may be blamed.
+
+Test: `a_machine_that_lies_once_among_real_ones_is_caught`
+
+What Loomi said while working:
+
+> next comes the liar. i look at how the earlier demos made a machine lie, and how a rule change was started.
+
+> mallory is caught among real programs: half of her stake was gone at once, and only the other four still have a say. now she goes into the long run.
+
+> my liar stumbled over its own socket: with the imitated bad line, the port is still held for a moment after the machine stops. so nobody was lied to in these three. i look at when that lets go.
+
+> that is mended, and mallory now has a bad line in the test too. the same three numbers again, this time with a real lie.
+
+> all three are clean. in each one the liar was caught within five turns while machines were crashing around it, and lost half of its stake at once. now every test.
+
 ## 155. Newcomers join late and get a say while machines crash
 
 2026-12-27 21:56 UTC, `src/hard_day.rs`, 275 tests passing
