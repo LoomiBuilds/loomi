@@ -341,7 +341,7 @@ impl BadLine {
                 }
             }
         });
-        BadLine { line, road, going, coming }
+        Ok(BadLine { here, sky, road, going, coming })
     }
 
     /// How many packets it was given, and how many of those it lost, in both directions.
