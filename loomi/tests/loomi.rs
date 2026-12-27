@@ -13782,15 +13782,7 @@ fn a_checker_that_believes_no_machine_counts_the_same_money() {
     second.into_iter().for_each(|event| hand_in(&mut machines, &all, event, 6));
     (6..12).for_each(|turn| live_through(&mut machines, &all, turn));
 
-    // Cat is off for three periods, and that costs her something. Ben takes a part of his stake out. Ann takes
-    // some of her hidden money into the open.
-    let mut ann = ann;
-    ann.it_is(12);
-    let ann_keys = |wallet: &Wallet, machine: &Machine| -> u64 {
-        wallet.hidden_story(&[], 0, Duration::from_secs(0));
-        machine.hidden_total()
-    };
-    let _ = ann_keys;
+    // Cat is off for three periods, and that costs her something. Ben takes a part of his stake out.
     let most = [0, 1, 3, 4];
     let take = Transaction::new_stake_withdrawal(&mints[1].keypair(), 400, stamps.make(12));
     hand_in(&mut machines, &most, pay(take), 12);
