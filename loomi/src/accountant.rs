@@ -483,11 +483,7 @@ impl Accountant {
     /// Move hidden coins that have no address. Nobody signs this: knowing the secrets of the
     /// old coins is what allows it, and the balance proof shows that. No public balance changes.
     pub fn process_hidden_payment(&mut self, payment: HiddenPayment, last_id: Hash) -> Result<()> {
-        self.record_hidden_payment(&payment, &last_id)?;
-        self.historian
-            .sender
-            .send(Signal::Event(Event::HiddenPayment { payment, last_id }))
-            .map_err(|_| AccountingError::SendError)
+        self.accept_and_record(Event::HiddenPayment { payment, last_id })
     }
 
     /// The coin record checks the proofs itself, so this is safe to call with any payment.
