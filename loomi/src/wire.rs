@@ -412,6 +412,7 @@ impl Lines {
             now < talk.began + RENEW * 2 && (talk.third.is_none() || now < talk.began + PATIENCE)
         });
         for talk in self.talks.values_mut() {
+            talk.unfinished.retain(|letter| now < letter.since + STALE);
             let address = talk.address;
             if talk.heard.map_or(false, |heard| now >= heard + NOD) {
                 packets.push(talk.lock(&[]));
