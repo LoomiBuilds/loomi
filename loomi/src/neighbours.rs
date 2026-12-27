@@ -376,7 +376,7 @@ impl Neighbours {
         let index = match (known, there) {
             (Some(i), Some(j)) if i != j => {
                 // Somebody else was at the address that it moved to. Only it itself can show that.
-                if !is_here && self.list[j].card.is_some() {
+                if !is_here && self.list[j].key.is_some() {
                     return false;
                 }
                 self.list[i].is_given |= self.list[j].is_given;
