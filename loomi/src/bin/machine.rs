@@ -87,7 +87,7 @@ const FILL_AGAIN: u64 = 30;
 
 /// What this ends with when the program doesn't know the rules any more. Whatever started it can tell that
 /// it is no use to try again.
-const TOO_OLD: i32 = 3;
+pub const TOO_OLD: i32 = 3;
 
 #[allow(dead_code)]
 fn main() {
@@ -307,7 +307,8 @@ fn start_tap(folder: &Path, wallet: &Path) -> Result<()> {
     start(folder, false, Some(key))
 }
 
-fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> {
+/// `testnet` uses this too. It only comes back if something went wrong.
+pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> {
     let home = Home::open(folder)?;
     if is_aloud {
         println!("this machine tells everyone at once what a wallet hands in. so all of them can \
@@ -357,7 +358,8 @@ fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> {
                 }
             }
             let left = node.look(|machine| machine.tap().map(|tap| tap.total()));
-            if left != told_left && filled.is_some() | (left > Some(0)) {
+            // While it is hiding its money, nothing is there yet. That isn't the end of it.
+            if left != told_left && (left > Some(0) || told_left.is_some()) {
                 println!("there is {} of test money left to give.", left.unwrap_or(0));
                 told_left = left;
             }

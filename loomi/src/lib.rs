@@ -75,6 +75,7 @@ pub mod stamp;
 pub mod stranger;
 pub mod streamer;
 pub mod tap;
+pub mod test_network;
 pub mod transaction;
 pub mod turn;
 pub mod two_stories;

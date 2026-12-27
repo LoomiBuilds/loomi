@@ -12870,6 +12870,98 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Start a program that asks for a password first. What it says goes to a file.
+fn start_in(place: &std::path::Path, program: &str, args: &[&str], password: &str, said: &str) -> OnItsOwn {
+    let said = place.join(said);
+    let mut command = Command::new(program);
+    command.current_dir(place).args(args).stdin(std::process::Stdio::piped());
+    let mut child = command.stdout(fs::File::create(&said).unwrap()).spawn().unwrap();
+    std::io::Write::write_all(&mut child.stdin.as_mut().unwrap(), format!("{}\n", password).as_bytes()).unwrap();
+    OnItsOwn(child, said)
+}
+
+#[test]
+fn a_whole_test_network_opens_with_one_command() {
+    let folder = std::env::temp_dir().join(format!("loomi-testnet-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let testnet = env!("CARGO_BIN_EXE_testnet");
+    let first_port = 11_000 + ((std::process::id() + 1_000) % 8_000) as u16;
+    let is_free = |port: u16| UdpSocket::bind(("127.0.0.1", port)).is_ok();
+    let port = (first_port..19_000).find(|port| (0..4).all(|i| is_free(port + i))).unwrap();
+    let address = format!("127.0.0.1:{}", port);
+    let network = start_in(&folder, testnet, &["net", &address], "otter", "said-net");
+    network.wait_until_it_says("the network is on. give net/how-to-join.txt to whoever should join");
+    network.wait_until_it_says("machine 1: it hands out test money, 100 at a time");
+
+    // All that a stranger does is what is on that page. These are its lines, word for word.
+    let page = fs::read_to_string(folder.join("net").join("how-to-join.txt")).unwrap();
+    let lines: Vec<Vec<String>> = page.lines()
+        .filter_map(|line| line.trim().strip_prefix("cargo run --release --bin "))
+        .map(|line| line.split_whitespace().map(String::from).collect()).collect();
+    assert_eq!(lines.len(), 6);
+    let program = |name: &str| match name {
+        "machine" => env!("CARGO_BIN_EXE_machine"),
+        "wallet" => env!("CARGO_BIN_EXE_wallet"),
+        _ => panic!("there is no program called {}", name),
+    };
+    let follow = |i: usize, said: &str| {
+        let words: Vec<&str> = lines[i].iter().map(|word| &word[..]).collect();
+        start_in(&folder, program(words[0]), &words[1..], "kettle", said)
+    };
+    let finish = |i: usize, more: &[&str]| {
+        let mut words: Vec<&str> = lines[i].iter().map(|word| &word[..]).collect();
+        words.extend(more);
+        let mut wallet = start_in(&folder, program(words[0]), &words[1..], "kettle", "said-wallet");
+        let status = wallet.0.wait().unwrap();
+        let text = fs::read_to_string(&wallet.1).unwrap();
+        assert!(status.success(), "{:?}\n{}", words, text);
+        text
+    };
+    let machine = follow(0, "said-machine");
+    machine.wait_until_it_says("settled up to turn");
+    finish(1, &[]);
+    assert!(finish(2, &[]).contains("100 came in"));
+    let text = finish(3, &[]);
+    assert!(text.contains("in secret: 100") && text.contains("hidden-"), "{}", text);
+    let friend = spelled::hidden(&ReceiverKeys::new().address());
+    assert!(finish(4, &[&friend, "35"]).contains("35 is paid in secret"));
+
+    // With every gift there is, somebody would have less than a third of the stake.
+    let paper = Invitation::read(&folder.join("net").join("invitation")).unwrap();
+    let stake: i64 = paper.network.stakes().values().sum();
+    let to_give: i64 = Accountant::replay(&paper.network.opening, &paper.network.seed, None).unwrap()
+        .balances.values().sum();
+    assert_eq!((paper.machines.len(), paper.needed()), (4, 3));
+    assert!(to_give > 0 && to_give * 3 < stake + to_give);
+
+    // The stranger switches off. Then the whole network is killed at once, without any warning. The four
+    // machines notice that, and let go of their addresses.
+    drop(machine);
+    drop(network);
+    let start = Instant::now();
+    while !(0..4).all(|i| is_free(port + i)) {
+        assert!(start.elapsed() < Duration::from_secs(20), "some machines didn't stop");
+        sleep(Duration::from_millis(50));
+    }
+    // It doesn't make a second one over it, and a wrong password doesn't get far.
+    let ends = |args: &[&str], password: &str| {
+        !start_in(&folder, testnet, args, password, "said-no").0.wait().unwrap().success()
+    };
+    assert!(ends(&["net", &address], "otter") && ends(&["net"], "teapot") && ends(&["none"], "otter"));
+    assert!(ends(&["high", "127.0.0.1:65534"], "otter") && !folder.join("high").exists());
+
+    // Both go on from where they were.
+    let network = start_in(&folder, testnet, &["net"], "otter", "said-again");
+    network.wait_until_it_says("machine 4: it has ");
+    network.wait_until_it_says("the network is on");
+    let machine = follow(5, "said-machine-again");
+    machine.wait_until_it_says("settled up to turn");
+    assert!(finish(3, &[]).contains("in secret: 63"));
+    assert!(finish(2, &[]).contains("this wallet has 163 in secret"));
+    drop((machine, network));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn a_payment_in_the_last_turn_of_a_period_is_not_too_early() {
     let (bank, mint) = (KeyPair::new(), Mint::new(10));
