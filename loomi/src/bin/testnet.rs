@@ -40,7 +40,7 @@ use std::time::{Duration, Instant};
 const PAUSE: Duration = Duration::from_secs(3);
 
 /// The first word when this starts itself as one of the machines.
-const ONE: &str = "one-machine";
+pub const ONE: &str = "one-machine";
 
 fn main() {
     let args: Vec<OsString> = args_os().skip(1).collect();
