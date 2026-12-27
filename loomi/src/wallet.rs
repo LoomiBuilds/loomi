@@ -418,8 +418,12 @@ impl Wallet {
     }
 
     /// Give this to every machine, or quietly to one after `hand_to_one`. Doing it twice is
-    /// harmless, because the accountant takes the same signature only once.
+    /// harmless, because the accountant takes the same signature only once. Everything that a wallet
+    /// signs goes out here, so if it is `too_old`, this does nothing.
     pub fn hand_in(&self, event: &Event) {
+        if self.too_old().is_some() {
+            return;
+        }
         match self.helper {
             Some(ref machine) => self.visitor.send(&Message::Quiet(event.clone()), machine),
             None => self.visitor.send_to_all(&Message::Event(event.clone())),
