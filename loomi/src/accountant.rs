@@ -163,6 +163,8 @@ impl Accountant {
             Event::Price(price) if price > 0 => Some(1),
             Event::Period(period) if period > 0 => Some(2),
             Event::FirstStakes { ref stakes, .. } if stake_book::are_good(stakes) => Some(3),
+            // The first version goes without saying, so that there is only one way to write it.
+            Event::Rules(version) if version > 1 => Some(4),
             _ => None,
         });
         let places: Option<Vec<i32>> = places.collect();
