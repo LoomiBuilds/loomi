@@ -365,7 +365,7 @@ impl<'a> SecondBooks<'a> {
                 }
                 Some((program, brought, input)) => {
                     let done = self.programs
-                        .call_if(program, tr.from, tr.tokens, brought, self.clock, input, &|_| true);
+                        .call_if(program, tr.from, tr.tokens, brought, self.clock.timestamp(), input, &|_| true);
                     let done = match done {
                         Ok(done) => done,
                         Err(_) => return self.wrong(Wrong::Money, "a call is there that its program refuses"),
