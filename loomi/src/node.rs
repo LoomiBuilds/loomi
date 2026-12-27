@@ -158,7 +158,7 @@ impl Node {
 /// A socket, and everyone to tell.
 struct Link {
     socket: UdpSocket,
-    others: Vec<SocketAddr>,
+    neighbours: Arc<RwLock<Neighbours>>,
 }
 
 impl Link {
