@@ -1121,6 +1121,7 @@ impl Machine {
             Message::Found(_) | Message::Statement(_) | Message::Page(_) => vec![],
             // And these are for the `node`, which knows the addresses.
             Message::Knock(..) | Message::Token(_) | Message::Welcome(_) => vec![],
+            Message::Invite(_) | Message::Paper(_) => vec![],
         }
     }
 
