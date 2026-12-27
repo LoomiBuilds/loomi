@@ -443,11 +443,19 @@ impl Accountant {
             }
         }
         let time = self.last_time.timestamp();
+        let price = self.prices.with_stamp(&tr.last_id);
+        let cost = |done: &[Work]| price.saturating_mul(fee::steps_of_work(done));
+        // What the program pays back doesn't count, because it may be somebody else's to give.
+        let left = self.get_balance(&tr.from).unwrap_or(0).saturating_sub(tr.tokens);
+        let left = (left.max(0) as u64).saturating_sub(fee);
+        let can_pay = |done: &[Work]| cost(done) <= left;
         let done = self.programs
-            .call_with(program, tr.from, tr.tokens, brought, time, input)
+            .call_if(program, tr.from, tr.tokens, brought, time, input, &can_pay)
             .map_err(AccountingError::Program)?;
         // The program can't fail any more, so now the money and the coins move.
         self.balances.take(tr.from, tr.tokens);
+        self.balances.take(tr.from, cost(&done) as i64);
+        self.burned += cost(&done);
         if let Some((coin, amount)) = brought {
             self.coins.take(coin, &tr.from, amount as u64);
         }
