@@ -344,7 +344,7 @@ fn show(folder: &Path) {
         asks for money:\n", in_seconds(start.elapsed().as_secs()));
     mia.wallet("wallet new", "", true);
     let seconds = mia.ask();
-    println!("\nthat took {} seconds. her friend ben does the same, and gives her his hidden address. she \
+    println!("\nthat took {}. her friend ben does the same, and gives her his hidden address. she \
         pays him:\n", seconds);
     let bens = ben.switch_on("machine join", "screen");
     let text = ben.wallet("wallet new", "", true);
