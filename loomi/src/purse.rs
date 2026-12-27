@@ -32,7 +32,7 @@ pub struct Purse {
     seen: HashSet<KeyImage>,
     /// Everybody's coins, to hide among.
     crowd: Crowd,
-    /// None if everything is free, or if it doesn't have the whole history.
+    /// None if it wasn't given the whole history. It doesn't know what anything costs then.
     prices: Option<Prices>,
     /// The turn it is now, see `it_is`.
     now: u64,
