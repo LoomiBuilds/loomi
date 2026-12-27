@@ -96,7 +96,8 @@ impl Event {
     pub fn last_id(&self) -> Option<&Hash> {
         match *self {
             Event::Transaction(ref tr) => Some(&tr.last_id),
-            Event::Signature { .. } | Event::Timestamp { .. } | Event::Price(_) => None,
+            Event::Signature { .. } | Event::Timestamp { .. } => None,
+            Event::Price(_) | Event::Period(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(&deposit.last_id),
             Event::HiddenWithdrawal(ref withdrawal) => Some(&withdrawal.last_id),
             Event::HiddenPayment { ref last_id, .. } => Some(last_id),
