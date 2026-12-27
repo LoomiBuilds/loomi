@@ -10683,7 +10683,8 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
     assert_eq!(with(&history[..place + 1], old), Err(AccountingError::NoNews));
     assert_eq!(with(&history[..12], old), Err(AccountingError::NoNews));
     let mut elsewhere = history[..place].to_vec();
-    elsewhere[2] = create_entry(&elsewhere[1].id, 1, vec![Event::Transaction(Transaction::new(&bank, ann, 1, id()))]);
+    let payment = Event::Transaction(Transaction::new(&bank, ann, 1, id()));
+    elsewhere[2] = create_entry(&elsewhere[1].id, 0, vec![payment]);
     for i in 3..place {
         elsewhere[i] = create_entry(&elsewhere[i - 1].id, 1, vec![]);
     }
