@@ -42,6 +42,7 @@ pub struct Wallet {
     seed: Hash,
     /// These go into everything that is signed. See `new_id`.
     stamps: Stamps,
+    stakes: HashMap<PublicKey, i64>,
     /// See `it_is`.
     turn: u64,
     visitor: Visitor,
