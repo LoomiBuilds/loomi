@@ -212,8 +212,9 @@ impl Neighbours {
     }
 
     /// The one at `from` says that this machine is at another address than on its card. `sign` makes a card
-    /// for that one. It is only for them: others may see this machine somewhere else. So somebody who
-    /// lies about it only cuts themselves off.
+    /// for that one. It is only for them: others may see this machine somewhere else. Somebody who lies
+    /// about it can pass that card on. Then whoever hasn't heard from this machine for a while looks for it
+    /// in the wrong place, until it knocks at their door itself.
     pub fn be_seen<F>(&mut self, from: &SocketAddr, now: u64, sign: F) -> Letters
     where
         F: FnOnce() -> SignedCard,
