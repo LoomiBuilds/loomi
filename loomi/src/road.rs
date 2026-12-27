@@ -337,7 +337,7 @@ impl BadLine {
                 }
             }
         });
-        BadLine { line, road, going, coming }
+        BadLine { line, road, going, coming, chance }
     }
 
     /// How many packets it was given, and how many of those it lost, in both directions.
