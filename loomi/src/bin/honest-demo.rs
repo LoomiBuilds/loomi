@@ -225,10 +225,12 @@ fn hand_in(socket: &UdpSocket, events: &[Event], addrs: &[SocketAddr]) {
     }
 }
 
-/// The biggest thing that one fee can buy without much work: a program that does nothing.
+/// About the biggest thing that one fee can buy without much work: the start of a program that is too long
+/// for one message. She never sends the rest.
 fn junk(mallory: &KeyPair, stamps: &Stamps, turn: u64) -> Event {
-    let code = vec![Op::Push(Value::Number(7)); 20];
-    Event::Transaction(Transaction::new_program(mallory, code, stamps.make(turn)))
+    let code = vec![Op::Push(Value::Number(7)); 40];
+    let parts = Transaction::new_long_program(mallory, &code, stamps.make(turn));
+    Event::Transaction(parts.into_iter().next().expect("it has a first part"))
 }
 
 fn is_from(event: &Event, who: &PublicKey) -> bool {
