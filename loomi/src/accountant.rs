@@ -337,7 +337,7 @@ impl Accountant {
             | Event::AddressedPayment { .. }
             | Event::HiddenWithdrawal(_)
             | Event::RingPayment { .. } => {}
-            Event::Here(_) => {}
+            Event::Here(_) | Event::Caught { .. } => {}
             Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => {
                 return Err(AccountingError::BadHistory);
             }
