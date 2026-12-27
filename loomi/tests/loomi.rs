@@ -10675,7 +10675,7 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
     let old = events().find(here).unwrap();
     let with = |history: &[Entry], event: &Event| {
         let mut longer = history.to_vec();
-        longer.push(create_entry(&history[history.len() - 1].id, 1, vec![event.clone()]));
+        longer.push(create_entry(&history[history.len() - 1].id, 0, vec![event.clone()]));
         Accountant::replay(&longer, &network.seed, None).map(|_| ())
     };
     let place = history.iter().position(|entry| entry.events.contains(old)).unwrap();
