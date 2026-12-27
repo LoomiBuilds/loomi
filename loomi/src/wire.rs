@@ -101,6 +101,7 @@ pub enum Sender {
 /// A call that this side makes.
 struct Calling {
     call: Call,
+    kind: [u8; 4],
     first: Vec<u8>,
     id: u64,
     /// Who has to answer, if that is known.
