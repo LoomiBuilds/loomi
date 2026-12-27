@@ -69,27 +69,27 @@ fn start(folder: &Path) -> Result<()> {
     let node = home.start(|line| println!("{}", line))?;
     let opening = home.invitation()?.network.opening.len();
     println!("it is on, at {}.", node.addr());
-    let mut told = None;
+    // What is settled stays like that, so it never has to be counted again.
+    let (mut turns, mut count, mut told) = (0, 0, None);
     loop {
-        if let Some((turn, count)) = node.look(|machine| settled(machine, opening)) {
-            let is_news = told.map_or(true, |(before, old_count)| {
-                count != old_count || turn >= before + QUIET_TURNS
-            });
-            if is_news {
-                println!("settled up to turn {}. things written in it: {}", turn, count);
-                told = Some((turn, count));
+        if let Some((now, more)) = node.look(|machine| settled_since(machine, opening, turns)) {
+            turns = now;
+            count += more;
+            if more > 0 || told.map_or(true, |before| now >= before + QUIET_TURNS) {
+                println!("settled up to turn {}. things written in it: {}", now - 1, count);
+                told = Some(now);
             }
         }
         sleep(PAUSE);
     }
 }
 
-/// The last turn that can't be undone, and how many things were written down until then. None if
-/// this machine doesn't have everything up to there.
-fn settled(machine: &Machine, opening: usize) -> Option<(u64, usize)> {
+/// How many turns can't be undone any more, and how many things were written down in the ones
+/// after `turns`. None if there are no new ones, or if this machine doesn't have them all.
+fn settled_since(machine: &Machine, opening: usize, turns: usize) -> Option<(usize, usize)> {
     let vote = machine.certain()?;
-    let entries = machine.history().get(opening..opening + vote.slot as usize)?;
-    let last = entries.last().filter(|last| last.id == vote.id)?;
-    let count = entries.iter().map(|entry| entry.events.len()).sum();
-    Some((vote.slot - 1, count)).filter(|_| last.id == vote.id)
+    let now = vote.slot as usize;
+    let entries = machine.history().get(opening + turns..opening + now)?;
+    entries.last().filter(|last| last.id == vote.id)?;
+    Some((now, entries.iter().map(|entry| entry.events.len()).sum()))
 }
