@@ -11925,6 +11925,7 @@ fn a_machine_with_old_rules_stops_in_time_and_goes_on_later() {
 
     // With the new version it goes on from its own ledger, gets what it missed, and has its say again. Without
     // it, two of the four couldn't settle anything.
+    machines[3] = make(3, 2);
     machines[3] = reopen(2);
     (first + 28..first + 45).for_each(|turn| live_through(&mut machines, &on, turn));
     assert_eq!(machines[3].too_old(), None);
