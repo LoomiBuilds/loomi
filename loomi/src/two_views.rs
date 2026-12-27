@@ -179,6 +179,9 @@ fn tell_owner(event: &Event, owner: &PublicKey, used: u64, got: u64) -> Option<S
     if given > 0 {
         parts.push(format!("{} goes to someone in secret", given));
     }
+    if fee > 0 {
+        parts.push(format!("{} is the fee, the same as for anyone", fee));
+    }
     let and = if parts.is_empty() { "" } else { "and " };
     parts.push(format!("{}{} comes back to you", and, got));
     Some(format!("you use {}. {}", used, parts.join(", ")))
