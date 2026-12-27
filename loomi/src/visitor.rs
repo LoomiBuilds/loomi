@@ -541,8 +541,12 @@ impl Visitor {
     fn receive(&self, start: Instant) -> Option<(Message, SocketAddr)> {
         let mut buffer = vec![0; MAX_PACKET];
         while start.elapsed() < WAIT {
-            if let Ok((len, from)) = self.socket.recv_from(&mut buffer) {
-                if let Ok(message) = deserialize(&buffer[..len]) {
+            if let Ok((bytes, from, sender)) = self.wire.receive(&mut buffer) {
+                // Once it is locked, nothing else counts. Anyone could have sent that.
+                if self.wire.is_locked() && sender == Sender::Open {
+                    continue;
+                }
+                if let Ok(message) = deserialize(&bytes) {
                     return Some((message, from));
                 }
             }
