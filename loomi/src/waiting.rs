@@ -87,6 +87,14 @@ impl Waiting {
         }
     }
 
+    /// Everything in line that can be paid with what is there now, the first ones first.
+    pub(crate) fn payable<'a, F>(&'a self, backing: F) -> impl Iterator<Item = &'a Event>
+    where
+        F: Fn(&Event) -> Option<Backing> + 'a,
+    {
+        self.events.values().filter(move |event| backing(event).map_or(false, |paid| paid.has >= paid.cost))
+    }
+
     pub fn first(&self) -> Option<&Event> {
         self.events.values().next()
     }
