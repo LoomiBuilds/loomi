@@ -257,7 +257,7 @@ fn run(
         let (inbox, stop) = (inbox.clone(), stop.clone());
         spawn(move || listen(&link, &inbox, &stop))
     };
-    let mut last_turn = None;
+    let (mut last_turn, mut ways) = (None, Ways::default());
     while Arc::strong_count(&machine) > 1 {
         // In a flood there is always a next message. Without this, nobody else would get in.
         if visitors.load(Ordering::SeqCst) > 0 {
