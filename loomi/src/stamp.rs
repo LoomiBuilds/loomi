@@ -71,7 +71,12 @@ impl Stamps {
             None => return true,
         };
         let is_ours = id[PERIOD_BYTES..PERIOD_BYTES + NETWORK_BYTES] == self.network;
-        is_ours && turn / PERIOD >= period(id) && turn <= last_turn(id)
+        is_ours && turn / self.period >= number(id) && turn <= self.last_turn(id)
+    }
+
+    /// The last turn in which something with this stamp can be written down.
+    pub fn last_turn(&self, id: &Hash) -> u64 {
+        (number(id) + 2) * self.period - 1
     }
 }
 
