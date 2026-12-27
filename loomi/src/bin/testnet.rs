@@ -52,7 +52,7 @@ pub fn run_with(args: &[OsString]) {
     let words: Vec<&str> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
     let done = match (words.first(), args.len()) {
         (Some(&ONE), 2) => be_one(VERSION, Path::new(&args[1]), None),
-        (Some(&ONE), 3) => be_one(Path::new(&args[1]), Some(Path::new(&args[2]))),
+        (Some(&ONE), 3) => be_one(VERSION, Path::new(&args[1]), Some(Path::new(&args[2]))),
         (Some(_), 1) => go_on(Path::new(&args[0])),
         (Some(_), 2) => open(Path::new(&args[0]), words[1]),
         _ => {
