@@ -146,19 +146,16 @@ impl StakeBook {
     /// Whose stake counts in this period, and how much it is. It is final up to the next period from
     /// now. After that, this is how it will be if nobody votes until then.
     pub fn voters(&self, period: u64) -> HashMap<PublicKey, i64> {
-        self.voters_in(period).into_owned()
+        self.voters_in(period).clone()
     }
 
-    fn voters_in(&self, period: u64) -> Cow<HashMap<PublicKey, i64>> {
-        if period < self.now() + AHEAD {
-            let found = self.fixed.iter().rev().find(|(from, _)| *from <= period);
-            return Cow::Borrowed(&found.expect("the first ones count from the start").1);
-        }
-        Cow::Owned(self.work_out(period))
+    fn voters_in(&self, period: u64) -> &HashMap<PublicKey, i64> {
+        let found = self.fixed.iter().rev().find(|(from, _)| *from <= period);
+        &found.expect("the first ones count from the start").1
     }
 
     /// The same by the number of a turn.
-    pub(crate) fn voters_at(&self, turn: u64) -> Cow<HashMap<PublicKey, i64>> {
+    pub(crate) fn voters_at(&self, turn: u64) -> &HashMap<PublicKey, i64> {
         self.voters_in(turn / self.period)
     }
 
