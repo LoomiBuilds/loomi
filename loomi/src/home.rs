@@ -416,7 +416,7 @@ impl Home {
         if let Some(door) = self.door()?.filter(|door| !known.contains(door)) {
             known.push(door);
         }
-        let node = Node::start(machine, socket, &known, invitation.clock())?;
+        let node = Node::start_locked(machine, socket, &known, invitation.clock())?;
         others.for_each(|card| node.expect(card.key, &card.address));
         node.show(invitation.to_bytes());
         Ok(node)
