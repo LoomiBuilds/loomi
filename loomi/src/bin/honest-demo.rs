@@ -292,9 +292,11 @@ fn flood(show: &Show, mallory: &KeyPair, mut alice: Wallet, bob: &Address) -> Ve
         let now = show.now();
         let left = show.look(0, |machine| machine.balance(&from));
         if let Some(full) = told.take() {
-            show.say(&format!("the last {} turns were {} of 100 full. a payment costs {} now, and {} \
-                from turn {} on. mallory has {} left.", PERIOD, full, prices.at(now),
-                prices.at((now / PERIOD + 1) * PERIOD), (now / PERIOD + 1) * PERIOD, left));
+            // It is fixed one period ahead, so this is known already.
+            let next = prices.turns();
+            show.say(&format!("the last {} turns were {} of 100 full. from turn {} on a payment costs {}, \
+                and from turn {} on {}. mallory has {} left.", PERIOD, full, next, prices.at(next),
+                next + PERIOD, prices.at(next + PERIOD), left));
         }
         if (left as u64) < prices.at(now) {
             show.say(&format!("mallory has {} left. that isn't enough for one more, so the flood is \
