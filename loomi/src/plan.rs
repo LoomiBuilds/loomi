@@ -110,7 +110,7 @@ impl Plan {
 
     pub fn is_complete(&self) -> bool {
         match *self {
-            Plan::Pay(_) | Plan::Coin(_) | Plan::Program(_) => true,
+            Plan::Pay(_) | Plan::Coin(_) | Plan::Program(_) | Plan::Stake(_) => true,
             _ => false,
         }
     }
