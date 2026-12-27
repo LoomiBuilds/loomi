@@ -119,6 +119,10 @@ const MAX_UNSURE: usize = 1_000;
 /// A turn with this many bytes left had room for nearly any event.
 const ROOM: usize = 4 * 1024;
 
+/// Once in so many turns, say again what stands in line and can be paid now, and how much of it.
+const WAITING_AGAIN: u64 = 10;
+const MAX_WAITING_AGAIN: usize = 50;
+
 /// How many events to say again at the start of one turn. All at once would get lost again.
 const MAX_SAID_AGAIN: usize = 800;
 
