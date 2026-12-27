@@ -352,8 +352,27 @@ impl<'a> Person<'a> {
         }
     }
 
+    /// Remember what a wallet said about coins and programs.
+    fn learn(&mut self, what: &str, text: &str) {
+        let name = text.lines().filter_map(|line| line.split(" is called ").nth(1)).next().map(|name| name.to_string());
+        match (what, name) {
+            ("show", _) => {
+                let lines = text.lines().filter_map(|line| line.strip_prefix("of the coin "));
+                self.coins = lines.filter_map(|line| {
+                    let (coin, amount) = line.split_once(": ")?;
+                    Some((coin.to_string(), amount.parse().ok()?))
+                }).collect();
+            }
+            // How many there are doesn't matter here. The next look at the wallet says it.
+            ("make-coin", Some(coin)) => self.coins.push((coin, 1)),
+            ("publish", Some(program)) => *self.town.jar.lock().unwrap() = Some(program),
+            _ => {}
+        }
+    }
+
     /// One thing after the other, until the hard days are over.
     fn live(&mut self) {
+        let jar_text = self.town.folder.join("jar.txt").display().to_string();
         while self.town.turn() < self.town.turns {
             // Every choice is made before it shows what comes of it. So the next one always finds the same dice.
             let wait = self.dice.between(1, 8_000);
