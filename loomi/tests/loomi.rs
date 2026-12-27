@@ -8967,6 +8967,23 @@ fn somebody_listens_on_the_wire_while_a_private_payment_arrives() {
 }
 
 #[test]
+fn nobody_goes_on_calling_where_somebody_moved_away() {
+    let (network, ben) = (hash(b"a network"), Some(KeyPair::new().pubkey()));
+    let at = |port: u16| SocketAddr::from(([127, 0, 0, 1], port));
+    let mut anns = Lines::new(Me::new(&KeyPair::new(), &network));
+    let start = Instant::now();
+    let after = |millis| start + Duration::from_millis(millis);
+    let called = |packets: Packets| -> Vec<SocketAddr> {
+        packets.into_iter().map(|(_, to)| to).collect()
+    };
+    assert_eq!(called(anns.send(b"hello", at(2), ben, start)), vec![at(2)]);
+    assert_eq!(called(anns.look_after(after(1_100))), vec![at(2)]);
+    // Now she hears that he is somewhere else. The line there takes a while, but the old call is over.
+    assert_eq!(called(anns.send(b"hello", at(3), ben, after(1_200))), vec![at(3)]);
+    assert_eq!(called(anns.look_after(after(2_500))), vec![at(3)]);
+}
+
+#[test]
 fn a_long_letter_gets_through_although_some_parts_are_lost() {
     let network = hash(b"a network");
     let at = |port: u16| SocketAddr::from(([127, 0, 0, 1], port));
