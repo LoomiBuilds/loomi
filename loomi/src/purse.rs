@@ -205,8 +205,7 @@ impl Purse {
         tokens: u64,
         made: usize,
     ) -> Option<(Vec<(Coin, Vec<Member>)>, u64)> {
-        let price = self.prices.as_ref().map_or(0, |prices| prices.with_stamp(stamp));
-        self.pick_at(price, tokens, made)
+        self.pick_at(self.price_with(stamp), tokens, made)
     }
 
     fn pick_at(
