@@ -71,7 +71,8 @@ pub struct Invitation {
 
 impl Invitation {
     /// Open a new network for these machines, in which `owner` has all the money. They all get
-    /// the same stake, so each has as many turns and as much to say as the next.
+    /// the same stake, so each has as many turns and as much to say as the next. The newest rules count
+    /// from the first turn on, see `versions`.
     pub fn open(owner: &KeyPair, tokens: i64, machines: Vec<Card>) -> Result<Self> {
         Self::open_with_price(owner, tokens, machines, 0)
     }
