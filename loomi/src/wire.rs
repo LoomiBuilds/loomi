@@ -272,6 +272,7 @@ impl Lines {
             let (call, first) = Call::new(&self.me);
             let calling = Calling {
                 call,
+                kind: if self.is_asking { FIRST_ASKING } else { FIRST },
                 first,
                 id: new_id(),
                 expected: who,
