@@ -103,6 +103,10 @@ const LATE: &str = "late-machine";
 const KNOCKS: usize = 30;
 const KNOCK: Duration = Duration::from_secs(3);
 
+/// The first word for the machine that still has to lie, and the file in its folder that says when it did.
+const LIAR: &str = "lying-machine";
+const LIED: &str = "lied";
+
 fn main() {
     match args().nth(1).as_ref().map(|word| &word[..]) {
         // Every process that this starts is this same program, with one of these words in front.
