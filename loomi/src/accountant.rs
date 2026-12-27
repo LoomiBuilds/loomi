@@ -117,6 +117,9 @@ impl Accountant {
                 [Event::Transaction(ref tr), Event::Price(price)] => {
                     price > 0 && Self::is_deposit(true, &tr.from, &tr.plan)
                 }
+                [Event::Transaction(ref tr), Event::Price(price), Event::Period(period)] => {
+                    price > 0 && period > 0 && Self::is_deposit(true, &tr.from, &tr.plan)
+                }
                 _ => false,
             };
         if !good_start || !verify_slice(entries, start) {
