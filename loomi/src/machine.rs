@@ -1067,6 +1067,7 @@ impl Machine {
         let turn = self.rules
             .write(&self.history, &self.keypair, now, events)
             .expect("it is this machine's turn");
+        turn.entries.last().into_iter().for_each(|entry| self.accountant.end_turn(entry));
         self.meter.switch(Some(Work::Pieces));
         let pieces = turn.cut(&self.keypair).expect("a turn is small enough to cut");
         self.meter.switch(before);
