@@ -13985,6 +13985,82 @@ fn a_wallet_knows_when_a_lost_payment_cannot_happen_any_more() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn a_wallet_never_goes_back_to_an_older_ledger() {
+    let folder = std::env::temp_dir().join(format!("loomi-older-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    // It takes both of these to settle anything.
+    let homes = [folder.join("ann"), folder.join("ben")];
+    let sockets: Vec<UdpSocket> = homes.iter().map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    for (home, socket) in homes.iter().zip(sockets) {
+        Home::create(home, socket.local_addr().unwrap()).unwrap();
+    }
+    let (paper, bank) = (folder.join("invitation"), folder.join("bank"));
+    let cards: Vec<_> = homes.iter().map(|home| home.join("card")).collect();
+    assert!(open_a_network(&paper, &bank, "1000", &cards, "otter").0);
+    let invitation = Invitation::read(&paper).unwrap();
+    homes.iter().for_each(|home| Home::open(home).unwrap().join(&invitation).unwrap());
+    let start = |name: &str| {
+        let machines: Vec<_> = homes.iter().enumerate()
+            .map(|(i, home)| OnItsOwn::start(home, folder.join(format!("said-{}-{}", name, i)))).collect();
+        machines[0].wait_until_it_says("settled up to turn");
+        machines
+    };
+    let (bank, place) = (bank.to_str().unwrap(), homes[0].to_str().unwrap());
+    let to_bob = spelled::hidden(&ReceiverKeys::new().address());
+
+    // The money is hidden, and somebody keeps a copy of ann's machine from that moment.
+    let machines = start("first");
+    let (is_done, text) = wallet_says("otter", &["hide", bank, place, "500"]);
+    assert!(is_done, "{}", text);
+    drop(machines);
+    let copy = folder.join("copy");
+    fs::create_dir(&copy).unwrap();
+    for file in fs::read_dir(&homes[0]).unwrap() {
+        let file = file.unwrap();
+        fs::copy(file.path(), copy.join(file.file_name())).unwrap();
+    }
+
+    // Then the wallet pays bob, and has proof of it.
+    let machines = start("second");
+    let (is_done, text) = wallet_says("otter", &["pay", bank, place, &to_bob, "35"]);
+    assert!(is_done, "{}", text);
+    drop(machines);
+
+    // The copy takes the place of the machine, and hears nobody. Everything that it shows is true, but it is
+    // from before. In there, the coin that paid bob looks as if it was never used.
+    fs::rename(&homes[0], folder.join("newer")).unwrap();
+    fs::rename(&copy, &homes[0]).unwrap();
+    let old = OnItsOwn::start(&homes[0], folder.join("said-old"));
+    old.wait_until_it_says("it is on");
+    for words in vec![vec!["pay", bank, place, &to_bob, "35"], vec!["show", bank, place]] {
+        let (is_done, text) = wallet_says("otter", &words);
+        assert!(!is_done && text.contains("older ledger than the one that this wallet saw"), "{:?}\n{}", words, text);
+    }
+    assert!(!folder.join("bank.unsent").exists(), "it signed a second payment with the same coin");
+
+    // The other one comes back and shows it the rest. The wallet has what it had after it paid.
+    let other = OnItsOwn::start(&homes[1], folder.join("said-other"));
+    let start = Instant::now();
+    loop {
+        let (is_done, text) = wallet_says("otter", &["show", bank, place]);
+        if is_done {
+            assert!(text.contains("in secret: 465"), "{}", text);
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(120), "{}", text);
+    }
+    // Whoever finds the file with how far it had read can't open it, and nobody can put another in its place.
+    let seen = fs::read(folder.join("bank.seen")).unwrap();
+    let seed = &invitation.network.seed[..];
+    assert!(!seen.windows(seed.len()).any(|part| part == seed));
+    fs::write(folder.join("bank.seen"), b"nothing").unwrap();
+    let (is_done, text) = wallet_says("otter", &["show", bank, place]);
+    assert!(!is_done && text.contains("bank.seen"), "{}", text);
+    drop((old, other));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 fn evidence<'a>(network: &'a Network, ledgers: &[(&str, &std::path::Path)]) -> Evidence<'a> {
     Evidence {
         network,
