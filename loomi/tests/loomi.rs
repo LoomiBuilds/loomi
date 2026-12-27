@@ -10227,8 +10227,11 @@ fn everything_costs_a_little_and_a_flood_runs_out_of_money() {
     };
 
     // The bank hides 100 for ann in each of 8 coins, and gives the flooder 40 in the open.
-    let ann = ReceiverKeys::new();
-    let ann_open = KeyPair::new().pubkey();
+    let nobody = [SocketAddr::from(([127, 0, 0, 1], 9))];
+    let ann_key = KeyPair::new();
+    let (ann, ann_open) = (ReceiverKeys::from_keypair(&ann_key), ann_key.pubkey());
+    let mut wallet = Wallet::new(ann_key, network.seed, stakes.clone(), &nobody).unwrap();
+    wallet.only_sign();
     for _ in 0..8 {
         let (coin, note) = CoinNote::new(&ann.address(), 100).unwrap();
         let deposit = HiddenDeposit::with_note(&bank, &coin, Some(note), id());
