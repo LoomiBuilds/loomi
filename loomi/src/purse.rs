@@ -80,6 +80,7 @@ impl Purse {
             }
             Event::HiddenWithdrawal(ref taken) => self.follow(&taken.payment, keys),
             Event::HiddenPayment { ref payment, .. } => self.remove(&payment.inputs),
+            Event::Price(price) => self.price = price,
             _ => {}
         }
     }
