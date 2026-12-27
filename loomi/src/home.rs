@@ -325,6 +325,18 @@ impl Home {
         &self.card
     }
 
+    /// How a wallet on the same computer gets to this machine, if that isn't simply at its address. Whoever
+    /// uses it waits for so long.
+    pub fn way_in(&self, wait: Duration) -> Result<Option<Arc<dyn Road>>> {
+        let outside = self.card.address.ip();
+        if !Rented::is_needed(&outside) {
+            return Ok(None);
+        }
+        let socket = Rented::bind(SocketAddr::new(outside, 0))?;
+        socket.set_read_timeout(Some(wait))?;
+        Ok(Some(Arc::new(Rented::new(socket, outside))))
+    }
+
     /// The secret of this machine. Its owner needs it to put up money for it, see `owner`.
     pub fn key(&self) -> Result<KeyPair> {
         key_file::open(&self.folder.join("key"))
