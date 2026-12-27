@@ -169,12 +169,27 @@ impl StakeBook {
         (turn / self.period + 1).saturating_sub(AHEAD) * self.period
     }
 
-    fn work_out(&self, period: u64) -> HashMap<PublicKey, i64> {
-        let mut voters = HashMap::new();
-        for part in self.parts.iter().filter(|part| part.from <= period && period < part.until) {
-            *voters.entry(part.owner).or_insert(0) += part.tokens as i64;
+    /// The period `last` is over. If enough of its voters were there, they confirmed everything that was
+    /// written before it, and that decides who counts from the next period but one.
+    fn confirm(&mut self, last: u64) {
+        let voters = self.voters_in(last);
+        let sum = |tokens: &mut dyn Iterator<Item = &i64>| tokens.map(|n| *n as u128).sum::<u128>();
+        let here = voters.iter().filter(|(voter, _)| self.here.contains(voter));
+        if sum(&mut here.map(|(_, tokens)| tokens)) * 3 <= sum(&mut voters.values()) * 2 {
+            return;
         }
-        voters
+        let from = last + AHEAD;
+        let mut next = HashMap::new();
+        for part in self.parts.iter_mut().filter(|part| part.put.map_or(true, |put| put < last)) {
+            if part.taken >= last {
+                *next.entry(part.owner).or_insert(0) += part.tokens as i64;
+            } else if part.free == NEVER {
+                part.free = from + LOCKED;
+            }
+        }
+        if *self.voters_in(from) != next {
+            self.fixed.push((from, next));
+        }
     }
 
     /// All that is in here, also what doesn't count yet or any more.
