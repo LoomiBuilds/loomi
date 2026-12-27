@@ -383,7 +383,7 @@ fn main() {
     drop(found("switching off machine 4", show.nodes[OLD].take()).stop());
 
     println!("\nthe other three go on. ann wants to pay bob with all that she has from before the change.");
-    let mut wallet = show.wallet(KeyPair::from_pkcs8_of(&ann));
+    let mut wallet = show.wallet(ann.key.keypair());
     let purse = show.read(&mut wallet);
     let moved = wallet.bring_in(&purse);
     check("the coin of the first kind", moved.len() == 1 && purse.total() == 40 + FIRST_KIND);
