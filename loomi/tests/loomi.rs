@@ -11940,9 +11940,12 @@ fn a_machine_with_old_rules_stops_in_time_and_goes_on_later() {
 
     // Somebody puts the old version back. The ledger isn't damaged, so it doesn't say that it is. It stops at
     // the same place as before.
-    let old = reopen(1);
-    assert_eq!(old.too_old(), Some((first, 2)));
-    assert!(old.history() == &known[..]);
+    machines[3] = make(3, 1);
+    machines[3] = reopen(1);
+    assert_eq!(machines[3].too_old(), Some((first, 2)));
+    assert!(machines[3].history() == &known[..]);
+    machines[3] = make(3, 2);
+    machines[3] = reopen(2);
 
     // The fifth was off all the time, and has the old version. It gets no further than the old rules went.
     let on = [0, 1, 3, 4];
