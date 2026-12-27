@@ -18,8 +18,9 @@ use hash::hash;
 use key_file::{self, replace};
 use machine::{Machine, Message};
 use network_file::Network;
-use node::{Clock, Node};
+use node::{Clock, Node, PAUSE};
 use promises::sync_folder;
+use road::{Rented, Road};
 use serde_json;
 use settled::with_end;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
@@ -30,6 +31,7 @@ use std::fs::{create_dir, read, rename, File, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use versions::VERSION;
@@ -325,6 +327,18 @@ impl Home {
         &self.card
     }
 
+    /// How a wallet on the same computer gets to this machine, if that isn't simply at its address. Whoever
+    /// uses it waits for so long.
+    pub fn way_in(&self, wait: Duration) -> Result<Option<Arc<dyn Road>>> {
+        let outside = self.card.address.ip();
+        if !Rented::is_needed(&outside) {
+            return Ok(None);
+        }
+        let socket = Rented::bind(SocketAddr::new(outside, 0))?;
+        socket.set_read_timeout(Some(wait))?;
+        Ok(Some(Arc::new(Rented::new(socket, outside))))
+    }
+
     /// The secret of this machine. Its owner needs it to put up money for it, see `owner`.
     pub fn key(&self) -> Result<KeyPair> {
         key_file::open(&self.folder.join("key"))
@@ -460,9 +474,21 @@ impl Home {
         }
 
         let address = self.card.address;
-        let socket = UdpSocket::bind(address).map_err(|err| {
+        let is_rented = Rented::is_needed(&address.ip());
+        let socket = if is_rented { Rented::bind(address) } else { UdpSocket::bind(address) };
+        let socket = socket.map_err(|err| {
             Error::new(err.kind(), format!("{} can't be used on this computer: {}", address, err))
         })?;
+        socket.set_read_timeout(Some(PAUSE))?;
+        let road: Arc<dyn Road> = if is_rented {
+            tell(format!("{} isn't an address of this computer, so it listens at port {} on all that it has. \
+                others only get here if whatever has that address passes on what comes in at this port, as \
+                UDP. a rented server usually does, if its firewall allows it. a home router has to be told.",
+                address.ip(), address.port()));
+            Arc::new(Rented::new(socket, address.ip()))
+        } else {
+            Arc::new(socket)
+        };
         // If it moved, somebody else may be at the address that it had in the invitation.
         let others = invitation.machines.iter().filter(|card| card.key != self.card.key);
         let others: Vec<Card> = others.cloned().collect();
@@ -470,7 +496,7 @@ impl Home {
         if let Some(door) = self.door()?.filter(|door| !known.contains(door)) {
             known.push(door);
         }
-        let node = Node::start_among(machine, socket, &known, &others, invitation.clock())?;
+        let node = Node::start_among(machine, road, &known, &others, invitation.clock())?;
         node.show(invitation.to_bytes());
         Ok(node)
     }

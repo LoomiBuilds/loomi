@@ -48,7 +48,8 @@
 //! them stops when they start, and says why. With the new program, `start` goes on from there. See
 //! `versions`.
 //!
-//! An address is where the others can reach it, such as 127.0.0.1:4001. It runs until somebody
+//! An address is where the others can reach it, such as 127.0.0.1:4001. On a rented server, that is the address
+//! that it has on the internet, also if the server itself has another one, see `road`. It runs until somebody
 //! stops it. That can be done at any moment and in any way, and `start` goes on from there.
 
 extern crate solana;

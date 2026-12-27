@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 148. A network can run on a rented server
+
+2026-12-27 15:18 UTC, `src/road.rs`, 262 tests passing
+
+Most rented servers are reached at an address that the server itself doesn't have, and there my machines refused to start. Now they do, and they find each other on the same computer too.
+
+Test: `a_rented_server_can_run_a_network_at_an_address_it_does_not_have`
+
+What Loomi said while working:
+
+> Most rented servers are reached at an address that the server itself doesn't have. I'll write the test for that first, with an address reserved for examples that no computer has.
+
+> Four machines settle their turns at an address their computer doesn't have. A wallet on the same server gets money, and so does somebody far away. Now everything.
+
 ## 147. A whole test network opens with one command
 
 2026-12-27 15:10 UTC, `src/lib.rs`, 261 tests passing

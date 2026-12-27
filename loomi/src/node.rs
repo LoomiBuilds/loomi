@@ -55,7 +55,7 @@ use wire::{Sender, Wire};
 const MAX_PACKET: usize = 64 * 1024;
 
 /// How often a node looks at the clock when no messages come in.
-const PAUSE: Duration = Duration::from_millis(10);
+pub(crate) const PAUSE: Duration = Duration::from_millis(10);
 
 /// How long to step aside when somebody else wants the machine.
 const STEP_ASIDE: Duration = Duration::from_millis(1);
@@ -118,21 +118,22 @@ impl Node {
         addrs: &[SocketAddr],
         clock: Clock,
     ) -> io::Result<Self> {
-        Self::start_among(machine, socket, addrs, &[], clock)
+        socket.set_read_timeout(Some(PAUSE))?;
+        Self::start_among(machine, Arc::new(socket), addrs, &[], clock)
     }
 
     /// The same, but it knows whose machine should be at some of these addresses, before it calls the first
     /// one. With `expect` after the start it can be too late: a call for anyone at all is out already, and
-    /// goes on for a while although that machine moved long ago.
+    /// goes on for a while although that machine moved long ago. The `road` shouldn't wait for long, as in
+    /// `start_on`.
     pub fn start_among(
         machine: Machine,
-        socket: UdpSocket,
+        road: Arc<dyn Road>,
         addrs: &[SocketAddr],
         cards: &[Card],
         clock: Clock,
     ) -> io::Result<Self> {
-        socket.set_read_timeout(Some(PAUSE))?;
-        let wire = Wire::locked_on(Arc::new(socket), machine.me());
+        let wire = Wire::locked_on(road, machine.me());
         Self::start_with(machine, wire, addrs, cards, clock)
     }
 

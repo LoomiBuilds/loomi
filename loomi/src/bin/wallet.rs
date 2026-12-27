@@ -49,6 +49,7 @@ use solana::stake_book::{stakes_in, LOCKED};
 use solana::stamp::PERIOD;
 use solana::unsent::Unsent;
 use solana::versions::{explain_wallet_change, explain_wallet_stop, VERSION};
+use solana::visitor::WAIT;
 use solana::wallet::Wallet;
 use solana::wish::LEAST_WORK;
 use std::env::args;
@@ -192,6 +193,10 @@ impl Pocket {
         let (seed, stakes) = (invitation.network.seed, invitation.network.stakes());
         let addrs: Vec<SocketAddr> = machines.iter().map(|card| card.address).collect();
         let mut wallet = Wallet::new(key, seed, stakes, &addrs)?;
+        if own.is_some() {
+            // The machine may be on a rented server, together with this wallet.
+            Home::open(Path::new(place))?.way_in(WAIT)?.into_iter().for_each(|road| wallet.use_road(road));
+        }
         if let Some(last) = invitation.network.opening.last() {
             wallet.lock(&last.id, &machines);
         }

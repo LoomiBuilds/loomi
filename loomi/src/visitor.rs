@@ -47,7 +47,7 @@ use wire::{Sender, Wire};
 const MAX_PACKET: usize = 64 * 1024;
 
 /// How long to wait for one machine before asking the next.
-const WAIT: Duration = Duration::from_millis(200);
+pub const WAIT: Duration = Duration::from_millis(200);
 
 /// How long to read what one machine shows about the voters.
 const CATCH_UP: Duration = Duration::from_secs(60);

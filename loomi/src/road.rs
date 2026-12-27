@@ -14,10 +14,14 @@
 //! travel in one part. If one part is lost, so is the packet. So long ones get lost much more often, and
 //! many routers throw them all away (RFC 8900).
 
+//!
+//! `Rented` is for a real computer that others reach at an address which it doesn't have itself. Most rented
+//! servers are like that: whatever is in front of them has that address, and passes on what comes in.
+
 use crowd::random_below;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{sleep, spawn};
@@ -53,6 +57,75 @@ impl Road for UdpSocket {
 
     fn local_addr(&self) -> io::Result<SocketAddr> {
         UdpSocket::local_addr(self)
+    }
+}
+
+/// The way out of a computer that others know by another address.
+///
+/// Machines and wallets on the same computer know each other by that address too. Often nothing that they send
+/// there comes back in. So it also goes the way that stays inside, and what comes in from there looks as if it
+/// came from the address that everyone knows. Nobody else hears of the inside one, because it would be of no
+/// use to them.
+pub struct Rented {
+    socket: UdpSocket,
+    outside: IpAddr,
+    /// The ports at which somebody on this computer said something. What is for those only goes inside.
+    near: Mutex<HashSet<u16>>,
+}
+
+impl Rented {
+    /// Is this an address that the computer doesn't have?
+    pub fn is_needed(address: &IpAddr) -> bool {
+        let tried = UdpSocket::bind((*address, 0));
+        tried.err().map_or(false, |err| err.kind() == io::ErrorKind::AddrNotAvailable)
+    }
+
+    /// Listen at this port on every address that the computer has. With port zero it is any that is free.
+    pub fn bind(outside: SocketAddr) -> io::Result<UdpSocket> {
+        let every: IpAddr =
+            if outside.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { Ipv6Addr::UNSPECIFIED.into() };
+        UdpSocket::bind((every, outside.port()))
+    }
+
+    /// `outside` is what others call this computer, and the socket is from `bind`.
+    pub fn new(socket: UdpSocket, outside: IpAddr) -> Self {
+        Rented { socket, outside, near: Mutex::new(HashSet::new()) }
+    }
+
+    fn inside(&self) -> IpAddr {
+        if self.outside.is_ipv4() { Ipv4Addr::LOCALHOST.into() } else { Ipv6Addr::LOCALHOST.into() }
+    }
+}
+
+impl Road for Rented {
+    fn send_to(&self, packet: &[u8], to: SocketAddr) -> io::Result<usize> {
+        if to.ip() != self.outside {
+            return self.socket.send_to(packet, to);
+        }
+        let inside = self.socket.send_to(packet, (self.inside(), to.port()));
+        if self.near.lock().unwrap().contains(&to.port()) {
+            return inside;
+        }
+        // It may be another computer behind the same address.
+        self.socket.send_to(packet, to).or(inside)
+    }
+
+    fn recv_from(&self, buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+        let (len, from) = self.socket.recv_from(buffer)?;
+        if from.ip() != self.inside() {
+            return Ok((len, from));
+        }
+        self.near.lock().unwrap().insert(from.port());
+        Ok((len, SocketAddr::new(self.outside, from.port())))
+    }
+
+    fn has_more(&self) -> bool {
+        has_more(&self.socket)
+    }
+
+    /// The one that everyone knows.
+    fn local_addr(&self) -> io::Result<SocketAddr> {
+        Ok(SocketAddr::new(self.outside, self.socket.local_addr()?.port()))
     }
 }
 

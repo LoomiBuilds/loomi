@@ -69,7 +69,7 @@ use solana::receipt::{history_root, Receipt, Step};
 use solana::recorder::Signal;
 use solana::ring_payment::{Payout, RingPayment, RING_SIZE};
 use solana::ring_signature::RingSignature;
-use solana::road::{BadLine, Line, Router, PART_BYTES};
+use solana::road::{BadLine, Line, Road, Router, PART_BYTES};
 use solana::sealed;
 use solana::settled::SettledFile;
 use solana::shop;
@@ -12959,6 +12959,113 @@ fn a_whole_test_network_opens_with_one_command() {
     assert!(finish(3, &[]).contains("in secret: 63"));
     assert!(finish(2, &[]).contains("this wallet has 163 in secret"));
     drop((machine, network));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+/// How somebody far away sees a rented server. They send to its address on the internet, and what is in front of
+/// the server passes that on to the real one. The server sees them at 127.0.0.2, which stands for far away.
+#[cfg(target_os = "linux")]
+struct FarAway(UdpSocket);
+
+#[cfg(target_os = "linux")]
+const SERVER: [u8; 4] = [192, 0, 2, 1];
+
+#[cfg(target_os = "linux")]
+impl Road for FarAway {
+    fn send_to(&self, packet: &[u8], to: SocketAddr) -> std::io::Result<usize> {
+        assert_eq!(to.ip(), std::net::IpAddr::from(SERVER), "nobody from outside can get there");
+        self.0.send_to(packet, ("127.0.0.1", to.port()))
+    }
+
+    fn recv_from(&self, buffer: &mut [u8]) -> std::io::Result<(usize, SocketAddr)> {
+        let (len, from) = self.0.recv_from(buffer)?;
+        Ok((len, SocketAddr::from((SERVER, from.port()))))
+    }
+
+    fn has_more(&self) -> bool {
+        self.0.set_nonblocking(true).unwrap();
+        let has_more = self.0.peek(&mut [0; 2_048]).is_ok();
+        self.0.set_nonblocking(false).unwrap();
+        has_more
+    }
+
+    fn local_addr(&self) -> std::io::Result<SocketAddr> {
+        self.0.local_addr()
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_rented_server_can_run_a_network_at_an_address_it_does_not_have() {
+    let folder = std::env::temp_dir().join(format!("loomi-rented-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let first_port = 21_000 + ((std::process::id() + 3_000) % 8_000) as u16;
+    let is_free = |port: u16| UdpSocket::bind(("0.0.0.0", port)).is_ok();
+    let port = (first_port..30_000).find(|port| (0..4).all(|i| is_free(port + i))).unwrap();
+    // No computer has this address. It is reserved for examples (RFC 5737).
+    let at = |i: u16| SocketAddr::from((SERVER, port + i));
+    assert!(UdpSocket::bind(at(0)).is_err());
+    let testnet = env!("CARGO_BIN_EXE_testnet");
+    let network = start_in(&folder, testnet, &["net", &at(0).to_string()], "otter", "said-net");
+    // The machines are on the same computer, and find each other although nothing sent to that address
+    // ever comes back here.
+    network.wait_until_it_says("192.0.2.1 isn't an address of this computer");
+    network.wait_until_it_says("the network is on");
+    network.wait_until_it_says("machine 1: there is 999999968 of test money left to give");
+    let page = fs::read_to_string(folder.join("net").join("how-to-join.txt")).unwrap();
+    assert!(page.contains(&format!("join my-machine {}", at(1))), "{}", page);
+
+    // A wallet on the server itself reaches the machine there in the same way.
+    let says = |words: &[&str]| {
+        let mut wallet = start_in(&folder, env!("CARGO_BIN_EXE_wallet"), words, "kettle", "said-wallet");
+        let status = wallet.0.wait().unwrap();
+        let text = fs::read_to_string(&wallet.1).unwrap();
+        assert!(status.success(), "{:?}\n{}", words, text);
+        text
+    };
+    says(&["new", "wallet"]);
+    assert!(says(&["ask", "wallet", "net/machine-2"]).contains("100 came in"));
+
+    // Somebody far away joins. They hear of all four at the address that they can reach, and not at one that only
+    // works on the server.
+    let far_away = || {
+        let socket = UdpSocket::bind("127.0.0.2:0").unwrap();
+        socket.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+        Arc::new(FarAway(socket))
+    };
+    let paper = Invitation::read(&folder.join("net").join("invitation")).unwrap();
+    assert!(paper.machines.iter().zip(0..).all(|(card, i)| card.address == at(i)));
+    let guest = paper.network.machine(KeyPair::new()).unwrap();
+    let node = Node::start_on(guest, far_away(), &[at(1)], paper.clock()).unwrap();
+    let start = Instant::now();
+    let is_there = |node: &Node| {
+        let mut others = node.others();
+        others.sort();
+        let settled = node.look(|machine| machine.certain().map_or(0, |vote| vote.slot));
+        others == (0..4).map(at).collect::<Vec<_>>() && settled > 5
+    };
+    while !is_there(&node) {
+        assert!(start.elapsed() < Duration::from_secs(60), "it only knows {:?}", node.others());
+        sleep(Duration::from_millis(50));
+    }
+    // A wallet out there can pay. The payment has to get to all of them for that.
+    let mut wallet =
+        Wallet::new(KeyPair::new(), paper.network.seed, paper.network.stakes(), &[at(3)]).unwrap();
+    wallet.use_road(far_away());
+    wallet.lock(&paper.network.opening[1].id, &paper.machines);
+    wallet.learn(&paper.network);
+    wallet.it_is(paper.clock().turn().unwrap());
+    let patience = Duration::from_secs(30);
+    assert!(wallet.hand_to_one(patience).is_some());
+    let wish = wallet.wish(100, LEAST_WORK);
+    let (opening, length) = (&paper.network.opening, paper.network.hashes_per_turn);
+    while wallet.purse(opening, length, patience).map_or(0, |purse| purse.total()) < 100 {
+        assert!(start.elapsed() < Duration::from_secs(90), "the wish got lost");
+        wallet.ask(&wish);
+        sleep(Duration::from_millis(500));
+    }
+    node.stop();
+    drop(network);
     fs::remove_dir_all(&folder).unwrap();
 }
 
