@@ -53,6 +53,40 @@ pub struct Invitation {
 }
 
 impl Invitation {
+    /// Open a new network for these machines, in which `owner` has all the money. They all get
+    /// the same stake, so each has as many turns and as much to say as the next.
+    pub fn open(owner: &KeyPair, tokens: i64, machines: Vec<Card>) -> Result<Self> {
+        Self::check_machines(&machines)?;
+        if tokens <= 0 {
+            return Err(wrong("a network needs some money"));
+        }
+        let stakes = machines.iter().map(|card| (card.key, STAKE)).collect();
+        Ok(Self::new(Network::open(owner, tokens, &stakes), TURN_LENGTH, machines))
+    }
+
+    /// Can these be a network together?
+    pub fn check_machines(machines: &[Card]) -> Result<()> {
+        if machines.is_empty() {
+            return Err(wrong("a network needs a machine"));
+        }
+        for (i, card) in machines.iter().enumerate() {
+            let before = &machines[..i];
+            if before.iter().any(|other| other.key == card.key) {
+                return Err(wrong("the same machine is in there twice"));
+            }
+            if before.iter().any(|other| other.address == card.address) {
+                return Err(wrong("two machines have the same address"));
+            }
+        }
+        Ok(())
+    }
+
+    /// How many machines have to be on, so that a payment can be settled? That takes more than two
+    /// thirds of the stake. This counts them as if all had the same, as they do after `open`.
+    pub fn needed(&self) -> usize {
+        self.machines.len() * 2 / 3 + 1
+    }
+
     /// The first turn starts now, whether anybody is on or not. A later one makes up for it.
     pub fn new(network: Network, turn_length: Duration, machines: Vec<Card>) -> Self {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
