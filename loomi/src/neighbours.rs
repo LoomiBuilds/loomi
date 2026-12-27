@@ -436,6 +436,12 @@ impl Neighbours {
                 return false;
             }
         }
+        // Whoever is behind a router can be somewhere else for each of the others. So if it was here a short
+        // while ago, what the others say doesn't count.
+        let is_near = |i: usize| self.list[i].is_met && self.list[i].heard + 2 * KNOCK_AGAIN >= now;
+        if !is_here && known.map_or(false, is_near) {
+            return false;
+        }
         let there = self.at(&card.address);
         let has_stake = self.staked.contains(&card.key);
         let index = match (known, there) {
