@@ -610,7 +610,7 @@ impl Wire {
     /// Wait for a packet, as long as the socket does. The `buffer` has to have room for any packet. An
     /// error is nearly always that there was nothing to read.
     pub fn receive(&self, buffer: &mut [u8]) -> io::Result<(Vec<u8>, SocketAddr, Sender)> {
-        let received = self.socket.recv_from(buffer);
+        let received = self.road.recv_from(buffer);
         if let Some(ref lines) = self.lines {
             let now = Instant::now();
             let mut lines = lines.lock().unwrap();
