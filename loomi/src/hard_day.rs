@@ -39,6 +39,8 @@ pub struct Plan {
     pub splits: Vec<Split>,
     /// The turn in which each machine is switched on for the first time.
     pub arrivals: Vec<u64>,
+    /// If there is a liar, which machine that is, and from which turn on it waits for its chance.
+    pub liar: Option<(usize, u64)>,
     voters: usize,
     machines: usize,
 }
