@@ -74,8 +74,11 @@ pub fn run(args: &[OsString]) {
         (Some(&"move"), 3) => move_to(Path::new(&args[1]), words[2]),
         (Some(&"start"), 2) => start(Path::new(&args[1]), false),
         (Some(&"start"), 3) if words[2] == "aloud" => start(Path::new(&args[1]), true),
+        (Some(&"open"), n) if n > 6 && words[4] == "fee" => {
+            open(Path::new(&args[1]), Path::new(&args[2]), words[3], words[5], &args[6..])
+        }
         (Some(&"open"), n) if n > 4 => {
-            open(Path::new(&args[1]), Path::new(&args[2]), words[3], &args[4..])
+            open(Path::new(&args[1]), Path::new(&args[2]), words[3], "0", &args[4..])
         }
         _ => {
             eprintln!("say one of these: join <folder> <address> <name>, new <folder> <address>, \
