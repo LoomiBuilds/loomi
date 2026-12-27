@@ -117,7 +117,7 @@ impl<T: Secret> Quiet<T> {
     }
 
     /// The ones that took too long, and what to do with each.
-    pub fn overdue(&mut self, now: u64) -> Vec<(Event, Next)> {
+    pub fn overdue(&mut self, now: u64) -> Vec<(T, Next)> {
         let mut late = vec![];
         self.held.retain(|_, held| {
             if held.until > now {
