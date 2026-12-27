@@ -65,6 +65,42 @@ fn new(folder: &Path, address: &str) -> Result<()> {
     Ok(())
 }
 
+fn open(paper: &Path, wallet: &Path, tokens: &str, cards: &[OsString]) -> Result<()> {
+    // Look at everything first, so that a mistake doesn't leave half of it behind.
+    if paper.exists() {
+        let problem = "there is a file with the name of the invitation already";
+        return Err(Error::new(ErrorKind::AlreadyExists, problem));
+    }
+    let tokens = tokens.parse().ok().filter(|tokens| *tokens > 0).ok_or_else(|| {
+        Error::new(ErrorKind::InvalidInput, "how much money there is has to be a number above 0")
+    })?;
+    let cards: Result<Vec<Card>> = cards.iter().map(|card| Card::read(Path::new(card))).collect();
+    let cards = cards?;
+    Invitation::check_machines(&cards)?;
+
+    let is_old = wallet.exists();
+    println!("{} for {}. it can be seen while you type:",
+        if is_old { "the password" } else { "choose a password" }, wallet.display());
+    let mut password = String::new();
+    stdin().read_line(&mut password)?;
+    let owner = key_file::open_or_create_locked(wallet, password.trim_end_matches(&['\r', '\n'][..]))?;
+    let invitation = Invitation::open(&owner, tokens, cards)?;
+    invitation.write(paper)?;
+
+    println!("this network has {} machines. it can go on as long as {} of them are on.",
+        invitation.machines.len(), invitation.needed());
+    println!("all the money there will ever be is {}, and it is in {}. if that file or its \
+        password is lost, so is the money.", tokens, wallet.display());
+    if is_old {
+        println!("this wallet was there already. if it also has money in another network, a \
+            payment that you make in one could be used again in the other one.");
+    }
+    println!("give {} to everyone who has a machine. everyone can see in it how much money there \
+        is, the public key of whoever has it, and the addresses of the machines.",
+        paper.display());
+    Ok(())
+}
+
 fn join(folder: &Path, invitation: &Path) -> Result<()> {
     let invitation = Invitation::read(invitation)?;
     Home::open(folder)?.join(&invitation)?;
