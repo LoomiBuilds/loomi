@@ -68,6 +68,7 @@ use solana::ring_signature::RingSignature;
 use solana::settled::SettledFile;
 use solana::shop;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
+use solana::spelled;
 use solana::stranger::Stranger;
 use solana::streamer::{self, PACKET_SIZE};
 use solana::transaction::Transaction;
