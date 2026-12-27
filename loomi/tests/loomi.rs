@@ -9295,7 +9295,8 @@ fn a_machine_can_be_started_on_its_own() {
     // Each owner makes a home for a machine. A second try can't replace the key in there.
     for i in 0..5 {
         let address = addrs[i].to_string();
-        let args = ["new".as_ref(), home(i).as_os_str(), address.as_ref()];
+        let place = home(i);
+        let args = ["new".as_ref(), place.as_os_str(), address.as_ref()];
         let (is_done, text) = machine_says(&args);
         assert!(is_done && text.contains(&address), "{}", text);
         let key = fs::read(home(i).join("key")).unwrap();
