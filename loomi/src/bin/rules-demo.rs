@@ -310,7 +310,7 @@ fn main() {
     show.write(&gifts);
     let id = show.stamps.make(show.now());
     let first_kind = ann.hidden.deposit_coin(FIRST_KIND, &id);
-    show.write(&[Event::HiddenDeposit(HiddenDeposit::new(&ann.key, &first_kind, id))]);
+    show.write(&[Event::HiddenDeposit(HiddenDeposit::new(&ann.key.keypair(), &first_kind, id))]);
     show.say(&format!("{} people have a hidden coin with {} in it. ann has one, {}, and one of the very \
         first kind with {}.", CROWD + 1, COIN, name(&coin), FIRST_KIND));
 
