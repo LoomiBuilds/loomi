@@ -146,6 +146,18 @@ impl Accountant {
         self.prices.end_turn(entry);
     }
 
+    /// Can these come after the money in the opening? Each at most once, and in this order.
+    fn are_rules(events: &[Event]) -> bool {
+        let places = events.iter().map(|event| match *event {
+            Event::Price(price) if price > 0 => Some(1),
+            Event::Period(period) if period > 0 => Some(2),
+            Event::FirstStakes { ref stakes, .. } if stake_book::are_good(stakes) => Some(3),
+            _ => None,
+        });
+        let places: Option<Vec<i32>> = places.collect();
+        places.map_or(false, |places| places.windows(2).all(|pair| pair[0] < pair[1]))
+    }
+
     /// Work out everything again from a history that was checked before. What is remembered about
     /// signatures stays, so the private payments in it don't take long.
     pub(crate) fn start_again(&mut self, entries: &[Entry]) {
