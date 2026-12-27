@@ -10,8 +10,13 @@
 //! separate tree, and that money ends up in the other one.
 //!
 //! Coins that are set aside in an offer are not in here. For those you still have to read the
-//! history. The whole tree is made again for every turn, so many notes make every turn slower.
-//! Plain balances don't have that problem any more. See `balances`.
+//! history.
+//!
+//! A turn changes a few of these, and there can be very many that it doesn't touch. So the books
+//! remember what changed, and `Holdings` only brings that up to date. Before, the whole tree was made
+//! again for every turn, and somebody could slow all machines down for good by publishing thousands
+//! of programs once. Now a program that nobody uses costs no time after it was written down. It still
+//! takes up memory for ever.
 
 use balance_tree::BalanceTree;
 use bincode::serialize;
