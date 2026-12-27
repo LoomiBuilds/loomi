@@ -78,6 +78,13 @@ impl Wallet {
         self.turn = turn;
     }
 
+    /// Learn the rules of this network, so that this wallet can follow them: how long its periods are, and
+    /// who votes now, if the stakes are in the ledger.
+    pub fn learn(&mut self, network: &Network) {
+        self.read_opening(&network.opening);
+        self.visitor.follow(&network.opening, network.hashes_per_turn);
+    }
+
     /// Read how the history opens. That is only needed if the network has periods of its own, see
     /// `Event::Period`. Its stamps are other ones then.
     pub fn read_opening(&mut self, opening: &[Entry]) {
