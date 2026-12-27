@@ -8,6 +8,12 @@
 //!     cargo run --bin wallet pay-openly <wallet> <machine> <address> <amount>
 //!     cargo run --bin wallet forget <wallet>
 //!
+//! These are for somebody who has a machine too, in a network that has stakes. See `owner`:
+//!
+//!     cargo run --bin wallet stake <wallet> <machine> <amount>              put up money for it
+//!     cargo run --bin wallet unstake <wallet> <machine> <amount or all>     ask to get it back
+//!     cargo run --bin wallet collect <wallet> <machine>                     hide what it earned
+//!
 //! For <machine>, give the folder of your own machine. The wallet then talks to that one and to
 //! nobody else, and the machine hands payments on quietly, see `quiet`. If you have none, give the
 //! invitation. Then the wallet reads the ledger from every machine, because one that isn't yours
