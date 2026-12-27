@@ -140,6 +140,8 @@ pub struct StakeBook {
     ids: Vec<Hash>,
     /// Who was there in this period.
     here: HashSet<PublicKey>,
+    /// Who missed the period before, and wasn't there since.
+    away: HashSet<PublicKey>,
     earned: u64,
     liars: Vec<Liar>,
     /// What the liars lost, without the rewards.
