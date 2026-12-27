@@ -3,6 +3,7 @@
 //! transfer funds to other users.
 
 use addressed_payment::AddressedPayment;
+use balance_tree::BalanceTree;
 use balances::Balances;
 use chrono::prelude::*;
 use coin_record::{CoinError, CoinRecord};
