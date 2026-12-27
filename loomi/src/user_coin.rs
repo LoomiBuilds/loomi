@@ -6,6 +6,7 @@
 //! Here a coin is named by the signature of the transaction that made it, which is
 //! already in the ledger and which the accountant never accepts twice.
 
+use holding::Holding;
 use signature::{PublicKey, Signature};
 use std::collections::{HashMap, HashSet};
 
