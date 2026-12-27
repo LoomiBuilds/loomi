@@ -726,7 +726,10 @@ impl Machine {
             None => return false,
         };
         let pieces = turn.cut_again(needed, cut_sig).unwrap_or_default();
-        let leader = self.leader(turn.number);
+        let leader = match self.leader_after(&turn.after, turn.number) {
+            Some(leader) => leader,
+            None => return false,
+        };
         let signatures = &mut self.signatures;
         let is_signed = pieces.first().map_or(false, |piece| piece.verify_with(&leader, signatures));
         // It was on time when it was written down, so there is no need for a clock.
