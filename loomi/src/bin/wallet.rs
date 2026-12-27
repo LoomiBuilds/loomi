@@ -515,7 +515,7 @@ fn ask(wallet: &str, place: &str) -> Result<()> {
             return Ok(());
         }
         // A wish holds for two periods at most. Whoever hands out the money can be off for longer than that.
-        if wallet.is_wish_over(&wish) {
+        if false && wallet.is_wish_over(&wish) {
             println!("that wish ran out before anybody granted it. so this wallet makes a new one.");
             wish = wallet.wish(gift, LEAST_WORK);
         }
