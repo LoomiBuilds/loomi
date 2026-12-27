@@ -12180,7 +12180,7 @@ fn a_wallet_tells_only_its_own_machine() {
     // could show him an old one. But only one of them hears what he pays or asks about.
     let (is_done, text) = wallet_says("teapot", &["unhide", bob, paper, "10"]);
     assert!(is_done && text.contains("you gave no machine of your own"), "{}", text);
-    let heard = heard_from_strangers(&spy, &addrs[..4]);
+    let (_, heard) = spy.take();
     assert!(!heard.is_empty(), "bob didn't ask everyone for the ledger");
     for message in heard {
         match message {
