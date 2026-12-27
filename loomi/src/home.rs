@@ -482,7 +482,7 @@ impl Home {
         if let Some(door) = self.door()?.filter(|door| !known.contains(door)) {
             known.push(door);
         }
-        let node = Node::start_among(machine, socket, &known, &others, invitation.clock())?;
+        let node = Node::start_among(machine, road, &known, &others, invitation.clock())?;
         node.show(invitation.to_bytes());
         Ok(node)
     }
