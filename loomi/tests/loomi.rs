@@ -10923,7 +10923,7 @@ fn a_group_that_lies_together_loses_more_than_one_alone() {
         history.push(Entry { num_hashes: 2, id: next_hash(&last, 2, &events), events });
     };
     let vote = |key: &KeyPair, history: &[Entry]| {
-        SignedVote::new(&mut Tower::new(network.seed, 1), key, history).unwrap()
+        SignedVote::new(&mut Tower::new(network.seed, 2), key, history).unwrap()
     };
     // Each liar votes for two histories that are as long.
     let story = |to: PublicKey| {
