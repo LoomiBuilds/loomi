@@ -214,10 +214,7 @@ impl Pocket {
         let (secret, books) = found.ok_or_else(late)?;
         let open = books.get_balance(&wallet.pubkey()).unwrap_or(0).max(0) as u64;
         let own = own.map(|key| Owned::new(key, &books));
-        let can_unstake_all = own.as_ref().map_or(false, |own| {
-            books.can_unstake(&own.pubkey(), own.stake)
-        });
-        Ok(Pocket { wallet, invitation, unsent, password, secret, open, own, can_unstake_all })
+        Ok(Pocket { wallet, invitation, unsent, password, secret, open, own })
     }
 
     /// Are some of these not written down, and all of those too late for it?
