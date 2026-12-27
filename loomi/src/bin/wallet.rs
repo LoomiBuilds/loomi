@@ -195,7 +195,7 @@ impl Pocket {
         Ok(Pocket { wallet, invitation, unsent, password, secret, open })
     }
 
-    /// Are all of these either written down, or too late for that?
+    /// Are some of these not written down, and all of those too late for it?
     fn is_over(wallet: &Wallet, invitation: &Invitation, events: &[Event]) -> Result<bool> {
         let network = &invitation.network;
         if !network.is_stamped {
