@@ -1,6 +1,8 @@
 use event::Event;
 use hash::{extend_and_hash, hash, Hash};
 
+const SILENCE: &[u8] = b"loomi nobody was there";
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Entry {
     pub num_hashes: u64,
