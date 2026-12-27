@@ -49,6 +49,8 @@ pub enum AccountingError {
     Program(ProgramError),
     /// The hashes or signatures of the history are wrong, or it doesn't start the way it should.
     BadHistory,
+    /// This has another fee than everything of its size, or no way to pay one.
+    WrongFee,
     SendError,
 }
 
