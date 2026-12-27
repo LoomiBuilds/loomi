@@ -497,6 +497,8 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         good(write(folder.join(format!("machine-{}", i + 1)).join("weather"), weather.to_bytes()));
     }
 
+    good(write(folder.join("jar.txt"), jar::text()));
+
     let clock = invitation.clock();
     let mut machines = Machines {
         folder,
