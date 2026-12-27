@@ -326,7 +326,7 @@ fn main() {
     show.write(&[second_paid.clone()]);
     show.say("bob pays carol 25 like that.");
     println!("  a stranger knows that ann's coin is {}, maybe because he gave it to her. he reads the \
-        ledger, and follows it:", name(&coin));
+        ledger, and follows it:", coin_names(&[coin]));
     let steps = tell_trail(&show.history(0), &coin);
     check("following the coin", steps == 2);
 
