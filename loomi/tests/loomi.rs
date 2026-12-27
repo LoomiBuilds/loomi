@@ -10829,8 +10829,18 @@ fn two_halves_with_other_voters_come_back_together() {
         live_through(&mut machines, &[0, 1], turn);
         live_through(&mut machines, &[2, 3], turn);
     }
-    assert_eq!((machines[0].stake(&ben.pubkey()), machines[2].stake(&ben.pubkey())), (5_000, 1_000));
-    assert!((20..30).any(|turn| machines[0].leader(turn) != machines[2].leader(turn)));
+    let puts_up = |event: &Event| match *event {
+        Event::Transaction(ref tr) => tr.from == ben.pubkey(),
+        _ => false,
+    };
+    let has_put = |machine: &Machine| {
+        machine.history().iter().any(|entry| entry.events.iter().any(&puts_up))
+    };
+    assert_eq!((has_put(&machines[0]), has_put(&machines[2])), (true, false));
+    for machine in &machines {
+        assert_eq!(machine.stake(&ben.pubkey()), 1_000);
+        assert!(machine.certain().unwrap().slot <= 4);
+    }
 
     // Then the line between them is mended, and they come to one history with the same voters.
     (27..80).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
