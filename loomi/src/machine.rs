@@ -163,6 +163,9 @@ pub enum Message {
     Caught(TwoStories),
     /// The sender saw enough votes for this, and won't go back on it.
     Pledge(SignedVote),
+    /// Something to write down that not everyone should hear yet. It goes to one machine only,
+    /// see `quiet`. A wallet can hand it to a machine like this too.
+    Quiet(Event),
 }
 
 impl Message {
