@@ -135,6 +135,12 @@ const VOTES_AHEAD: u64 = 2;
 /// How many sets of balances to keep while nothing is decided.
 const MAX_TREES: usize = 32;
 
+/// How many findings to keep for somebody who never takes them.
+const MAX_FINDINGS: usize = 100;
+
+/// It can happen to anyone that it follows one turn that the others then don't vote for.
+const MANY_LEFT: usize = 2;
+
 /// What machines send each other, and what a wallet asks them.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum Message {
