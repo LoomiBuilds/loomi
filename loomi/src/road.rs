@@ -319,6 +319,12 @@ pub struct BadLine {
 impl BadLine {
     /// `road` is the way from the end of this line on. It shouldn't wait for long when nothing comes in.
     pub fn new(road: Arc<dyn Road>, line: Line) -> Self {
+        Self::under(road, Arc::new(line)).expect("the road is there")
+    }
+
+    /// The same, but how bad it is can change, and be different for each address.
+    pub fn under(road: Arc<dyn Road>, sky: Arc<dyn Sky>) -> io::Result<Self> {
+        let here = road.local_addr()?;
         let (going, coming) = (Arc::new(Travelling::default()), Arc::new(Travelling::default()));
         // This ends when nobody has the line any more.
         let (out, back, end) = (going.clone(), Arc::downgrade(&coming), road.clone());
