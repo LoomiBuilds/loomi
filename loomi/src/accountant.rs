@@ -311,7 +311,12 @@ impl Accountant {
     /// What would pay for this event as things are now? None if it was carried out already, or
     /// its coins are gone. This is only a quick look, to tell what deserves a place in line.
     pub(crate) fn backing(&self, event: &Event) -> Option<Backing> {
-        let fee = self.fee(event).ok()?.min(i64::max_value() as u64) as i64;
+        let fee = match self.fee(event) {
+            Ok(fee) => fee.min(i64::max_value() as u64) as i64,
+            // Whoever is behind doesn't know the price yet, and may think that this one is wrong.
+            Err(_) if self.prices.is_open_for(event) => 0,
+            Err(_) => return None,
+        };
         let can_pay = |from: &PublicKey| self.get_balance(from).unwrap_or(0) >= fee;
         match *event {
             Event::Transaction(ref tr) => {
