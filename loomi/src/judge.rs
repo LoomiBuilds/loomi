@@ -240,6 +240,7 @@ pub fn judge(evidence: &Evidence) -> Verdict {
     for claim in &evidence.claims {
         problems.extend(check_claim(claim, &books, &best.history).map(|line| (Question::WalletsAgree, line)));
     }
+    problems.extend(check_told(evidence, &best.history));
     problems.extend(check_pace(evidence).into_iter().map(|line| (Question::KeptGoing, line)));
 
     let events = || best.history[2..].iter().flat_map(|entry| &entry.events);
