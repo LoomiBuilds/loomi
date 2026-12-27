@@ -703,7 +703,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     println!("people have {} kinds of coins that they made themselves\n", coins.len());
     let verdict = judge(&Evidence { network, ledgers, sightings, proven, claims, awake, patience: PATIENCE });
     for person in people.iter().filter(|person| person.i < town.owners && person.says.is_some()) {
-        let there = verdict.stakes.get(&homes[VOTERS + person.i].card().key).cloned().unwrap_or(0);
+        let there = verdict.stakes.get(&homes[voters + person.i].card().key).cloned().unwrap_or(0);
         if there != i128::from(person.stake) {
             problems.push(format!("the machine of {} has {} at stake in the ledger, and the wallet says {}",
                 NAMES[person.i], there, person.stake));
