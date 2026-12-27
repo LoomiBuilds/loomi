@@ -12082,6 +12082,55 @@ fn heard_from_strangers(spy: &UdpSocket, machines: &[SocketAddr]) -> Vec<Message
     heard
 }
 
+/// A machine that never votes or asks anything. It only lets strangers call, and notes what they say.
+struct Listener {
+    /// How many packets came from strangers, and what was in those that it could read.
+    heard: Arc<Mutex<(usize, Vec<Message>)>>,
+    is_over: Arc<AtomicBool>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl Listener {
+    fn start(address: SocketAddr, me: Me, machines: Vec<SocketAddr>) -> Self {
+        let socket = UdpSocket::bind(address).unwrap();
+        socket.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+        let (heard, is_over) = (Arc::default(), Arc::new(AtomicBool::new(false)));
+        let (notes, own_is_over): (Arc<Mutex<(usize, Vec<Message>)>>, _) =
+            (Arc::clone(&heard), is_over.clone());
+        let thread = spawn(move || {
+            let (mut lines, mut buffer) = (Lines::new(me), vec![0; 65_536]);
+            while !own_is_over.load(Ordering::Relaxed) {
+                let (len, from) = match socket.recv_from(&mut buffer) {
+                    Ok(received) => received,
+                    Err(_) => continue,
+                };
+                if machines.contains(&from) {
+                    continue;
+                }
+                let mut notes = notes.lock().unwrap();
+                notes.0 += 1;
+                let (packets, letter) = lines.receive(&buffer[..len], from, Instant::now());
+                packets.iter().for_each(|(packet, to)| drop(socket.send_to(packet, to)));
+                if let Some((letter, _)) = letter {
+                    notes.1.push(deserialize(&letter).unwrap());
+                }
+            }
+        });
+        Listener { heard, is_over, thread }
+    }
+
+    /// How many packets there were since the last time, and what it could read.
+    fn take(&self) -> (usize, Vec<Message>) {
+        sleep(Duration::from_millis(200));
+        std::mem::take(&mut *self.heard.lock().unwrap())
+    }
+
+    fn stop(self) {
+        self.is_over.store(true, Ordering::Relaxed);
+        self.thread.join().unwrap();
+    }
+}
+
 #[test]
 fn a_wallet_tells_only_its_own_machine() {
     let folder = std::env::temp_dir().join(format!("loomi-own-{}", std::process::id()));
