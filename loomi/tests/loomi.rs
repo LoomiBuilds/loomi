@@ -13646,7 +13646,8 @@ fn a_wallet_reads_a_long_ledger_over_a_slow_line() {
         is_narrow: false,
     };
     let mut visitor = Visitor::new(network.stakes(), &[at]).unwrap();
-    visitor.use_road(Arc::new(BadLine::with_dice(Arc::new(socket), line, Dice::new(1, "a slow line"))));
+    let dice = solana::dice::Dice::new(1, "a slow line");
+    visitor.use_road(Arc::new(BadLine::with_dice(Arc::new(socket), line, dice)));
     let history = visitor.whole_history(&network.opening, network.hashes_per_turn, Duration::from_secs(20));
     assert_eq!(history.expect("it never came to an end").len() as u64, end + 2);
     assert_eq!(visitor.lies(&at), 0);
