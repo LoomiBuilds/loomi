@@ -506,6 +506,7 @@ impl Lines {
         let filled = talk.line.unlock(rest)?;
         talk.third = None;
         talk.unheard = None;
+        talk.last = now;
         // Nobody else can write this, so if it comes from another address, that is where they are.
         talk.address = from;
         let mut len = [0; 4];
