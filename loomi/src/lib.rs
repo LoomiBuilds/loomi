@@ -25,6 +25,7 @@ pub mod hidden_payment;
 pub mod hidden_withdrawal;
 pub mod historian;
 pub mod holding;
+pub mod home;
 pub mod inbox;
 pub mod key_file;
 pub mod leader_schedule;
