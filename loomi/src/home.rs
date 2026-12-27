@@ -194,6 +194,9 @@ impl Invitation {
 
     /// Ask the machine at this address what network it is in. Fails if it isn't the one with this
     /// name. So it has to come from somebody you trust, and the machine doesn't have to be.
+    ///
+    /// Nobody in between can read the answer. They could be the ones who give it, but the name shows
+    /// if it is the right one.
     pub fn ask(address: SocketAddr, name: &[u8; 16], patience: Duration) -> Result<Self> {
         let socket = UdpSocket::bind(if address.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" })?;
         socket.set_read_timeout(Some(Duration::from_millis(500)))?;
