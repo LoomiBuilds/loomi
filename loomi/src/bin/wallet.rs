@@ -1,12 +1,17 @@
 //! A wallet for a network that somebody opened with `machine open`:
 //!
-//!     cargo run --bin wallet new <wallet>                                      make a new one
-//!     cargo run --bin wallet show <wallet> <invitation>                        what is in it
-//!     cargo run --bin wallet pay <wallet> <invitation> <address> <amount>      pay in secret
-//!     cargo run --bin wallet hide <wallet> <invitation> <amount>
-//!     cargo run --bin wallet unhide <wallet> <invitation> <amount>
-//!     cargo run --bin wallet pay-openly <wallet> <invitation> <address> <amount>
+//!     cargo run --bin wallet new <wallet>                                   make a new one
+//!     cargo run --bin wallet show <wallet> <machine>                        what is in it
+//!     cargo run --bin wallet pay <wallet> <machine> <address> <amount>      pay in secret
+//!     cargo run --bin wallet hide <wallet> <machine> <amount>
+//!     cargo run --bin wallet unhide <wallet> <machine> <amount>
+//!     cargo run --bin wallet pay-openly <wallet> <machine> <address> <amount>
 //!     cargo run --bin wallet forget <wallet>
+//!
+//! For <machine>, give the folder of your own machine. The wallet then talks to that one and to
+//! nobody else, and the machine hands payments on quietly, see `quiet`. If you have none, give the
+//! invitation. Then the wallet reads the ledger from every machine, because one that isn't yours
+//! could show an old one, and hands payments to one of them, picked by chance.
 //!
 //! Only secret money can pay in secret. If there isn't enough, this says so, and doesn't use open
 //! money instead. It doesn't hide some on the way either: everyone sees when that is done and how
