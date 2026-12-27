@@ -47,6 +47,7 @@ use solana::machine::{Machine, Message};
 use solana::members;
 use solana::meter::{Meter, Work, ALL_WORK};
 use solana::mint::Mint;
+use solana::noise::{Call, Handshake, Me};
 use solana::neighbours::{Letters, News, SignedCard, GONE, MAX_GUESTS};
 use solana::network_file::Network;
 use solana::node::{Clock, Node};
