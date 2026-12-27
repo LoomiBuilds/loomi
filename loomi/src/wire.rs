@@ -585,7 +585,7 @@ impl Wire {
 
     fn send_all(&self, packets: Packets) -> io::Result<()> {
         // One that can't be sent is no reason to leave out the others.
-        let sent = packets.iter().map(|(packet, to)| self.socket.send_to(packet, to));
+        let sent = packets.iter().map(|(packet, to)| self.road.send_to(packet, *to));
         sent.fold(Ok(()), |all, sent| all.and(sent.map(|_| ())))
     }
 
