@@ -117,6 +117,12 @@ impl CheckUp {
                  this, or something in it isn't valid", untrue.number, untrue.place
             ));
         }
+        if let Some((first, version, count)) = self.unknown {
+            lines.push(format!(
+                "from turn {} on, version {} of the rules counts, and this program doesn't know it. so \
+                 it can't say whether the {} turns from there on are right", first, version, count
+            ));
+        }
         if self.loose > 0 {
             lines.push(format!(
                 "{} good turns come after what is missing. they can be used again when that is \
