@@ -15,7 +15,7 @@ use ring::rand::SystemRandom;
 use serde_json;
 use settled::with_end;
 use signature::KeyPair;
-use std::fs::{remove_file, File, OpenOptions};
+use std::fs::{remove_file, rename, File, OpenOptions};
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::path::Path;
 use untrusted::Input;
