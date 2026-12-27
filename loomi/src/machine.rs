@@ -1318,6 +1318,13 @@ impl Machine {
         // The turns that nobody took come first. They can change the price.
         let missed = self.rules.missed(&self.history, now).expect("this turn isn't over");
         missed.iter().for_each(|entry| self.accountant.end_turn(entry));
+        // If everyone was off for long, this may be the first turn of new rules.
+        self.stopped = self.unknown_at(now);
+        if self.stopped.is_some() {
+            self.accountant.start_again(&self.history);
+            self.meter.switch(before);
+            return vec![];
+        }
         let events = self.choose_events();
         self.meter.switch(Some(Work::Hashing));
         let turn = self.rules
