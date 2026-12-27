@@ -27,6 +27,11 @@
 //! With the words `fee 2` after the money, everything that is written costs 2 in this network, or more if
 //! it is big. Without that anyone can fill it up for free. See `fee`.
 //!
+//! With the words `stake 1000 reward 40` there too, each of these machines puts up 1000, and those that
+//! are on share up to 40 new tokens in each period of ten minutes. A machine that comes later can get a
+//! say then, with `wallet stake`, and one that lies loses what it put up. See `stake_book`. Without
+//! those words, only the first machines ever have a say.
+//!
 //! With the word `aloud` after it, `start` makes a machine that tells everyone at once what its
 //! wallets hand in, so that all of them know where it came from. That is only there to compare.
 //!
