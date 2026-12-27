@@ -17,6 +17,7 @@ use historian::Historian;
 use ledger::verify_slice;
 use mint::Mint;
 use plan::{Plan, Witness};
+use price::Prices;
 use program::ProgramError;
 use program_book::{ProgramAction, ProgramBook};
 use recorder::Signal;
