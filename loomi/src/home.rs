@@ -460,9 +460,21 @@ impl Home {
         }
 
         let address = self.card.address;
-        let socket = UdpSocket::bind(address).map_err(|err| {
+        let is_rented = Rented::is_needed(&address.ip());
+        let socket = if is_rented { Rented::bind(address) } else { UdpSocket::bind(address) };
+        let socket = socket.map_err(|err| {
             Error::new(err.kind(), format!("{} can't be used on this computer: {}", address, err))
         })?;
+        socket.set_read_timeout(Some(PAUSE))?;
+        let road: Arc<dyn Road> = if is_rented {
+            tell(format!("{} isn't an address of this computer, so it listens at port {} on all that it has. \
+                others only get here if whatever has that address passes on what comes in at this port, as \
+                UDP. a rented server usually does, if its firewall allows it. a home router has to be told.",
+                address.ip(), address.port()));
+            Arc::new(Rented::new(socket, address.ip()))
+        } else {
+            Arc::new(socket)
+        };
         // If it moved, somebody else may be at the address that it had in the invitation.
         let others = invitation.machines.iter().filter(|card| card.key != self.card.key);
         let others: Vec<Card> = others.cloned().collect();
