@@ -465,7 +465,7 @@ fn open_everything(
     people: &[(&str, ReceiverKeys, Vec<u8>)],
     machines: &[SocketAddr],
 ) {
-    println!("\neverything is switched off, and now the one who gave the money wants to know who has it. they \
+    println!("\nnow the one who gave the money wants to know who has it. they \
         ran all four machines, so they open all that those wrote down:\n");
     let mut files = vec![screen.to_path_buf(), network.tap(), network.page()];
     for i in 0..MACHINES {
