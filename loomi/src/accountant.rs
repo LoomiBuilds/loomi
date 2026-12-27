@@ -270,6 +270,11 @@ impl Accountant {
         self.holdings.tree(&mut self.coins, &mut self.programs)
     }
 
+    /// The first turn with new rules, and their version, if there is a change to come. See `versions`.
+    pub fn next_version(&self) -> Option<(u64, u32)> {
+        self.stakes.next_version()
+    }
+
     /// All the money that machines put up and didn't get back yet.
     pub fn staked(&self) -> u64 {
         self.stakes.total()
