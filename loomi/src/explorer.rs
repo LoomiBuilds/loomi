@@ -223,6 +223,7 @@ fn explain_program(
     tr: &Transaction,
     programs: &mut ProgramBook,
     clock: &Clock,
+    has_fees: bool,
 ) -> (Vec<String>, Vec<PublicKey>) {
     match tr.plan {
         Plan::Program(ref action) => {
