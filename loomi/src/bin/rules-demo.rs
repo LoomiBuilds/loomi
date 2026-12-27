@@ -405,7 +405,9 @@ fn main() {
     show.write(&moved);
     show.say(&format!("a coin of the first kind has no address, so it can't hide among others. her wallet \
         moves the {} into one that can. that shows the old coin one last time.", FIRST_KIND));
+    println!("DEBUG read at {}", show.now());
     let purse = show.read(&mut wallet);
+    println!("DEBUG has read at {}: {} in {} crowd {}", show.now(), purse.total(), purse.without_address().len(), purse.crowd());
     let all = purse.total();
     let paid = found("the private payment", wallet.pay_hidden(&purse, &bob.hidden.address(), all));
     show.write(&[paid.clone()]);
