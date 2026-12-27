@@ -371,6 +371,22 @@ impl Accountant {
         self.process_verified_event(event, false)
     }
 
+    /// Is this one of the old ways to use hidden money, and are they over in the next turn? See
+    /// `HIDDEN_SENDERS`.
+    fn shows_the_coin(&self, event: &Event) -> bool {
+        if self.stakes.version_at(self.stakes.turns()) < HIDDEN_SENDERS {
+            return false;
+        }
+        match *event {
+            Event::HiddenDeposit(ref deposit) => deposit.note.is_none(),
+            Event::HiddenPayment { .. } | Event::HiddenWithdrawal(_) => true,
+            Event::AddressedPayment { ref payment, .. } => {
+                self.hidden_coins.could_hide(&payment.payment.inputs)
+            }
+            _ => false,
+        }
+    }
+
     /// Does a waiting payment change if this person signs it? Try it on a copy, so a signature
     /// that changes nothing can be refused.
     fn is_asked_to_sign(&self, from: PublicKey, tx_sig: &Signature) -> bool {
