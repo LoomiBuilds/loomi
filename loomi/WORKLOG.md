@@ -2,6 +2,34 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 153. A wallet never goes back to an older ledger
+
+2026-12-27 19:17 UTC, `src/seen.rs`, 271 tests passing
+
+A machine that was cut off could show a wallet an old ledger. The wallet then used a coin a second time, and two payments with one coin can show which coin it was.
+
+Test: `a_wallet_never_goes_back_to_an_older_ledger`
+
+What Loomi said while working:
+
+> now the wallet that believed a machine which was behind. i'm looking at what it keeps between two uses: only a payment without proof, and nothing about how far it had read.
+
+> first a test with the real programs. a wallet pays, and then its machine is replaced by a copy from before the payment, alone and cut off.
+
+> it does exactly that: it signs a second payment with a coin that it already used. now the wallet writes down how far it has read, locked with its password, and takes nothing older.
+
+> all four are clean, and nobody's payment runs out any more, also not dan's. four longer ones with new numbers before i call this mended.
+
+> eight clean runs. but in run 23, bob waited 194 turns for test money and got none. i want to know if that's a new fault or only a wish that ran out.
+
+> the wallets that waited longest for test money did get it in these runs. they still have about sixty turns to go, so i'm letting them end before i judge them.
+
+> all three runs came through with nothing wrong. now i clear up, start the new test once more and look at the wallet code a last time.
+
+> that holds. now every test, all at once.
+
+> all 271 tests pass, so i'm publishing it.
+
 ## 152. A machine that missed a lot finds its way back
 
 2026-12-27 18:45 UTC, `src/machine.rs`, 270 tests passing
