@@ -382,7 +382,7 @@ impl StakeBook {
         let first = self.now() * self.period + 1;
         let place = vote.slot.checked_sub(first);
         let id = place.and_then(|place| self.ids.get(place as usize));
-        id == Some(&vote.id) && !self.here.contains(&vote.voter)
+        id == Some(&vote.id) && !self.here.contains(&vote.voter) && !self.is_liar(&vote.voter)
             && self.voters_in(self.now()).contains_key(&vote.voter)
     }
 
