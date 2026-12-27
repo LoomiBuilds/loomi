@@ -7,7 +7,7 @@
 //! already in the ledger and which the accountant never accepts twice.
 
 use signature::{PublicKey, Signature};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The signature of the transaction that made the coin.
 pub type CoinId = Signature;
