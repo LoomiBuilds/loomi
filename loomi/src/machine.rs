@@ -351,6 +351,8 @@ pub struct Machine {
     caught: HashMap<PublicKey, (TwoStories, usize)>,
     /// Where its time goes. Nothing it does depends on this.
     meter: Meter,
+    /// When it last asked to have its vote written down.
+    said_here: Option<u64>,
     /// See `work_the_old_way`.
     old_way: bool,
     /// See `say_aloud`.
