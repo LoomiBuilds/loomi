@@ -148,7 +148,8 @@ impl Plan {
         for (machine, stake) in stakes.iter().enumerate() {
             let stake = u128::from(*stake);
             all += stake;
-            if self.is_on(machine, turn, 999) {
+            let is_liar = self.liar.map_or(false, |(liar, from)| liar == machine && turn >= from);
+            if self.is_on(machine, turn, 999) && !is_liar {
                 let is_here = split.map_or(false, |split| split.side.contains(&machine));
                 *(if is_here { &mut here } else { &mut there }) += stake;
             }
