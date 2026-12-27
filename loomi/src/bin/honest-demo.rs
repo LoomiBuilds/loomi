@@ -68,7 +68,7 @@ const PATIENCE: Duration = Duration::from_secs(120);
 
 /// A program that is built to find mistakes in is many times slower, so it gets more time.
 fn turn_length() -> Duration {
-    Duration::from_millis(if cfg!(debug_assertions) { 700 } else { 250 })
+    Duration::from_millis(if cfg!(debug_assertions) { 1_000 } else { 250 })
 }
 
 fn give_up(what: &str) -> ! {
