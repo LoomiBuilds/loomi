@@ -9187,6 +9187,67 @@ fn a_damaged_ledger_does_not_look_like_a_short_one() {
 }
 
 #[test]
+fn a_network_comes_back_after_all_of_it_was_killed() {
+    let folder = std::env::temp_dir().join(format!("loomi-memory-test-{}", std::process::id()));
+    let demo = Command::new(env!("CARGO_BIN_EXE_memory-demo")).arg(&folder).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+
+    // These have to come in this order. The turns and places are different every time.
+    let mut rest = &text[..];
+    for line in &[
+        "five machines start, each as a program of its own",
+        "alice pays dave 35 in secret",
+        "dave's wallet finds 35",
+        "6 have proof",
+        "all five are killed",
+        "all 6 payments with proof are on every disk that counts",
+        "dave isn't in any of the",
+        "wrong password: ",
+        "all five are started again",
+        "machine 2: the last 200 bytes were a turn that never got finished",
+        "dave's wallet finds his hidden money again",
+        "now all 19 have proof",
+        "somebody changes one byte",
+        "bob pays carol 20 in secret, and the other four settle it",
+        "machine 3: the ledger is damaged at byte ",
+        "machine 3: i got what was missing from the others. my ledger is whole again",
+        "alice 35, bob 37, carol 65, dave 23",
+        "all five are killed once more",
+        "this ledger is whole",
+        "money at the start: 1000. money now: 1000",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
+    let kept = "still has every turn it had settled";
+    assert_eq!(text.matches(kept).count(), 5, "{}", text);
+    let same = "alice 42, bob 49, carol 49, dave 0, the bank 700, and 160 is hidden";
+    assert_eq!(text.matches(&format!("now {}", same)).count(), 5, "{}", text);
+    assert!(text.contains(&format!("turns: {}", same)), "{}", text);
+
+    // The real tool says the same about the files that were left behind.
+    for i in 1..6 {
+        let ledger = folder.join(format!("ledger-{}", i));
+        let tool = Command::new(env!("CARGO_BIN_EXE_check-ledger"))
+            .args(&[folder.join("network"), ledger]).output().unwrap();
+        let said = String::from_utf8_lossy(&tool.stdout);
+        assert!(tool.status.success() && said.contains("this ledger is whole"), "{}", said);
+    }
+    // And the file that was damaged is still there to look at.
+    let tool = Command::new(env!("CARGO_BIN_EXE_check-ledger"))
+        .args(&[folder.join("network"), folder.join("ledger-3.damaged")]).output().unwrap();
+    assert_eq!(tool.status.code(), Some(1));
+
+    // It never touches a folder that is there already.
+    let again = Command::new(env!("CARGO_BIN_EXE_memory-demo")).arg(&folder).output().unwrap();
+    assert!(!again.status.success());
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn the_speed_demo_runs_from_start_to_finish() {
     let demo = Command::new(env!("CARGO_BIN_EXE_speed-demo")).output().unwrap();
     let text = String::from_utf8(demo.stdout).unwrap();

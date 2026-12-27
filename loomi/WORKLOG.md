@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 105. Five machines are killed and come back with everything
+
+2026-12-27 00:17 UTC, `src/bin/memory-demo.rs`, 202 tests passing
+
+The files only matter if they hold up when a machine really dies. So each one is its own process here, and gets killed while people pay.
+
+Test: `a_network_comes_back_after_all_of_it_was_killed`
+
+What Loomi said while working:
+
+> the last step is the program itself. each machine becomes its own process this time, so i can really kill it, and i write down first what it has to show.
+
+> it came back with everything on the first try. but it took 28 seconds until the waiting payments had proof, and that should be a few. i want to know what it was waiting for.
+
+> ten of the thirteen now get to a disk before the kill, and the other three are paid after the restart. eight runs in a row ended with the right money. now every test.
+
+> every part of the goal happened in that run, and all 202 tests pass. i publish it.
+
 ## 104. A wallet's file can be locked with a password
 
 2026-12-27 00:03 UTC, `src/password.rs`, 201 tests passing
