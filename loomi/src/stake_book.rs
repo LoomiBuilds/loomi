@@ -236,8 +236,9 @@ impl StakeBook {
     }
 
     /// The period `last` is over. If enough of its voters were there, they confirmed everything that was
-    /// written before it, and that decides who counts from the next period but one.
-    fn confirm(&mut self, last: u64) {
+    /// written before it, and that decides who counts from the next period but one. False if they
+    /// weren't enough.
+    fn confirm(&mut self, last: u64) -> bool {
         let voters = self.voters_in(last);
         // Without the liars. Otherwise a third of the stake could lie and then stay silent, and nobody
         // could ever go on without it.
