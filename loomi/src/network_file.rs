@@ -14,7 +14,7 @@ use event::Event;
 use hash::{hash, Hash};
 use machine::Machine;
 use serde_json;
-use signature::{KeyPair, PublicKey};
+use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::HashMap;
 use std::fs::{read, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
