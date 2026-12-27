@@ -19,7 +19,7 @@ use solana::key_file;
 use solana::machine::Machine;
 use std::env::args_os;
 use std::ffi::OsString;
-use std::io::{stdin, Error, ErrorKind, Result};
+use std::io::{Error, ErrorKind, Result};
 use std::path::Path;
 use std::process::exit;
 use std::thread::sleep;
