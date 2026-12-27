@@ -276,9 +276,6 @@ impl TurnRules {
         number: u64,
         events: Vec<Event>,
     ) -> Option<Turn> {
-        if self.schedule.leader(number) != leader.pubkey() {
-            return None;
-        }
         let after = history.last()?.id;
         let mut entries = missed;
         let start = entries.last().map_or(after, |entry| entry.id);
