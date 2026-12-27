@@ -19,6 +19,7 @@ use hash::Hash;
 use hidden_payment::Coin;
 use one_time_address::{Address, ReceiverKeys};
 use price::Prices;
+use ring_payment::RingPayment;
 use ring_signature::KeyImage;
 use signature::PublicKey;
 use std::collections::HashSet;
