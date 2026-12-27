@@ -267,7 +267,7 @@ fn hide(wallet: &str, place: &str, amount: &str) -> Result<()> {
     Ok(())
 }
 
-fn unhide(wallet: &str, paper: &str, amount: &str) -> Result<()> {
+fn unhide(wallet: &str, place: &str, amount: &str) -> Result<()> {
     let amount = read_amount(amount)?;
     let pocket = Pocket::open(wallet, paper)?;
     pocket.check_secret(amount)?;
