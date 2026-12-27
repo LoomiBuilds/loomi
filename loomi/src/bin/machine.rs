@@ -74,10 +74,13 @@ pub fn run(args: &[OsString]) {
     }
 }
 
+fn read_address(text: &str) -> Result<SocketAddr> {
+    let problem = "an address looks like 127.0.0.1:4001";
+    text.parse().map_err(|_| Error::new(ErrorKind::InvalidInput, problem))
+}
+
 fn new(folder: &Path, address: &str) -> Result<()> {
-    let address = address.parse().map_err(|_| {
-        Error::new(ErrorKind::InvalidInput, "an address looks like 127.0.0.1:4001")
-    })?;
+    let address = read_address(address)?;
     let home = Home::create(folder, address)?;
     println!("this machine lives in {} now, and others can reach it at {}.",
         folder.display(), home.card().address);
