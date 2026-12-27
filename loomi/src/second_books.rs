@@ -215,6 +215,11 @@ impl<'a> SecondBooks<'a> {
         self.lumps.iter().map(|lump| lump.tokens).sum()
     }
 
+    /// What this one put up and didn't get back yet, also if it asked for it.
+    pub fn staked_by(&self, owner: &PublicKey) -> i128 {
+        self.lumps.iter().filter(|lump| lump.owner == *owner).map(|lump| lump.tokens).sum()
+    }
+
     /// Everything that can be found, wherever it is.
     pub fn found(&self) -> i128 {
         self.open.values().sum::<i128>() + self.waiting() + self.in_programs + self.hidden + self.staked()
