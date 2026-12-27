@@ -175,6 +175,39 @@ impl Link {
     }
 }
 
+/// Which two machines get quiet payments now, as places among the others. The second is for what
+/// got lost on the first way.
+#[derive(Default)]
+struct Ways {
+    picked_at: Option<u64>,
+    ways: [usize; 2],
+}
+
+impl Ways {
+    fn pick(&mut self, now: u64, others: usize) {
+        let period = Some(now / SAME_WAY);
+        if self.picked_at != period && others > 0 {
+            let first = random_below(others as u64) as usize;
+            // Another one than the first, if there are two.
+            let step = 1 + random_below((others as u64 - 1).max(1)) as usize;
+            self.ways = [first, (first + step) % others];
+            self.picked_at = period;
+        }
+    }
+
+    /// Send off the quiet ones, and return the others.
+    fn send(&self, link: &Link, messages: Vec<Message>, is_lost: bool) -> Vec<Message> {
+        let (quiet, rest): (Vec<_>, Vec<_>) = messages.into_iter().partition(|message| {
+            if let Message::Quiet(_) = *message { true } else { false }
+        });
+        // Without anyone else it stays here, until the machine stops waiting for them.
+        if let Some(next) = link.others.get(self.ways[is_lost as usize]) {
+            quiet.iter().for_each(|message| link.send_to(message, &[*next]));
+        }
+        rest
+    }
+}
+
 /// Is this only between the one who sent it and the one who gets it?
 fn is_private(message: &Message) -> bool {
     match *message {
