@@ -151,7 +151,7 @@ fn forget(wallet: &Path) -> Result<()> {
 
 /// Which network is it, and which machines may this wallet talk to? With a machine of its own, only
 /// to that one, and then this returns its key too.
-fn find_machines(place: &Path) -> Result<(Invitation, Vec<SocketAddr>, Option<KeyPair>)> {
+fn find_machines(place: &Path) -> Result<(Invitation, Vec<Card>, Option<KeyPair>)> {
     if place.is_dir() {
         let home = Home::open(place)?;
         return Ok((home.invitation()?, vec![home.card().address], Some(home.key()?)));
