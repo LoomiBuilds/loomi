@@ -279,9 +279,8 @@ fn pay_the_old_way(show: &Show, coin: &Coin, from: &Person, to: &Person, tokens:
 fn tell_trail(history: &[Entry], coin: &Commitment) -> usize {
     let steps = Stranger::new(history).trail(history, coin);
     for step in &steps {
-        let names = |coins: &[Commitment]| coins.iter().map(name).collect::<Vec<_>>().join(" and ");
-        println!("    turn {}: coin {} was paid to somebody, and became {}", step.turn, names(&step.used),
-            names(&step.made));
+        println!("    turn {}: somebody paid with {}, and that became {}", step.turn,
+            coin_names(&step.used), coin_names(&step.made));
     }
     steps.len()
 }
