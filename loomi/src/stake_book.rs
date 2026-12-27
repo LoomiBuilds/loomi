@@ -33,7 +33,21 @@
 //! Somebody who only knows the opening can follow the voters from there, see `StakeBook::read` and
 //! `Visitor`. Each change comes with the signatures of those who counted before.
 //!
-//! What is missing: nobody loses anything yet.
+//! Whoever signed two stories is out, see `two_stories`. Anyone can show the proof, and gets a small
+//! reward. Half of the liar's stake is gone at once, also if it is on its way out already. The
+//! rest stays locked, and what comes back in the end depends on how many others lied around the
+//! same time: it loses three times the share of the stake that lied. So a small machine that broke its
+//! word by accident gets nearly half back, and a group that tries something together
+//! loses all of it. This is Ethereum's idea. Here a machine with a sixth of the stake loses all of it
+//! alone, because it is a sixth of what could do harm.
+//!
+//! The liar can't put anything in again with the same key. Until the others confirmed that it is
+//! gone, it may still have a turn, but it isn't needed any more to confirm that.
+//!
+//! What this doesn't solve: a proof is public, so whoever has the next turn can put its own name on
+//! it and take the reward. The liar loses the same in any case.
+//!
+//! What is missing: being off costs nothing but the reward.
 
 use agreement::SignedVote;
 use entry::Entry;
