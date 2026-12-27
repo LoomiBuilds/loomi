@@ -45,6 +45,8 @@ impl Purse {
         for event in history.iter().flat_map(|entry| &entry.events) {
             purse.read(event, owner, keys);
         }
+        purse.prices = Prices::of_history(history);
+        purse.now = purse.prices.as_ref().map_or(0, |prices| prices.turns());
         purse
     }
 
