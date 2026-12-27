@@ -271,6 +271,16 @@ impl Pocket {
             println!("a payment costs {} now, for everyone the same. one that needs more than two of your \
                 coins costs more. it goes up a little while the network is full. nobody gets the fee.", self.secret.price());
         }
+        if let Ok(own) = self.machine() {
+            println!("your machine has a stake of {}. {} of its stake counts now.", own.stake, own.counts);
+            if own.leaving > 0 {
+                println!("on its way back: {}. a machine that lied or was off gets less.", own.leaving);
+            }
+            println!("it has earned or got back {}. say collect to hide that in here.", own.open);
+            if !own.can_put {
+                println!("it signed two different stories, so it can never have a say again.");
+            }
+        }
         println!("your hidden address: {}", spelled::hidden(&self.wallet.hidden_address()));
         println!("your open address: {}", spelled::open(&self.wallet.pubkey()));
         Ok(())
