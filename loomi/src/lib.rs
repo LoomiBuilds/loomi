@@ -30,6 +30,7 @@ pub mod historian;
 pub mod holding;
 pub mod home;
 pub mod inbox;
+pub mod judge;
 pub mod key_file;
 pub mod leader_schedule;
 pub mod ledger;
