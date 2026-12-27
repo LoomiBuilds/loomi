@@ -60,6 +60,7 @@ pub mod ring_signature;
 pub mod settled;
 pub mod shop;
 pub mod signature;
+pub mod spelled;
 pub mod stranger;
 pub mod streamer;
 pub mod transaction;
