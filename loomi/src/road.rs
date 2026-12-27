@@ -11,7 +11,8 @@
 //!
 //! `BadLine` is a line that is slow, mixes up the order and loses things. It can go in front of a
 //! router too. A packet can be up to 64 kilobytes long, but on the internet hardly more than 1,500 bytes
-//! travel in one part. If one part is lost, so is the packet. So long ones get lost much more often.
+//! travel in one part. If one part is lost, so is the packet. So long ones get lost much more often, and
+//! many routers throw them all away (RFC 8900).
 
 use crowd::random_below;
 use std::collections::HashMap;
