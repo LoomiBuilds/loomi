@@ -102,7 +102,7 @@ impl RingPayment {
     /// Check everything that can be checked without the ledger. The addresses of the old coins are
     /// in there, so the `coin_record` crate checks the rings.
     pub fn verify(&self, message: &[u8]) -> bool {
-        let hidden_message = hidden_message(&self.payout, message);
+        let hidden_message = hidden_message(&self.payout, self.fee, message);
         self.is_well_formed() && self.hidden.verify_with_public(self.public(), &hidden_message)
     }
 
