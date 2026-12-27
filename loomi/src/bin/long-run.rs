@@ -540,9 +540,15 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     let proven = people.iter()
         .flat_map(|person| person.proven.iter().map(move |seal| (NAMES[person.i].to_string(), seal.clone())))
         .collect::<Vec<_>>();
-    let (sightings, awake) = (machines.sightings.clone(), plan.awake(end));
-    let (looks, proofs) = (sightings.len(), proven.len());
     let network = &invitation.network;
+    let changes = who_counts(network, &ledgers);
+    let keys: Vec<_> = homes.iter().map(|home| home.card().key).collect();
+    let stakes = |turn: u64| -> Vec<u64> {
+        let now = changes.iter().rev().find(|(from, _)| *from <= turn);
+        keys.iter().map(|key| now.and_then(|(_, voters)| voters.get(key)).cloned().unwrap_or(0)).collect()
+    };
+    let (sightings, awake) = (machines.sightings.clone(), plan.awake_with(end, stakes));
+    let (looks, proofs) = (sightings.len(), proven.len());
     let verdict = judge(&Evidence { network, ledgers, sightings, proven, claims, awake, patience: PATIENCE });
 
     println!("this is what people did:");
