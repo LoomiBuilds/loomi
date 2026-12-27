@@ -60,7 +60,9 @@ fn main() {
     match args().nth(1).as_ref().map(|word| &word[..]) {
         Some("machine") => {
             let rest: Vec<OsString> = args_os().skip(2).collect();
-            if rest.first().map_or(false, |word| word == "start" || word == "join") {
+            // A `join` with an address and a name goes on running. One with a file doesn't.
+            let is_join = rest.len() == 4 && rest[0] == "join";
+            if is_join || rest.first().map_or(false, |word| word == "start") {
                 // This ends when the demo does, whatever the reason. So no machine is left behind.
                 spawn(|| {
                     let _ = copy(&mut stdin(), &mut sink());
