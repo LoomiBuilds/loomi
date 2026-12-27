@@ -154,7 +154,7 @@ impl Spy {
                 Err(_) => continue,
             };
             let from = self.others.iter().position(|other| *other == sender);
-            let (from, message) = match (from, deserialize(&buffer[..len])) {
+            let (from, message) = match (from, deserialize(&bytes)) {
                 (Some(from), Ok(message)) => (from, message),
                 _ => continue,
             };
