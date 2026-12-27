@@ -103,6 +103,11 @@ const MAX_WAITING: usize = 10_000;
 /// How many wishes to remember, so that none of them goes around again.
 const MAX_WISHES: usize = 10_000;
 
+/// Once in so many turns, say the wishes again that nobody granted yet, and how many of them. Those with the most
+/// work come first. The tap takes them in the same order, so everyone gets there.
+const WISH_AGAIN: u64 = 10;
+const MAX_WISHES_AGAIN: usize = 8;
+
 /// When there are more, only this many stay. Looking through the whole line takes a while, so
 /// it shouldn't happen for every single one that comes in.
 const ROOM_TO_WAIT: usize = 9_000;
