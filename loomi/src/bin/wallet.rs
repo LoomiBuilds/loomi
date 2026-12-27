@@ -154,7 +154,7 @@ fn forget(wallet: &Path) -> Result<()> {
 fn find_machines(place: &Path) -> Result<(Invitation, Vec<Card>, Option<KeyPair>)> {
     if place.is_dir() {
         let home = Home::open(place)?;
-        return Ok((home.invitation()?, vec![home.card().address], Some(home.key()?)));
+        return Ok((home.invitation()?, vec![home.card().clone()], Some(home.key()?)));
     }
     let invitation = Invitation::read(place)?;
     let addrs = invitation.addrs();
