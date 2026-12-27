@@ -16,7 +16,7 @@
 //! followed the voters past that point doesn't. Ethereum has the same problem, and
 //! starts new clients from a recent point that they get from somebody they trust.
 
-use agreement::certain;
+use agreement::{certain, SignedVote};
 use bincode::{deserialize, serialize};
 use checked::Checked;
 use crowd::random_below;
