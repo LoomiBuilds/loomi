@@ -14480,7 +14480,7 @@ fn a_machine_that_lies_once_among_real_ones_is_caught() {
 
     // The checker reads what is left. Only the liar was punished, and has nothing to say any more.
     let ledgers: Vec<_> = (0..4).map(|i| place(i).join("ledger")).collect();
-    let ledgers: Vec<(&str, &std::path::Path)> = ledgers.iter().map(|path| ("somebody", &path[..])).collect();
+    let ledgers: Vec<(&str, &std::path::Path)> = ledgers.iter().map(|path| ("somebody", path.as_path())).collect();
     let verdict = judge(&evidence(&network, &ledgers));
     assert!(verdict.is_good(), "{:?}", verdict.explain());
     assert_eq!(verdict.caught.len(), 1);
