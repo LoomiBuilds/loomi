@@ -185,7 +185,7 @@ pub fn be_one(version: u32, folder: &Path, tap: Option<&Path>) -> Result<()> {
         let _ = stdin().read_to_end(&mut rest);
         exit(0);
     });
-    machine_program::start(folder, false, key)
+    machine_program::start_knowing(version, folder, false, key)
 }
 
 /// The same for a program that looks after that by itself.
