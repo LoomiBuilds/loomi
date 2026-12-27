@@ -117,6 +117,25 @@ impl Network {
         Network { is_stamped: true, ..network }
     }
 
+    /// The same network with the rules of this version from its first turn on, usually the newest
+    /// `VERSION`. Without this it starts with the first ones, and its machines have to agree on the change
+    /// while it runs. It is another network then, so say this before anybody has the file.
+    pub fn with_rules(mut self, version: u32) -> Self {
+        if let Some(last) = self.opening.pop() {
+            let mut events = last.events;
+            events.retain(|event| match *event {
+                Event::Rules(_) => false,
+                _ => true,
+            });
+            if version > 1 {
+                events.push(Event::Rules(version));
+            }
+            let before = self.opening.last().map_or(self.seed, |entry| entry.id);
+            self.opening.push(create_entry(&before, 0, events));
+        }
+        self
+    }
+
     /// A network that takes payments without a `stamp`, as all of them did at first.
     pub fn new(
         seed: Hash,
