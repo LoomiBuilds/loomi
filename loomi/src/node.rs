@@ -106,7 +106,7 @@ impl Node {
         clock: Clock,
     ) -> io::Result<Self> {
         socket.set_read_timeout(Some(PAUSE))?;
-        Self::start_with(machine, Wire::open(socket), addrs, clock)
+        Self::start_with(machine, Wire::open(socket), addrs, &[], clock)
     }
 
     /// The same, but nobody in between can read what the machines say to each other. All of them have
