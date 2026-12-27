@@ -22,6 +22,7 @@ use coin_note::CoinNote;
 use crowd::random_below;
 use entry::Entry;
 use event::Event;
+use hidden_deposit::HiddenDeposit;
 use one_time_address::ReceiverKeys;
 use purse::Purse;
 use ring_payment::RingPayment;
