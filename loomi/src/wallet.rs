@@ -88,7 +88,7 @@ impl Wallet {
     /// Can this never be written down any more, if it wasn't until now? Only right in a network that
     /// asks for stamps. It goes by what is settled, so there is no turn left where it could turn up.
     pub fn is_too_late(&self, event: &Event) -> bool {
-        event.last_id().map_or(false, |id| self.visitor.turns() > last_turn(id))
+        event.last_id().map_or(false, |id| self.visitor.turns() > self.stamps.last_turn(id))
     }
 
     /// Which of these are in the history that is settled? None if nobody could show it in time.
