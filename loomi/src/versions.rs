@@ -54,6 +54,22 @@ pub const HIDDEN_SENDERS: u32 = 2;
 /// ordinary periods, everyone knows of it for fifty minutes before.
 pub const NOTICE: u64 = 6;
 
+/// The rules that a network opens with. If its opening doesn't say, those are the first ones, because all
+/// networks were like that before there were others.
+pub fn rules_in(opening: &Entry) -> u32 {
+    let mut found = opening.events.iter().filter_map(|event| match *event {
+        Event::Rules(version) => Some(version),
+        _ => None,
+    });
+    found.next().unwrap_or(1)
+}
+
+/// For whoever wants to use a network that opened with rules that this program doesn't know.
+pub fn explain_too_new(version: u32, known: u32) -> String {
+    format!("this network opened with version {} of the rules, and this program only knows them up to \
+        version {}. get the new version of the program", version, known)
+}
+
 /// For the owner of a machine that knows the rules up to `known`: there is a change to come. It has the first
 /// turn with the new rules, and their version.
 pub fn explain_change((turn, version): (u64, u32), known: u32) -> String {
