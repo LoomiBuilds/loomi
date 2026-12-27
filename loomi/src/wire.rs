@@ -43,6 +43,8 @@ const TOKEN: [u8; 4] = *b"\x02loo";
 const SECOND: [u8; 4] = *b"\x03loo";
 const THIRD: [u8; 4] = *b"\x04loo";
 const LETTER: [u8; 4] = *b"\x05loo";
+/// Like the first, but from somebody who only wants an invitation.
+const FIRST_ASKING: [u8; 4] = *b"\x06loo";
 
 /// How long to wait before something is said again, and how long a call lasts.
 const AGAIN: Duration = Duration::from_secs(1);
