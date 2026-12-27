@@ -116,6 +116,18 @@ pub(crate) fn are_good(stakes: &[(PublicKey, i64)]) -> bool {
     !stakes.is_empty() && owners.len() == stakes.len() && is_enough
 }
 
+/// Can this change who counts?
+pub(crate) fn is_about_stakes(event: &Event) -> bool {
+    match *event {
+        Event::Here(_) => true,
+        Event::Transaction(ref tr) => match tr.plan {
+            Plan::Stake(_) => true,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 impl StakeBook {
     pub fn new(opening: &Entry) -> Self {
         let found = stakes_in(opening);
