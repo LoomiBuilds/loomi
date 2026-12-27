@@ -207,7 +207,31 @@ impl Neighbours {
             staked,
             paper: None,
             news: vec![],
+            is_outside: false,
         }
+    }
+
+    /// The one at `from` says that this machine is at another address than on its card. `sign` makes a card
+    /// for that one. It is only for them: others may see this machine somewhere else. So somebody who
+    /// lies about it only cuts themselves off.
+    pub fn be_seen<F>(&mut self, from: &SocketAddr, now: u64, sign: F) -> Letters
+    where
+        F: FnOnce() -> SignedCard,
+    {
+        let i = match self.at(from) {
+            // One new card in each turn is enough.
+            Some(i) if self.list[i].knocked.is_some() && self.list[i].saw != Some(now) => i,
+            _ => return vec![],
+        };
+        let card = sign();
+        if card.address != self.own.address && !self.is_outside {
+            self.is_outside = true;
+            self.tell(News::Outside { address: card.address });
+        }
+        let other = &mut self.list[i];
+        other.saw = Some(now);
+        other.own = Some(card.clone());
+        vec![(Message::Knock(card, other.token), *from)]
     }
 
     /// Say who has a stake now. Somebody who came as a guest can have got one since.
