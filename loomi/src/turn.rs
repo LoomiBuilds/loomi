@@ -25,7 +25,7 @@ use event::Event;
 use hash::{hash, Hash};
 use leader_schedule::LeaderSchedule;
 use ledger::{next_ticks, verify_hashes};
-use packed::{pack, unpack};
+use packed::{pack, unpack_up_to};
 use piece::{join_bytes, root_of, split_again, split_bytes, Piece};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 
