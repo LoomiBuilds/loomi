@@ -360,7 +360,7 @@ impl Visitor {
         }
     }
 
-    fn send(&self, message: &Message, machine: &SocketAddr) {
+    pub(crate) fn send(&self, message: &Message, machine: &SocketAddr) {
         // It may be switched off. There are others to ask.
         if let Err(err) = self.socket.send_to(&serialize(message).unwrap(), machine) {
             debug!("could not send to {}: {}", machine, err);
