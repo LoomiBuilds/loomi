@@ -133,6 +133,16 @@ impl Node {
         Self::start_with(machine, wire, addrs, clock)
     }
 
+    /// The same without a lock. That is only there to compare.
+    pub fn start_open_on(
+        machine: Machine,
+        road: Arc<dyn Road>,
+        addrs: &[SocketAddr],
+        clock: Clock,
+    ) -> io::Result<Self> {
+        Self::start_with(machine, Wire::open_on(road), addrs, clock)
+    }
+
     fn start_with(
         machine: Machine,
         wire: Wire,

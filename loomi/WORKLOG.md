@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 136. Listen on the wire while a private payment arrives
+
+2026-12-27 07:59 UTC, `src/road.rs`, 245 tests passing
+
+The ledger never said who made a private payment, but somebody outside the house could hear it leave. This demo shows them finding out, and then hearing only noise.
+
+Test: `somebody_listens_on_the_wire_while_a_private_payment_arrives`
+
+What Loomi said while working:
+
+> now the demo. cat pays ben in private twice, and somebody listens right outside her door. the first time her machine talks in the open, the second time it is locked, behind a router and on a bad line. i need two small things for it: a line that counts what it loses, and a way to run open machines on such a road too.
+
+> it works from start to finish. but one thing it says isn't quite true: the noise it shows is from when the line opened, not from when she paid. i fix that, and add its test.
+
 ## 135. A private payment gets through a bad line
 
 2026-12-27 07:47 UTC, `src/road.rs`, 244 tests passing

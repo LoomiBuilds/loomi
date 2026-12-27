@@ -18,6 +18,7 @@ use crowd::random_below;
 use std::collections::HashMap;
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{sleep, spawn};
 use std::time::{Duration, Instant};
@@ -170,25 +171,29 @@ type Late = Vec<(Instant, Vec<u8>, SocketAddr)>;
 
 /// What is on its way right now, in one direction.
 #[derive(Default)]
-struct Travelling(Mutex<Late>);
+struct Travelling {
+    late: Mutex<Late>,
+    /// How many packets there were, and how many of them got lost.
+    all: AtomicUsize,
+    lost: AtomicUsize,
+}
 
 impl Travelling {
     fn add(&self, packet: &[u8], other: SocketAddr, line: &Line) {
         let parts = packet.len().max(1).div_ceil(PART_BYTES);
-        if line.is_narrow && parts > 1 {
-            return;
-        }
-        if (0..parts).any(|_| random_below(1_000) < line.lost) {
+        self.all.fetch_add(1, Ordering::Relaxed);
+        if (line.is_narrow && parts > 1) || (0..parts).any(|_| random_below(1_000) < line.lost) {
+            self.lost.fetch_add(1, Ordering::Relaxed);
             return;
         }
         let more = random_below(line.shuffle.as_millis() as u64 + 1);
         let due = Instant::now() + line.delay + Duration::from_millis(more);
-        self.0.lock().unwrap().push((due, packet.to_vec(), other));
+        self.late.lock().unwrap().push((due, packet.to_vec(), other));
     }
 
     /// The first one that is there by now.
     fn take(&self) -> Option<(Vec<u8>, SocketAddr)> {
-        let mut late = self.0.lock().unwrap();
+        let mut late = self.late.lock().unwrap();
         let first = (0..late.len()).min_by_key(|i| late[*i].0)?;
         if late[first].0 > Instant::now() {
             return None;
@@ -199,7 +204,7 @@ impl Travelling {
 
     fn has_more(&self) -> bool {
         let now = Instant::now();
-        self.0.lock().unwrap().iter().any(|(due, _, _)| *due <= now)
+        self.late.lock().unwrap().iter().any(|(due, _, _)| *due <= now)
     }
 }
 
@@ -243,6 +248,15 @@ impl BadLine {
             }
         });
         BadLine { line, road, going, coming }
+    }
+
+    /// How many packets it was given, and how many of those it lost, in both directions.
+    pub fn count(&self) -> (usize, usize) {
+        let both = [&self.going, &self.coming];
+        let sum = |count: fn(&Travelling) -> &AtomicUsize| {
+            both.iter().map(|way| count(way).load(Ordering::Relaxed)).sum()
+        };
+        (sum(|way| &way.all), sum(|way| &way.lost))
     }
 }
 
