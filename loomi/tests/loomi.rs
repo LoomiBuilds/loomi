@@ -11042,7 +11042,9 @@ fn a_machine_that_stays_off_loses_a_little() {
     // and counts in two more. He gets the rest back when it isn't locked any more.
     let leave = Transaction::new_stake_withdrawal(&mints[3].keypair(), 1_000, stamps.make(0));
     let leave = (0, Some(Event::Transaction(leave)));
-    let left = live(&[&[three; 3][..], &[&[]; 20][..]].concat(), leave);
+    let mut periods = vec![three; 3];
+    periods.resize(23, &[]);
+    let left = live(&periods, leave);
     assert_eq!((left.get_balance(&keys[3]), left.staked(), left.destroyed()), (Some(900), 3_000, 100));
 
     // What a liar loses also changes who counts only once it is confirmed. Before that, two histories
