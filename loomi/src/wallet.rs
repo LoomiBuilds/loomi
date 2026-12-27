@@ -42,6 +42,8 @@ pub struct Wallet {
     visitor: Visitor,
     /// See `only_sign`.
     only_signs: bool,
+    /// The only machine that hears about payments, if there is one. See `hand_to_one`.
+    helper: Option<SocketAddr>,
 }
 
 impl Wallet {
@@ -57,6 +59,7 @@ impl Wallet {
             seed,
             visitor: Visitor::new(stakes, machines)?,
             only_signs: false,
+            helper: None,
         })
     }
 
