@@ -471,6 +471,7 @@ impl Machine {
             newest_votes: HashMap::new(),
             votes: vec![],
             decided: None,
+            firm: None,
             deciding_votes: vec![],
             pledge: None,
             left: 0,
