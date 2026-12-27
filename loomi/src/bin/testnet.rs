@@ -26,7 +26,7 @@ extern crate solana;
 mod machine_program;
 
 use solana::password;
-pub use machine_program::TOO_OLD;
+pub use self::machine_program::TOO_OLD;
 use solana::test_network::{TestNetwork, MACHINES};
 use solana::versions::VERSION;
 use std::env::{args_os, current_exe};
