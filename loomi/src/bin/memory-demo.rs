@@ -363,7 +363,8 @@ fn show(folder: &Path) {
             let bob = wallets[1].hidden_address();
             open.push(found(dave.pay_hidden(&daves, &bob, 12)));
         }
-        sleep(Duration::from_millis(50));
+        // All of them together take longer than a turn, so some may be written down in time.
+        sleep(TURN / 10);
     }
     println!("  {} payments are on their way. {} have proof. the other {} were only just handed in, \
         and one of those is dave paying bob 12 in secret.",
