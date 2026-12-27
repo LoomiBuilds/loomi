@@ -413,10 +413,14 @@ impl StakeBook {
         self.ids.clear();
         self.here.clear();
         let now = self.now();
-        paid.extend(self.parts.iter().filter(|part| part.free <= now).map(|part| {
-            (part.owner, part.tokens)
-        }));
-        self.parts.retain(|part| part.free > now);
+        let (free, locked): (Vec<Part>, Vec<Part>) =
+            self.parts.drain(..).partition(|part| part.free <= now);
+        self.parts = locked;
+        for part in free {
+            let left = self.left_of(&part);
+            self.destroyed += part.tokens - left;
+            paid.push((part.owner, left));
+        }
         paid
     }
 }
