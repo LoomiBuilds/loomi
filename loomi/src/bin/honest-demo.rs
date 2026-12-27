@@ -185,7 +185,6 @@ impl Show {
 
 /// What it took to pay in secret once.
 struct Secret {
-    event: Event,
     fee: u64,
     /// The price for everyone at that moment.
     price: u64,
