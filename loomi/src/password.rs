@@ -24,6 +24,14 @@ const MAX_COST: u8 = 20;
 
 const BLOCK_SIZE: usize = 8;
 
+/// Let somebody type a password. It can be seen on the screen, so say that before. A program can
+/// also hand one in, on a line of its own.
+pub fn ask() -> Result<String> {
+    let mut line = String::new();
+    stdin().read_line(&mut line)?;
+    Ok(line.trim_end_matches(&['\r', '\n'][..]).to_string())
+}
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Locked {
     cost: u8,
