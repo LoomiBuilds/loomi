@@ -971,6 +971,9 @@ impl Machine {
         // Something may have come in before its time, by this machine's clock.
         let mut messages = self.add_turns(now);
         messages.extend(self.say_again(now));
+        for (event, next) in self.quiet.overdue(now) {
+            messages.extend(self.do_next(event, next));
+        }
         messages.extend(self.tell_on());
         messages.extend(self.heard.drain(..).map(Message::Piece));
         let me = self.keypair.pubkey();
