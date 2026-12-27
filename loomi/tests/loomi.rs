@@ -73,7 +73,7 @@ use solana::ring_payment::{Payout, RingPayment, RING_SIZE};
 use solana::ring_signature::RingSignature;
 use solana::road::{BadLine, Line, Road, Router, PART_BYTES};
 use solana::sealed;
-use solana::settled::SettledFile;
+use solana::settled::{Settled, SettledFile};
 use solana::shop;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
 use solana::spelled;
