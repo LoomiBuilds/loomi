@@ -2,10 +2,16 @@
 //! others have a reason to believe them. It is money from the ledger, and everyone reads the same
 //! ledger, so all come to the same stakes.
 //!
-//! Everything here goes by the periods of the `stamp`. What somebody puts in counts from the next but
-//! one, so it is known long before who counts in a period, and all agree on it. What
-//! somebody takes out stops counting then too, but it stays locked for `LOCKED` periods more. A cheat
-//! would leave before the proof arrives otherwise. Ethereum lets nobody out at once for this reason.
+//! Everything here goes by the periods of the `stamp`. Who counts only changes when those who count
+//! now have confirmed it: more than two thirds of them have to vote in the period after somebody put
+//! in or took out, and the votes have to be in the ledger. The change counts two periods after that one
+//! began, so it is known long before. Without this, some machines that lost touch with
+//! the rest could give themselves more stake until they were enough alone, and there would be two
+//! networks. Ethereum also changes its voters only by what is final. If too few vote, nothing
+//! changes, and the next period tries again.
+//!
+//! What somebody takes out stays locked for `LOCKED` periods after it stopped counting. A cheat would
+//! leave before the proof arrives otherwise.
 //!
 //! Machines earn something for each period in which they were there. The proof of that is a vote:
 //! each can have one written down in every period, for a turn of that same period. It has made these
