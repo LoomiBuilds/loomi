@@ -1926,6 +1926,12 @@ impl Machine {
         let is_old = self.certain.as_ref().map_or(false, |certain| pledge.slot <= certain.slot);
         let voters = self.voters_for(pledge.slot);
         let is_enough = is_enough_alone(&pledge.voter, &voters);
+        let known = self.pledges.iter().chain(&self.proving);
+        let mut same = known.filter(|other| {
+            other.voter == pledge.voter && other.slot == pledge.slot
+                && other.choice() != pledge.choice() && !self.caught.contains_key(&other.voter)
+        });
+        let stories = same.filter_map(|other| TwoStories::from_pledges(other, &pledge)).next();
         if is_old || !has_stake(&voters, &pledge.voter) || self.pledges.contains(&pledge) {
             return;
         }
