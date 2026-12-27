@@ -110,8 +110,7 @@ impl Visitor {
     /// entry of its opening. These cards have to come from somebody who can be trusted, because only the
     /// machines that have those keys can read it. Whoever else is at one of the addresses hears nothing.
     pub fn lock(&mut self, network: &Hash, machines: &[Card]) -> io::Result<()> {
-        let socket = self.wire.socket().try_clone()?;
-        self.wire = Wire::locked(socket, Me::nobody(network));
+        self.wire.lock(Me::nobody(network));
         self.keys = machines.iter().map(|card| (card.address, card.key)).collect();
         Ok(())
     }
