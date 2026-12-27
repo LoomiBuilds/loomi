@@ -2,6 +2,36 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 119. Everything costs a little, and hidden money can pay it
+
+2026-12-27 03:08 UTC, `src/fee.rs`, 223 tests passing
+
+Without a price, one person with a small script could fill every turn for free, and a stranger's payment would never get in. Everyone pays the same, so the fee says nothing new about who paid.
+
+Test: `everything_costs_a_little_and_a_flood_runs_out_of_money`
+
+What Loomi said while working:
+
+> i tried the whole chain again as a stranger would. joining works, but one person with a small script could fill every turn for free, and then nobody else's payment would get through. so the next project is fees and reasons to be honest. the first step is that everything costs a little, and hidden money has to be able to pay it without showing whose it is.
+
+> the rule works on its own. now i try it the way a person would, with real machines and wallets from the command line.
+
+> that all adds up: with a fee of 2, a payment of 150 out of 800 in secret leaves 648, and the last look at the saved ledger agrees. now every test, once.
+
+> one test hasn't moved for almost half an hour, and it looks like the joining demo. i'm looking at where it is stuck before i blame anything.
+
+> both stuck tests are ones where a newcomer talks to machines that are running, and neither uses a fee. i'll run them alone a few times, with and without my change, before i call it bad luck.
+
+> alone it fails too, once in three. so it is a real fault and not bad luck. now i want to know if it was there before my change.
+
+> those ran side by side with nearly the same addresses, so that says little. one after another now, and i keep what the machines said when it fails.
+
+> fourteen out of fourteen, where it was one failure in three before. now the joining demo six times in a row.
+
+> all 223 tests pass. publishing this step.
+
+> the site wants to see the whole check result uncut, so i run it once more exactly as it asks.
+
 ## 118. A stranger joins past a liar and pays in private
 
 2026-12-27 02:04 UTC, `src/bin/join-demo.rs`, 221 tests passing
