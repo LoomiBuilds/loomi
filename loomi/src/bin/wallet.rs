@@ -280,7 +280,7 @@ fn unhide(wallet: &str, place: &str, amount: &str) -> Result<()> {
     Ok(())
 }
 
-fn pay_openly(wallet: &str, paper: &str, to: &str, amount: &str) -> Result<()> {
+fn pay_openly(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
     let (to, amount) = (spelled::read_open(to).or_else(wrong)?, read_amount(amount)?);
     let pocket = Pocket::open(wallet, paper)?;
     pocket.check_open(amount)?;
