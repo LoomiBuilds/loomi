@@ -410,7 +410,8 @@ impl<'a> Person<'a> {
             let from = self.town.turn();
             let ending = self.wallet_does(what, &more, patience.min(left));
             let result = match ending {
-                Ending::Done(_) => {
+                Ending::Done(text) => {
+                    self.learn(what, &text);
                     self.has_asked |= what == "ask";
                     self.town.count(format!("{} worked", what));
                     "that worked".to_string()
