@@ -44,6 +44,9 @@ use std::time::Duration;
 /// How often it looks whether there is something to tell.
 const PAUSE: Duration = Duration::from_millis(200);
 
+/// How long to wait for the machine that it wants to join at.
+const PATIENCE: Duration = Duration::from_secs(10);
+
 /// If nothing is written, it still shows that it is alive after this many turns.
 const QUIET_TURNS: usize = 30;
 
