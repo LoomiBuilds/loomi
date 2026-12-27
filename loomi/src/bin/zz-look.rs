@@ -4,7 +4,6 @@ use solana::accountant::Accountant;
 use solana::event::Event;
 use solana::network_file::Network;
 use solana::signature::{KeyPair, KeyPairUtil};
-use solana::explorer::short;
 use std::env::args;
 use std::fs;
 use std::path::Path;
