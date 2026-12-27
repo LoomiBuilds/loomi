@@ -110,6 +110,11 @@ impl Versions {
         self.starts.last().cloned().filter(|(from, _)| *from > period)
     }
 
+    /// The first period with rules that somebody who knows them up to `version` doesn't know.
+    pub fn first_beyond(&self, version: u32) -> Option<(u64, u32)> {
+        self.starts.iter().find(|(_, new)| *new > version).cloned()
+    }
+
     /// What this machine said last. Whoever said nothing has the first one.
     pub fn of(&self, voter: &PublicKey) -> u32 {
         self.said.get(voter).map_or(1, |(version, _)| *version)
