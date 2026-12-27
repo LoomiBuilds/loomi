@@ -187,9 +187,15 @@ impl Invitation {
         self.machines.iter().map(|card| card.address).collect()
     }
 
-    /// Can the machine with this card take part?
-    fn check(&self, card: &Card) -> Result<()> {
+    /// Does this machine have a say in the network, or is it only a guest?
+    pub fn has_stake(&self, card: &Card) -> bool {
+        self.network.stakes().get(&card.key).map_or(false, |stake| *stake > 0)
+    }
+
+    /// Can the machine with this card take part? One that isn't in here can only come as a guest.
+    fn check(&self, card: &Card, is_guest: bool) -> Result<()> {
         match self.machines.iter().find(|other| other.key == card.key) {
+            None if is_guest => Ok(()),
             None => Err(wrong("this machine isn't in this invitation")),
             Some(known) if known.address != card.address => {
                 Err(wrong("in this invitation this machine has another address"))
