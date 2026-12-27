@@ -26,12 +26,12 @@ use network_file::Network;
 use one_time_address::ReceiverKeys;
 use rayon::prelude::*;
 use ring_signature::KeyImage;
-use second_books::{SecondBooks, Wrong};
+use second_books::{SecondBooks, Voters, Wrong};
 use settled::SettledFile;
 use sha2::{Digest, Sha256};
 use signature::PublicKey;
 use stamp::Stamps;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{read, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -154,6 +154,8 @@ pub struct Verdict {
     /// How many things are written in it, and how many of those are private payments.
     pub written: usize,
     pub private: usize,
+    /// Everyone who ever had something at stake, and how much that is at the end.
+    pub stakes: BTreeMap<PublicKey, i128>,
 }
 
 impl Verdict {
@@ -212,7 +214,8 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         Some(best) => best,
         None => {
             problems.push((Question::Whole, "there is no ledger to go by".to_string()));
-            return Verdict { problems, money: Money::default(), settled: None, written: 0, private: 0 };
+            return Verdict { problems, money: Money::default(), settled: None, written: 0, private: 0,
+                stakes: BTreeMap::new() };
         }
     };
     for copy in &copies {
@@ -268,7 +271,16 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         settled: (best.history.len() as u64).checked_sub(3),
         written: events().count(),
         private: events().filter(is_private).count(),
+        stakes: books.owners().into_iter().map(|owner| (owner, books.staked_by(&owner))).collect(),
     }
+}
+
+/// Whose stake counted from which turn on, as the ledger that got furthest says. Nobody has to be believed for that.
+/// Whoever knows which machines were on needs this to tell when that was enough, see `Evidence::awake`.
+pub fn who_counts(network: &Network, ledgers: &[(String, PathBuf)]) -> Vec<(u64, Voters)> {
+    let copies = ledgers.iter().filter_map(|(who, path)| read_copy(network, who, path).0);
+    let history = copies.map(|copy| copy.history).max_by_key(|history| history.len());
+    SecondBooks::count(history.as_ref().unwrap_or(&network.opening), &network.stakes()).changes()
 }
 
 /// Find the history that enough voters pledged themselves to, by going back from there. Nothing in the file is

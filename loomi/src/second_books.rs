@@ -27,7 +27,7 @@ use ring_payment::RingPayment;
 use ring_signature::KeyImage;
 use signature::{PublicKey, Signature};
 use stake_book::StakeAction;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use transaction::Transaction;
 use two_stories::TwoStories;
 use user_coin::{CoinAction, CoinBook};
@@ -215,6 +215,17 @@ impl<'a> SecondBooks<'a> {
         self.lumps.iter().map(|lump| lump.tokens).sum()
     }
 
+    /// Everyone who ever counted or has something at stake.
+    pub fn owners(&self) -> BTreeSet<PublicKey> {
+        let counted = self.voters.iter().flat_map(|(_, voters)| voters.keys().cloned());
+        counted.chain(self.lumps.iter().map(|lump| lump.owner)).collect()
+    }
+
+    /// What this one put up and didn't get back yet, also if it asked for it.
+    pub fn staked_by(&self, owner: &PublicKey) -> i128 {
+        self.lumps.iter().filter(|lump| lump.owner == *owner).map(|lump| lump.tokens).sum()
+    }
+
     /// Everything that can be found, wherever it is.
     pub fn found(&self) -> i128 {
         self.open.values().sum::<i128>() + self.waiting() + self.in_programs + self.hidden + self.staked()
@@ -224,6 +235,11 @@ impl<'a> SecondBooks<'a> {
     /// Whose stake counts in this turn.
     pub fn voters_at(&self, turn: u64) -> &Voters {
         self.voters_in(turn / self.period)
+    }
+
+    /// Everyone who ever counted, and from which turn on.
+    pub fn changes(&self) -> Vec<(u64, Voters)> {
+        self.voters.iter().map(|(from, voters)| (from * self.period, voters.clone())).collect()
     }
 
     fn voters_in(&self, period: u64) -> &Voters {

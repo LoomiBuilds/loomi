@@ -1,8 +1,9 @@
 //! The `hard_day` crate plans what goes wrong in a network, and when. All of it comes from one number, see `dice`.
 //! `long-run` does it to real machines, and people who don't know the plan use the network in the meantime.
 //!
-//! It also says when the network has to go on in spite of it: while more than two thirds of the machines with a say
-//! are on, and can hear each other. At all other times nothing can be settled, and nothing should be.
+//! It also says when the network has to go on in spite of it: while machines with more than two thirds of the stake
+//! are on, and can hear each other. At all other times nothing can be settled, and nothing should be. Who has how
+//! much isn't part of the plan, because people decide that. It is in the ledger afterwards.
 
 use dice::Dice;
 use std::net::SocketAddr;
@@ -36,6 +37,8 @@ pub struct Plan {
     pub turns: u64,
     pub crashes: Vec<Crash>,
     pub splits: Vec<Split>,
+    /// The turn in which each machine is switched on for the first time.
+    pub arrivals: Vec<u64>,
     voters: usize,
     machines: usize,
 }
@@ -78,12 +81,23 @@ impl Plan {
             splits.push(Split { side: (0..machines).filter(|i| some >> i & 1 == 1).collect(), from: turn, to });
             turn = to + dice.between(20, 80);
         }
-        Plan { number, turns, crashes, splits, voters, machines }
+        Plan { number, turns, crashes, splits, arrivals: vec![0; machines], voters, machines }
+    }
+
+    /// The last `count` machines come later, in the first half, when there is a history that they have to catch up on.
+    /// Everything else stays as it was.
+    pub fn with_newcomers(mut self, count: usize) -> Self {
+        let mut dice = Dice::new(self.number, "newcomers");
+        let first = CALM.min(self.turns / 2);
+        for arrival in self.arrivals.iter_mut().rev().take(count) {
+            *arrival = dice.between(first, self.turns / 2);
+        }
+        self
     }
 
     /// Should this machine be on, `after` thousandths into this turn?
     pub fn is_on(&self, machine: usize, turn: u64, after: u64) -> bool {
-        !self.crashes.iter().any(|crash| {
+        turn >= self.arrivals[machine] && !self.crashes.iter().any(|crash| {
             crash.machine == machine && (crash.from, crash.after) <= (turn, after) && turn < crash.to
         })
     }
@@ -107,21 +121,40 @@ impl Plan {
         }
     }
 
-    /// Can something be settled in this turn?
+    /// Can something be settled in this turn, if nobody else ever gets a say?
     pub fn is_enough(&self, turn: u64) -> bool {
-        let on = (0..self.voters).filter(|voter| {
-            self.crashes.iter().all(|crash| crash.machine != *voter || turn < crash.from || turn >= crash.to)
-        });
-        let on: Vec<usize> = on.collect();
-        let split = self.splits.iter().find(|split| split.from <= turn && turn < split.to);
-        let here = split.map_or(0, |split| on.iter().filter(|voter| split.side.contains(voter)).count());
-        here.max(on.len() - here) * 3 > self.voters * 2
+        self.is_enough_of(&self.first_stakes(), turn)
     }
 
-    /// From when to when it has to go on, up to the turn `end`.
+    fn first_stakes(&self) -> Vec<u64> {
+        (0..self.machines).map(|machine| (machine < self.voters) as u64).collect()
+    }
+
+    /// The same if each machine has this much at stake. One that is killed in this turn doesn't count any more.
+    pub fn is_enough_of(&self, stakes: &[u64], turn: u64) -> bool {
+        let split = self.splits.iter().find(|split| split.from <= turn && turn < split.to);
+        let (mut here, mut there, mut all) = (0, 0, 0);
+        for (machine, stake) in stakes.iter().enumerate() {
+            let stake = u128::from(*stake);
+            all += stake;
+            if self.is_on(machine, turn, 999) {
+                let is_here = split.map_or(false, |split| split.side.contains(&machine));
+                *(if is_here { &mut here } else { &mut there }) += stake;
+            }
+        }
+        here.max(there) * 3 > all * 2
+    }
+
+    /// From when to when it has to go on, up to the turn `end`, if nobody else ever gets a say.
     pub fn awake(&self, end: u64) -> Vec<(u64, u64)> {
+        let stakes = self.first_stakes();
+        self.awake_with(end, |_| stakes.clone())
+    }
+
+    /// The same if each machine has as much at stake in a turn as `stakes` says.
+    pub fn awake_with<F: Fn(u64) -> Vec<u64>>(&self, end: u64, stakes: F) -> Vec<(u64, u64)> {
         let mut awake: Vec<(u64, u64)> = vec![];
-        for turn in (0..=end).filter(|turn| self.is_enough(*turn)) {
+        for turn in (0..=end).filter(|turn| self.is_enough_of(&stakes(*turn), *turn)) {
             match awake.last_mut() {
                 Some(last) if last.1 + 1 == turn => last.1 = turn,
                 _ => awake.push((turn, turn)),
