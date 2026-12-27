@@ -399,7 +399,8 @@ impl Lines {
         let id = new_id();
         let second = packet(SECOND, &[&their_id.to_le_bytes(), &id.to_le_bytes(), &said]);
         let packets = vec![(second.clone(), from)];
-        self.answers.insert(id, Answering { answer, second, from, their_id, began: now });
+        let answering = Answering { answer, second, from, their_id, is_asking, began: now };
+        self.answers.insert(id, answering);
         Some(packets)
     }
 
