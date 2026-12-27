@@ -38,6 +38,24 @@ pub const VERSION: u32 = 1;
 /// ordinary periods, everyone knows of it for fifty minutes before.
 pub const NOTICE: u64 = 6;
 
+/// For the owner of a machine that knows the rules up to `known`: there is a change to come. It has the first
+/// turn with the new rules, and their version.
+pub fn explain_change((turn, version): (u64, u32), known: u32) -> String {
+    let start = format!("version {} of the rules starts in turn {}.", version, turn);
+    if version <= known {
+        return format!("{} this program knows them, so there is nothing to do.", start);
+    }
+    format!("{} this program only knows them up to version {}. get the new version before that, or this \
+        machine stops then.", start, known)
+}
+
+/// The same for one that stopped, because it doesn't know the new rules.
+pub fn explain_stop((turn, version): (u64, u32), known: u32) -> String {
+    format!("version {} of the rules counts since turn {}, and this program only knows them up to version \
+        {}. so it stopped, and follows nothing from after that. everything it had is still in its folder. \
+        get the new version of the program, and start it again.", version, turn, known)
+}
+
 /// "My machine knows the rules up to this version."
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Ready {
