@@ -8917,7 +8917,7 @@ fn a_router_starts_again_and_the_others_go_on_with_the_machine_behind_it() {
     for paid in 2..4 {
         let old = cats.outside()[0];
         cats.restart();
-        pay(&cat);
+        pay(&cat, paid as i64);
         let turns = wait("they find her again", &is_found);
         println!("found after {} turns", turns);
         assert!(turns <= 8, "{} turns", turns);
