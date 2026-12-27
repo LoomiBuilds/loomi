@@ -304,8 +304,6 @@ enum Ending {
 struct Person<'a> {
     i: usize,
     town: &'a Town<'a>,
-    /// Their own machine, or the invitation.
-    place: PathBuf,
     dice: Dice,
     has_asked: bool,
     /// What the wallet signed and has no proof of yet, and what it has proof of.
