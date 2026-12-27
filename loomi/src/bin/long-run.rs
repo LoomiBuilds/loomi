@@ -274,6 +274,8 @@ struct Town<'a> {
     clock: Clock,
     turns: u64,
     folder: &'a Path,
+    /// How many machines belong to people. Some of those may come later.
+    owners: usize,
     /// The name of each, their hidden address and their open one.
     people: Vec<(&'static str, String, String)>,
     /// The last program that somebody published, by its name.
