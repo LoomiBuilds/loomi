@@ -546,7 +546,17 @@ impl Wire {
 
     /// Lock everything that goes through here. `me` is what the others hear about who this is.
     pub fn locked(socket: UdpSocket, me: Me) -> Self {
-        Self::with_lines(socket, Lines::new(me))
+        Self::locked_on(Arc::new(socket), me)
+    }
+
+    /// The same on any `road`.
+    pub fn locked_on(road: Arc<dyn Road>, me: Me) -> Self {
+        Self::with_lines(road, Lines::new(me))
+    }
+
+    /// Lock an open one from now on.
+    pub fn lock(&mut self, me: Me) {
+        *self = Self::locked_on(self.road.clone(), me);
     }
 
     /// For somebody who only wants to ask for an invitation.
