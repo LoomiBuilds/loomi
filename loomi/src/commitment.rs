@@ -37,7 +37,7 @@ pub(crate) fn random_bytes(bytes: &mut [u8]) {
 }
 
 impl Blinding {
-    /// Return a new secret from the operating system's random source (unix only).
+    /// Return a new secret from the operating system's random source.
     /// Use each one for a single commitment. Panics rather than go on without randomness.
     pub fn random() -> Self {
         let mut bytes = [0u8; 64];
