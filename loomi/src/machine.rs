@@ -284,6 +284,14 @@ pub struct Mended {
     pub aside: Option<PathBuf>,
 }
 
+fn has_stake(stakes: &Stakes, owner: &PublicKey) -> bool {
+    stakes.get(owner).map_or(false, |stake| *stake > 0)
+}
+
+fn total(stakes: &Stakes) -> u128 {
+    stakes.values().map(|stake| (*stake).max(0) as u128).sum()
+}
+
 pub struct Machine {
     keypair: KeyPair,
     rules: TurnRules,
