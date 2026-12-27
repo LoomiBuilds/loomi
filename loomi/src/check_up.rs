@@ -157,7 +157,10 @@ impl CheckUp {
                 "missing: the machines settled turn {}, and this history doesn't have it", turn
             ),
         });
-        lines.push(if self.is_whole() {
+        lines.push(if self.is_whole() && self.unknown.is_some() {
+            "the part that this program can check is whole. get its new version to check the rest"
+                .to_string()
+        } else if self.is_whole() {
             "this ledger is whole".to_string()
         } else {
             "this ledger is not whole. a machine can keep the good turns and ask others for the \
