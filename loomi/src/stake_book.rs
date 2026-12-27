@@ -182,6 +182,8 @@ impl StakeBook {
             ids: vec![],
             here: HashSet::new(),
             earned: 0,
+            liars: vec![],
+            destroyed: 0,
         }
     }
 
