@@ -319,12 +319,23 @@ struct Person<'a> {
 
 impl<'a> Person<'a> {
     fn new(i: usize, town: &'a Town<'a>, number: u64) -> Self {
-        let place = match i < GUESTS {
-            true => town.folder.join(format!("machine-{}", VOTERS + i + 1)),
-            false => town.folder.join("invitation"),
-        };
-        let dice = Dice::new(number, NAMES[i]);
-        Person { i, town, place, dice, has_asked: false, pending: vec![], proven: vec![], says: None, coins: vec![] }
+        Person {
+            i,
+            town,
+            dice: Dice::new(number, NAMES[i]),
+            has_asked: false,
+            pending: vec![],
+            proven: vec![],
+            says: None,
+            coins: vec![],
+            stake: 0,
+        }
+    }
+
+    /// The folder of their own machine, once that is in the network.
+    fn machine(&self) -> Option<PathBuf> {
+        let folder = self.town.folder.join(format!("machine-{}", VOTERS + self.i + 1));
+        Some(folder).filter(|folder| self.i < self.town.owners && folder.join("invitation").exists())
     }
 
     fn wallet(&self) -> PathBuf {
