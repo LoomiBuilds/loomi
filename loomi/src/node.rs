@@ -392,11 +392,11 @@ fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
     let mut buffer = vec![0; MAX_PACKET];
     while !stop.load(Ordering::Relaxed) {
         // An error is nearly always that nothing came in.
-        if let Ok((len, from)) = link.socket.recv_from(&mut buffer) {
+        if let Ok((bytes, from, sender)) = link.wire.receive(&mut buffer) {
             // Anyone can send anything here. What doesn't make sense is skipped.
-            if let Ok(message) = deserialize(&buffer[..len]) {
-                let is_welcome = is_for_anyone(&message) || link.knows(&from);
-                if is_welcome && !inbox.add(message, from, len) {
+            if let Ok(message) = deserialize(&bytes) {
+                let is_welcome = link.is_welcome(&message, &from, sender);
+                if is_welcome && !inbox.add(message, from, bytes.len()) {
                     debug!("no room for a message from {}", from);
                 }
             }
