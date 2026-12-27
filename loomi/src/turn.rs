@@ -267,7 +267,8 @@ impl TurnRules {
         Some(entries)
     }
 
-    /// The same as `write`, for whoever has the `missed` entries already.
+    /// The same as `write`, for whoever has the `missed` entries already, and knows that it is this
+    /// leader's turn.
     pub(crate) fn write_after(
         &self,
         history: &[Entry],
