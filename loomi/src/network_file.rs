@@ -68,6 +68,30 @@ impl Network {
         price: u64,
         period: u64,
     ) -> Self {
+        Self::open_with(owner, tokens, stakes, price, period, None)
+    }
+
+    /// The same, but the stakes are money in the ledger. It comes on top of the `tokens`, and
+    /// machines share up to `reward` new tokens in each period for being there. See `stake_book`.
+    pub fn open_with_stakes(
+        owner: &KeyPair,
+        tokens: i64,
+        stakes: &HashMap<PublicKey, i64>,
+        price: u64,
+        period: u64,
+        reward: u64,
+    ) -> Self {
+        Self::open_with(owner, tokens, stakes, price, period, Some(reward))
+    }
+
+    fn open_with(
+        owner: &KeyPair,
+        tokens: i64,
+        stakes: &HashMap<PublicKey, i64>,
+        price: u64,
+        period: u64,
+        reward: Option<u64>,
+    ) -> Self {
         let mut random = [0; 32];
         random_bytes(&mut random);
         let seed = hash(&random);
