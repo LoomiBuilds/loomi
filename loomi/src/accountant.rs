@@ -361,6 +361,7 @@ impl Accountant {
         self: &mut Self,
         tr: &Transaction,
         allow_deposits: bool,
+        fee: u64,
     ) -> Result<()> {
         if !self.historian.reserve_signature(&tr.sig) {
             return Err(AccountingError::InvalidTransferSignature);
