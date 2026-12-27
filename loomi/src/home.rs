@@ -257,7 +257,19 @@ impl Home {
     /// Take part in this network from now on. A machine only ever belongs to one, because its
     /// ledger and its promises are for that one.
     pub fn join(&self, invitation: &Invitation) -> Result<()> {
-        invitation.check(&self.card)?;
+        invitation.check(&self.card, false)?;
+        self.keep(invitation)
+    }
+
+    /// The same for a machine that came in at the address `door`. It doesn't have to be in the
+    /// invitation. Then it has no stake, so it can't write or vote, but it has all the rest.
+    pub fn join_at(&self, invitation: &Invitation, door: SocketAddr) -> Result<()> {
+        invitation.check(&self.card, true)?;
+        self.keep(invitation)?;
+        replace(&self.folder.join("door"), &serde_json::to_vec(&door)?)
+    }
+
+    fn keep(&self, invitation: &Invitation) -> Result<()> {
         let path = self.folder.join("invitation");
         if path.exists() {
             if Invitation::read(&path)? == *invitation {
