@@ -1216,6 +1216,96 @@ impl Machine {
         }
     }
 
+    /// Hand out the hidden money of this key from now on: `tokens` to one person, and then to nobody else for
+    /// `every` turns. See `tap`. The machine should have a stake. Otherwise not everyone knows it, and it
+    /// may not hear every wish. False if this network has no stamps, because then a wish never runs out.
+    pub fn open_tap(&mut self, keypair: &KeyPair, tokens: u64, every: u64) -> bool {
+        let stamps = self.rules.stamps.clone();
+        let opening = &self.history[..2];
+        self.tap = stamps.and_then(|stamps| Tap::new(keypair, opening, stamps, tokens, every));
+        self.tap.is_some()
+    }
+
+    pub fn tap(&self) -> Option<&Tap> {
+        self.tap.as_ref()
+    }
+
+    /// The same as `hand_on` for a wish. Only one with work in it gets anywhere.
+    pub fn pass_wish(&mut self, wish: Wish, is_first: bool, now: u64) -> Vec<Message> {
+        self.now = now;
+        if self.too_old().is_some() || self.wishes.contains_key(&wish.seal()) || !self.is_good_wish(&wish) {
+            return vec![];
+        }
+        let next = if self.is_aloud && is_first {
+            Next::TellEveryone
+        } else {
+            self.quiet_wishes.hear(&wish, is_first, now)
+        };
+        self.do_next_wish(wish, next)
+    }
+
+    fn do_next_wish(&mut self, wish: Wish, next: Next) -> Vec<Message> {
+        match next {
+            Next::PassOn => vec![Message::QuietWish(wish)],
+            Next::TellEveryone => {
+                self.hear_wish(wish.clone());
+                vec![Message::Wish(wish)]
+            }
+            Next::Nothing => vec![],
+        }
+    }
+
+    fn is_good_wish(&self, wish: &Wish) -> bool {
+        self.rules.stamps.as_ref().map_or(false, |stamps| wish.is_good(stamps, self.now))
+    }
+
+    /// Everyone knows this wish now.
+    fn hear_wish(&mut self, wish: Wish) {
+        let seal = wish.seal();
+        self.quiet_wishes.forget(&seal);
+        if self.wishes.contains_key(&seal) || !self.is_good_wish(&wish) {
+            return;
+        }
+        let last = self.rules.stamps.as_ref().map_or(0, |stamps| stamps.last_turn(&wish.last_id));
+        self.wishes.insert(seal, (last, wish.work()));
+        if self.wishes.len() > MAX_WISHES {
+            // Whoever sends many hasn't worked much for each.
+            let least = self.wishes.iter().min_by_key(|(_, (_, work))| *work);
+            let least = least.map(|(seal, _)| seal.clone());
+            least.map(|seal| self.wishes.remove(&seal));
+        }
+        let now = self.now;
+        self.tap.as_mut().map(|tap| tap.hear(wish, now));
+    }
+
+    /// The part of its history that nothing can undo any more.
+    fn certain_history(&self) -> Option<&[Entry]> {
+        let certain = self.certain.as_ref()?;
+        // A vote's slot is one more than the number of its turn, and there are two entries before the first.
+        let history = self.history.get(..2 + certain.slot as usize)?;
+        Some(history).filter(|history| history.last().map(|entry| entry.id) == Some(certain.id))
+    }
+
+    /// Hand out test money, if it is time for that. A gift travels quietly like any payment. If everyone heard
+    /// it from here first, they would know that it is one.
+    fn give(&mut self, now: u64) -> Vec<Message> {
+        let mut tap = match self.tap.take() {
+            Some(tap) => tap,
+            None => return vec![],
+        };
+        if let Some(history) = self.certain_history() {
+            tap.read(history);
+        }
+        // Without the newest turns it doesn't know which of its coins are gone.
+        if !self.is_behind(now) {
+            tap.give(now);
+        }
+        // This does nothing for the ones that are on their way.
+        let gifts = tap.under_way().to_vec();
+        self.tap = Some(tap);
+        gifts.into_iter().flat_map(|gift| self.hand_on(gift, true, now)).collect()
+    }
+
     /// Put an event in line. False if it was there already.
     fn wait(&mut self, event: Event) -> bool {
         self.quiet.forget(&event.seal());
