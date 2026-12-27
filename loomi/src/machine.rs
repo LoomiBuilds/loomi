@@ -379,6 +379,9 @@ pub struct Machine {
     /// Votes for something later than what was decided.
     votes: Vec<SignedVote>,
     decided: Option<SignedVote>,
+    /// The last turn that was decided and that this machine has. Its history goes on from there while it
+    /// waits for the turns up to a newer one.
+    firm: Option<Hash>,
     /// The votes that `decided` comes from, to show to a machine that didn't hear them.
     deciding_votes: Vec<SignedVote>,
     /// This machine's newest pledge.
