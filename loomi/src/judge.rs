@@ -32,8 +32,9 @@ use sha2::{Digest, Sha256};
 use signature::PublicKey;
 use stamp::Stamps;
 use std::collections::{HashMap, HashSet};
-use std::fs::read;
-use std::path::PathBuf;
+use std::fs::{read, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use turn::Turn;
 
 /// The first bytes of a ledger file, before the name of the ledger.
