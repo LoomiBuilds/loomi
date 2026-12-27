@@ -223,6 +223,8 @@ fn open(
         println!("a payment costs {} here, open or in secret, and more if it is big or while the network \
             is full. nobody gets that money, it is gone. so nobody can fill this network up for free.", price);
     }
+    println!("version {} of the rules counts here from the first turn on, so no payment in secret can show \
+        which coin it uses.", VERSION);
     if is_old {
         println!("this wallet was there already. every payment says which network it is for, so \
             nothing that you pay in one could be used again in the other one.");
