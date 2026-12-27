@@ -425,6 +425,7 @@ fn show(folder: &Path) {
         demo.purse(&wallets[3]).total());
     println!("  what had no proof is handed in once more. if it was written down after all, it still \
         counts only once.");
+    open.iter().for_each(|event| bank.hand_in(event));
     open.iter().for_each(|event| {
         found(bank.prove(event, PATIENCE));
     });
