@@ -165,6 +165,8 @@ impl Neighbour {
             got_token: None,
             own: None,
             saw: None,
+            strayed: None,
+            hint: None,
             lied: None,
         }
     }
