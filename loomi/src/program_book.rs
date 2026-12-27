@@ -389,8 +389,13 @@ impl ProgramBook {
                 coin_payments: mem::replace(&mut outcome.coin_payments, vec![]),
                 calls,
                 held,
+                steps: outcome.steps,
+                notes: outcome.written.len(),
             });
             changed.push(program.update(next.program, held, outcome));
+            if !can_pay(done) {
+                return Err(ProgramError::TooExpensive);
+            }
         }
         Ok(())
     }
