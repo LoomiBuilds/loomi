@@ -10783,7 +10783,7 @@ fn newcomers_vote_and_those_who_left_do_not() {
     assert_eq!(machines[0].leader(73), keys[3]);
     let history = machines[3].history().to_vec();
     let schedule = LeaderSchedule::new(&stakes, network.seed).unwrap();
-    let old = (53..).find(|turn| schedule.leader(*turn) == keys[0]).unwrap();
+    let old = (73..).find(|turn| schedule.leader(*turn) == keys[0]).unwrap();
     let rules = TurnRules::new(schedule, network.hashes_per_turn);
     let fake = rules.write(&history, &mints[0].keypair(), old, vec![]).unwrap();
     for piece in fake.cut(&mints[0].keypair()).unwrap() {
