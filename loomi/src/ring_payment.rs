@@ -41,6 +41,8 @@ pub struct RingPayment {
     pub proofs: Vec<CoinRing>,
     /// This much is missing from `hidden`, as in a `HiddenWithdrawal`.
     pub payout: Option<Payout>,
+    /// This is missing too, and nobody gets it. It has to be what `fee` says.
+    pub fee: u64,
 }
 
 impl RingPayment {
