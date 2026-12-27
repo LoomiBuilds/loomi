@@ -37,7 +37,7 @@ use solana::hidden_deposit::HiddenDeposit;
 use solana::hidden_payment::{Coin, HiddenOutput, HiddenPayment};
 use solana::hidden_withdrawal::HiddenWithdrawal;
 use solana::holding::{self, Holding};
-use solana::home::{Home, Invitation};
+use solana::home::{Card, Home, Invitation};
 use solana::inbox::{Inbox, MAX_PILE_BYTES};
 use solana::key_file;
 use solana::leader_schedule::LeaderSchedule;
