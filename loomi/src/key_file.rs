@@ -39,7 +39,7 @@ pub fn open_or_create_locked(path: &Path, password: &str) -> Result<KeyPair> {
     match open_locked(path, password) {
         Err(ref err) if err.kind() == ErrorKind::NotFound => {
             let pkcs8 = new_pkcs8()?;
-            write_new(path, &locked_text(&pkcs8, password)?)?;
+            write_new(path, &lock_text(&pkcs8, password)?)?;
             keypair(&pkcs8)
         }
         result => result,
