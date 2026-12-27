@@ -101,10 +101,6 @@ fn wait_for<T, F: FnMut() -> Option<T>>(what: &str, mut look: F) -> T {
     }
 }
 
-fn name(coin: &Commitment) -> String {
-    coin.0[..4].iter().map(|byte| format!("{:02x}", byte)).collect()
-}
-
 /// All that is certain on this machine.
 fn certain(machine: &Machine) -> Option<&[Entry]> {
     let vote = machine.certain()?;
