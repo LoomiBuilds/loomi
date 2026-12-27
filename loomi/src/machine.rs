@@ -2028,7 +2028,11 @@ impl Machine {
             // are for turns that it doesn't have.
             let start = self.firm.filter(|id| self.branches.contains(id));
             let start = start.unwrap_or_else(|| self.branches.root());
-            let voters = self.voters_at(self.next_turn());
+            // Whose stake counts has to be the same wherever it stands now. If it went by its own next turn, and
+            // the voters changed between the ends of two branches, each side could look better from the other one,
+            // and it would go back and forth forever.
+            let next = self.branches.next_turn(&start).unwrap_or(0);
+            let voters = self.voters_at(next);
             let best = self.branches.heaviest_after(&start, &self.vote_ids(), &voters);
             drop(voters);
             self.meter.switch(work);
