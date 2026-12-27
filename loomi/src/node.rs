@@ -188,8 +188,9 @@ impl Link {
 
     /// Tell everyone.
     fn send(&self, messages: Vec<Message>) {
+        let others = self.others();
         for message in Message::pack(messages) {
-            self.send_to(&message, &self.others);
+            self.send_to(&message, &others);
         }
     }
 
