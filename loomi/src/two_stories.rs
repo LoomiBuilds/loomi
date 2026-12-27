@@ -59,7 +59,7 @@ impl TwoStories {
     pub fn liar(&self) -> PublicKey {
         match *self {
             TwoStories::Turns { leader, .. } => leader,
-            TwoStories::Votes(ref votes) => votes[0].voter,
+            TwoStories::Votes(ref votes) | TwoStories::Pledges(ref votes) => votes[0].voter,
         }
     }
 
