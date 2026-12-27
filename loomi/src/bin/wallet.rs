@@ -60,10 +60,12 @@ fn main() {
         ["pay-openly", wallet, place, to, amount] => pay_openly(wallet, place, to, amount),
         ["forget", wallet] => forget(Path::new(wallet)),
         _ => {
-            eprintln!("say one of these: new <wallet>, show <wallet> <invitation>, \
-                pay <wallet> <invitation> <address> <amount>, hide <wallet> <invitation> <amount>, \
-                unhide <wallet> <invitation> <amount>, \
-                pay-openly <wallet> <invitation> <address> <amount>, or forget <wallet>");
+            eprintln!("say one of these: new <wallet>, show <wallet> <machine>, \
+                pay <wallet> <machine> <address> <amount>, hide <wallet> <machine> <amount>, \
+                unhide <wallet> <machine> <amount>, \
+                pay-openly <wallet> <machine> <address> <amount>, or forget <wallet>. \
+                for <machine>, give the folder of your own machine, or the invitation if you \
+                have none.");
             exit(2);
         }
     };
