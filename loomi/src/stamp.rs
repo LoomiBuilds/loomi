@@ -42,6 +42,11 @@ pub struct Stamps {
 
 impl Stamps {
     pub fn new(seed: &Hash, stakes: &HashMap<PublicKey, i64>) -> Self {
+        Self::with_period(seed, stakes, PERIOD)
+    }
+
+    /// For a network with other periods. Its opening says how long they are.
+    pub fn with_period(seed: &Hash, stakes: &HashMap<PublicKey, i64>, period: u64) -> Self {
         // A HashMap has a different order on every machine, so sort.
         let mut stakes: Vec<_> = stakes.iter().filter(|(_, stake)| **stake > 0).collect();
         stakes.sort();
