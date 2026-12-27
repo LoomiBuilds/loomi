@@ -12981,6 +12981,74 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn a_wish_that_got_lost_is_said_again() {
+    let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 10)).collect();
+    let network = Network::open(&bank.keypair(), 10_000, &stakes);
+    let stamps = Stamps::new(&network.seed, &stakes);
+    let make = |mint: &Mint| network.machine(mint.keypair()).unwrap();
+    let mut machines: Vec<Machine> = mints.iter().map(make).collect();
+    let mut banks = Wallet::new(bank.keypair(), network.seed, stakes.clone(), &[]).unwrap();
+    banks.only_sign();
+    for _ in 0..10 {
+        let hidden = banks.hide(500);
+        machines.iter_mut().for_each(|machine| drop(machine.submit(hidden.clone())));
+    }
+    (0..6).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+
+    // The machine that hands out money is off when everyone else hears what ann and bob wish for.
+    let (ann, bob) = (ReceiverKeys::new(), ReceiverKeys::new());
+    let ask = |keys: &ReceiverKeys, work| {
+        let mut wish = Wish::new(&keys.address(), 100, stamps.make(6)).unwrap();
+        wish.dig_until(work);
+        wish
+    };
+    let mut anns = ask(&ann, LEAST_WORK);
+    let old = anns.clone();
+    anns.dig_until(old.work() + 1);
+    let bobs = ask(&bob, LEAST_WORK);
+    for wish in &[&old, &anns, &bobs] {
+        machines[1..].iter_mut().for_each(|machine| {
+            assert_eq!(machine.receive(Message::Wish((*wish).clone()), 6), vec![]);
+        });
+    }
+    (6..10).for_each(|turn| live_through(&mut machines, &[1, 2, 3], turn));
+
+    // It comes back and knows nothing of that. All others say it again, so that doesn't tell it who heard
+    // of it first. Of the two about ann's coin, they only say the better one.
+    assert!(machines[0].open_tap(&bank.keypair(), 100, 3));
+    let mut said: Vec<(usize, Wish)> = vec![];
+    for turn in 10..20 {
+        for i in 1..4 {
+            // Something to look at. The real ones travel below.
+            let mut copy = make(&mints[i]);
+            copy.receive(Message::Wish(old.clone()), turn);
+            copy.receive(Message::Wish(bobs.clone()), turn);
+            copy.receive(Message::Wish(anns.clone()), turn);
+            said.extend(copy.take_turn(turn).into_iter().filter_map(|message| match message {
+                Message::Wish(wish) => Some((i, wish)),
+                _ => None,
+            }));
+        }
+    }
+    for i in 1..4 {
+        let own: Vec<&Wish> = said.iter().filter(|(who, _)| *who == i).map(|(_, wish)| wish).collect();
+        assert_eq!(own.len(), 2, "machine {} says each of them once in ten turns", i);
+        assert!(own.contains(&&anns) && own.contains(&&bobs));
+    }
+    (10..40).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    let hidden = |keys: &ReceiverKeys| Purse::new(machines[0].history(), &mints[0].pubkey(), keys).total();
+    assert_eq!((hidden(&ann), hidden(&bob)), (100, 100));
+
+    // Now they came true, and nobody mentions them any more.
+    let mut late = vec![];
+    for turn in 40..52 {
+        machines.iter_mut().for_each(|machine| late.extend(machine.take_turn(turn)));
+    }
+    assert!(!late.iter().any(|message| if let Message::Wish(_) = *message { true } else { false }));
+}
+
 /// Start a program that asks for a password first. What it says goes to a file.
 fn start_in(place: &std::path::Path, program: &str, args: &[&str], password: &str, said: &str) -> OnItsOwn {
     let said = place.join(said);
