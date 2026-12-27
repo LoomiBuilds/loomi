@@ -26,8 +26,8 @@
 //! It asks for the password each time. The machines are told no key and no address, because
 //! everything in the wallet is found by reading the whole ledger. But without a machine of your
 //! own, one of them sees which computer hands in a payment. And the others see that this computer
-//! read the ledger right before, so they can guess. Nothing here is encrypted on its way, so
-//! whoever can watch the wires sees what your machine sees, if it is on another computer.
+//! read the ledger right before, so they can guess. What goes to a machine and back is locked, see
+//! `wire`. Whoever can watch the wires still sees that this computer talks to it, when, and about how much.
 
 extern crate solana;
 
