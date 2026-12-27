@@ -363,6 +363,7 @@ impl Home {
             known.push(door);
         }
         let node = Node::start(machine, socket, &known, invitation.clock())?;
+        others.for_each(|card| node.expect(card.key, &card.address));
         node.show(invitation.to_bytes());
         Ok(node)
     }
