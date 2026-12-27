@@ -64,8 +64,8 @@ pub fn steps(event: &Event) -> Option<u64> {
             let hidden = &payment.hidden.payment;
             Some(steps_of_coins(hidden.inputs.len(), hidden.outputs.len()))
         }
-        // There can be only one of these from each machine in a period, and one about each liar.
-        Event::Here(_) | Event::Caught { .. } => Some(0),
+        // There can be only one of each from every machine in a period, and one about each liar.
+        Event::Here(_) | Event::Ready(_) | Event::Caught { .. } => Some(0),
         _ => payer(event).map(|_| round_up(serialized_size(event).unwrap(), BYTES)),
     }
 }
