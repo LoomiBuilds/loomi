@@ -281,7 +281,7 @@ impl Pocket {
         let open = books.get_balance(&wallet.pubkey()).unwrap_or(0).max(0) as u64;
         let own = own.map(|key| Owned::new(key, &books));
         let seen = RefCell::new(seen);
-        Ok(Pocket { wallet, invitation, unsent, seen, password, secret, open, own })
+        Ok(Pocket { wallet, invitation, unsent, seen, password, secret, open, books, own })
     }
 
     /// Are some of these not written down, and all of those too late for it?
