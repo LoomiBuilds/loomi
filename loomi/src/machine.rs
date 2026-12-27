@@ -859,8 +859,8 @@ impl Machine {
         self.accountant.hidden_total
     }
 
-    /// What somebody has at stake now, by its own copy of the ledger. Who has a turn and whose vote
-    /// counts still goes by the stakes that it was made with.
+    /// What somebody has at stake now, by its own copy of the ledger. Where the
+    /// opening has stakes in it, this is what turns and votes go by.
     pub fn stake(&self, owner: &PublicKey) -> i64 {
         self.accountant.voters().get(owner).cloned().unwrap_or(0)
     }
