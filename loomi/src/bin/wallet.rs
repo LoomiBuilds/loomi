@@ -269,7 +269,7 @@ fn hide(wallet: &str, place: &str, amount: &str) -> Result<()> {
 
 fn unhide(wallet: &str, place: &str, amount: &str) -> Result<()> {
     let amount = read_amount(amount)?;
-    let pocket = Pocket::open(wallet, paper)?;
+    let pocket = Pocket::open(wallet, place)?;
     pocket.check_secret(amount)?;
     match pocket.wallet.unhide(&pocket.secret, pocket.wallet.pubkey(), amount) {
         Some(event) => pocket.send(&[event])?,
