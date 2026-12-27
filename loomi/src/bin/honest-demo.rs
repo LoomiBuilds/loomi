@@ -208,7 +208,7 @@ fn pay_in_secret(wallet: &mut Wallet, network: &Network, clock: Clock, to: &Addr
         Event::RingPayment { ref payment, .. } => payment.fee,
         _ => 0,
     };
-    Secret { fee, price: purse.price(), turns: now() - begin, event }
+    Secret { fee, price: purse.price(), turns: now() - begin }
 }
 
 fn turns(count: u64) -> String {
