@@ -50,7 +50,7 @@ pub struct SignedCard {
 }
 
 impl SignedCard {
-    /// `network` is the seed of the ledger. A card for one network means nothing in another.
+    /// `network` is the id of the entry that its opening ends with. A card for one network means nothing in another.
     pub fn new(keypair: &KeyPair, network: &Hash, address: SocketAddr, number: u64) -> Self {
         let key = keypair.pubkey();
         let mut card = SignedCard { key, address, number, sig: Signature::default() };
