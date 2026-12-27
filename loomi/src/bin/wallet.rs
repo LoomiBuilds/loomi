@@ -380,13 +380,19 @@ impl Pocket {
     /// Write it down, send it, and wait for proof.
     fn send(&self, events: &[Event]) -> Result<()> {
         self.unsent.write(&self.invitation.network.seed, events, &self.password)?;
-        settle(&self.wallet, &self.unsent, events, self.invitation.network.is_stamped)?;
+        settle(&self.wallet, &self.unsent, &mut self.seen.borrow_mut(), events, &self.invitation)?;
         self.tell_fee(events);
         Ok(())
     }
 }
 
-fn settle(wallet: &Wallet, unsent: &Unsent, events: &[Event], runs_out: bool) -> Result<()> {
+fn settle(
+    wallet: &Wallet,
+    unsent: &Unsent,
+    seen: &mut Seen,
+    events: &[Event],
+    invitation: &Invitation,
+) -> Result<()> {
     events.iter().for_each(|event| wallet.hand_in(event));
     if events.iter().any(|event| wallet.prove(event, PATIENCE).is_none()) {
         let problem = "there is no proof yet that this was written down. don't pay again: the next \
