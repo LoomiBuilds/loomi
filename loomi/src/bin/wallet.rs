@@ -23,6 +23,8 @@
 //! money instead. It doesn't hide some on the way either: everyone sees when that is done and how
 //! much it is, so right before a payment it would give the payment away.
 //!
+//! If the network has rules that this program doesn't know, it says so and doesn't pay, see `versions`.
+//!
 //! It asks for the password each time. The machines are told no key and no address, because
 //! everything in the wallet is found by reading the whole ledger. But without a machine of your
 //! own, one of them sees which computer hands in a payment. And the others see that this computer
