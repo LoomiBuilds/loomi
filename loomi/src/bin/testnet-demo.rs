@@ -418,6 +418,17 @@ fn show(folder: &Path) {
         ("ben", ReceiverKeys::from_keypair(&ben.keypair()), ben.keypair().pubkey().to_vec()),
         ("rex", rex_keys, greedy.wallet.pubkey().to_vec()),
     ];
+    let mut ledgers: Vec<(String, PathBuf)> =
+        (0..MACHINES).map(|i| (format!("machine {}", i + 1), network.machine(i).join("ledger"))).collect();
+    ledgers.extend([&mia, &ben, &rex].iter().map(|one| {
+        (format!("the machine of {}", one.name), one.folder.join("my-machine").join("ledger"))
+    }));
+    let claims = [(&mia, 63), (&ben, 135)].iter().map(|(one, secret)| {
+        let key = one.keypair();
+        let (owner, keys) = (key.pubkey(), ReceiverKeys::from_keypair(&key));
+        Claim { who: one.name.to_string(), owner, keys, open: 0, secret: *secret }
+    }).collect();
+    check_all(&invitation.network, ledgers, claims);
     let key = good(network.open_tap(password));
     open_everything(&network, &screen, &key, &people, &spies);
 }
