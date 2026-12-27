@@ -151,7 +151,49 @@ fn unpack_entries(packed: Vec<PackedEntry>) -> Option<Vec<Entry>> {
     packed.into_iter().map(entry).collect()
 }
 
-/// How many bytes an entry takes up when it is sent.
+/// Turns that were left out: how many of the others come before them, and how many they are.
+type Gap = (u64, u64);
+
+fn leave_out(entries: &[Entry]) -> (Vec<PackedEntry>, Vec<Gap>) {
+    let (mut kept, mut gaps): (Vec<PackedEntry>, Vec<Gap>) = (vec![], vec![]);
+    for (i, entry) in entries.iter().enumerate() {
+        let before = i.checked_sub(1).map(|i| &entries[i].id);
+        // One that comes first stays, because the one before it isn't here.
+        if !before.map_or(false, |id| entry.is_silent(id) && entry.follows(id)) {
+            kept.push(pack_entry(entry));
+            continue;
+        }
+        let place = kept.len() as u64;
+        match gaps.last_mut() {
+            Some(ref mut gap) if gap.0 == place => gap.1 += 1,
+            _ => gaps.push((place, 1)),
+        }
+    }
+    (kept, gaps)
+}
+
+fn fill_in(kept: Vec<PackedEntry>, gaps: Vec<Gap>, most: u64) -> Option<Vec<Entry>> {
+    let count = gaps.iter().fold(0u64, |sum, gap| sum.saturating_add(gap.1));
+    if count > most {
+        return None;
+    }
+    let mut entries = vec![];
+    let mut gaps = gaps.into_iter().peekable();
+    for (i, entry) in unpack_entries(kept)?.into_iter().enumerate() {
+        let mut last = entry.id;
+        entries.push(entry);
+        if gaps.peek().map_or(false, |gap| gap.0 == i as u64 + 1) {
+            for _ in 0..gaps.next()?.1 {
+                let silent = Entry::new_silent(&last);
+                last = silent.id;
+                entries.push(silent);
+            }
+        }
+    }
+    if gaps.next().is_some() { None } else { Some(entries) }
+}
+
+/// How many bytes an entry takes up when it is sent, if it isn't left out.
 pub fn size(entry: &Entry) -> usize {
     serialized_size(&pack_entry(entry)).unwrap() as usize
 }
