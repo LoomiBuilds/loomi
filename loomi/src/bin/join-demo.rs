@@ -160,6 +160,8 @@ impl Liar {
         let key = KeyPair::new();
         let socket = good(UdpSocket::bind(address));
         good(socket.set_read_timeout(Some(Duration::from_millis(20))));
+        // It can say its own name truthfully. A lock is no help against somebody who lies.
+        let wire = Wire::locked(socket, Me::new(&key, &invitation.network.opening[1].id));
         let (invitation, lies) = (invitation.clone(), make_up(invitation, &key));
         let is_over = Arc::new(AtomicBool::new(false));
         let own_is_over = is_over.clone();
