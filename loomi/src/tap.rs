@@ -33,6 +33,14 @@ use wish::Wish;
 /// How many wishes can wait. If there are more, the ones with the least work are dropped.
 const MAX_WAITING: usize = 1_000;
 
+/// How many turns there are from one gift to the next in a network from `machine open`. With a turn in each
+/// second that is 17,280 gifts in a day at most.
+pub const EVERY: u64 = 5;
+
+/// So many hidden coins to give from. Eight are needed to hide among, and a coin that is in a gift can't be
+/// used for the next one until that is written down.
+const PARTS: u64 = 16;
+
 pub struct Tap {
     owner: PublicKey,
     keys: ReceiverKeys,
