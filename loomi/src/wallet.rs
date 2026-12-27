@@ -2,8 +2,9 @@
 //! ledger, so it looks things up like any other `Visitor`.
 //!
 //! It hands a payment to every machine, since any of them may write next, and then asks one
-//! after another for a `Proof`. It has to be told the machines and their stakes by somebody
-//! it trusts.
+//! after another for a `Proof`. That is fast, but then they all know which computer paid. After
+//! `Wallet::hand_to_one` only one of them hears about it, and hands it on quietly. It has to be
+//! told the machines and their stakes by somebody it trusts.
 
 use accountant::Accountant;
 use coin_note::CoinNote;
@@ -41,6 +42,8 @@ pub struct Wallet {
     visitor: Visitor,
     /// See `only_sign`.
     only_signs: bool,
+    /// The only machine that hears about payments, if there is one. See `hand_to_one`.
+    helper: Option<SocketAddr>,
 }
 
 impl Wallet {
@@ -56,6 +59,7 @@ impl Wallet {
             seed,
             visitor: Visitor::new(stakes, machines)?,
             only_signs: false,
+            helper: None,
         })
     }
 
@@ -63,6 +67,18 @@ impl Wallet {
     /// goes out with `hand_in` or `prove`. See `unsent` for why.
     pub fn only_sign(&mut self) {
         self.only_signs = true;
+    }
+
+    /// From now on, hand payments to one machine only, and ask nobody else for proof of them. It
+    /// is picked by chance among those that are on, and it passes them on quietly, see `quiet`.
+    /// That one can tell that they come from this computer. So it is best if it is your own, and
+    /// if `new` was told about no other. Then nobody else ever hears from this wallet.
+    ///
+    /// None if no machine answers in time. Then nothing changes.
+    pub fn hand_to_one(&mut self, patience: Duration) -> Option<SocketAddr> {
+        let picked = self.visitor.pick_one(patience)?;
+        self.helper = Some(picked);
+        Some(picked)
     }
 
     /// Open the wallet whose key is in this file. The first time, make the key and the file.
@@ -257,20 +273,27 @@ impl Wallet {
         event
     }
 
-    /// Give this to every machine. Doing it twice is harmless, because the accountant takes the
-    /// same signature only once.
+    /// Give this to every machine, or quietly to one after `hand_to_one`. Doing it twice is
+    /// harmless, because the accountant takes the same signature only once.
     pub fn hand_in(&self, event: &Event) {
-        self.visitor.send_to_all(&Message::Event(event.clone()));
+        match self.helper {
+            Some(ref machine) => self.visitor.send(&Message::Quiet(event.clone()), machine),
+            None => self.visitor.send_to_all(&Message::Event(event.clone())),
+        }
     }
 
     /// Ask one machine after another until there is proof that `event` was written down. It
-    /// may have been lost, so hand it in again each time that all of them were asked.
+    /// may have been lost, so hand it in again each time that all of them were asked. After
+    /// `hand_to_one` this only asks that one.
     ///
     /// None doesn't mean that it won't happen. Somebody may still write it down later.
     pub fn prove(&self, event: &Event, patience: Duration) -> Option<Proof> {
         let start = Instant::now();
         while start.elapsed() <= patience {
-            let proof = self.visitor.find(&event.seal());
+            let proof = match self.helper {
+                Some(machine) => self.visitor.find_at(&[machine], &event.seal()),
+                None => self.visitor.find(&event.seal()),
+            };
             if let Some(proof) = proof.filter(|proof| proof.receipt.event == *event) {
                 return Some(proof);
             }

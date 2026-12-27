@@ -9618,6 +9618,83 @@ fn a_wallet_pays_in_private_unless_told_otherwise() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+/// What came to this socket from anyone who isn't one of these machines.
+fn heard_from_strangers(spy: &UdpSocket, machines: &[SocketAddr]) -> Vec<Message> {
+    let (mut buffer, mut heard) = (vec![0; 65_536], vec![]);
+    while let Ok((len, from)) = spy.recv_from(&mut buffer) {
+        if !machines.contains(&from) {
+            heard.push(deserialize(&buffer[..len]).unwrap());
+        }
+    }
+    heard
+}
+
+#[test]
+fn a_wallet_tells_only_its_own_machine() {
+    let folder = std::env::temp_dir().join(format!("loomi-own-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = |i: usize| folder.join(format!("home-{}", i));
+    let first_port = 20_000 + ((std::process::id() + 4_500) % 9_000) as u16;
+    let addrs = (first_port..30_100).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+    let addrs: Vec<_> = addrs.filter(|addr| UdpSocket::bind(addr).is_ok()).take(5).collect();
+    for i in 0..5 {
+        let (place, address) = (home(i), addrs[i].to_string());
+        assert!(machine_says(&["new".as_ref(), place.as_os_str(), address.as_ref()]).0);
+    }
+    let cards: Vec<_> = (0..5).map(|i| home(i).join("card")).collect();
+    let (paper, bank) = (folder.join("invitation"), folder.join("bank"));
+    assert!(open_a_network(&paper, &bank, "1000", &cards, "otter").0);
+    // The last one is a spy. It is in the network, but it only listens and never answers.
+    let spy = UdpSocket::bind(addrs[4]).unwrap();
+    spy.set_nonblocking(true).unwrap();
+    let mut machines: Vec<_> = (0..4).map(|i| {
+        let place = home(i);
+        assert!(machine_says(&["join".as_ref(), place.as_os_str(), paper.as_os_str()]).0);
+        OnItsOwn::start(&place, folder.join(format!("said-{}", i)))
+    }).collect();
+    let own = home(0);
+    let (own, paper, bank) =
+        (own.to_str().unwrap(), paper.to_str().unwrap(), bank.to_str().unwrap());
+    let bob = folder.join("bob");
+    let bob = bob.to_str().unwrap();
+    let text = wallet_says("teapot", &["new", bob]).1;
+    let to_bob = text.split_whitespace().find(|word| word.starts_with("hidden-")).unwrap();
+
+    // The bank has a machine of its own, and names its folder. Everything goes through that one,
+    // so the spy doesn't even hear that there is a wallet.
+    for (args, line) in &[
+        (vec!["hide", bank, own, "800"], "800 is hidden now"),
+        (vec!["pay", bank, own, to_bob, "35"], "35 is paid in secret"),
+        (vec!["show", bank, own], "in secret: 765"),
+    ] {
+        let (is_done, text) = wallet_says("otter", args);
+        assert!(is_done && text.contains(line), "{:?} is missing in\n{}", line, text);
+        assert!(!text.contains("no machine of your own"), "{}", text);
+        assert_eq!(heard_from_strangers(&spy, &addrs[..4]), vec![], "the spy heard the wallet");
+    }
+
+    // Bob has only the invitation. He reads the ledger from everyone, because one machine alone
+    // could show him an old one. But only one of them hears what he pays or asks about.
+    let (is_done, text) = wallet_says("teapot", &["unhide", bob, paper, "10"]);
+    assert!(is_done && text.contains("you gave no machine of your own"), "{}", text);
+    let heard = heard_from_strangers(&spy, &addrs[..4]);
+    assert!(!heard.is_empty(), "bob didn't ask everyone for the ledger");
+    for message in heard {
+        match message {
+            Message::Read(_) => {}
+            other => panic!("the spy heard this from bob: {:?}", other),
+        }
+    }
+
+    // If the bank's own machine is off, the wallet says so. It doesn't go to somebody else.
+    drop(machines.remove(0));
+    let (is_done, text) = wallet_says("otter", &["pay", bank, own, to_bob, "5"]);
+    assert!(!is_done && text.contains("your own machine doesn't answer"), "{}", text);
+    assert_eq!(heard_from_strangers(&spy, &addrs[..4]), vec![]);
+    drop(machines);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 fn typed_wrong(text: &mut [u8]) {
     let last = text.last_mut().unwrap();
     *last = if *last == b'0' { b'1' } else { b'0' };

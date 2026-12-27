@@ -7,6 +7,7 @@
 use agreement::certain;
 use bincode::{deserialize, serialize};
 use checked::Checked;
+use crowd::random_below;
 use entry::Entry;
 use hash::Hash;
 use holding::Holding;
@@ -89,12 +90,42 @@ impl Visitor {
         }
     }
 
+    /// A machine that is on, picked by chance. All it hears is that somebody wants the newest page.
+    /// None if none of them answers in time.
+    pub fn pick_one(&self, patience: Duration) -> Option<SocketAddr> {
+        let start = Instant::now();
+        let mut left = vec![];
+        while start.elapsed() <= patience {
+            if left.is_empty() {
+                left = self.machines.clone();
+            }
+            if left.is_empty() {
+                return None;
+            }
+            let machine = left.swap_remove(random_below(left.len() as u64) as usize);
+            self.send(&Message::Read(None), &machine);
+            let asked = Instant::now();
+            while let Some((_, from)) = self.receive(asked) {
+                if from == machine {
+                    return Some(machine);
+                }
+            }
+        }
+        None
+    }
+
     /// Ask one machine after another for proof that the event with this `Event::seal` was
     /// written down. For a payment that is its signature.
     ///
     /// None if nobody could prove it. It may still be written down later.
     pub fn find(&self, seal: &[u8]) -> Option<Proof> {
-        for machine in &self.machines {
+        self.find_at(&self.machines, seal)
+    }
+
+    /// The same, but ask only these. Whoever asks about a payment before others know of it is
+    /// most likely the one who made it, and later it is still one of the two people in it.
+    pub fn find_at(&self, machines: &[SocketAddr], seal: &[u8]) -> Option<Proof> {
+        for machine in machines {
             self.send(&Message::Find(seal.to_vec()), machine);
             let start = Instant::now();
             // The answer is checked, so it doesn't matter who it comes from.
@@ -329,7 +360,7 @@ impl Visitor {
         }
     }
 
-    fn send(&self, message: &Message, machine: &SocketAddr) {
+    pub(crate) fn send(&self, message: &Message, machine: &SocketAddr) {
         // It may be switched off. There are others to ask.
         if let Err(err) = self.socket.send_to(&serialize(message).unwrap(), machine) {
             debug!("could not send to {}: {}", machine, err);
