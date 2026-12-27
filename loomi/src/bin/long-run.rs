@@ -195,6 +195,7 @@ impl<'a> Machines<'a> {
                 println!("{}", problem);
                 self.problems.push(problem);
                 self.running[i] = None;
+                self.stopped[i] = Some(turn);
             }
             if is_new && self.running[i].is_some() {
                 let who = format!("machine {}", i + 1);
