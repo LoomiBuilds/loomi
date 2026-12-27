@@ -444,7 +444,7 @@ fn show(folder: &Path) {
         notes who it hears it from first.");
 
     println!("\nthe old way: a machine that gets a payment tells everyone at once.");
-    let aloud: usize = (0..ROUNDS).map(|round| demo.round(false, round == 0)).sum();
+    let aloud: usize = (0..ROUNDS).map(|round| demo.round(false, round == 0).0).sum();
     println!("they do that {} times. the spy is right {} times of {}.",
         ROUNDS, aloud, ROUNDS * PEOPLE);
 
