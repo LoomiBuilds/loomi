@@ -144,12 +144,12 @@ fn join_late(words: &[String]) {
 
 /// Ports in a row that nobody uses. Runs that start at the same moment look in different places, or they would
 /// find the same ones.
-fn free_addresses() -> Vec<SocketAddr> {
-    let first = 20_000 + (id() % 1_000 * 10) as u16;
+fn free_addresses(count: usize) -> Vec<SocketAddr> {
+    let first = 20_000 + (id() % 1_000 * MOST_MACHINES as u32) as u16;
     let is_free = |port: u16| UdpSocket::bind(("127.0.0.1", port)).is_ok();
-    let port = (first..32_000).find(|port| (0..MACHINES as u16).all(|i| is_free(port + i)));
+    let port = (first..32_000).find(|port| (0..count as u16).all(|i| is_free(port + i)));
     let port = good(port.ok_or("there are no free ports"));
-    (0..MACHINES as u16).map(|i| SocketAddr::from(([127, 0, 0, 1], port + i))).collect()
+    (0..count as u16).map(|i| SocketAddr::from(([127, 0, 0, 1], port + i))).collect()
 }
 
 /// All machines, each on or off, as the plan wants it.
