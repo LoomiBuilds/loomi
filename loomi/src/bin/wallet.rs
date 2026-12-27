@@ -24,6 +24,9 @@
 //! money instead. It doesn't hide some on the way either: everyone sees when that is done and how
 //! much it is, so right before a payment it would give the payment away.
 //!
+//! It remembers how far it has read the ledger, in a file next to the wallet, and takes nothing older from any
+//! machine. See `seen`.
+//!
 //! If the network has rules that this program doesn't know, it says so and doesn't pay, see `versions`.
 //!
 //! It asks for the password each time. The machines are told no key and no address, because
@@ -43,6 +46,7 @@ use solana::password;
 use solana::price::period_in;
 use solana::purse::Purse;
 use solana::ring_payment::RING_SIZE;
+use solana::seen::Seen;
 use solana::signature::{KeyPair, KeyPairUtil};
 use solana::spelled;
 use solana::stake_book::{stakes_in, LOCKED};
@@ -52,6 +56,7 @@ use solana::versions::{explain_wallet_change, explain_wallet_stop, VERSION};
 use solana::visitor::WAIT;
 use solana::wallet::Wallet;
 use solana::wish::LEAST_WORK;
+use std::cell::RefCell;
 use std::env::args;
 use std::io::{Error, ErrorKind, Result};
 use std::net::SocketAddr;
@@ -178,6 +183,7 @@ struct Pocket {
     wallet: Wallet,
     invitation: Invitation,
     unsent: Unsent,
+    seen: RefCell<Seen>,
     password: String,
     secret: Purse,
     open: u64,
@@ -213,7 +219,18 @@ impl Pocket {
                 was sent to any other one"),
             None => return wrong("none of the machines answers"),
         }
-        if !wallet.ask_for_rules(invitation.network.hashes_per_turn, PATIENCE) {
+        let mut seen = Seen::next_to(path, &password)?;
+        wallet.has_seen(seen.turns(&seed));
+        // If all that it gets is too old, waiting for longer is hardly ever of use.
+        let length = invitation.network.hashes_per_turn;
+        let is_shown = wallet.ask_for_rules(length, HELLO)
+            || (!wallet.saw_older() && wallet.ask_for_rules(length, PATIENCE));
+        if !is_shown && wallet.saw_older() {
+            return Err(Error::new(ErrorKind::TimedOut, format!("the machines only show an older ledger than the one \
+                that this wallet saw before. they may be cut off from the others. it saw {} turns that were settled, \
+                and with less it could use a coin twice. nothing was sent. try again later", seen.turns(&seed))));
+        }
+        if !is_shown {
             return Err(Error::new(ErrorKind::TimedOut, "the machines didn't show their newest turns. if \
                 the network has new rules, this program may be too old to read them"));
         }
@@ -230,22 +247,25 @@ impl Pocket {
         if left.as_ref().map_or(Ok(false), |events| Self::is_over(&wallet, &invitation, events))? {
             println!("the last time this wallet stopped before it had proof. what isn't in the \
                 ledger by now ran out, so it can never happen any more.");
+            seen.note(&seed, wallet.turns_seen())?;
             unsent.clear()?;
             left = None;
         }
         if let Some(events) = left {
             println!("the last time this wallet stopped before it had proof. it sends the same \
                 payment again.");
-            settle(&wallet, &unsent, &events, invitation.network.is_stamped)?;
+            settle(&wallet, &unsent, &mut seen, &events, &invitation)?;
             println!("that is settled now.");
         }
         let network = &invitation.network;
         let found = wallet.with_books(&network.opening, network.hashes_per_turn, PATIENCE);
         let late = || Error::new(ErrorKind::TimedOut, "the machines didn't show their ledger");
         let (secret, books) = found.ok_or_else(late)?;
+        seen.note(&seed, wallet.turns_seen())?;
         let open = books.get_balance(&wallet.pubkey()).unwrap_or(0).max(0) as u64;
         let own = own.map(|key| Owned::new(key, &books));
-        Ok(Pocket { wallet, invitation, unsent, password, secret, open, own })
+        let seen = RefCell::new(seen);
+        Ok(Pocket { wallet, invitation, unsent, seen, password, secret, open, own })
     }
 
     /// Are some of these not written down, and all of those too late for it?
@@ -364,22 +384,30 @@ impl Pocket {
     /// Write it down, send it, and wait for proof.
     fn send(&self, events: &[Event]) -> Result<()> {
         self.unsent.write(&self.invitation.network.seed, events, &self.password)?;
-        settle(&self.wallet, &self.unsent, events, self.invitation.network.is_stamped)?;
+        settle(&self.wallet, &self.unsent, &mut self.seen.borrow_mut(), events, &self.invitation)?;
         self.tell_fee(events);
         Ok(())
     }
 }
 
-fn settle(wallet: &Wallet, unsent: &Unsent, events: &[Event], runs_out: bool) -> Result<()> {
+fn settle(
+    wallet: &Wallet,
+    unsent: &Unsent,
+    seen: &mut Seen,
+    events: &[Event],
+    invitation: &Invitation,
+) -> Result<()> {
     events.iter().for_each(|event| wallet.hand_in(event));
     if events.iter().any(|event| wallet.prove(event, PATIENCE).is_none()) {
         let problem = "there is no proof yet that this was written down. don't pay again: the next \
             time you use this wallet, it sends the same payment once more. to stop that, say forget";
         let end = format!(". after {} turns it can't happen any more, and this wallet will tell you",
             2 * PERIOD);
-        let problem = problem.to_string() + if runs_out { &end } else { "" };
+        let problem = problem.to_string() + if invitation.network.is_stamped { &end } else { "" };
         return Err(Error::new(ErrorKind::TimedOut, problem));
     }
+    // From here on it only takes a ledger that has this in it. That comes first, see `seen`.
+    seen.note(&invitation.network.seed, wallet.turns_seen())?;
     unsent.clear()
 }
 

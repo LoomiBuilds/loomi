@@ -251,8 +251,8 @@ impl<'a> Town<'a> {
 /// How it went with a wallet.
 enum Ending {
     Done(String),
-    /// Its owner closed it before it was done.
-    Closed,
+    /// Its owner closed it before it was done. This is the last thing that it said.
+    Closed(String),
     Refused(String),
 }
 
@@ -338,7 +338,9 @@ impl<'a> Person<'a> {
         if done.status.success() {
             Ending::Done(text)
         } else if is_closed {
-            Ending::Closed
+            // It says that before the password is there, so it means nothing.
+            let last = text.lines().filter(|line| !line.contains("it can be seen while you type")).last();
+            Ending::Closed(last.unwrap_or("nothing").to_string())
         } else {
             let problem = String::from_utf8_lossy(&done.stderr).to_string();
             Ending::Refused(problem.lines().last().unwrap_or("it stopped without a word").to_string())
@@ -374,9 +376,10 @@ impl<'a> Person<'a> {
                     self.town.count(format!("{} worked", what));
                     "that worked".to_string()
                 }
-                Ending::Closed => {
+                Ending::Closed(last) => {
                     self.town.count(format!("{} was closed halfway", what));
-                    "the wallet is closed halfway".to_string()
+                    let last: String = last.chars().take(60).collect();
+                    format!("the wallet is closed halfway. it said last: {}", last)
                 }
                 Ending::Refused(problem) => {
                     let short: String = problem.chars().take(110).collect();
@@ -405,7 +408,7 @@ impl<'a> Person<'a> {
                     }
                 }
                 Ending::Refused(why) => problem = why,
-                Ending::Closed => {}
+                Ending::Closed(last) => problem = last,
             }
         }
         println!("{} can't get at the wallet. {}", NAMES[self.i], problem);

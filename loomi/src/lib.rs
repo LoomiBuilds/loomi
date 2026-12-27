@@ -70,6 +70,7 @@ pub mod ring_payment;
 pub mod ring_signature;
 pub mod road;
 pub mod sealed;
+pub mod seen;
 pub mod settled;
 pub mod shop;
 pub mod signature;

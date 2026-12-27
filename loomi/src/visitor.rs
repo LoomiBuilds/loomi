@@ -84,6 +84,8 @@ pub struct Visitor {
     wire: Wire,
     /// The slot of the newest history that anything was proven for. It never goes back.
     newest: Cell<u64>,
+    /// Did somebody show it something older than that? It was true once.
+    saw_older: Cell<bool>,
     /// How often each machine sent something that was made up.
     lies: RefCell<HashMap<SocketAddr, usize>>,
     /// The events it has checked. Every machine shows the same ones, and the proofs of a hidden
@@ -105,6 +107,7 @@ impl Visitor {
             keys: HashMap::new(),
             wire: Wire::open(socket),
             newest: Cell::new(0),
+            saw_older: Cell::new(false),
             lies: RefCell::new(HashMap::new()),
             checked: RefCell::new(Checked::default()),
             followed: RefCell::new(None),
@@ -143,6 +146,17 @@ impl Visitor {
     /// anyone is on.
     pub fn turns(&self) -> u64 {
         self.newest.get()
+    }
+
+    /// It knows from an earlier time that so many turns are settled. So it takes nothing older than that.
+    pub fn has_seen(&self, turns: u64) {
+        self.newest.set(self.newest.get().max(turns));
+    }
+
+    /// Did a machine give it an answer that was true, but older than what it saw before? That one may be cut
+    /// off from the others.
+    pub fn saw_older(&self) -> bool {
+        self.saw_older.get()
     }
 
     /// Follow the voters from this opening on. It has to come from somebody who can be trusted, like
@@ -523,6 +537,8 @@ impl Visitor {
                         if slot >= self.newest.get() {
                             self.newest.set(slot);
                             best = Some(answer);
+                        } else {
+                            self.saw_older.set(true);
                         }
                         if self.machines.contains(&from) {
                             answered.insert(from);
