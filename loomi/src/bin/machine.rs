@@ -265,9 +265,23 @@ fn start(folder: &Path, is_aloud: bool) -> Result<()> {
     let invitation = home.invitation()?;
     let opening = invitation.network.opening.len();
     println!("it is on, at {}.", node.addr());
-    if !invitation.has_stake(home.card()) {
+    // Where stakes are in the ledger, this can change.
+    let is_open = invitation.network.opening.get(1).and_then(stakes_in).is_some();
+    let key = home.card().key;
+    let look = || node.look(|machine| match machine.staked().contains(&key) {
+        true => machine.stake(&key),
+        false => 0,
+    });
+    let mut say = if is_open { look() } else { 0 };
+    if say > 0 {
+        println!("it has a say, with a stake of {}.", say);
+    } else if is_open || !invitation.has_stake(home.card()) {
         println!("it has no stake, so it can't write or vote. it checks everything, and your wallet \
             can use it.");
+    }
+    if is_open && say == 0 {
+        println!("to give it a say, put up some money: wallet stake <wallet> {} <amount>",
+            folder.display());
     }
     println!("anyone who should join can say: join <folder> {} {}",
         node.addr(), spelled::network(&invitation.name()));
