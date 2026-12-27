@@ -12,6 +12,7 @@ use ring_payment::RingPayment;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use transaction::Transaction;
 use two_stories::TwoStories;
+use versions::Ready;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum Event {
@@ -65,6 +66,8 @@ pub enum Event {
         stories: TwoStories,
         by: PublicKey,
     },
+    /// Which version of the rules a machine knows. See `versions`.
+    Ready(Ready),
 }
 
 impl Event {
@@ -104,18 +107,20 @@ impl Event {
             Event::Price(_) | Event::Period(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(deposit.sig),
             Event::Here(ref vote) => Some(vote.sig),
+            Event::Ready(ref ready) => Some(ready.sig),
             Event::FirstStakes { .. } | Event::Caught { .. } => None,
         }
     }
 
     /// What makes this different from a second one that is the same otherwise. In most networks it is a
-    /// `stamp`. None for what isn't a payment.
+    /// `stamp`. None for what doesn't need one.
     pub fn last_id(&self) -> Option<&Hash> {
         match *self {
             Event::Transaction(ref tr) => Some(&tr.last_id),
             Event::Signature { .. } | Event::Timestamp { .. } => None,
             Event::FirstStakes { .. } | Event::Here(_) | Event::Caught { .. } => None,
             Event::Price(_) | Event::Period(_) => None,
+            Event::Ready(ref ready) => Some(&ready.last_id),
             Event::HiddenDeposit(ref deposit) => Some(&deposit.last_id),
             Event::HiddenWithdrawal(ref withdrawal) => Some(&withdrawal.last_id),
             Event::HiddenPayment { ref last_id, .. } => Some(last_id),
@@ -160,6 +165,7 @@ impl Event {
             // Whether it is in the right place is up to the accountant.
             Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => true,
             Event::Here(ref vote) => vote.verify(),
+            Event::Ready(ref ready) => ready.verify(),
             Event::Caught { ref stories, .. } => stories.verify(),
             Event::HiddenWithdrawal(ref withdrawal) => withdrawal.verify(),
             Event::RingPayment {

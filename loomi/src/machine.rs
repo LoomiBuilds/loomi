@@ -79,6 +79,7 @@ use std::path::{Path, PathBuf};
 use turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use stamp::Stamps;
 use two_stories::TwoStories;
+use versions::{Ready, VERSION};
 use vote_tower::Tower;
 use waiting::Waiting;
 
@@ -382,6 +383,9 @@ pub struct Machine {
     meter: Meter,
     /// When it last asked to have its vote written down.
     said_here: Option<u64>,
+    /// The newest rules that it knows, and when it last said so.
+    version: u32,
+    said_ready: Option<u64>,
     /// The same for proof that somebody lied.
     said_caught: Option<u64>,
     /// See `work_the_old_way`.
@@ -450,11 +454,30 @@ impl Machine {
             caught: HashMap::new(),
             meter: Meter::default(),
             said_here: None,
+            version: VERSION,
+            said_ready: None,
             said_caught: None,
             old_way: false,
             is_aloud: false,
             findings: vec![],
         })
+    }
+
+    /// This is usually the `VERSION` of this program. With another one it can play a machine that is older or
+    /// newer than that. It says so in the ledger by itself when it has a stake.
+    pub fn know_version(&mut self, version: u32) {
+        self.version = version;
+    }
+
+    /// The version of the rules that count in this turn. See `versions`.
+    pub fn version_at(&self, turn: u64) -> u32 {
+        self.accountant.stakes.version_at(turn)
+    }
+
+    /// The first turn with new rules, and their version, if there is a change to come. This follows what the
+    /// machine has in its history now, so look at what is `certain` before you tell anyone.
+    pub fn next_version(&self) -> Option<(u64, u32)> {
+        self.accountant.stakes.next_version()
     }
 
     /// From now on, only take payments that are for this network and haven't run out, see `stamp`. All
@@ -1198,6 +1221,26 @@ impl Machine {
         self.submit(event)
     }
 
+    /// Have it written down which rules this machine knows, if the ledger says something else. It can get lost
+    /// too, so try again after a while.
+    fn say_ready(&mut self, now: u64) -> Option<Message> {
+        let me = self.keypair.pubkey();
+        let is_known = self.accountant.stakes.version_of(&me) == self.version;
+        if is_known || self.said_ready.map_or(false, |turn| now < turn + SAY_HERE_AGAIN) {
+            return None;
+        }
+        let last_id = match self.rules.stamps {
+            Some(ref stamps) => stamps.make(now),
+            None => *self.tower.start_hash(),
+        };
+        let ready = Ready::new(&self.keypair, self.version, last_id);
+        if !self.accountant.stakes.can_say(&ready) {
+            return None;
+        }
+        self.said_ready = Some(now);
+        self.submit(Event::Ready(ready))
+    }
+
     /// Call this once in every turn. If it is this machine's own, it writes it. A `Message::Quiet`
     /// in here is one that got lost on its way, so give it to another machine than the last time.
     pub fn take_turn(&mut self, now: u64) -> Vec<Message> {
@@ -1218,6 +1261,7 @@ impl Machine {
         messages.extend(self.pledge.clone().map(Message::Pledge));
         messages.extend(self.pass_on_votes(now));
         messages.extend(self.say_here(now));
+        messages.extend(self.say_ready(now));
         messages.extend(self.say_caught(now));
         self.asks = 0;
         messages.extend(self.ask(now));

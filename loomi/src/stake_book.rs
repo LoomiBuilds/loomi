@@ -67,6 +67,7 @@ use price::period_in;
 use signature::PublicKey;
 use std::collections::{HashMap, HashSet};
 use std::mem::replace;
+use versions::{Ready, Versions};
 
 /// For how many periods stake stays locked after it stopped counting.
 pub const LOCKED: u64 = 20;
@@ -147,6 +148,8 @@ pub struct StakeBook {
     liars: Vec<Liar>,
     /// What the liars lost, without the rewards, and what others lost by being off.
     destroyed: u64,
+    /// Which rules count when. Those who have a stake decide about that too.
+    versions: Versions,
 }
 
 /// The stakes in the opening, and what there is to earn.
@@ -168,7 +171,7 @@ pub(crate) fn are_good(stakes: &[(PublicKey, i64)]) -> bool {
 /// Can this change who counts?
 pub(crate) fn is_about_stakes(event: &Event) -> bool {
     match *event {
-        Event::Here(_) | Event::Caught { .. } => true,
+        Event::Here(_) | Event::Ready(_) | Event::Caught { .. } => true,
         Event::Transaction(ref tr) => match tr.plan {
             Plan::Stake(_) => true,
             _ => false,
@@ -197,6 +200,7 @@ impl StakeBook {
             earned: 0,
             liars: vec![],
             destroyed: 0,
+            versions: Versions::default(),
         }
     }
 
@@ -263,6 +267,9 @@ impl StakeBook {
         if !next.is_empty() && *self.voters_in(from) != next {
             self.fixed.push((from, next));
         }
+        let honest = self.voters_in(from).iter().filter(|(voter, _)| !self.is_liar(voter));
+        let honest: HashMap<_, _> = honest.map(|(voter, stake)| (*voter, *stake)).collect();
+        self.versions.confirm(last, &honest);
         true
     }
 
@@ -299,6 +306,7 @@ impl StakeBook {
     pub(crate) fn read(&mut self, entry: &Entry) -> bool {
         let is_good = entry.events.iter().all(|event| match *event {
             Event::Here(ref vote) => self.count(vote),
+            Event::Ready(ref ready) => self.say(ready),
             Event::Caught { ref stories, .. } => self.punish(&stories.liar()).is_some(),
             Event::Transaction(ref tr) => match tr.plan {
                 Plan::Stake(StakeAction::Put) => self.put(tr.from, tr.tokens as u64),
@@ -448,6 +456,40 @@ impl StakeBook {
     /// Write down that somebody was there. False if this isn't news.
     pub(crate) fn count(&mut self, vote: &SignedVote) -> bool {
         self.is_news(vote) && self.here.insert(vote.voter)
+    }
+
+    /// May this one say which rules it knows, and is it news? Whether the signature is good is checked
+    /// elsewhere.
+    pub(crate) fn can_say(&self, ready: &Ready) -> bool {
+        self.is_open
+            && !self.is_liar(&ready.voter)
+            && self.voters_in(self.now()).contains_key(&ready.voter)
+            && self.versions.is_news(ready, self.now())
+    }
+
+    /// Write down which rules somebody knows. False if it can't be said.
+    pub(crate) fn say(&mut self, ready: &Ready) -> bool {
+        let can_say = self.can_say(ready);
+        if can_say {
+            self.versions.note(ready, self.now());
+        }
+        can_say
+    }
+
+    /// What this one said last about the rules that it knows.
+    pub(crate) fn version_of(&self, voter: &PublicKey) -> u32 {
+        self.versions.of(voter)
+    }
+
+    /// The version of the rules that count in this turn. It is final for the next few periods.
+    pub fn version_at(&self, turn: u64) -> u32 {
+        self.versions.at(turn / self.period)
+    }
+
+    /// The first turn with new rules, and their version, if there is a change to come.
+    pub fn next_version(&self) -> Option<(u64, u32)> {
+        let coming = self.versions.coming(self.now());
+        coming.map(|(period, version)| (period * self.period, version))
     }
 
     /// Count a turn after its events. Returns who gets how much. That is something only at the end

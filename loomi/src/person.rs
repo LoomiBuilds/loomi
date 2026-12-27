@@ -51,6 +51,7 @@ impl Follower {
                 stakes.iter().any(|(owner, _)| *owner == self.person)
             }
             Event::Here(ref vote) => vote.voter == self.person,
+            Event::Ready(ref ready) => ready.voter == self.person,
             Event::Caught { ref stories, by } => {
                 stories.liar() == self.person || by == self.person
             }

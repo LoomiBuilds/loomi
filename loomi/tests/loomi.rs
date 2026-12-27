@@ -85,6 +85,7 @@ use solana::two_stories::TwoStories;
 use solana::two_views::{explain_to_owner, explain_to_stranger};
 use solana::unsent::Unsent;
 use solana::user_coin::CoinAction;
+use solana::versions::{Ready, NOTICE};
 use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::waiting::Waiting;
@@ -8966,6 +8967,23 @@ fn somebody_listens_on_the_wire_while_a_private_payment_arrives() {
 }
 
 #[test]
+fn nobody_goes_on_calling_where_somebody_moved_away() {
+    let (network, ben) = (hash(b"a network"), Some(KeyPair::new().pubkey()));
+    let at = |port: u16| SocketAddr::from(([127, 0, 0, 1], port));
+    let mut anns = Lines::new(Me::new(&KeyPair::new(), &network));
+    let start = Instant::now();
+    let after = |millis| start + Duration::from_millis(millis);
+    let called = |packets: Packets| -> Vec<SocketAddr> {
+        packets.into_iter().map(|(_, to)| to).collect()
+    };
+    assert_eq!(called(anns.send(b"hello", at(2), ben, start)), vec![at(2)]);
+    assert_eq!(called(anns.look_after(after(1_100))), vec![at(2)]);
+    // Now she hears that he is somewhere else. The line there takes a while, but the old call is over.
+    assert_eq!(called(anns.send(b"hello", at(3), ben, after(1_200))), vec![at(3)]);
+    assert_eq!(called(anns.look_after(after(2_500))), vec![at(3)]);
+}
+
+#[test]
 fn a_long_letter_gets_through_although_some_parts_are_lost() {
     let network = hash(b"a network");
     let at = |port: u16| SocketAddr::from(([127, 0, 0, 1], port));
@@ -11762,6 +11780,89 @@ fn newcomers_vote_and_those_who_left_do_not() {
     live_through(&mut alone, &[0], 500);
     assert_eq!((alone[0].history().len(), alone[0].certain().unwrap().slot), (503, 501));
     fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn everyone_comes_to_the_same_turn_for_new_rules() {
+    let bank = KeyPair::new();
+    let (network, mints) = open_with_stakes(&bank, &[1_000; 4]);
+    let keys: Vec<PublicKey> = mints.iter().map(|mint| mint.pubkey()).collect();
+    let make = |mint: &Mint| network.machine(mint.keypair()).unwrap();
+    let mut machines: Vec<Machine> = mints.iter().map(make).collect();
+    let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
+    let all = [0, 1, 2, 3];
+    let said = |machine: &Machine| -> Vec<(PublicKey, u32)> {
+        let events = machine.history().iter().flat_map(|entry| &entry.events);
+        events.filter_map(|event| match *event {
+            Event::Ready(ref ready) => Some((ready.voter, ready.version)),
+            _ => None,
+        }).collect()
+    };
+    let known = |machines: &[Machine]| -> Vec<Option<(u64, u32)>> {
+        machines.iter().map(Machine::next_version).collect()
+    };
+
+    // As long as all have the version that the network started with, nobody says a word about it.
+    (0..12).for_each(|turn| live_through(&mut machines, &all, turn));
+    assert_eq!((said(&machines[0]), machines[0].version_at(11)), (vec![], 1));
+
+    // Two of the four get a new version. Half isn't enough, however long they wait.
+    machines[0].know_version(2);
+    machines[1].know_version(2);
+    (12..45).for_each(|turn| live_through(&mut machines, &all, turn));
+    let mut both = said(&machines[3]);
+    both.sort();
+    let mut expected = vec![(keys[0], 2), (keys[1], 2)];
+    expected.sort();
+    assert_eq!((both, known(&machines)), (expected, vec![None; 4]));
+
+    // The third one makes it three quarters. In the next period the votes confirm that, and from its end
+    // on all of them know the turn, also the one that never got the new version.
+    machines[2].know_version(2);
+    (45..59).for_each(|turn| live_through(&mut machines, &all, turn));
+    assert_eq!(known(&machines), vec![None; 4]);
+    (59..61).for_each(|turn| live_through(&mut machines, &all, turn));
+    let first = (5 + NOTICE) * 10;
+    assert_eq!(known(&machines), vec![Some((first, 2)); 4]);
+    for machine in &machines {
+        assert_eq!((machine.version_at(first - 1), machine.version_at(first)), (1, 2));
+    }
+    // Whoever only reads the ledger comes to the same.
+    let copy = Accountant::replay(machines[3].history(), &network.seed, None).unwrap();
+    assert_eq!(copy.next_version(), Some((first, 2)));
+    let words = explain(machines[3].history(), &network.seed).join("\n");
+    assert!(words.contains("knows version 2 of the rules now"), "{}", words);
+
+    // It can't be called off any more. One of them goes back to the old version, and the turn stays.
+    machines[1].know_version(1);
+    (61..first - 1).for_each(|turn| live_through(&mut machines, &all, turn));
+    assert_eq!(said(&machines[0]).last(), Some(&(keys[1], 1)));
+    assert_eq!(known(&machines), vec![Some((first, 2)); 4]);
+    // After the last turn with the old rules there is nothing to come any more.
+    live_through(&mut machines, &all, first - 1);
+    assert_eq!(known(&machines), vec![None; 4]);
+    (first..first + 10).for_each(|turn| live_through(&mut machines, &all, turn));
+    assert_eq!((machines[0].version_at(first - 1), machines[0].version_at(first)), (1, 2));
+    assert!(machines.iter().all(|machine| machine.history() == machines[0].history()));
+
+    // Somebody without a stake has no say, nobody can speak for somebody else, and each says one thing in a
+    // period.
+    let write = |events: Vec<Event>| {
+        let mut history = network.opening.clone();
+        let last = history[1].id;
+        history.push(Entry { num_hashes: 2, id: next_hash(&last, 2, &events), events });
+        Accountant::replay(&history, &network.seed, None).is_ok()
+    };
+    let ready = |key: &KeyPair, version| Event::Ready(Ready::new(key, version, stamps.make(0)));
+    assert!(write(vec![ready(&mints[0].keypair(), 2)]));
+    assert!(!write(vec![ready(&bank, 2)]));
+    assert!(!write(vec![ready(&mints[0].keypair(), 2), ready(&mints[0].keypair(), 3)]));
+    let mut forged = Ready::new(&bank, 2, stamps.make(0));
+    forged.voter = keys[0];
+    assert!(!Event::Ready(forged).verify());
+    // It is for this network only.
+    let abroad = Event::Ready(Ready::new(&mints[0].keypair(), 2, hash(b"another network")));
+    assert!(!stamps.allows(&abroad, 0) && stamps.allows(&ready(&mints[0].keypair(), 2), 0));
 }
 
 #[test]

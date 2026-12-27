@@ -270,6 +270,11 @@ impl Accountant {
         self.holdings.tree(&mut self.coins, &mut self.programs)
     }
 
+    /// The first turn with new rules, and their version, if there is a change to come. See `versions`.
+    pub fn next_version(&self) -> Option<(u64, u32)> {
+        self.stakes.next_version()
+    }
+
     /// All the money that machines put up and didn't get back yet.
     pub fn staked(&self) -> u64 {
         self.stakes.total()
@@ -353,7 +358,7 @@ impl Accountant {
             | Event::AddressedPayment { .. }
             | Event::HiddenWithdrawal(_)
             | Event::RingPayment { .. } => {}
-            Event::Here(_) | Event::Caught { .. } => {}
+            Event::Here(_) | Event::Ready(_) | Event::Caught { .. } => {}
             Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => {
                 return Err(AccountingError::BadHistory);
             }
@@ -422,6 +427,9 @@ impl Accountant {
             }
             Event::Here(ref vote) => {
                 Some(Backing::once("here", &vote.voter, self.stakes.is_news(vote)))
+            }
+            Event::Ready(ref ready) => {
+                Some(Backing::once("ready", &ready.voter, self.stakes.can_say(ready)))
             }
             Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => None,
         }
@@ -786,6 +794,11 @@ impl Accountant {
                 Ok(())
             }
             Event::Here(ref vote) => if self.stakes.count(vote) {
+                Ok(())
+            } else {
+                Err(AccountingError::NoNews)
+            },
+            Event::Ready(ref ready) => if self.stakes.say(ready) {
                 Ok(())
             } else {
                 Err(AccountingError::NoNews)

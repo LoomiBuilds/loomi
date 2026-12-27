@@ -106,7 +106,7 @@ fn tell_stranger(event: &Event, stranger: &Stranger) -> Option<String> {
             format!("someone pays someone in secret. {}", named(payment))
         }
         Event::Transaction(_) | Event::Signature { .. } | Event::Timestamp { .. } => return None,
-        Event::Price(_) | Event::Period(_) => return None,
+        Event::Price(_) | Event::Period(_) | Event::Ready(_) => return None,
         Event::FirstStakes { .. } | Event::Here(_) | Event::Caught { .. } => return None,
     })
 }

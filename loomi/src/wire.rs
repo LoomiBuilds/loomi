@@ -350,6 +350,10 @@ impl Lines {
         now: Instant,
     ) -> Packets {
         let mut packets = vec![];
+        if who.is_some() {
+            // It moved here. Somebody else may be at the old address by now, so don't go on calling there.
+            self.calls.retain(|address, calling| *address == to || calling.expected != who);
+        }
         let is_fine = match self.talk_to(&to, who) {
             Some(talk) => {
                 if let Some((ref third, ref mut said)) = talk.third {
@@ -365,9 +369,8 @@ impl Lines {
             None => false,
         };
         if is_fine {
-            // It moved here. Somebody else may be at the old address by now.
+            // The old line is only over when this one works.
             if who.is_some() {
-                self.calls.retain(|address, calling| *address == to || calling.expected != who);
                 self.talks.retain(|_, talk| talk.address == to || talk.who != who);
             }
             return packets;

@@ -225,6 +225,9 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
             )
         }
         Event::Here(ref vote) => format!("{} is there, and voted", short(&vote.voter)),
+        Event::Ready(ref ready) => {
+            format!("{} knows version {} of the rules now", short(&ready.voter), ready.version)
+        }
         Event::Caught { ref stories, ref by } => {
             let what = match *stories {
                 TwoStories::Turns { ref turns, .. } => format!("turn {}", turns[0].number),
