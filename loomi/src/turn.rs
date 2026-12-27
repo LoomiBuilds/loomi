@@ -247,6 +247,9 @@ impl TurnRules {
         events: Vec<Event>,
     ) -> Option<Turn> {
         let missed = self.missed(history, number)?;
+        if self.schedule.leader(number) != leader.pubkey() {
+            return None;
+        }
         self.write_after(history, missed, leader, number, events)
     }
 
