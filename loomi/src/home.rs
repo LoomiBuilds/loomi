@@ -67,6 +67,9 @@ pub struct Invitation {
     /// Also in milliseconds.
     turn_length: u64,
     pub machines: Vec<Card>,
+    /// How much test money somebody gets who asks for it, if anyone hands out some here. See `tap`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gift: Option<u64>,
 }
 
 impl Invitation {
