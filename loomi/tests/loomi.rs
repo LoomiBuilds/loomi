@@ -8981,7 +8981,6 @@ fn a_private_payment_gets_through_a_bad_line() {
     assert!(hidden.iter().all(|event| banks.prove(event, wait).is_some()), "not hidden");
     let mut anns = open(&ann_key, 1, fay.addr(), true);
     assert!(anns.hand_to_one(wait).is_some());
-    println!("ann is in after {:?}", start.elapsed());
     let gift = banks.pay_hidden(&purse(&banks), &anns.hidden_address(), 50).unwrap();
     assert!(banks.prove(&gift, wait).is_some());
     println!("gift after {:?}", start.elapsed());
