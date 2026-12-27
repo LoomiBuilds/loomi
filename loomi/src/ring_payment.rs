@@ -122,6 +122,7 @@ impl RingPayment {
         let mut images = HashSet::new();
         // Paying out nothing would only add an empty account.
         self.payout.as_ref().map_or(true, |payout| payout.tokens > 0)
+            && add_up(&self.payout, self.fee).is_some()
             && count > 0 && self.rings.len() == count && self.proofs.len() == count
             && self.rings.iter().all(|ring| ring.len() == RING_SIZE && all_different(ring))
             && self.proofs.iter().all(|proof| images.insert(proof.image))
