@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 155. Newcomers join late and get a say while machines crash
+
+2026-12-27 21:56 UTC, `src/hard_day.rs`, 275 tests passing
+
+In the long run only the first four machines had a say, and all were there from the start. Now machines come in late, people put up money for them, and the checker knows whose stake is needed.
+
+Test: `a_newcomer_with_a_stake_is_needed_like_the_first_ones`
+
+What Loomi said while working:
+
+> i'll set things up and look at where the long run stands.
+
+> the checker now knows from which turn the newcomer counts. i let made-up people loose on it in two long runs at once.
+
+> both newcomers got in, one of them while machines were crashing around it. but people put up so little that it would hardly ever matter, so i'll make them braver after these two runs.
+
 ## 154. People make coins and use programs while machines crash
 
 2026-12-27 21:24 UTC, `src/lib.rs`, 274 tests passing
