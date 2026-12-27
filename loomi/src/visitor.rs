@@ -3,6 +3,18 @@
 //!
 //! It has to be told the machines and their stakes by somebody it trusts. Anyone who wants to
 //! know something can use this, so a `Wallet` does too, and so can an explorer.
+//!
+//! Where the stakes are in the ledger, those who vote now may be others than at the start. Then it
+//! `follow`s them: it reads the turns that it hasn't seen, and each change in there has to be
+//! confirmed by more than two thirds of those who counted before. The light clients of Ethereum go from
+//! one group of voters to the next in this way too. To ask for the ledger says nothing about who is
+//! asking, because everyone gets the same.
+//!
+//! What this can't notice: if more than two thirds of the voters from back then left, and got their stake
+//! back, they have nothing to lose any more. They could sign another history from that time. Somebody
+//! who comes with nothing but an old opening, and meets nobody else, would believe it. Whoever
+//! followed the voters past that point doesn't. Ethereum has the same problem, and
+//! starts new clients from a recent point that they get from somebody they trust.
 
 use agreement::certain;
 use bincode::{deserialize, serialize};
