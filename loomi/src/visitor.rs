@@ -321,8 +321,9 @@ impl Visitor {
 
     /// What does a program remember here? This works for amounts too. Nothing reads as zero.
     pub fn value_of(&self, holding: &Holding, patience: Duration) -> Option<Value> {
-        self.ask_about(holding, patience, |statement| {
-            let (value, vote) = statement.verify_value(holding, &self.stakes)?;
+        let question = Message::Holding(holding.clone());
+        self.ask_for_statement(&question, patience, |statement, voters| {
+            let (value, vote) = statement.verify_value(holding, voters)?;
             Some((vote.slot, value))
         })
     }
