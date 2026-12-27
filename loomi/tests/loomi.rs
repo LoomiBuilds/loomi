@@ -10971,6 +10971,95 @@ fn a_group_that_lies_together_loses_more_than_one_alone() {
     assert!(TwoStories::from_pledges(&honest, &vote(&small[0], &other)).is_none());
 }
 
+#[test]
+fn a_machine_that_stays_off_loses_a_little() {
+    let bank = KeyPair::new();
+    let mints: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let keys: Vec<PublicKey> = mints.iter().map(|mint| mint.pubkey()).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (*key, 1_000)).collect();
+    // Each of them earns 100 in a period of 10 turns.
+    let network = Network::open_with_stakes(&bank, 10_000, &stakes, 0, 10, 400);
+    let make = |mint: &Mint| network.machine(mint.keypair()).unwrap();
+    let mut machines: Vec<Machine> = mints.iter().map(make).collect();
+    let books = |machine: &Machine| {
+        let acc = Accountant::replay(machine.history(), &network.seed, None).unwrap();
+        let open: i64 = acc.balances.values().sum();
+        assert_eq!(open as u64 + acc.staked() + acc.destroyed(), 14_000 + acc.earned());
+        (machine.balance(&keys[0]), machine.balance(&keys[3]), acc.staked(), acc.destroyed())
+    };
+
+    // Dan is there in the first period and off in the next three. The first one that he misses only
+    // costs him what he would have earned. Each one after that also takes as much from his stake.
+    (0..10).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    assert_eq!(books(&machines[0]), (100, 100, 4_000, 0));
+    (10..40).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+    // He comes back, reads what he missed, and earns again. Nobody got what he lost.
+    (40..53).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    for machine in &machines {
+        assert!(machine.history() == machines[0].history());
+        assert_eq!(books(machine), (500, 200, 3_800, 200));
+        // He has a little less to say too, but only once the others have confirmed that.
+        assert_eq!((machine.stake(&keys[0]), machine.stake(&keys[3])), (1_000, 900));
+    }
+    (53..63).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    assert_eq!(machines[3].stake(&keys[3]), 800);
+    assert_eq!((books(&machines[3]).2, books(&machines[3]).3), (3_800, 200));
+
+    // The same without machines, to say exactly who is there in which period. Something else can be
+    // written at the start of one.
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let live = |periods: &[&[usize]], (when, event): (usize, Option<Event>)| {
+        let mut history = network.opening.clone();
+        let add = |history: &mut Vec<Entry>, events: Vec<Event>| {
+            let last = history[history.len() - 1].id;
+            history.push(Entry { num_hashes: 2, id: next_hash(&last, 2, &events), events });
+        };
+        for (period, here) in periods.iter().enumerate() {
+            let first = event.iter().filter(|_| period == when).cloned().collect();
+            add(&mut history, first);
+            let vote = |i: &usize| {
+                let tower = &mut Tower::new(network.seed, 2);
+                Event::Here(SignedVote::new(tower, &mints[*i].keypair(), &history).unwrap())
+            };
+            let votes = here.iter().map(vote).collect();
+            add(&mut history, votes);
+            (2..10).for_each(|_| add(&mut history, vec![]));
+        }
+        Accountant::replay(&history, &network.seed, None).unwrap()
+    };
+    let (all, three, two): (&[usize], &[usize], &[usize]) = (&[0, 1, 2, 3], &[0, 1, 2], &[0, 1]);
+    let lost = |periods: &[&[usize]]| live(periods, (0, None)).destroyed();
+    assert_eq!(lost(&[three]), 0);
+    assert_eq!(lost(&[three, three, three]), 200);
+    // Being off now and then costs no stake.
+    assert_eq!(lost(&[three, all, three, all, three]), 0);
+    // If a third or more can't be heard, nobody can tell who is off and who is cut off. So nobody loses
+    // anything, until enough of them are back.
+    assert_eq!(lost(&[two, two, two, two]), 0);
+    assert_eq!(lost(&[two, two, three, three]), 100);
+
+    // Someone who wants to leave has to be there as long as they count. Dan asks in the first period,
+    // and counts in two more. He gets the rest back when it isn't locked any more.
+    let leave = Transaction::new_stake_withdrawal(&mints[3].keypair(), 1_000, stamps.make(0));
+    let leave = (0, Some(Event::Transaction(leave)));
+    let left = live(&[&[three; 3][..], &[&[]; 20][..]].concat(), leave);
+    assert_eq!((left.get_balance(&keys[3]), left.staked(), left.destroyed()), (Some(900), 3_000, 100));
+
+    // What a liar loses also changes who counts only once it is confirmed. Before that, two histories
+    // could end up with different voters for the same turn.
+    let story = |to: usize| {
+        let mut history = network.opening.clone();
+        let payment = Transaction::new(&bank, keys[to], 1, stamps.make(0));
+        history.push(create_entry(&history[1].id, 2, vec![Event::Transaction(payment)]));
+        SignedVote::new(&mut Tower::new(network.seed, 2), &mints[3].keypair(), &history).unwrap()
+    };
+    let stories = TwoStories::from_votes(&story(0), &story(1)).unwrap();
+    let caught = (1, Some(Event::Caught { stories, by: keys[0] }));
+    let weight = |acc: Accountant| acc.voters().get(&keys[3]).cloned();
+    assert_eq!(weight(live(&[all, three, three], caught.clone())), Some(1_000));
+    assert_eq!(weight(live(&[all, three, three, &[]], caught)), None);
+}
+
 /// Something at an address that answers whatever comes in, until the test is over.
 fn answer_with<F: FnMut(Message) -> Vec<Message> + Send + 'static>(mut answer: F) -> SocketAddr {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
