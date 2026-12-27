@@ -8,6 +8,7 @@ use chrono::prelude::*;
 use coin_record::{CoinError, CoinRecord};
 use entry::Entry;
 use event::Event;
+use fee;
 use hash::Hash;
 use hidden_deposit::HiddenDeposit;
 use hidden_payment::HiddenPayment;
@@ -24,7 +25,6 @@ use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::hash_map::Entry::Occupied;
 use std::collections::{HashMap, HashSet};
 use std::result;
-use tally::Tally;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinBook};
 use waiting::Backing;
@@ -633,17 +633,6 @@ impl Accountant {
 
     pub fn get_balance(self: &Self, pubkey: &PublicKey) -> Option<i64> {
         self.balances.get(pubkey).cloned()
-    }
-
-    /// Where all the money is now.
-    pub fn tally(&self) -> Tally {
-        Tally {
-            balances: self.balances.values().map(|tokens| i128::from(*tokens)).sum(),
-            hidden: i128::from(self.hidden_total),
-            waiting: self.pending.values().map(|plan| i128::from(plan.held())).sum(),
-            programs: self.programs.iter().map(|(_, program)| i128::from(program.held)).sum(),
-            overdrawn: self.balances.values().filter(|tokens| **tokens < 0).count(),
-        }
     }
 }
 
