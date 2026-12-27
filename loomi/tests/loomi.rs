@@ -9618,6 +9618,149 @@ fn a_wallet_pays_in_private_unless_told_otherwise() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn a_network_comes_back_after_days_with_nobody_on() {
+    let folder = std::env::temp_dir().join(format!("loomi-days-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let mint = Mint::new(1_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let bob = KeyPair::new().pubkey();
+    let keys: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let start = |i: usize| {
+        let mut machine =
+            Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 50).unwrap();
+        let reopened = machine.keep_ledger(&folder.join(format!("ledger-{}", i))).unwrap();
+        machine.keep_promises(&folder.join(format!("promises-{}", i))).unwrap();
+        (machine, reopened)
+    };
+    let pay = |tokens| Event::Transaction(Transaction::new(&bank, bob, tokens, seed));
+
+    let mut machines: Vec<Machine> = (0..3).map(|i| start(i).0).collect();
+    let message = machines[0].submit(pay(100)).unwrap();
+    deliver(&mut machines, vec![message], 0);
+    for now in 0..6 {
+        play(&mut machines, now);
+    }
+    drop(machines);
+
+    // Everyone is off for four days, with a turn in every second. Then somebody pays again. The
+    // turn that makes up for all that time has to fit on its way, and be over quickly.
+    let days = 4 * 24 * 60 * 60;
+    let mut machines: Vec<Machine> = (0..3).map(|i| start(i).0).collect();
+    let before = machines[0].history().len();
+    let message = machines[0].submit(pay(20)).unwrap();
+    deliver(&mut machines, vec![message], days);
+    let begin = Instant::now();
+    for now in days..days + 6 {
+        for message in play(&mut machines, now) {
+            let bytes = serialize(&message).unwrap().len();
+            assert!(bytes <= 65_507, "a message of {} bytes doesn't fit in any packet", bytes);
+        }
+    }
+    let history = machines[0].history().to_vec();
+    println!("{} turns were made up for in {:?}", history.len() - before, begin.elapsed());
+    for machine in &machines {
+        assert!(machine.history() == &history[..] && machine.balance(&bob) == 120);
+        // Every turn still has its own place, so nothing moved in time.
+        let certain = machine.certain().unwrap();
+        assert!(certain.slot > days && history[certain.slot as usize + 1].id == certain.id);
+    }
+    let hashes: u64 = history.iter().map(|entry| entry.num_hashes).sum();
+    assert!(hashes < 50 * 150, "it took {} hashes", hashes);
+
+    // Skipping a few turns is as slow as ever, and nobody can say that there was a long silence
+    // without doing that much.
+    let schedule = || LeaderSchedule::new(&stakes, seed).unwrap();
+    let rules = TurnRules::new(schedule(), 50);
+    let leader = |number| {
+        let leader = schedule().leader(number);
+        keys.iter().find(|key| key.pubkey() == leader).unwrap().keypair()
+    };
+    let turn = |missed: u64| rules.write(&opening, &leader(missed), missed, vec![]).unwrap();
+    let check = |turn: &Turn| rules.check(&opening, turn, turn.number);
+    let short = turn(100);
+    assert!(short.entries.iter().all(|entry| entry.num_hashes == 50));
+    let long = turn(200);
+    assert_eq!(long.entries.iter().filter(|entry| entry.num_hashes == 50).count(), 101);
+    assert_eq!((check(&short), check(&long)), (Ok(()), Ok(())));
+    let refused = |entries: Vec<Entry>, why| {
+        let number = entries.len() as u64 - 1;
+        let turn = Turn::new(&leader(number), number, opening[1].id, entries);
+        assert_eq!(check(&turn), Err(why));
+    };
+    let one = short.entries[0].clone();
+    let silent = |before: &Entry| Entry {
+        num_hashes: 0,
+        id: long.entries.windows(2).find(|two| two[0] == *before).unwrap()[1].id,
+        events: vec![],
+    };
+    let sleeping = silent(&long.entries[100]);
+    // Too early, with the right number of entries.
+    let mut early = short.entries.clone();
+    early[1] = Entry { id: sleeping.id, ..sleeping.clone() };
+    refused(early, TurnError::WrongLength);
+    // An entry that does nothing at all doesn't count as time.
+    let mut nothing = long.entries.clone();
+    nothing[150] = Entry { id: nothing[149].id, ..sleeping.clone() };
+    refused(nothing, TurnError::WrongLength);
+    let mut wrong = long.entries.clone();
+    wrong[150].id = one.id;
+    refused(wrong, TurnError::BadHistory);
+    let mut paid = long.entries.clone();
+    paid[150].events = vec![pay(1)];
+    assert!(check(&Turn::new(&leader(200), 200, opening[1].id, paid)).is_err());
+
+    // What is sent is short, and comes out as it was. A few bytes can't blow up a computer.
+    let data = pack(&long.entries);
+    println!("200 missed turns take {} bytes", data.len());
+    assert!(data.len() < 101 * 60 + 100 && unpack(&data).unwrap() == long.entries);
+    for end in 1..20 {
+        assert!(unpack(&data[..data.len() - end]).is_none());
+    }
+    let mut bomb = data.clone();
+    let end = bomb.len();
+    bomb[end - 1] = 255;
+    assert!(unpack(&bomb).is_none());
+
+    // Somebody without a copy can still read all of it page by page, and can't be told that the
+    // silence was longer or shorter.
+    let mut end = machines[0].page(None).unwrap();
+    let mut pages = 0;
+    let mut read = 0;
+    loop {
+        let bytes = serialize(&Message::Page(end.clone())).unwrap();
+        assert!(bytes.len() <= 65_507 && deserialize::<Message>(&bytes).unwrap() == Message::Page(end.clone()));
+        let last = end.entries.last().unwrap().id;
+        assert!(end.leads_to(&last, 50));
+        if pages == 5 {
+            let mut lie = end.clone();
+            let gone = lie.entries.remove(10);
+            assert!(!lie.leads_to(&last, 50));
+            lie.entries.insert(10, gone.clone());
+            assert!(lie.leads_to(&last, 50));
+            lie.entries.insert(10, Entry { id: lie.entries[9].id, ..gone });
+            assert!(!lie.leads_to(&last, 50));
+        }
+        pages += 1;
+        read += end.entries.len();
+        match machines[0].page(Some(end.after)) {
+            Some(page) => end = page,
+            None => break,
+        }
+    }
+    println!("{} pages have all {} turns", pages, read);
+    assert_eq!(read + 2, machines[0].certain().unwrap().slot as usize + 2);
+
+    // The files are small, and a machine that starts again gets the same out of them.
+    drop(machines);
+    assert!(fs::metadata(folder.join("ledger-0")).unwrap().len() < 20_000);
+    let (machine, reopened) = start(0);
+    assert!(machine.history() == &history[..]);
+    assert!(reopened.settled.unwrap() > days);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 /// What came to this socket from anyone who isn't one of these machines.
 fn heard_from_strangers(spy: &UdpSocket, machines: &[SocketAddr]) -> Vec<Message> {
     let (mut buffer, mut heard) = (vec![0; 65_536], vec![]);
