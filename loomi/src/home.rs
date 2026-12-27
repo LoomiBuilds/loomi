@@ -500,6 +500,10 @@ impl Home {
         } else {
             Arc::new(socket)
         };
+        let road: Arc<dyn Road> = match sky {
+            Some(sky) => Arc::new(BadLine::under(road, sky)?),
+            None => road,
+        };
         // If it moved, somebody else may be at the address that it had in the invitation.
         let others = invitation.machines.iter().filter(|card| card.key != self.card.key);
         let others: Vec<Card> = others.cloned().collect();
