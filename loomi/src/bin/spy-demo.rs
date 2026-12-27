@@ -32,6 +32,7 @@ use solana::signature::{KeyPair, KeyPairUtil};
 use solana::spelled;
 use solana::visitor::Visitor;
 use solana::wallet::Wallet;
+use solana::wire::Wire;
 use std::collections::{HashMap, HashSet};
 use std::env::{args, args_os, current_exe, temp_dir};
 use std::ffi::OsString;
