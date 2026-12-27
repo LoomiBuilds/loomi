@@ -848,6 +848,11 @@ impl Machine {
         Neighbours::new(network, card, staked.collect(), given)
     }
 
+    /// What the others hear about who this is, see `wire`.
+    pub fn me(&self) -> Me {
+        Me::new(&self.keypair, &self.branches.root())
+    }
+
     pub fn history(&self) -> &[Entry] {
         &self.history
     }
