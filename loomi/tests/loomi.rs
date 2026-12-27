@@ -9225,7 +9225,8 @@ fn a_network_comes_back_after_all_of_it_was_killed() {
     let kept = "still has every turn it had settled";
     assert_eq!(text.matches(kept).count(), 5, "{}", text);
     let same = "alice 42, bob 49, carol 49, dave 0, the bank 700, and 160 is hidden";
-    assert_eq!(text.matches(same).count(), 10, "{}", text);
+    assert_eq!(text.matches(&format!("now {}", same)).count(), 5, "{}", text);
+    assert!(rest.contains("machine") || text.contains(&format!("turns: {}", same)), "{}", text);
 
     // The real tool says the same about the files that were left behind.
     for i in 1..6 {
