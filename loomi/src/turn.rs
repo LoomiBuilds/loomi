@@ -28,6 +28,7 @@ use ledger::{next_ticks, verify_hashes};
 use packed::{pack, unpack_up_to};
 use piece::{join_bytes, root_of, split_again, split_bytes, Piece};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
+use stamp::Stamps;
 
 /// A history starts with two entries that say who has all the money. Turn 0 comes after them.
 const OPENING_ENTRIES: usize = 2;
@@ -54,6 +55,8 @@ pub enum TurnError {
     WrongLength,
     /// Something was written into a turn that nobody took.
     NotTaken,
+    /// Something in it is for another network, or it is too early or too late for it. See `stamp`.
+    NotNow,
     /// The hashes were not really done, or an event in it isn't valid.
     BadHistory,
 }
@@ -209,6 +212,8 @@ impl TurnPiece {
 pub struct TurnRules {
     pub schedule: LeaderSchedule,
     pub(crate) hashes_per_turn: u64,
+    /// If there are these, whatever is written down has to have one.
+    pub(crate) stamps: Option<Stamps>,
 }
 
 impl TurnRules {
@@ -217,7 +222,13 @@ impl TurnRules {
         TurnRules {
             schedule,
             hashes_per_turn,
+            stamps: None,
         }
+    }
+
+    /// May this be written down in this turn? That says nothing about signatures or money.
+    pub fn allows(&self, event: &Event, turn: u64) -> bool {
+        self.stamps.as_ref().map_or(true, |stamps| stamps.allows(event, turn))
     }
 
     /// The first turn that isn't in this history. None if the history has no opening.
@@ -313,6 +324,9 @@ impl TurnRules {
             return Err(TurnError::NotTaken);
         }
         let events: Vec<&Event> = turn.entries.iter().flat_map(|entry| &entry.events).collect();
+        if !events.iter().all(|event| self.allows(event, turn.number)) {
+            return Err(TurnError::NotNow);
+        }
         if !verify_hashes(&turn.entries, &turn.after) || !are_good(&events) {
             return Err(TurnError::BadHistory);
         }

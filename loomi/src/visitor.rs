@@ -79,6 +79,12 @@ impl Visitor {
         self.checked.borrow().count()
     }
 
+    /// How many turns were settled, as far as it has seen proof. That is close to the turn it is now, if
+    /// anyone is on.
+    pub fn turns(&self) -> u64 {
+        self.newest.get()
+    }
+
     fn is_sound(&self, page: &Page, end: &Hash, hashes_per_turn: u64) -> bool {
         let mut checked = self.checked.borrow_mut();
         page.leads_to_with(end, hashes_per_turn, |event| checked.verify(event))

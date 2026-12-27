@@ -69,6 +69,7 @@ use std::mem;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
+use stamp::Stamps;
 use two_stories::TwoStories;
 use vote_tower::Tower;
 use waiting::Waiting;
@@ -418,6 +419,12 @@ impl Machine {
         })
     }
 
+    /// From now on, only take payments that are for this network and haven't run out, see `stamp`. All
+    /// machines have to do the same, so say this before anything else.
+    pub fn ask_for_stamps(&mut self) {
+        self.rules.stamps = Some(Stamps::new(self.tower.start_hash(), &self.stakes));
+    }
+
     /// From now on, write down every vote and every turn in this file before anyone hears of it.
     /// If there is something in it already, keep to that. So a machine that stopped can start
     /// again with the same key. It can ask the others for the ledger, as long as one of them is
@@ -675,7 +682,9 @@ impl Machine {
         let mut stakes: Vec<_> = self.stakes.iter().collect();
         stakes.sort();
         let rules = (self.branches.root(), self.rules.hashes_per_turn, stakes);
-        hash(&serialize(&("loomi ledger", rules)).unwrap())
+        // The ledgers from before there were stamps keep their name.
+        let label = if self.rules.stamps.is_some() { "loomi stamped ledger" } else { "loomi ledger" };
+        hash(&serialize(&(label, rules)).unwrap())
     }
 
     /// Take a turn from the file. Whoever can write to the disk could have changed it, so it is
@@ -982,7 +991,9 @@ impl Machine {
 
     /// The events that are valid. Only those get in line, or anyone could sign for somebody else
     /// and use up their room. So a full line is no reason to skip the check.
-    fn keep_good(&mut self, events: Vec<Event>) -> Vec<Event> {
+    fn keep_good(&mut self, mut events: Vec<Event>) -> Vec<Event> {
+        // Nobody could write these down now, and this costs nothing to see.
+        events.retain(|event| self.rules.allows(event, self.now));
         let before = self.meter.switch(Some(Work::Checking));
         let all: Vec<&Event> = events.iter().collect();
         let answers = Self::are_good(self.old_way, &mut self.checked, &all);
@@ -1324,6 +1335,13 @@ impl Machine {
                 break;
             }
             let event = self.waiting.pop().expect("somebody is first in line");
+            if !self.rules.allows(&event, self.now) {
+                // It waited for too long, and now it can never happen.
+                if !self.old_way {
+                    packed.undo();
+                }
+                continue;
+            }
             if self.accountant.accept_event(&event).is_ok() {
                 bytes += size;
                 chosen.push(event);

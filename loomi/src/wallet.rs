@@ -8,10 +8,9 @@
 
 use accountant::Accountant;
 use coin_note::CoinNote;
-use commitment::Blinding;
 use entry::Entry;
 use event::Event;
-use hash::{extend_and_hash, Hash};
+use hash::Hash;
 use hidden_deposit::HiddenDeposit;
 use holding::Holding;
 use key_file;
@@ -28,6 +27,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::time::{Duration, Instant};
+use stamp::{last_turn, Stamps};
 use transaction::Transaction;
 use two_views::explain_to_owner;
 use user_coin::CoinId;
@@ -37,8 +37,12 @@ pub struct Wallet {
     keypair: KeyPair,
     /// For hidden coins. They come from the keypair.
     hidden_keys: ReceiverKeys,
-    /// The id of the ledger, which goes into everything that is signed. See `new_id`.
+    /// The id of the ledger.
     seed: Hash,
+    /// These go into everything that is signed. See `new_id`.
+    stamps: Stamps,
+    /// See `it_is`.
+    turn: u64,
     visitor: Visitor,
     /// See `only_sign`.
     only_signs: bool,
@@ -57,10 +61,37 @@ impl Wallet {
             hidden_keys: ReceiverKeys::from_keypair(&keypair),
             keypair,
             seed,
+            stamps: Stamps::new(&seed, &stakes),
+            turn: 0,
             visitor: Visitor::new(stakes, machines)?,
             only_signs: false,
             helper: None,
         })
+    }
+
+    /// Say which turn it is, by the clock of the network. Otherwise this goes by the newest turn that it
+    /// saw proof of. That is too old if everyone was off for a while.
+    pub fn it_is(&mut self, turn: u64) {
+        self.turn = turn;
+    }
+
+    /// Can this never be written down any more, if it wasn't until now? Only right in a network that
+    /// asks for stamps. It goes by what is settled, so there is no turn left where it could turn up.
+    pub fn is_too_late(&self, event: &Event) -> bool {
+        event.last_id().map_or(false, |id| self.visitor.turns() > last_turn(id))
+    }
+
+    /// Which of these are in the history that is settled? None if nobody could show it in time.
+    pub fn are_written(
+        &self,
+        events: &[Event],
+        opening: &[Entry],
+        hashes_per_turn: u64,
+        patience: Duration,
+    ) -> Option<Vec<bool>> {
+        let history = self.visitor.whole_history(opening, hashes_per_turn, patience)?;
+        let is_there = |event| history.iter().any(|entry| entry.events.contains(event));
+        Some(events.iter().map(is_there).collect())
     }
 
     /// From now on, whatever makes a payment only signs it. Then it can be written down before it
@@ -165,11 +196,10 @@ impl Wallet {
     /// same signature, and the accountant takes each signature only once. So without this, a
     /// second payment of the same amount to the same person would be lost.
     ///
-    /// Ethereum numbers each account's transactions for this, and Solana puts in a recent hash,
-    /// which also lets a payment expire. Here nobody looks at what is in it, so random is enough.
-    fn new_id(&self) -> Hash {
-        // A blinding is 32 random bytes, and it is used for nothing else.
-        extend_and_hash(&self.seed, &Blinding::random().0.to_bytes())
+    /// Ethereum numbers each account's transactions for this, and Solana puts in a recent hash.
+    /// This is a `stamp`, which also says for which network it is and until when.
+    pub fn new_id(&self) -> Hash {
+        self.stamps.make(self.turn.max(self.visitor.turns()))
     }
 
     /// Turn public money into a hidden coin of your own. Everyone sees this, and how much it is.

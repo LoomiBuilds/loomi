@@ -135,8 +135,8 @@ fn open(paper: &Path, wallet: &Path, tokens: &str, cards: &[OsString]) -> Result
     println!("all the money there will ever be is {}, and it is in {}. if that file or its \
         password is lost, so is the money.", tokens, wallet.display());
     if is_old {
-        println!("this wallet was there already. if it also has money in another network, a \
-            payment that you make in one could be used again in the other one.");
+        println!("this wallet was there already. every payment says which network it is for, so \
+            nothing that you pay in one could be used again in the other one.");
     }
     println!("somebody who comes later only needs the address of any machine that is on, and the \
         name of this network:");

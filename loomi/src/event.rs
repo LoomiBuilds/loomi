@@ -85,6 +85,20 @@ impl Event {
         }
     }
 
+    /// What makes this different from a second one that is the same otherwise. In most networks it is a
+    /// `stamp`. None for what isn't a payment.
+    pub fn last_id(&self) -> Option<&Hash> {
+        match *self {
+            Event::Transaction(ref tr) => Some(&tr.last_id),
+            Event::Signature { .. } | Event::Timestamp { .. } => None,
+            Event::HiddenDeposit(ref deposit) => Some(&deposit.last_id),
+            Event::HiddenWithdrawal(ref withdrawal) => Some(&withdrawal.last_id),
+            Event::HiddenPayment { ref last_id, .. } => Some(last_id),
+            Event::AddressedPayment { ref last_id, .. } => Some(last_id),
+            Event::RingPayment { ref last_id, .. } => Some(last_id),
+        }
+    }
+
     /// The hidden amounts in here, if there are any new ones. `verify` checks their range proofs,
     /// and `verify_rest` leaves them out.
     pub(crate) fn hidden_payment(&self) -> Option<&HiddenPayment> {

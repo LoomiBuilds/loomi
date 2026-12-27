@@ -31,15 +31,17 @@ pub struct Network {
     pub opening: Vec<Entry>,
     stakes: Vec<(PublicKey, i64)>,
     pub hashes_per_turn: u64,
+    /// Does a payment need a `stamp`? The files from before that don't say anything about it.
+    #[serde(default)]
+    pub is_stamped: bool,
 }
 
 impl Network {
     /// Start a new history in which `owner` has all the money there will ever be. Everyone who
     /// gets this file can read how much that is, and whose it is.
     ///
-    /// The seed is random, so no two networks have the same history. But a payment doesn't say
-    /// yet which network it is for. If a key has money in two, one can be used again in the other.
-    /// Ethereum had to mend the same thing (EIP-155).
+    /// The seed is random, so no two networks have the same history. Each payment has to say which
+    /// network it is for, and runs out after a while. See `stamp`.
     pub fn open(owner: &KeyPair, tokens: i64, stakes: &HashMap<PublicKey, i64>) -> Self {
         let mut random = [0; 32];
         random_bytes(&mut random);
@@ -48,9 +50,11 @@ impl Network {
         let first = create_entry(&seed, 0, vec![]);
         let gift = Transaction::new(owner, owner.pubkey(), tokens, seed);
         let second = create_entry(&first.id, 0, vec![Event::Transaction(gift)]);
-        Self::new(seed, vec![first, second], stakes, HASHES_PER_TURN)
+        let network = Self::new(seed, vec![first, second], stakes, HASHES_PER_TURN);
+        Network { is_stamped: true, ..network }
     }
 
+    /// A network that takes payments without a `stamp`, as all of them did at first.
     pub fn new(
         seed: Hash,
         opening: Vec<Entry>,
@@ -59,7 +63,7 @@ impl Network {
     ) -> Self {
         let mut stakes: Vec<_> = stakes.iter().map(|(owner, stake)| (*owner, *stake)).collect();
         stakes.sort();
-        Network { seed, opening, stakes, hashes_per_turn }
+        Network { seed, opening, stakes, hashes_per_turn, is_stamped: false }
     }
 
     pub fn stakes(&self) -> HashMap<PublicKey, i64> {
@@ -68,7 +72,13 @@ impl Network {
 
     /// A machine for this network that knows nothing but the opening.
     pub fn machine(&self, keypair: KeyPair) -> ::std::result::Result<Machine, AccountingError> {
-        Machine::new(keypair, &self.opening, &self.seed, &self.stakes(), self.hashes_per_turn)
+        let (seed, stakes) = (&self.seed, self.stakes());
+        let mut machine =
+            Machine::new(keypair, &self.opening, seed, &stakes, self.hashes_per_turn)?;
+        if self.is_stamped {
+            machine.ask_for_stamps();
+        }
+        Ok(machine)
     }
 
     pub fn read(path: &Path) -> Result<Self> {

@@ -34,6 +34,7 @@ use solana::purse::Purse;
 use solana::ring_payment::RING_SIZE;
 use solana::signature::{KeyPair, KeyPairUtil};
 use solana::spelled;
+use solana::stamp::PERIOD;
 use solana::unsent::Unsent;
 use solana::wallet::Wallet;
 use std::env::args;
@@ -164,6 +165,7 @@ impl Pocket {
         let (seed, stakes) = (invitation.network.seed, invitation.network.stakes());
         let mut wallet = Wallet::new(key, seed, stakes, &machines)?;
         wallet.only_sign();
+        wallet.it_is(invitation.clock().turn().unwrap_or(0));
         match wallet.hand_to_one(HELLO) {
             Some(_) if is_own => {}
             Some(picked) => println!("you gave no machine of your own. so all of them see that \
@@ -176,14 +178,35 @@ impl Pocket {
         }
         let unsent = Unsent::next_to(path);
         // What is left from the last time comes first, or this would count money that is gone.
-        if let Some(events) = unsent.read(&seed, &password)? {
+        let mut left = unsent.read(&seed, &password)?;
+        if left.as_ref().map_or(Ok(false), |events| Self::is_over(&wallet, &invitation, events))? {
+            println!("the last time this wallet stopped before it had proof. what isn't in the \
+                ledger by now ran out, so it can never happen any more.");
+            unsent.clear()?;
+            left = None;
+        }
+        if let Some(events) = left {
             println!("the last time this wallet stopped before it had proof. it sends the same \
                 payment again.");
-            settle(&wallet, &unsent, &events)?;
+            settle(&wallet, &unsent, &events, invitation.network.is_stamped)?;
             println!("that is settled now.");
         }
         let (secret, open) = Self::look(&wallet, &invitation)?;
         Ok(Pocket { wallet, invitation, unsent, password, secret, open })
+    }
+
+    /// Are some of these not written down, and all of those too late for it?
+    fn is_over(wallet: &Wallet, invitation: &Invitation, events: &[Event]) -> Result<bool> {
+        let network = &invitation.network;
+        if !network.is_stamped {
+            return Ok(false);
+        }
+        let (opening, length) = (&network.opening, network.hashes_per_turn);
+        let late = || Error::new(ErrorKind::TimedOut, "the machines didn't show their ledger");
+        let written = wallet.are_written(events, opening, length, PATIENCE).ok_or_else(late)?;
+        let missing = events.iter().zip(written).filter(|(_, is_there)| !is_there);
+        let missing: Vec<&Event> = missing.map(|(event, _)| event).collect();
+        Ok(!missing.is_empty() && missing.into_iter().all(|event| wallet.is_too_late(event)))
     }
 
     fn look(wallet: &Wallet, invitation: &Invitation) -> Result<(Purse, u64)> {
@@ -233,15 +256,18 @@ impl Pocket {
     /// Write it down, send it, and wait for proof.
     fn send(&self, events: &[Event]) -> Result<()> {
         self.unsent.write(&self.invitation.network.seed, events, &self.password)?;
-        settle(&self.wallet, &self.unsent, events)
+        settle(&self.wallet, &self.unsent, events, self.invitation.network.is_stamped)
     }
 }
 
-fn settle(wallet: &Wallet, unsent: &Unsent, events: &[Event]) -> Result<()> {
+fn settle(wallet: &Wallet, unsent: &Unsent, events: &[Event], runs_out: bool) -> Result<()> {
     events.iter().for_each(|event| wallet.hand_in(event));
     if events.iter().any(|event| wallet.prove(event, PATIENCE).is_none()) {
         let problem = "there is no proof yet that this was written down. don't pay again: the next \
             time you use this wallet, it sends the same payment once more. to stop that, say forget";
+        let end = format!(". after {} turns it can't happen any more, and this wallet will tell you",
+            2 * PERIOD);
+        let problem = problem.to_string() + if runs_out { &end } else { "" };
         return Err(Error::new(ErrorKind::TimedOut, problem));
     }
     unsent.clear()
