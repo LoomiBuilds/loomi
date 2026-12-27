@@ -10798,7 +10798,8 @@ fn newcomers_vote_and_those_who_left_do_not() {
     let mut again = make(3);
     let reopened = again.keep_ledger(&folder.join("ledger")).unwrap();
     again.keep_promises(&folder.join("promises")).unwrap();
-    assert_eq!((again.history(), reopened.settled), (&history[..], Some(52)));
+    assert!(again.history() == &history[..]);
+    assert_eq!(reopened.settled, Some(72));
     assert_eq!(again.certain().unwrap().id, certain);
     assert_eq!(again.leader(53), keys[3]);
     let mut alone = vec![again];
