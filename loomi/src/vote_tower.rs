@@ -108,7 +108,8 @@ impl Tower {
             return Err(VoteError::NotNewer);
         }
 
-        let includes = |vote: &Vote| history.iter().any(|entry| entry.id == vote.id);
+        // Most of them are for something near the end.
+        let includes = |vote: &Vote| history.iter().rev().any(|entry| entry.id == vote.id);
         if !self.settled.iter().all(&includes) {
             return Err(VoteError::Settled);
         }
