@@ -12182,6 +12182,36 @@ fn a_wallet_gives_an_old_coin_an_address() {
 }
 
 #[test]
+fn a_payment_in_the_last_turn_of_a_period_is_not_too_early() {
+    let (bank, mint) = (KeyPair::new(), Mint::new(10));
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 1_000)].into_iter().collect();
+    let network = Network::open_with_stakes(&bank, 1_000, &stakes, 0, 10, 0);
+    // Turn 9 is written and certain, and it isn't over. It is the last one of its period, and it goes on
+    // for long enough to look at it.
+    let mut machine = network.machine(mint.keypair()).unwrap();
+    (0..10).for_each(|turn| drop(machine.take_turn(turn)));
+    assert_eq!(machine.certain().unwrap().slot, 10);
+    let length = Duration::from_secs(100);
+    let clock = Clock::new(SystemTime::now() - length * 9 - Duration::from_secs(5), length);
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let node = Node::start(machine, socket, &[], clock).unwrap();
+
+    // A wallet that has read all of that makes a payment. Its stamp was for the next period, so everyone
+    // refused it.
+    let mut wallet = Wallet::new(bank, network.seed, stakes, &[node.addr()]).unwrap();
+    wallet.learn(&network);
+    wallet.only_sign();
+    let patience = Duration::from_secs(20);
+    assert!(wallet.purse(&network.opening, network.hashes_per_turn, patience).is_some());
+    let bob = KeyPair::new().pubkey();
+    assert!(node.submit(wallet.pay(bob, 1)));
+    // The same if it has a clock.
+    wallet.it_is(9);
+    assert!(node.submit(wallet.pay(bob, 2)));
+    node.stop();
+}
+
+#[test]
 fn a_stranger_can_follow_a_coin_until_it_hides() {
     let mint = Mint::new(1_000);
     let (seed, bank) = (mint.seed(), mint.keypair());
