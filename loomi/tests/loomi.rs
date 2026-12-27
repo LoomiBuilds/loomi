@@ -13047,11 +13047,6 @@ fn a_machine_that_missed_a_lot_catches_up_on_a_bad_line() {
     println!("it has everything again after {} turns", turn - 299);
 }
 
-/// Everything in the history of this machine, as another one would get it.
-fn all_turns(machine: &Machine) -> Vec<Message> {
-    unimplemented!()
-}
-
 #[test]
 fn a_wish_that_got_lost_is_said_again() {
     let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
