@@ -165,8 +165,25 @@ impl Link {
     fn try_clone(&self) -> io::Result<Self> {
         Ok(Link {
             socket: self.socket.try_clone()?,
-            others: self.others.clone(),
+            neighbours: self.neighbours.clone(),
         })
+    }
+
+    fn others(&self) -> Vec<SocketAddr> {
+        self.neighbours.read().unwrap().all()
+    }
+
+    /// The ones that aren't guests.
+    fn members(&self) -> Vec<SocketAddr> {
+        self.neighbours.read().unwrap().members()
+    }
+
+    fn knows(&self, other: &SocketAddr) -> bool {
+        self.neighbours.read().unwrap().contains(other)
+    }
+
+    fn deliver(&self, letters: Letters) {
+        letters.iter().for_each(|(message, to)| self.send_to(message, &[*to]));
     }
 
     /// Tell everyone.
