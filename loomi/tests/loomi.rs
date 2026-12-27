@@ -9762,6 +9762,150 @@ fn a_network_comes_back_after_days_with_nobody_on() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn a_new_machine_finds_the_others_from_one_address() {
+    let mint = Mint::new(1_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let bob = KeyPair::new().pubkey();
+    let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let new_machine = |key| Machine::new(key, &opening, &seed, &stakes, 50).unwrap();
+    let pay = |tokens| Event::Transaction(Transaction::new(&bank, bob, tokens, seed));
+    let bind = || UdpSocket::bind("127.0.0.1:0").unwrap();
+    let wait = |what: &str, is_done: &dyn Fn() -> bool| {
+        let start = Instant::now();
+        while !is_done() {
+            assert!(start.elapsed() < Duration::from_secs(60), "waited too long: {}", what);
+            sleep(Duration::from_millis(20));
+        }
+    };
+
+    // Four machines run, and each only knows the one before it.
+    let sockets: Vec<UdpSocket> = (0..4).map(|_| bind()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let clock = Clock::new(SystemTime::now(), Duration::from_millis(400));
+    let mut nodes: Vec<Node> = keys.iter().zip(sockets).enumerate().map(|(i, (key, socket))| {
+        let known = &addrs[i.saturating_sub(1)..i];
+        Node::start(new_machine(key.keypair()), socket, known, clock).unwrap()
+    }).collect();
+    let has = |node: &Node, tokens| node.look(|machine| machine.balance(&bob)) == tokens;
+    wait("the four find each other", &|| nodes.iter().all(|node| node.others().len() == 3));
+    assert!(nodes[2].submit(pay(100)));
+    wait("everyone has the first payment", &|| nodes.iter().all(|node| has(node, 100)));
+
+    // A stranger comes later. It has no stake, and knows one address. It finds the other three, and
+    // everything that happened before it came.
+    let late = Node::start(new_machine(KeyPair::new()), bind(), &addrs[..1], clock).unwrap();
+    wait("the stranger finds everyone", &|| late.others().len() == 4);
+    wait("it has what it missed", &|| has(&late, 100));
+    wait("they all know the stranger", &|| {
+        nodes.iter().all(|node| node.others().contains(&late.addr()))
+    });
+
+    // The one that let it in is switched off. The stranger doesn't need it any more, and a wallet
+    // that only talks to the stranger's machine can pay and get its proof there.
+    nodes.remove(0).stop();
+    let mut wallet = Wallet::new(mint.keypair(), seed, stakes.clone(), &[late.addr()]).unwrap();
+    assert_eq!(wallet.hand_to_one(Duration::from_secs(60)), Some(late.addr()));
+    assert!(wallet.prove(&wallet.pay(bob, 20), Duration::from_secs(60)).is_some());
+    wait("the others have it", &|| nodes.iter().chain(Some(&late)).all(|node| has(node, 120)));
+
+    let theirs = nodes.pop().unwrap().stop();
+    let machine = late.stop();
+    let same = machine.history().iter().zip(theirs.history()).take_while(|(a, b)| a == b).count();
+    assert!(same >= machine.certain().unwrap().slot as usize);
+    assert!(theirs.history().iter().flat_map(|entry| &entry.events).count() >= 2);
+}
+
+#[test]
+fn nobody_can_put_somebody_else_on_the_list() {
+    let mint = Mint::new(1_000);
+    let (seed, opening) = (mint.seed(), mint.create_entries());
+    let network = opening[1].id;
+    let keys: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let at = |port: u16| SocketAddr::from(([127, 0, 0, 1], port));
+    let machine = Machine::new(keys[0].keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let mut list = machine.neighbours(at(1), &[], 0);
+    let only = |mut letters: Letters| {
+        assert_eq!(letters.len(), 1);
+        letters.pop().unwrap()
+    };
+
+    // Whoever knocks only gets a short answer first, at the address that was on the packet.
+    let guest = KeyPair::new();
+    let card = SignedCard::new(&guest, &network, at(100), 0);
+    let knock = Message::Knock(card.clone(), None);
+    let (answer, to) = only(list.receive(knock.clone(), at(100), 0));
+    assert!(serialize(&answer).unwrap().len() < serialize(&knock).unwrap().len());
+    assert_eq!((to, list.all().len()), (at(100), 0));
+    let token = match answer {
+        Message::Token(token) => token,
+        other => panic!("{:?}", other),
+    };
+    // That answer is of no use for anybody else, and neither is a card that somebody changed, or
+    // one for another network.
+    let mut moved = card.clone();
+    moved.address = at(101);
+    let abroad = SignedCard::new(&guest, &hash(b"another network"), at(100), 0);
+    let mut forged = card.clone();
+    forged.key = keys[1].pubkey();
+    let mut hear = |card: &SignedCard, from| {
+        let said = list.receive(Message::Knock(card.clone(), Some(token)), from, 0);
+        (said, list.all())
+    };
+    assert_eq!(hear(&card, at(101)), (vec![], vec![]));
+    assert!(matches!(only(hear(&moved, at(101)).0).0, Message::Token(ref other) if *other != token));
+    assert_eq!(hear(&abroad, at(100)), (vec![], vec![]));
+    assert_eq!(hear(&forged, at(100)), (vec![], vec![]));
+    // With both it gets in. It is told who has a stake, and that is all.
+    let (said, all) = hear(&card, at(100));
+    let mine = SignedCard::new(&keys[0].keypair(), &network, at(1), 0);
+    assert_eq!((said, all), (vec![(Message::Welcome(vec![mine]), at(100))], vec![at(100)]));
+
+    // Each comes with its own token here. Guests only get so many places.
+    let mut knock = |list: &mut solana::neighbours::Neighbours, key: &KeyPair, port, number, now| {
+        let card = SignedCard::new(key, &network, at(port), number);
+        let token = match only(list.receive(Message::Knock(card.clone(), None), at(port), now)).0 {
+            Message::Token(token) => token,
+            other => panic!("{:?}", other),
+        };
+        list.receive(Message::Knock(card, Some(token)), at(port), now)
+    };
+    for port in 200..300 {
+        knock(&mut list, &KeyPair::new(), port, 0, 1);
+    }
+    assert_eq!((list.all().len(), list.members().len()), (MAX_GUESTS, 0));
+    // One with a stake always gets in, and only those are picked to hand on a payment quietly.
+    knock(&mut list, &keys[1].keypair(), 2, 1, 1);
+    assert_eq!((list.all().len(), list.members()), (MAX_GUESTS + 1, vec![at(2)]));
+
+    // It moves to another address. Its old card doesn't bring it back.
+    knock(&mut list, &keys[1].keypair(), 3, 5, 5);
+    assert_eq!(list.members(), vec![at(3)]);
+    assert_eq!(knock(&mut list, &keys[1].keypair(), 2, 1, 5), vec![]);
+    assert_eq!(list.members(), vec![at(3)]);
+
+    // Nobody can say where the rest are without being asked, and what they say is only a hint.
+    let third = SignedCard::new(&keys[2].keypair(), &network, at(4), 0);
+    let nobody = SignedCard::new(&KeyPair::new(), &network, at(5), 0);
+    let news = Message::Welcome(vec![nobody, third]);
+    assert_eq!(list.receive(news.clone(), at(100), 5), vec![]);
+    assert_eq!(list.receive(news.clone(), at(3), 5), vec![]);
+    list.take_turn(6);
+    let (answer, to) = only(list.receive(Message::Token(hash(b"token")), at(3), 6));
+    assert!(matches!(answer, Message::Knock(_, Some(_))) && to == at(3));
+    let (answer, to) = only(list.receive(news, at(3), 6));
+    assert!(matches!(answer, Message::Knock(_, None)) && to == at(4));
+    assert_eq!(list.members(), vec![at(3)]);
+
+    // Whoever is silent for long enough is gone, and doesn't take up a place.
+    list.take_turn(6 + GONE);
+    assert_eq!(list.all(), vec![at(3)]);
+    list.take_turn(7 + GONE);
+    assert_eq!(list.all(), vec![]);
+}
+
 /// What came to this socket from anyone who isn't one of these machines.
 fn heard_from_strangers(spy: &UdpSocket, machines: &[SocketAddr]) -> Vec<Message> {
     let (mut buffer, mut heard) = (vec![0; 65_536], vec![]);
