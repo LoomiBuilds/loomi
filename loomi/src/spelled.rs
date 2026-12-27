@@ -7,7 +7,7 @@
 
 use hash::hash;
 use one_time_address::{Address, OneTimeAddress};
-use signature::PublicKey;
+use signature::{PublicKey, Signature};
 use std::result::Result;
 
 const HIDDEN: &str = "hidden-";
