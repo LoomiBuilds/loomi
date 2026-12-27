@@ -35,7 +35,7 @@
 //! With the word `aloud` after it, `start` makes a machine that tells everyone at once what its
 //! wallets hand in, so that all of them know where it came from. That is only there to compare.
 //!
-//! When a network gets new rules, every machine says so an hour or so before. One whose program doesn't know
+//! A new network opens with the newest rules that this program knows. When it gets new ones later, every machine says so an hour or so before. One whose program doesn't know
 //! them stops when they start, and says why. With the new program, `start` goes on from there. See
 //! `versions`.
 //!
