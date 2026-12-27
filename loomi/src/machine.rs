@@ -1600,7 +1600,7 @@ impl Machine {
             let heap = self.pieces.remove(&key).expect("it was made from these");
             self.finished.insert(key);
             let checked = turn.ok_or(None).and_then(|turn| {
-                self.check_turn(next, &turn, now).map_err(Some)?;
+                self.check_turn(&leader, next, &turn, now).map_err(Some)?;
                 Ok(turn)
             });
             match checked {
