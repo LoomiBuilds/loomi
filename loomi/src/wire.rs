@@ -19,6 +19,9 @@
 //! say who it is either, and nothing else can be said. Somebody in between could take that call and give
 //! another invitation, but it wouldn't have the right name.
 //!
+//! A long letter is cut up, because on the internet only short packets are sure to get through. A few spare
+//! parts go along, so that some can get lost. They are made like the pieces of a turn, see `piece`.
+//!
 //! What a listener still sees: that somebody asks for an invitation, the addresses, when something is sent, and about how much. Letters are
 //! filled up, so that a vote and a small payment look the same. A long one still looks long.
 //!
