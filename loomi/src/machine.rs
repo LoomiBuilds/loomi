@@ -1378,8 +1378,10 @@ impl Machine {
         }
         let recent = self.missed_votes(now).filter(|vote| vote.slot + RECENT_TURNS >= now);
         let recent: Vec<&PublicKey> = recent.map(|vote| &vote.voter).collect();
-        let missed: u128 = recent.iter().map(|voter| self.stakes[*voter] as u128).sum();
-        missed * 3 > self.total_stake() || recent.contains(&&self.keypair.pubkey())
+        let voters = self.voters_at(now);
+        let stake = |voter: &&PublicKey| voters.get(*voter).map_or(0, |stake| *stake as u128);
+        let missed: u128 = recent.iter().map(stake).sum();
+        missed * 3 > total(&voters) || recent.contains(&&self.keypair.pubkey())
     }
 
     /// If something is missing, say what is here. That is where the last answer ended, and
