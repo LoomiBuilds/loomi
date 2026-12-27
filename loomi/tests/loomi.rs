@@ -11841,6 +11841,9 @@ fn everyone_comes_to_the_same_turn_for_new_rules() {
     // After the last turn with the old rules there is nothing to come any more.
     live_through(&mut machines, &all, first - 1);
     assert_eq!(known(&machines), vec![None; 4]);
+    // The two with the old version get the new one in time. Otherwise they would stop now.
+    machines[1].know_version(2);
+    machines[3].know_version(2);
     (first..first + 10).for_each(|turn| live_through(&mut machines, &all, turn));
     assert_eq!((machines[0].version_at(first - 1), machines[0].version_at(first)), (1, 2));
     assert!(machines.iter().all(|machine| machine.history() == machines[0].history()));
