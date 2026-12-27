@@ -758,6 +758,15 @@ impl Machine {
         }
     }
 
+    /// The list of others for this machine when it can be reached at `address`. It starts with the
+    /// ones that are `given`. `now` goes into its card.
+    pub fn neighbours(&self, address: SocketAddr, given: &[SocketAddr], now: u64) -> Neighbours {
+        let network = self.branches.root();
+        let card = SignedCard::new(&self.keypair, &network, address, now);
+        let staked = self.stakes.iter().filter(|(_, stake)| **stake > 0).map(|(key, _)| *key);
+        Neighbours::new(network, card, staked.collect(), given)
+    }
+
     pub fn history(&self) -> &[Entry] {
         &self.history
     }
