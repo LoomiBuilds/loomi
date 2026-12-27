@@ -70,6 +70,11 @@ impl Stamps {
             Some(id) => id,
             None => return true,
         };
+        self.is_in_time(id, turn)
+    }
+
+    /// The same for a stamp on something that isn't written down, such as a `Wish`.
+    pub(crate) fn is_in_time(&self, id: &Hash, turn: u64) -> bool {
         let is_ours = id[PERIOD_BYTES..PERIOD_BYTES + NETWORK_BYTES] == self.network;
         is_ours && turn / self.period >= number(id) && turn <= self.last_turn(id)
     }

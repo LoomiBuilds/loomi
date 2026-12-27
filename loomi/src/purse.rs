@@ -19,6 +19,7 @@ use hash::Hash;
 use hidden_payment::Coin;
 use one_time_address::{Address, ReceiverKeys};
 use price::Prices;
+use ring_payment::RingPayment;
 use ring_signature::KeyImage;
 use signature::PublicKey;
 use std::collections::HashSet;
@@ -36,6 +37,8 @@ pub struct Purse {
     prices: Option<Prices>,
     /// The turn it is now, see `it_is`.
     now: u64,
+    /// The marks of coins that are in a payment on its way. `pick` leaves them out.
+    held: HashSet<KeyImage>,
 }
 
 impl Purse {
@@ -57,6 +60,7 @@ impl Purse {
             crowd: Crowd::default(),
             prices: None,
             now: 0,
+            held: HashSet::new(),
         }
     }
 
@@ -92,6 +96,41 @@ impl Purse {
         }
     }
 
+    /// Read the next turn of a history that this began with `new`.
+    pub(crate) fn read_turn(&mut self, entry: &Entry, owner: &PublicKey, keys: &ReceiverKeys) {
+        entry.events.iter().for_each(|event| self.read(event, owner, keys));
+        if let Some(ref mut prices) = self.prices {
+            prices.end_turn(entry);
+            self.now = self.now.max(prices.turns());
+        }
+    }
+
+    /// Did a coin that was in here pay for this?
+    pub(crate) fn paid(&self, payment: &RingPayment) -> bool {
+        payment.images().any(|image| self.seen.contains(&image))
+    }
+
+    /// Is this coin in the ledger, whoever has it? One that a payment named isn't found any more.
+    pub(crate) fn has_seen(&self, coin: &Commitment) -> bool {
+        self.crowd.contains(coin)
+    }
+
+    /// Are the coins that paid for this gone?
+    pub(crate) fn has_spent(&self, payment: &RingPayment) -> bool {
+        let is_here = |image| self.coins.iter().any(|(known, _)| *known == Some(image));
+        payment.images().any(|image| !is_here(image))
+    }
+
+    /// Don't pay with the coins in this payment again, because it is on its way.
+    pub(crate) fn hold(&mut self, payment: &RingPayment) {
+        self.held.extend(payment.images());
+    }
+
+    /// This payment isn't on its way any more.
+    pub(crate) fn let_go(&mut self, payment: &RingPayment) {
+        payment.images().for_each(|image| drop(self.held.remove(&image)));
+    }
+
     /// What is in each coin.
     pub(crate) fn amounts(&self) -> Vec<(Commitment, u64)> {
         self.coins.iter().map(|(_, coin)| (coin.commitment(), coin.tokens)).collect()
@@ -116,7 +155,8 @@ impl Purse {
     /// isn't enough, or if there are too few coins to hide among.
     fn pick(&self, tokens: u64) -> Option<Vec<(Coin, Vec<Member>)>> {
         let (mut picked, mut sum) = (vec![], 0);
-        for (_, coin) in self.coins.iter().filter(|(image, _)| image.is_some()) {
+        let is_free = |image: &Option<KeyImage>| image.map_or(false, |image| !self.held.contains(&image));
+        for (_, coin) in self.coins.iter().filter(|(image, _)| is_free(image)) {
             if sum >= tokens {
                 break;
             }

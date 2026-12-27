@@ -14,6 +14,7 @@
 
 use addressed_payment::AddressedPayment;
 use bincode::serialize;
+use coin_note::CoinNote;
 use coin_ring::{CoinRing, Member};
 use commitment::Commitment;
 use hidden_payment::{all_different, Coin};
@@ -75,10 +76,25 @@ impl RingPayment {
         fee: u64,
         message: &[u8],
     ) -> Option<Self> {
+        let made = to.iter().map(|(address, tokens)| CoinNote::new(address, *tokens));
+        let (created, notes): (Vec<_>, Vec<_>) = made.collect::<Option<Vec<_>>>()?.into_iter().unzip();
+        Self::with_coins(spent, &created, notes, payout, fee, message)
+    }
+
+    /// The same with new coins and notes that were made before, such as by the one who gets them. This
+    /// doesn't check that they belong together.
+    pub(crate) fn with_coins(
+        spent: &[(Coin, Vec<Member>)],
+        created: &[Coin],
+        notes: Vec<CoinNote>,
+        payout: Option<Payout>,
+        fee: u64,
+        message: &[u8],
+    ) -> Option<Self> {
         let stand_ins: Vec<Coin> = spent.iter().map(|(coin, _)| Coin::new(coin.tokens)).collect();
         let public = add_up(&payout, fee)?;
         let hidden_message = hidden_message(&payout, fee, message);
-        let hidden = AddressedPayment::new_with_public(&stand_ins, to, public, &hidden_message)?;
+        let hidden = AddressedPayment::build(&stand_ins, created, notes, public, &hidden_message)?;
         // Sorted, so that the place in the ring doesn't tell which one was put in first.
         let mut members: Vec<Vec<Member>> = spent.iter().map(|(_, ring)| ring.clone()).collect();
         members.iter_mut().for_each(|ring| ring.sort_by_key(|member| (member.1).0));

@@ -79,6 +79,7 @@ use solana::stake_book::stakes_in;
 use solana::stamp::{last_turn, Stamps, PERIOD};
 use solana::stranger::Stranger;
 use solana::streamer::{self, PACKET_SIZE};
+use solana::tap::Tap;
 use solana::transaction::Transaction;
 use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use solana::two_stories::TwoStories;
@@ -90,6 +91,7 @@ use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::waiting::Waiting;
 use solana::wallet::Wallet;
+use solana::wish::{Wish, LEAST_WORK};
 use solana::wire::{Lines, Packets, Sender, Wire, MAX_STRANGERS, RENEW};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -12511,6 +12513,145 @@ fn private_payments_work_when_no_file_can_be_opened() {
     let secrets: HashSet<_> = (0..1_000).map(|_| serialize(&Coin::new(1).commitment()).unwrap()).collect();
     assert_eq!(secrets.len(), 1_000);
     drop(files);
+}
+
+#[test]
+fn test_money_is_given_to_somebody_who_never_says_who_they_are() {
+    let (bank, mint) = (Mint::new(1), Mint::new(1));
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 1_000)].into_iter().collect();
+    // Everything costs 2 here.
+    let network = Network::open_with_price(&bank.keypair(), 10_000, &stakes, 2);
+    let stamps = Stamps::new(&network.seed, &stakes);
+    let mut machine = network.machine(mint.keypair()).unwrap();
+    let mut wallet = Wallet::new(bank.keypair(), network.seed, stakes.clone(), &[]).unwrap();
+    wallet.only_sign();
+    (0..8).for_each(|_| drop(machine.submit(wallet.hide(500)).unwrap()));
+    machine.take_turn(0);
+    let open = |history: &[Entry]| Tap::new(&bank.keypair(), history, stamps.clone(), 100, 5).unwrap();
+    let mut tap = open(machine.history());
+    assert_eq!((tap.total(), tap.waiting()), (4_000, 0));
+    assert!(tap.give(1).is_none());
+
+    // Ann and bob make the coins that they would like to have. Nothing in there is an address of theirs, and
+    // two from the same person have nothing in common.
+    let (ann, bob, mallory) = (ReceiverKeys::new(), ReceiverKeys::new(), ReceiverKeys::new());
+    let ask = |keys: &ReceiverKeys, work| {
+        let mut wish = Wish::new(&keys.address(), 100, stamps.make(1)).unwrap();
+        wish.dig_until(work);
+        wish
+    };
+    let anns = ask(&ann, LEAST_WORK);
+    let other = Wish::new(&ann.address(), 100, stamps.make(1)).unwrap();
+    let bytes = |wish: &Wish| serialize(wish).unwrap();
+    let address = serialize(&ann.address()).unwrap();
+    let is_in = |what: &[u8], all: &[u8]| all.windows(what.len()).any(|part| part == what);
+    assert!(address.chunks(32).all(|half| !is_in(half, &bytes(&anns))));
+    // Both start with the stamp, and that has the network and the period in it.
+    assert!(!bytes(&anns)[32..].windows(8).any(|part| part != &100u64.to_le_bytes()[..] && is_in(part, &bytes(&other)[32..])));
+
+    // Junk doesn't get in: too little work, work that was done for another coin, another amount, another
+    // network, or one that ran out.
+    let turned_down = |tap: &mut Tap, wish: &Wish, now| assert!(!tap.hear(wish.clone(), now));
+    let lazy = Wish::new(&ann.address(), 100, stamps.make(1)).unwrap();
+    assert!(lazy.work() < LEAST_WORK);
+    turned_down(&mut tap, &lazy, 1);
+    let end = bytes(&anns).len() - 8;
+    let borrowed = [&bytes(&lazy)[..end], &bytes(&anns)[end..]].concat();
+    turned_down(&mut tap, &deserialize(&borrowed).unwrap(), 1);
+    let mut greedy = Wish::new(&ann.address(), 101, stamps.make(1)).unwrap();
+    greedy.dig_until(LEAST_WORK);
+    turned_down(&mut tap, &greedy, 1);
+    let mut abroad = Wish::new(&ann.address(), 100, hash(b"another network")).unwrap();
+    abroad.dig_until(LEAST_WORK);
+    turned_down(&mut tap, &abroad, 1);
+    turned_down(&mut tap, &anns, 2 * PERIOD);
+    assert_eq!(tap.waiting(), 0);
+
+    // Ann gets hers in the next turn. She finds it with her own keys, and nobody else can, also not whoever
+    // gave it.
+    assert!(tap.hear(anns.clone(), 1));
+    let gift = tap.give(1).unwrap();
+    assert!(machine.submit(gift.clone()).is_some());
+    machine.take_turn(1);
+    let hidden = |history: &[Entry], keys: &ReceiverKeys| Purse::new(history, &mint.pubkey(), keys).total();
+    assert_eq!((hidden(machine.history(), &ann), hidden(machine.history(), &bob)), (100, 0));
+    assert_eq!(tap.under_way().len(), 1);
+    tap.read(machine.history());
+    assert_eq!((tap.total(), tap.under_way().len()), (4_000 - 100 - 2, 0));
+
+    // It looks like what anybody pays: as many coins, the same fee, and as long.
+    let purse = Purse::new(machine.history(), &bank.pubkey(), &ReceiverKeys::from_keypair(&bank.keypair()));
+    let ordinary = wallet.pay_hidden(&purse, &bob.address(), 100).unwrap();
+    let shape = |event: &Event| match *event {
+        Event::RingPayment { ref payment, .. } => {
+            let hidden = &payment.hidden.payment;
+            assert!(payment.payout.is_none());
+            (hidden.inputs.len(), hidden.outputs.len(), payment.fee, serialize(event).unwrap().len())
+        }
+        _ => panic!("this isn't a private payment"),
+    };
+    assert_eq!(shape(&gift), shape(&ordinary));
+
+    // The same wish doesn't work twice, also not after a restart. All it has then is its key and the
+    // ledger.
+    turned_down(&mut tap, &anns, 2);
+    let mut again = open(machine.history());
+    turned_down(&mut again, &anns, 2);
+    assert_eq!(again.total(), tap.total());
+
+    // Mallory wants everything, and asks a dozen times. There is one gift in five turns, however many wishes there are.
+    // Bob asks once, and works longer for it. He comes next, although he is the last to ask.
+    let mut tap = again;
+    for _ in 0..12 {
+        assert!(tap.hear(ask(&mallory, LEAST_WORK), 2));
+    }
+    let bobs = ask(&bob, LEAST_WORK + 6);
+    assert!(tap.hear(bobs.clone(), 2) && tap.hear(bobs, 2));
+    assert_eq!(tap.waiting(), 13);
+    let mut turns = vec![];
+    for turn in 2..27 {
+        if let Some(gift) = tap.give(turn) {
+            assert!(machine.submit(gift).is_some());
+            turns.push(turn);
+        }
+        machine.take_turn(turn);
+        tap.read(machine.history());
+        if turn == 6 {
+            assert_eq!((hidden(machine.history(), &bob), hidden(machine.history(), &mallory)), (100, 0));
+        }
+    }
+    assert_eq!(turns, vec![6, 11, 16, 21, 26]);
+    assert_eq!((hidden(machine.history(), &mallory), tap.waiting()), (400, 8));
+    assert_eq!(tap.total(), 4_000 - 6 * 102);
+
+    // A gift can take a while to get into the ledger. The next one uses another coin then, so both can be
+    // written down.
+    let two: Vec<Event> = [31, 36].iter().map(|turn| tap.give(*turn).unwrap()).collect();
+    assert_eq!(tap.under_way().len(), 2);
+    assert!(two.iter().all(|gift| machine.submit(gift.clone()).is_some()));
+    (27..38).for_each(|turn| drop(machine.take_turn(turn)));
+    tap.read(machine.history());
+    assert_eq!((hidden(machine.history(), &mallory), tap.under_way().len()), (600, 0));
+
+    // One that got lost is given up when it can't be written down any more, and its coin can be used again.
+    assert!(tap.give(41).is_some());
+    let before = tap.total();
+    (38..2 * PERIOD + 1).for_each(|turn| drop(machine.take_turn(turn)));
+    tap.read(machine.history());
+    assert_eq!((tap.under_way().len(), tap.total()), (0, before));
+    // The wishes from back then ran out too.
+    let now = 2 * PERIOD + 1;
+    assert!(tap.give(now).is_none());
+    assert_eq!(tap.waiting(), 0);
+
+    // Ann asks for the coin that she got back then, with a new stamp and new work. No machine would take a
+    // payment that makes the same coin again, and what pays for it would be stuck in there for long.
+    let stamp = serialize(&stamps.make(now)).unwrap();
+    let mut old: Wish = deserialize(&[&stamp[..], &bytes(&anns)[stamp.len()..]].concat()).unwrap();
+    old.dig_until(LEAST_WORK);
+    assert!(old.is_good(&stamps, now));
+    turned_down(&mut tap, &old, now);
+    assert!(tap.give(now).is_none());
 }
 
 #[test]

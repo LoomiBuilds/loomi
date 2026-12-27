@@ -69,7 +69,8 @@ impl AddressedPayment {
         Self::build(spent, created, notes, 0, message)
     }
 
-    fn build(
+    /// The same for `new_with_public`.
+    pub(crate) fn build(
         spent: &[Coin],
         created: &[Coin],
         notes: Vec<CoinNote>,
