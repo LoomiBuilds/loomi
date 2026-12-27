@@ -148,7 +148,7 @@ impl Tap {
         if wish.tokens != self.tokens || !wish.is_good(&self.stamps, now) {
             return false;
         }
-        if wish.commitment().map_or(true, |coin| self.given.contains_key(&coin.0)) {
+        if !self.can_be_made(&wish) {
             return false;
         }
         let work = wish.work();
