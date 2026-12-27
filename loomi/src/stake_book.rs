@@ -214,11 +214,12 @@ impl StakeBook {
     /// False if the owner doesn't have so much in here that isn't on its way out already, or if nobody
     /// would be left. Without anyone who counts, there would never be another turn.
     pub(crate) fn take(&mut self, owner: &PublicKey, tokens: u64) -> bool {
-        let is_theirs = |part: &&mut Part| part.owner == *owner && part.until == NEVER;
+        let is_theirs = |part: &&mut Part| part.owner == *owner && part.taken == NEVER;
         let has: u64 = self.parts.iter_mut().filter(is_theirs).map(|part| part.tokens).sum();
-        let until = self.now() + AHEAD;
-        let all: i64 = self.voters(until).values().sum();
-        if tokens > has || tokens >= all as u64 {
+        let taken = self.now();
+        let staying = self.parts.iter().filter(|part| part.taken == NEVER);
+        let all: u64 = staying.map(|part| part.tokens).sum();
+        if tokens > has || tokens >= all {
             return false;
         }
         let mut left = tokens;
