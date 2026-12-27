@@ -108,6 +108,9 @@ const KNOCK: Duration = Duration::from_secs(3);
 const LIAR: &str = "lying-machine";
 const LIED: &str = "lied";
 
+/// This is in there too if nobody killed it before all others heard that.
+const TOLD: &str = "told";
+
 fn main() {
     match args().nth(1).as_ref().map(|word| &word[..]) {
         // Every process that this starts is this same program, with one of these words in front.
