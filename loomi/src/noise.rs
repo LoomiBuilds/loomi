@@ -284,14 +284,8 @@ impl Me {
     }
 
     fn start(&self, is_caller: bool) -> Handshake {
-        Handshake::new(is_caller, &self.context, self.secret, new_secret())
-    }
-
-    /// Whom does the paper name that came with this key? None if it isn't true.
-    fn check(&self, their_s: &[u8], paper: &[u8], network: &[u8]) -> Option<Option<PublicKey>> {
-        let _ = network;
-        let _ = (their_s, paper);
-        None
+        let context = serialize(&("loomi wire", self.network)).unwrap();
+        Handshake::new(is_caller, &context, self.secret, new_secret())
     }
 
     /// Answer the first message of a call. None if it makes no sense. The `Answer` waits for the third.
