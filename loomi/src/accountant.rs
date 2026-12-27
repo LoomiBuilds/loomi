@@ -144,6 +144,9 @@ impl Accountant {
     /// This entry is over, and its events were carried out. How full it was can change the price.
     pub(crate) fn end_turn(&mut self, entry: &Entry) {
         self.prices.end_turn(entry);
+        for (owner, tokens) in self.stakes.end_turn(entry) {
+            self.balances.give(owner, tokens as i64);
+        }
     }
 
     /// Can these come after the money in the opening? Each at most once, and in this order.
