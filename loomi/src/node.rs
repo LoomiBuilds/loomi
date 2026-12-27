@@ -212,9 +212,9 @@ impl Node {
     }
 }
 
-/// A socket, and everyone to tell.
+/// The way to the others, and everyone to tell.
 struct Link {
-    socket: UdpSocket,
+    wire: Wire,
     neighbours: Arc<RwLock<Neighbours>>,
     findings: Arc<Mutex<Findings>>,
 }
