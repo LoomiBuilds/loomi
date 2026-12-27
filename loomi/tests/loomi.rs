@@ -12444,8 +12444,8 @@ fn private_payments_work_when_no_file_can_be_opened() {
 
     // Every step of a private payment needs something random: the secret coins, the addresses, the crowd,
     // the proofs and the signature. A computer without that file is like one where it can't be opened.
-    let network = Network::new(hash(b"none yet"), mint_opening(owner), &stakes, 2);
-    let mut machine = network.machine(mint.keypair()).unwrap();
+    let network = Network::new(seed, bank.create_entries(), &stakes, 2);
+    let mut machine = network.machine(bank.keypair()).unwrap();
     for _ in 0..9 {
         assert!(machine.submit(wallet.hide(100)).is_some());
     }
