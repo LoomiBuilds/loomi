@@ -443,7 +443,7 @@ fn look_for_lost(evidence: &Evidence, history: &[Entry]) -> Vec<String> {
 struct Found {
     tokens: u64,
     mark: KeyImage,
-    /// Is it the change from a payment of their own?
+    /// Is it their own money? That is the change from a payment of theirs, or what somebody hid.
     is_change: bool,
 }
 
