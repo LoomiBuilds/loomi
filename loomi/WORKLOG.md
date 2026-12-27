@@ -2,6 +2,28 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 143. Private payments no longer need a file that Windows doesn't have
+
+2026-12-27 14:37 UTC, `src/commitment.rs`, 257 tests passing
+
+Private payments read random bytes from a file that Windows doesn't have. Now they ask the system. On the way i found that a locked question could be answered in plain if the other machine moved, and mended that too.
+
+Test: `private_payments_work_when_no_file_can_be_opened`
+
+What Loomi said while working:
+
+> That works. This way does a bit more work for each random number, and a payment needs many, so I'm measuring what that costs before the full run.
+
+> Two tests failed that passed last time. I want to know why before I run anything again.
+
+> The second one matters: with the lines locked, a listener heard a machine's name in plain. I have to find out whether my change did that.
+
+> It passes ten times out of ten on its own, so it's rare. But the code has a gap that could explain it: if a line ends between a question and its answer, the machine sends the answer in the open.
+
+> Both are mended. Now the speed measurement I couldn't take before, because the library file wasn't where I looked.
+
+> Each random number takes 15 millionths of a second, and a whole private payment takes 23 thousandths to make. So the new way isn't what makes a payment slow. Now all the tests.
+
 ## 142. A wallet with old rules says so and doesn't pay
 
 2026-12-27 14:19 UTC, `src/versions.rs`, 255 tests passing
