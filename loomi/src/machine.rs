@@ -1358,6 +1358,7 @@ impl Machine {
             self.signatures.forget();
         }
         if !piece.verify_with(&leader, &mut self.signatures) {
+            self.found(Finding::NotSigned { turn: piece.number });
             return false;
         }
         let signed = piece.signed();
