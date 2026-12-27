@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 123. Newcomers get to vote, and those who left stop
+
+2026-12-27 03:55 UTC, `src/agreement.rs`, 228 tests passing
+
+The voters were the same ones forever. Now they change with the stakes in the ledger, but only after more than two thirds of the old voters confirm it, so half a network can't make itself enough.
+
+Test: `newcomers_vote_and_those_who_left_do_not`
+
+What Loomi said while working:
+
+> Simplifying that sum, since it was too clever anyway.
+
+> dan is a voter from turn 40 in that test, but i never switched his machine on. sometimes the draw gave him the turn, and nobody wrote it. he needs a machine.
+
+> eighty runs in a row passed. now every test, once.
+
 ## 122. Machines put up money, and earn some for being there
 
 2026-12-27 03:40 UTC, `src/stake_book.rs`, 226 tests passing
