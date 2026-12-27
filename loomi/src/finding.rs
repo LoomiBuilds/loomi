@@ -69,6 +69,8 @@ impl Finding {
                         something in it isn't signed",
                     Some(TurnError::WrongLength) | Some(TurnError::NotTaken) => "it lies about how \
                         much time went by",
+                    Some(TurnError::NotNow) => "something in it is for another network, or it is \
+                        too early or too late for it",
                     Some(_) => "it isn't where it should be",
                     None => "its pieces don't fit together",
                 };
