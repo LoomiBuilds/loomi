@@ -226,7 +226,9 @@ impl Wallet {
     }
 
     fn submit_event(&self, event: Event) -> Event {
-        self.hand_in(&event);
+        if !self.only_signs {
+            self.hand_in(&event);
+        }
         event
     }
 
