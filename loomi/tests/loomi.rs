@@ -11914,7 +11914,8 @@ fn a_machine_with_old_rules_stops_in_time_and_goes_on_later() {
     assert!(machines[0].certain().unwrap().slot + 5 > first + 25);
     assert!(machines[0].history().starts_with(&known) && machines[0].caught().is_empty());
 
-    // Only one can use the ledger, so it has to be let go first. Switching it off and on again doesn't help, and changes nothing in its ledger.
+    // Only one can use the ledger, so it has to be let go first. Switching it off and on again doesn't
+    // help, and changes nothing in there.
     let ledger = fs::read(folder.join("ledger")).unwrap();
     machines[3] = make(3, 1);
     machines[3] = reopen(1);
