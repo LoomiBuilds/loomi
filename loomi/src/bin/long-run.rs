@@ -778,6 +778,27 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         _ => {}
     }
 
+    if has_change {
+        // Each found out by itself, and said so on its screen.
+        let start = format!("version {} of the rules ", VERSION);
+        let said: Vec<BTreeSet<u64>> = (0..count).map(|i| {
+            let screen = read_to_string(machines.screen(i)).unwrap_or_default();
+            let changes = screen.lines().filter_map(|line| {
+                let mut words = line.strip_prefix(&start[..])?.split(" turn ").nth(1)?.split(|c: char| !c.is_numeric());
+                words.next()?.parse().ok()
+            });
+            changes.collect()
+        }).collect();
+        let all: BTreeSet<u64> = said.iter().flat_map(|turns| turns.iter().cloned()).collect();
+        let who = said.iter().filter(|turns| !turns.is_empty()).count();
+        match all.len() {
+            0 => println!("the new rules didn't begin in this run"),
+            1 => println!("{} machines said when the new rules begin, and all of them said turn {}", who,
+                all.iter().next().unwrap_or(&0)),
+            _ => problems.push(format!("the machines say that the new rules begin in different turns: {:?}", all)),
+        }
+    }
+
     println!("this is what people did:");
     for (what, count) in town.counts.lock().unwrap().iter() {
         println!("  {}: {}", what, count);
