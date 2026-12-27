@@ -232,8 +232,10 @@ impl<'a> Machines<'a> {
                 self.kills += 1;
                 println!("turn {}: machine {} is killed", turn, i + 1);
             } else if is_on && self.running[i].is_none() && self.stopped[i] != Some(turn) {
+                let is_new = !self.home(i).join("invitation").exists();
                 self.start(i);
-                println!("turn {}: machine {} is started", turn, i + 1);
+                println!("turn {}: machine {} {}", turn, i + 1,
+                    if is_new { "is new, and asks the first ones to let it in" } else { "is started" });
             }
             let ended = self.running[i].as_mut().and_then(|machine| good(machine.try_wait()));
             if ended.is_some() {
