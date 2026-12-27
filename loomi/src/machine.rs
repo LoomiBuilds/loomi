@@ -1781,7 +1781,7 @@ impl Machine {
         let roots = self.keep_balances();
         self.meter.switch(before);
         // Without a stake a vote counts for nothing, so there is no use in sending it.
-        if self.stakes.get(&self.keypair.pubkey()).map_or(true, |stake| *stake <= 0) {
+        if !has_stake(&self.voters_at(self.next_turn() - 1), &self.keypair.pubkey()) {
             return None;
         }
         let mut tower = self.tower.clone();
