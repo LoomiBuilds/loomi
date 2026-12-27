@@ -56,6 +56,7 @@ use packed::{self, Packed};
 use page::Page;
 use promises::{PromiseFile, Promises, WAITS};
 use proof::{Proof, Statement};
+use quiet::{Next, Quiet};
 use receipt::{history_root, Receipt, RunningRoot};
 use settled::{with_end, Settled, SettledFile};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
