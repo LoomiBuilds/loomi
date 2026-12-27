@@ -119,10 +119,6 @@ const MAX_UNSURE: usize = 1_000;
 /// A turn with this many bytes left had room for nearly any event.
 const ROOM: usize = 4 * 1024;
 
-/// Once in so many turns, say again what stands in line and can be paid now, and how much of it.
-const WAITING_AGAIN: u64 = 10;
-const MAX_WAITING_AGAIN: usize = 50;
-
 /// How many events to say again at the start of one turn. All at once would get lost again.
 const MAX_SAID_AGAIN: usize = 800;
 
@@ -350,8 +346,6 @@ pub struct Machine {
     handed: VecDeque<Handed>,
     /// The newest turn of somebody else that could have had more in it.
     had_room: Option<u64>,
-    /// Did somebody leave room in a turn since it last looked at what stands in line? See `waiting_again`.
-    left_out: bool,
     /// The turn it was when it last heard something.
     now: u64,
     /// The events it has checked, so that it doesn't do that every time they come by.
@@ -462,7 +456,6 @@ impl Machine {
             tap: None,
             handed: VecDeque::new(),
             had_room: None,
-            left_out: false,
             now: 0,
             checked: Checked::default(),
             signatures: Signatures::default(),
@@ -734,7 +727,6 @@ impl Machine {
         self.keep_balances();
         // That is about turns from before, and says nothing about what gets lost now.
         self.had_room = None;
-        self.left_out = false;
     }
 
     /// Say how a saved ledger is doing, and change nothing. See `check_up`. This is for a machine
@@ -810,10 +802,13 @@ impl Machine {
             return;
         }
         let before = self.meter.switch(Some(Work::Saving));
+        // The proof for a turn that isn't here yet says nothing about the ones that are.
+        let is_here = self.certain.as_ref().map_or(true, |certain| self.branches.contains(&certain.id));
+        let before_it = if is_here { &[] } else { &self.proven_here[..] };
         let settled = Settled {
             ledger: self.ledger_name(),
             deciding: self.deciding_votes.clone(),
-            proving: self.proving.clone(),
+            proving: before_it.iter().chain(&self.proving).cloned().collect(),
             caught: self.caught.values().map(|(stories, _)| stories.clone()).collect(),
         };
         if let Some(Err(err)) = self.settled.as_ref().map(|file| file.write(&settled)) {
@@ -1414,25 +1409,6 @@ impl Machine {
         lost.collect()
     }
 
-    /// Say again what stands in line here, if it can be paid by now. Those who write the turns forget what came
-    /// before its money did, and after a restart they have forgotten everything. A machine that never has a turn
-    /// would keep it until it runs out, and believe that all others have it too. Every machine does this in the
-    /// same way, whoever handed it over, so it says nothing about where a payment came from. If nobody had a turn
-    /// with room for it since the last time, there is no reason to think that anything got lost.
-    fn waiting_again(&mut self, now: u64) -> Vec<Message> {
-        // Each has another turn for it.
-        let own = self.keypair.pubkey()[0] as u64;
-        if (now + own) % WAITING_AGAIN != 0 || !mem::replace(&mut self.left_out, false) {
-            return vec![];
-        }
-        let accountant = &self.accountant;
-        let late = self.waiting.payable(|event| accountant.backing(event));
-        late.filter(|event| self.rules.allows(event, now))
-            .take(MAX_WAITING_AGAIN)
-            .map(|event| Message::Event(event.clone()))
-            .collect()
-    }
-
     /// Have its last vote written down, if nobody did that in this period yet. It earns something for
     /// that, see `stake_book`. The vote may be for a turn that the others don't follow, or get lost, so
     /// try again after a while.
@@ -1487,7 +1463,6 @@ impl Machine {
         }
         self.wishes.retain(|_, (last, ..)| *last >= now);
         messages.extend(self.wish_again(now));
-        messages.extend(self.waiting_again(now));
         messages.extend(self.give(now));
         messages.extend(self.tell_on());
         messages.extend(self.heard.drain(..).map(Message::Piece));
@@ -2033,11 +2008,7 @@ impl Machine {
             // are for turns that it doesn't have.
             let start = self.firm.filter(|id| self.branches.contains(id));
             let start = start.unwrap_or_else(|| self.branches.root());
-            // Whose stake counts has to be the same wherever it stands now. If it went by its own next turn, and
-            // the voters changed between the ends of two branches, each side could look better from the other one,
-            // and it would go back and forth forever.
-            let next = self.branches.next_turn(&start).unwrap_or(0);
-            let voters = self.voters_at(next);
+            let voters = self.voters_at(self.next_turn());
             let best = self.branches.heaviest_after(&start, &self.vote_ids(), &voters);
             drop(voters);
             self.meter.switch(work);
@@ -2130,7 +2101,6 @@ impl Machine {
         let written = turn.entries.last().map_or(0, packed::size);
         if written + ROOM < MAX_TURN_BYTES && self.leader(turn.number) != self.keypair.pubkey() {
             self.had_room = Some(turn.number);
-            self.left_out = true;
         }
         for event in turn.entries.iter().flat_map(|entry| &entry.events) {
             self.waiting.remove(&event.seal());
