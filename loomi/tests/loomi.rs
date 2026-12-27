@@ -13200,7 +13200,7 @@ fn two_branches_with_different_voters_do_not_send_a_machine_in_circles() {
         said.extend(machines[2].take_turn(turn));
         live_through(&mut machines, &[3, 4], turn);
     }
-    let last = (29..).find(|turn| *turn > 32 && machines[3].leader(*turn) == machines[3].pubkey()).unwrap();
+    let last = (29..).find(|turn| *turn > 32 && machines[3].leader(*turn) == writer).unwrap();
     (29..last + 1).for_each(|turn| live_through(&mut machines, &[3, 4], turn));
     let is_written = |machine: &Machine| machine.history().last().unwrap().id;
     assert!(is_written(&machines[2]) != is_written(&machines[3]));
