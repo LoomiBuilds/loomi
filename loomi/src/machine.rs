@@ -333,6 +333,8 @@ pub struct Machine {
     meter: Meter,
     /// See `work_the_old_way`.
     old_way: bool,
+    /// See `say_aloud`.
+    is_aloud: bool,
 }
 
 impl Machine {
