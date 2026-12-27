@@ -79,6 +79,9 @@ fn carry(sum: &mut [u64; 5]) {
     }
     sum[0] += (sum[4] >> 26) * 5;
     sum[4] &= LOW;
+    // What just came back in can be more than fits there.
+    sum[1] += sum[0] >> 26;
+    sum[0] &= LOW;
 }
 
 /// The tag for what is locked and for what goes beside it in the open.
