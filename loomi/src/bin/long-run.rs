@@ -377,8 +377,18 @@ impl<'a> Person<'a> {
             let (is_hasty, haste) = (self.dice.below(4) == 0, self.dice.between(100, 8_000));
             sleep(Duration::from_millis(wait));
             let (friend, hidden, open) = &self.town.people[(self.i + 1 + other) % NAMES.len()];
+            let is_first = !self.has_staked;
             let (what, more, words) = match choice {
                 _ if !self.has_asked => ("ask", vec![], "asks for test money".to_string()),
+                // Whoever has a machine does something for it now and then.
+                _ if self.has_machine() && (is_first && owner_choice < 60 || owner_choice < 10) =>
+                    ("stake", vec![&stake[..]], format!("puts up {} for machine {}", stake, VOTERS + self.i + 1)),
+                _ if self.has_machine() && owner_choice < 14 =>
+                    ("unstake", vec![&stake[..]], format!("asks for {} of the stake back", stake)),
+                _ if self.has_machine() && owner_choice < 17 =>
+                    ("unstake", vec!["all"], "asks for all of the stake back".to_string()),
+                _ if self.has_machine() && owner_choice < 24 =>
+                    ("collect", vec![], "collects what the machine has".to_string()),
                 0..=44 => ("pay", vec![&hidden[..], &amount[..]], format!("pays {} {} in secret", friend, amount)),
                 45..=59 => ("pay-openly", vec![&open[..], &amount[..]], format!("pays {} {} openly", friend, amount)),
                 60..=71 => ("unhide", vec![&amount[..]], format!("takes {} out of hiding", amount)),
