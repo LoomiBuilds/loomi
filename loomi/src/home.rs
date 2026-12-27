@@ -13,8 +13,10 @@
 //! or from which address. The keys, stakes and addresses of machines are in the invitation, and
 //! everybody has that. Machines have to find each other, so it can't be hidden.
 
-use key_file;
-use machine::Machine;
+use bincode::{deserialize, serialize};
+use hash::hash;
+use key_file::{self, replace};
+use machine::{Machine, Message};
 use network_file::Network;
 use node::{Clock, Node};
 use promises::sync_folder;
