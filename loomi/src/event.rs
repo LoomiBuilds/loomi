@@ -107,7 +107,7 @@ impl Event {
             Event::Signature { sig, .. } | Event::Timestamp { sig, .. } => Some(sig),
             Event::HiddenPayment { .. } | Event::AddressedPayment { .. } => None,
             Event::HiddenWithdrawal(_) | Event::RingPayment { .. } => None,
-            Event::Price(_) | Event::Period(_) => None,
+            Event::Price(_) | Event::Period(_) | Event::Rules(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(deposit.sig),
             Event::Here(ref vote) => Some(vote.sig),
             Event::Ready(ref ready) => Some(ready.sig),
