@@ -200,7 +200,9 @@ impl<'a> Machines<'a> {
                 println!("turn {}: machine {} is killed", turn, i + 1);
             } else if is_on && self.running[i].is_none() && self.stopped[i] != Some(turn) {
                 self.start(i);
-                println!("turn {}: machine {} is started", turn, i + 1);
+                let is_new = self.plan.joins[i] > 0 && self.joined[i].is_none();
+                self.joined[i] = self.joined[i].or(Some(turn));
+                println!("turn {}: machine {} {}", turn, i + 1, if is_new { "joins the network" } else { "is started" });
             }
             let ended = self.running[i].as_mut().and_then(|machine| good(machine.try_wait()));
             if ended.is_some() {
