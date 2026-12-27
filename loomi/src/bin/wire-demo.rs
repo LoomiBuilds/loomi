@@ -9,7 +9,7 @@
 extern crate bincode;
 extern crate solana;
 
-use bincode::{deserialize, serialize};
+use bincode::deserialize;
 use solana::entry::Entry;
 use solana::event::Event;
 use solana::home::Card;
