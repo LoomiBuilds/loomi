@@ -12739,7 +12739,7 @@ fn whoever_gives_test_money_knows_which_coins_but_not_whose() {
         fs::write(folder.join(name), bytes).unwrap();
         folder.join(name)
     };
-    let coin = &coins[0].0;
+    let coin = &serialize(&coins[0]).unwrap();
     let files = vec![
         write("ledger", &serialize(history).unwrap()),
         write("numbers", format!("{{\"coin\":{:?}}}", coin).replace(' ', "").as_bytes()),
