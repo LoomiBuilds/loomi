@@ -71,6 +71,10 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// If nothing is written, it still shows that it is alive after this many turns.
 const QUIET_TURNS: usize = 30;
 
+/// What this ends with when the program doesn't know the rules any more. Whatever started it can tell that
+/// it is no use to try again.
+const TOO_OLD: i32 = 3;
+
 #[allow(dead_code)]
 fn main() {
     run(&args_os().skip(1).collect::<Vec<_>>());
