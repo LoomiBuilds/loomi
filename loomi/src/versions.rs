@@ -88,6 +88,19 @@ pub fn explain_stop((turn, version): (u64, u32), known: u32) -> String {
         get the new version of the program, and start it again.", version, turn, known)
 }
 
+/// For the owner of a wallet that knows the rules up to `known`, while the old ones still count.
+pub fn explain_wallet_change((turn, version): (u64, u32), known: u32) -> String {
+    format!("version {} of the rules starts in turn {}, and this wallet only knows them up to version {}. \
+        get the new version of the program before that. this wallet stops paying then.", version, turn, known)
+}
+
+/// The same when the new ones count.
+pub fn explain_wallet_stop((turn, version): (u64, u32), known: u32) -> String {
+    format!("version {} of the rules counts in this network since turn {}, and this wallet only knows them \
+        up to version {}. so it doesn't pay, and it sent nothing just now. the money still belongs to the \
+        same key. get the new version of the program, and open the same wallet with it.", version, turn, known)
+}
+
 /// "My machine knows the rules up to this version."
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Ready {
