@@ -10751,9 +10751,12 @@ fn newcomers_vote_and_those_who_left_do_not() {
     (1..30).for_each(|turn| live_through(&mut machines, &on, turn));
     // Until then nothing changed about who has a turn. Dan heard everything, but had no say.
     assert_eq!((machines[3].stake(&keys[3]), machines[3].caught().len()), (3_000, 0));
-    assert_eq!(machines[3].history().len(), 22);
-    assert!((0..20).all(|turn| machines[0].leader(turn) != keys[3]));
-    assert!((20..40).all(|turn| machines[0].leader(turn) == keys[2] || machines[0].leader(turn) == keys[3]));
+    assert_eq!(machines[3].history().len(), 32);
+    let leaders = |turns: std::ops::Range<u64>| -> HashSet<PublicKey> {
+        turns.map(|turn| machines[0].leader(turn)).collect()
+    };
+    assert!(!leaders(0..30).contains(&keys[3]));
+    assert_eq!(leaders(30..60), vec![keys[2], keys[3]].into_iter().collect());
 
     // Now ann and ben can switch off, and the network goes on without them. Cat wants to go too.
     live_through(&mut machines, &on, 20);
