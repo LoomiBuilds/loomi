@@ -35,8 +35,13 @@ const PAUSE: Duration = Duration::from_millis(200);
 /// If nothing is written, it still shows that it is alive after this many turns.
 const QUIET_TURNS: usize = 30;
 
+#[allow(dead_code)]
 fn main() {
-    let args: Vec<OsString> = args_os().skip(1).collect();
+    run(&args_os().skip(1).collect::<Vec<_>>());
+}
+
+/// Do what these words say. `spy-demo` uses this too.
+pub fn run(args: &[OsString]) {
     let words: Vec<&str> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
     let done = match (words.first(), args.len()) {
         (Some(&"new"), 3) => new(Path::new(&args[1]), words[2]),
