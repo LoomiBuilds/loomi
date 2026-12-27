@@ -34,6 +34,7 @@ use solana::purse::Purse;
 use solana::ring_payment::RING_SIZE;
 use solana::signature::{KeyPair, KeyPairUtil};
 use solana::spelled;
+use solana::stamp::PERIOD;
 use solana::unsent::Unsent;
 use solana::wallet::Wallet;
 use std::env::args;
