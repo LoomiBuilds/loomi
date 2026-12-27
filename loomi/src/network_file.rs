@@ -63,7 +63,7 @@ impl Network {
     ) -> Self {
         let mut stakes: Vec<_> = stakes.iter().map(|(owner, stake)| (*owner, *stake)).collect();
         stakes.sort();
-        Network { seed, opening, stakes, hashes_per_turn }
+        Network { seed, opening, stakes, hashes_per_turn, is_stamped: false }
     }
 
     pub fn stakes(&self) -> HashMap<PublicKey, i64> {
