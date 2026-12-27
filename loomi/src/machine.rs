@@ -1283,7 +1283,7 @@ impl Machine {
         self.wishes.insert(seal, (last, wish.work(), wish.clone()));
         if self.wishes.len() > MAX_WISHES {
             // Whoever sends many hasn't worked much for each.
-            let least = self.wishes.iter().min_by_key(|(_, (_, work))| *work);
+            let least = self.wishes.iter().min_by_key(|(_, (_, work, _))| *work);
             let least = least.map(|(seal, _)| seal.clone());
             least.map(|seal| self.wishes.remove(&seal));
         }
