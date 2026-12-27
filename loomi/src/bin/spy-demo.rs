@@ -459,7 +459,9 @@ fn show(folder: &Path) {
         // another, so nobody has to sit here and wait for that.
         demo.kill_all();
         demo.start_all("");
-        quiet += demo.round(true, round == 0);
+        let (right, first) = demo.round(true, round == 0);
+        quiet += right;
+        simple += first;
     }
     println!("they do that {} times too, and start their machines again in between, so that each \
         picks a new way.", ROUNDS);
