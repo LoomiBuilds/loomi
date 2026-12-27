@@ -200,9 +200,11 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
             )
         }
         Event::Price(price) => format!(
-            "everything that is written after this costs {}, or more if it is big. nobody gets that",
+            "everything that is written after this costs {}, or more if it is big or if the turns \
+             are getting full. nobody gets that",
             price
         ),
+        Event::Period(turns) => format!("what it costs can only change every {} turns", turns),
         Event::HiddenPayment { ref payment, .. } => explain_hidden(payment),
         Event::AddressedPayment { ref payment, .. } => format!(
             "{}, with a note only each receiver can read",
