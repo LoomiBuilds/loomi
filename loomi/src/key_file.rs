@@ -101,7 +101,8 @@ pub(crate) fn open_text(text: &[u8], password: &str) -> Result<Vec<u8>> {
     locked.open(password).ok_or_else(wrong)
 }
 
-fn locked_text(pkcs8: &[u8], password: &str) -> Result<Vec<u8>> {
+/// Lock any bytes with a password. They get a new random salt each time.
+pub(crate) fn lock_text(secret: &[u8], password: &str) -> Result<Vec<u8>> {
     if password.is_empty() {
         return Err(Error::new(ErrorKind::InvalidInput, "an empty password locks nothing"));
     }
