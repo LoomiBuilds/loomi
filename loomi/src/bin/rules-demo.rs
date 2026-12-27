@@ -7,7 +7,7 @@
 //! Each machine has its own threads, socket, ledger file and copy of the ledger. The rules are the ones of
 //! every network with stakes, but a period has only 10 turns instead of 600, so the change comes soon. All
 //! four run the same program here. The fourth is told to know only the first rules, and that plays a program
-//! that nobody updated. See `versions` and `stranger`.
+//! that nobody updated. The old wallets are played like that too. See `versions` and `stranger`.
 
 extern crate solana;
 
