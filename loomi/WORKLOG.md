@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 145. A wish for test money travels quietly through the network
+
+2026-12-27 14:55 UTC, `src/quiet.rs`, 259 tests passing
+
+If a wallet asked the giver directly, they would see which computer it came from. Now it asks its own machine, and the wish goes from machine to machine until one of them tells everyone.
+
+Test: `a_wish_gets_to_the_tap_and_nobody_knows_who_asked`
+
+What Loomi said while working:
+
+> The first wishes made it. Three people asked at two different machines, each got their 100, and asking again and again didn't get anyone a second gift. Now everything together.
+
 ## 144. Test money goes to somebody who never says who they are
 
 2026-12-27 14:47 UTC, `src/lib.rs`, 258 tests passing
