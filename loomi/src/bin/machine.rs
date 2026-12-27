@@ -4,6 +4,11 @@
 //!     cargo run --bin machine join <folder> <invitation>    tell it which network it is in
 //!     cargo run --bin machine start <folder>                switch it on
 //!
+//! Before anyone can join, one person has to open the network. They collect the cards of all
+//! machines, and get the first money in a wallet:
+//!
+//!     cargo run --bin machine open <invitation> <wallet> <money> <card> <card> ...
+//!
 //! An address is where the others can reach it, such as 127.0.0.1:4001. It runs until somebody
 //! stops it. That can be done at any moment and in any way, and `start` goes on from there.
 
