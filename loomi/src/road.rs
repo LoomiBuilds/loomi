@@ -264,7 +264,7 @@ impl Travelling {
             self.lost.fetch_add(1, Ordering::Relaxed);
             return;
         }
-        let more = random_below(line.shuffle.as_millis() as u64 + 1);
+        let more = below(line.shuffle.as_millis() as u64 + 1);
         let due = Instant::now() + line.delay + Duration::from_millis(more);
         self.late.lock().unwrap().push((due, packet.to_vec(), other));
     }
