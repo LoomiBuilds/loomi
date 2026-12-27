@@ -16,6 +16,7 @@ use solana::coin_note::CoinNote;
 use solana::commitment::Commitment;
 use solana::entry::{next_hash, Entry};
 use solana::event::Event;
+use solana::explorer::coin_names;
 use solana::hidden_deposit::HiddenDeposit;
 use solana::hidden_payment::Coin;
 use solana::home::Card;
