@@ -118,7 +118,7 @@ impl StakeBook {
         let found = stakes_in(opening);
         let (stakes, reward) = found.unwrap_or((&[], 0));
         let part = |&(owner, tokens): &(PublicKey, i64)| {
-            Part { owner, tokens: tokens as u64, from: 0, until: NEVER, free: NEVER }
+            Part { owner, tokens: tokens as u64, put: None, taken: NEVER, free: NEVER }
         };
         StakeBook {
             period: period_in(opening),
