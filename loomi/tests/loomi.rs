@@ -10276,7 +10276,7 @@ fn everything_costs_a_little_and_a_flood_runs_out_of_money() {
         assert!(!written(&machine, &odd));
     }
     // The fee has to come from somewhere.
-    assert!(build(3, 1, 70).is_none());
+    assert!(build(3, 70).is_none());
     machine.submit(secret.clone()).unwrap();
     machine.take_turn(4);
     assert!(written(&machine, &secret));
