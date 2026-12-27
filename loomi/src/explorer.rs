@@ -420,6 +420,12 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
         Plan::Coin(CoinAction::Withdraw { offer }) => {
             return format!("{} takes back the offer {}", from, short(&offer));
         }
+        Plan::Stake(StakeAction::Put) => {
+            return format!("{} puts up {} as its stake", from, tr.tokens);
+        }
+        Plan::Stake(StakeAction::Take(tokens)) => {
+            return format!("{} asks to get {} of its stake back", from, tokens);
+        }
         Plan::Program(ProgramAction::Publish { ref code }) => {
             let id = short(&tr.sig);
             return format!("{} publishes a program with {} steps, {}", from, code.len(), id);
