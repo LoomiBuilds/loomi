@@ -50,6 +50,7 @@ use solana::stamp::PERIOD;
 use solana::unsent::Unsent;
 use solana::versions::{explain_wallet_change, explain_wallet_stop, VERSION};
 use solana::wallet::Wallet;
+use solana::wish::LEAST_WORK;
 use std::env::args;
 use std::io::{Error, ErrorKind, Result};
 use std::net::SocketAddr;
