@@ -14684,7 +14684,7 @@ fn a_machine_doesnt_go_back_and_forth_between_two_histories_forever() {
         let network = Network::open_with_stakes(&bank.keypair(), 10_000, &stakes, 0, 10, 0);
         let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
         let stamps = Stamps::with_period(&network.seed, &stakes, 10);
-        let back = Transaction::new_stake_withdrawal(&mints[1].keypair(), 1_000, stamps.make(1));
+        let back = Transaction::new_stake_withdrawal(&mints[1].keypair(), 1_000, stamps.make(0));
         let all = [0, 1, 2, 3, 4];
         live_through(&mut machines, &all, 0);
         let said = machines[0].submit(Event::Transaction(back)).unwrap();
