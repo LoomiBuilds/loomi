@@ -69,7 +69,7 @@ use solana::receipt::{history_root, Receipt, Step};
 use solana::recorder::Signal;
 use solana::ring_payment::{Payout, RingPayment, RING_SIZE};
 use solana::ring_signature::RingSignature;
-use solana::road::Router;
+use solana::road::{BadLine, Line, Router, PART_BYTES};
 use solana::sealed;
 use solana::settled::SettledFile;
 use solana::shop;
@@ -8935,6 +8935,107 @@ fn a_router_starts_again_and_the_others_go_on_with_the_machine_behind_it() {
         assert!(next.recv_from(&mut [0; 2_048]).is_err());
     }
     vec![ann, cat, dan].into_iter().for_each(|node| drop(node.stop()));
+}
+
+#[test]
+fn a_long_letter_gets_through_although_some_parts_are_lost() {
+    let network = hash(b"a network");
+    let at = |port: u16| SocketAddr::from(([127, 0, 0, 1], port));
+    let (mut anns, mut bens) =
+        (Lines::new(Me::nobody(&network)), Lines::new(Me::new(&KeyPair::new(), &network)));
+    let now = Instant::now();
+    let packets = vec![(0, anns.send(b"hi", at(2), None, now))];
+    carry_all([&mut anns, &mut bens], [at(1), at(2)], packets, now, |_| false);
+
+    // This is nearly the longest thing that a machine ever says. It goes in short packets.
+    let letter: Vec<u8> = (0..65_000usize).map(|i| (i * i / 7) as u8).collect();
+    let mut deliver = |packets: Vec<Vec<u8>>| -> Vec<Vec<u8>> {
+        let letters = packets.iter().filter_map(|packet| bens.receive(packet, at(1), now).1);
+        letters.map(|(letter, _)| letter).collect()
+    };
+    let cut = |anns: &mut Lines, letter: &[u8]| -> Vec<Vec<u8>> {
+        anns.send(letter, at(2), None, now).into_iter().map(|(packet, _)| packet).collect()
+    };
+    let parts = cut(&mut anns, &letter);
+    assert!(parts.len() > 48 && parts.iter().all(|part| part.len() <= 1_392));
+    // Every fifth one is lost, and the others come in the wrong order, some of them twice.
+    let mut left: Vec<_> =
+        parts.iter().enumerate().filter(|(i, _)| i % 5 != 0).map(|(_, part)| part.clone()).collect();
+    left.reverse();
+    left.extend(parts[1..4].to_vec());
+    assert_eq!(deliver(left), vec![letter.clone()]);
+    // Two that come mixed up aren't mixed up, and with too many lost there is nothing.
+    let other: Vec<u8> = letter.iter().rev().cloned().collect();
+    let (one, two) = (cut(&mut anns, &letter), cut(&mut anns, &other));
+    let mixed = one.into_iter().zip(two).flat_map(|(one, two)| vec![one, two]).collect();
+    assert_eq!(deliver(mixed), vec![letter.clone(), other]);
+    let few = cut(&mut anns, &letter).into_iter().take(40).collect();
+    assert!(deliver(few).is_empty());
+    // A short one is still one packet.
+    let short = cut(&mut anns, &[1; 900]);
+    assert_eq!((short.len(), deliver(short)), (1, vec![vec![1; 900]]));
+}
+
+#[test]
+fn a_private_payment_gets_through_a_bad_line() {
+    let (bank, ann_key) = (Mint::new(1_000), Mint::new(1));
+    let (seed, opening) = (bank.seed(), bank.create_entries());
+    let keys: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let clock = Clock::new(SystemTime::now(), Duration::from_secs(1));
+    let (length, wait) = (50, Duration::from_secs(90));
+    let bind = || {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+        socket
+    };
+    // Everything takes about a quarter of a second, comes in any order, and one packet in twenty is lost.
+    // Those that are too long for one part never arrive.
+    let line = Line {
+        delay: Duration::from_millis(200),
+        shuffle: Duration::from_millis(100),
+        lost: 50,
+        is_narrow: true,
+    };
+    let new = |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, length).unwrap();
+    let ben = Node::start_locked(new(0), bind(), &[], clock).unwrap();
+    let fay = Node::start_locked(new(1), bind(), &[ben.addr()], clock).unwrap();
+    // The third one is at home, behind a router and that line. It takes all three to settle anything.
+    let home = Arc::new(Router::new(SocketAddr::from(([192, 168, 1, 2], 4_001)), false));
+    let road = Arc::new(BadLine::new(home.clone(), line));
+    let cat = Node::start_on(new(2), road, &[ben.addr()], clock).unwrap();
+
+    // The bank and ann have a machine that they can reach well, and bob hasn't.
+    let open = |key: &Mint, i: usize, at: SocketAddr, is_bad: bool| {
+        let mut wallet = Wallet::new(key.keypair(), seed, stakes.clone(), &[at]).unwrap();
+        if is_bad {
+            wallet.use_road(Arc::new(BadLine::new(Arc::new(bind()), line)));
+        }
+        wallet.lock(&opening[1].id, &[Card { key: keys[i].pubkey(), address: at }]);
+        wallet
+    };
+    let banks = open(&bank, 0, ben.addr(), false);
+    let purse = |wallet: &Wallet| wallet.purse(&opening, length, wait).expect("the ledger");
+    let hidden = banks.hide_in_parts(&purse(&banks), 800);
+    assert!(hidden.iter().all(|event| banks.prove(event, wait).is_some()), "not hidden");
+    let mut anns = open(&ann_key, 1, fay.addr(), true);
+    assert!(anns.hand_to_one(wait).is_some());
+    let gift = banks.pay_hidden(&purse(&banks), &anns.hidden_address(), 50).unwrap();
+    assert!(banks.prove(&gift, wait).is_some());
+    // Her machine may hear a little later than the bank's that it is settled.
+    let start = Instant::now();
+    let mut before = purse(&anns);
+    while before.total() != 50 {
+        assert!(start.elapsed() < wait && before.total() == 0);
+        before = purse(&anns);
+    }
+    let paid = anns.pay_hidden(&before, &banks.hidden_address(), 20).unwrap();
+    assert!(anns.prove(&paid, wait).is_some());
+    assert_eq!(purse(&anns).total(), 30);
+    // Her payment alone is too long for one part of that line.
+    assert!(serialize(&paid).unwrap().len() > PART_BYTES);
+    assert_eq!(home.outside().len(), 1);
+    vec![ben, fay, cat].into_iter().for_each(|node| drop(node.stop()));
 }
 
 #[test]

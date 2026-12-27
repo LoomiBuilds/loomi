@@ -24,11 +24,13 @@ use program_book::ProgramId;
 use proof::Proof;
 use purse::{with_change, Purse};
 use ring_payment::{Payout, RingPayment, RING_SIZE};
+use road::Road;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use stamp::{Stamps, PERIOD};
 use transaction::Transaction;
@@ -72,6 +74,11 @@ impl Wallet {
             only_signs: false,
             helper: None,
         })
+    }
+
+    /// From now on, everything goes over this road. Call it before `lock`.
+    pub fn use_road(&mut self, road: Arc<dyn Road>) {
+        self.visitor.use_road(road);
     }
 
     /// From now on, only these machines can read what this wallet says and asks, and nobody in between. It

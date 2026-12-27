@@ -19,6 +19,9 @@
 //! say who it is either, and nothing else can be said. Somebody in between could take that call and give
 //! another invitation, but it wouldn't have the right name.
 //!
+//! A long letter is cut up, because on the internet only short packets are sure to get through. A few spare
+//! parts go along, so that some can get lost. They are made like the pieces of a turn, see `piece`.
+//!
 //! What a listener still sees: that somebody asks for an invitation, the addresses, when something is sent, and about how much. Letters are
 //! filled up, so that a vote and a small payment look the same. A long one still looks long.
 //!
@@ -30,12 +33,14 @@ use bincode::serialize;
 use commitment::random_bytes;
 use hash::{hash, Hash};
 use noise::{Answer, Call, Line, Me};
+use piece::{cut_plain, join_plain};
 use road::Road;
 use signature::PublicKey;
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
+use std::mem;
 use std::time::{Duration, Instant};
 
 /// Every packet starts with one of these. No message of the old way starts like that.
@@ -79,9 +84,22 @@ pub const MAX_STRANGERS: usize = 256;
 /// If there are too many, one that was silent for this long has to make room. Most wallets are done sooner.
 const SILENT: Duration = Duration::from_secs(30);
 
-/// Letters are filled up to a multiple of this, as long as they fit into a packet.
+/// Letters are filled up to a multiple of this. No message is longer than the last one.
 const FILLED_TO: usize = 256;
-const MAX_LETTER: usize = 65_400;
+const MAX_LETTER: usize = 65_536;
+
+/// So much can be locked in one packet. Then it is 1,392 bytes long, and that also gets through a tunnel like
+/// WireGuard's. Every piece of a turn fits. There are lines that only take 1,232, and those don't work yet.
+const MAX_LOCKED: usize = 1_356;
+
+/// Instead of how long a letter is, this says that it is a part of a long one. Then come the number of that
+/// one, how long it is, how many parts it takes, and which one this is.
+const IS_PART: u32 = 0xffff_ffff;
+const PART_HEAD: usize = 4 + 4 + 4 + 1 + 1;
+
+/// How many bytes of unfinished letters one line can hold.
+const MAX_UNFINISHED: usize = 256 * 1024;
+const MAX_LONG: usize = 512;
 
 /// What to send, and to where.
 pub type Packets = Vec<(Vec<u8>, SocketAddr)>;
@@ -124,6 +142,28 @@ struct Answering {
     began: Instant,
 }
 
+/// A long letter that isn't all there yet.
+struct Unfinished {
+    number: u32,
+    since: Instant,
+    len: usize,
+    needed: usize,
+    parts: Vec<(u8, Vec<u8>)>,
+    /// Parts can still come after it was put together.
+    is_done: bool,
+}
+
+impl Unfinished {
+    fn bytes(&self) -> usize {
+        self.parts.iter().map(|(_, bytes)| bytes.len()).sum()
+    }
+}
+
+/// How many spare ones go with this many parts.
+fn spare(needed: usize) -> usize {
+    needed / 4 + 1
+}
+
 /// A line to somebody.
 struct Talk {
     line: Line,
@@ -141,20 +181,83 @@ struct Talk {
     unheard: Option<Instant>,
     /// When something came in that this side said nothing after.
     heard: Option<Instant>,
+    /// How many long letters went out, and those that come in, the oldest first.
+    long: u32,
+    unfinished: Vec<Unfinished>,
 }
 
 impl Talk {
-    fn lock(&mut self, letter: &[u8]) -> (Vec<u8>, SocketAddr) {
+    fn lock(&mut self, letter: &[u8]) -> Packets {
         self.heard = None;
         let len = (letter.len() + 4 + FILLED_TO - 1) / FILLED_TO * FILLED_TO;
         let mut filled = (letter.len() as u32).to_le_bytes().to_vec();
         filled.extend_from_slice(letter);
-        if len <= MAX_LETTER {
-            filled.resize(len, 0);
+        if filled.len() <= MAX_LOCKED {
+            filled.resize(len.min(MAX_LOCKED), 0);
+            return vec![self.lock_part(&filled)];
         }
-        let locked = self.line.lock(&filled);
+        filled.resize(len, 0);
+        let needed = len.div_ceil(MAX_LOCKED - PART_HEAD);
+        // One that is much longer than any message can be isn't sent.
+        let parts = cut_plain(filled, needed.min(255) as u8, spare(needed).min(255) as u8);
+        self.long = self.long.wrapping_add(1);
+        let mut head = IS_PART.to_le_bytes().to_vec();
+        head.extend_from_slice(&self.long.to_le_bytes());
+        head.extend_from_slice(&(len as u32).to_le_bytes());
+        let parts = parts.filter(|_| len <= MAX_LETTER).unwrap_or_default();
+        parts.iter().enumerate().map(|(index, part)| {
+            self.lock_part(&[&head[..], &[needed as u8, index as u8], part].concat())
+        }).collect()
+    }
+
+    fn lock_part(&mut self, bytes: &[u8]) -> (Vec<u8>, SocketAddr) {
+        let locked = self.line.lock(bytes);
         (packet(LETTER, &[&self.their_id.to_le_bytes(), &locked]), self.address)
     }
+
+    /// Keep this part, without `IS_PART` in front. Returns the letter if that was the last one it took.
+    fn collect(&mut self, part: &[u8], now: Instant) -> Option<Vec<u8>> {
+        let (head, bytes) = (part.get(..10)?, &part[10..]);
+        let number = read_u32(&head[..4])?;
+        let len = read_u32(&head[4..8])? as usize;
+        let (needed, index) = (head[8] as usize, head[9]);
+        let is_right = needed > 1
+            && len <= MAX_LETTER
+            && bytes.len() == len.div_ceil(needed)
+            && (index as usize) < needed + spare(needed);
+        if !is_right {
+            return None;
+        }
+        let known = self.unfinished.iter().position(|letter| letter.number == number);
+        let i = known.unwrap_or_else(|| {
+            let parts = vec![];
+            let is_done = false;
+            self.unfinished.push(Unfinished { number, since: now, len, needed, parts, is_done });
+            self.unfinished.len() - 1
+        });
+        let letter = &mut self.unfinished[i];
+        let is_new = letter.parts.iter().all(|(known, _)| *known != index);
+        if letter.is_done || !is_new || (letter.len, letter.needed) != (len, needed) {
+            return None;
+        }
+        letter.parts.push((index, bytes.to_vec()));
+        if letter.parts.len() == needed {
+            letter.is_done = true;
+            return Some(join_plain(&mem::replace(&mut letter.parts, vec![]), len));
+        }
+        // The oldest is the least likely to be finished.
+        let mut all: usize = self.unfinished.iter().map(Unfinished::bytes).sum();
+        while all > MAX_UNFINISHED || self.unfinished.len() > MAX_LONG {
+            all -= self.unfinished.remove(0).bytes();
+        }
+        None
+    }
+}
+
+fn read_u32(bytes: &[u8]) -> Option<u32> {
+    let mut number = [0; 4];
+    number.copy_from_slice(bytes.get(..4)?);
+    Some(u32::from_le_bytes(number))
 }
 
 fn packet(kind: [u8; 4], parts: &[&[u8]]) -> Vec<u8> {
@@ -255,7 +358,7 @@ impl Lines {
                         packets.push((third.clone(), to));
                     }
                 }
-                packets.push(talk.lock(letter));
+                packets.extend(talk.lock(letter));
                 let unheard = *talk.unheard.get_or_insert(now);
                 now < unheard + DEAF && now < talk.began + RENEW
             }
@@ -310,9 +413,10 @@ impl Lines {
             now < talk.began + RENEW * 2 && (talk.third.is_none() || now < talk.began + PATIENCE)
         });
         for talk in self.talks.values_mut() {
+            talk.unfinished.retain(|letter| now < letter.since + STALE);
             let address = talk.address;
             if talk.heard.map_or(false, |heard| now >= heard + NOD) {
-                packets.push(talk.lock(&[]));
+                packets.extend(talk.lock(&[]));
             }
             if let Some((ref third, ref mut said)) = talk.third {
                 if now >= *said + AGAIN {
@@ -438,8 +542,10 @@ impl Lines {
             third: Some((third, now)),
             unheard: Some(now),
             heard: None,
+            long: 0,
+            unfinished: vec![],
         };
-        packets.extend(queue.iter().map(|(_, letter)| talk.lock(letter)));
+        packets.extend(queue.iter().flat_map(|(_, letter)| talk.lock(letter)));
         self.talks.insert(id, talk);
         Some(packets)
     }
@@ -448,7 +554,7 @@ impl Lines {
         let id = read_id(&mut rest)?;
         // An empty letter says that it arrived. That one may have got lost.
         if let Some(talk) = self.talks.get_mut(&id).filter(|talk| talk.third.is_none()) {
-            return Some(vec![talk.lock(&[])]).filter(|_| talk.address == from);
+            return Some(talk.lock(&[])).filter(|_| talk.address == from);
         }
         let (line, who) = self.answers.get(&id)?.answer.finish(rest)?;
         let answering = self.answers.remove(&id).expect("it was just there");
@@ -466,8 +572,10 @@ impl Lines {
             third: None,
             unheard: None,
             heard: None,
+            long: 0,
+            unfinished: vec![],
         };
-        let packets = vec![talk.lock(&[])];
+        let packets = talk.lock(&[]);
         self.talks.insert(id, talk);
         Some(packets)
     }
@@ -504,15 +612,17 @@ impl Lines {
     ) -> Option<(Vec<u8>, Sender)> {
         let id = read_id(&mut rest)?;
         let talk = self.talks.get_mut(&id)?;
-        let filled = talk.line.unlock(rest)?;
+        let mut filled = talk.line.unlock(rest)?;
         talk.third = None;
         talk.unheard = None;
         talk.last = now;
         // Nobody else can write this, so if it comes from another address, that is where they are.
         talk.address = from;
-        let mut len = [0; 4];
-        len.copy_from_slice(filled.get(..4)?);
-        let letter = filled[4..].get(..u32::from_le_bytes(len) as usize)?;
+        if read_u32(&filled)? == IS_PART {
+            talk.heard = talk.heard.or(Some(now));
+            filled = talk.collect(&filled[4..], now)?;
+        }
+        let letter = filled.get(4..)?.get(..read_u32(&filled)? as usize)?;
         if letter.is_empty() {
             return None;
         }
@@ -541,7 +651,11 @@ const LOOK: Duration = Duration::from_millis(100);
 
 impl Wire {
     pub fn open(socket: UdpSocket) -> Self {
-        Wire { road: Arc::new(socket), lines: None }
+        Self::open_on(Arc::new(socket))
+    }
+
+    pub fn open_on(road: Arc<dyn Road>) -> Self {
+        Wire { road, lines: None }
     }
 
     /// Lock everything that goes through here. `me` is what the others hear about who this is.

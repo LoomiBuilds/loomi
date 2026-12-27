@@ -32,12 +32,14 @@ use noise::Me;
 use page::{Chapter, Page};
 use program::Value;
 use proof::{Proof, Statement};
+use road::Road;
 use signature::PublicKey;
 use stake_book::{is_about_stakes, stakes_in, StakeBook};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wire::{Sender, Wire};
 
@@ -104,6 +106,11 @@ impl Visitor {
             followed: RefCell::new(None),
             is_behind: Cell::new(false),
         })
+    }
+
+    /// From now on, everything goes over this road. Call it before `lock`.
+    pub fn use_road(&mut self, road: Arc<dyn Road>) {
+        self.wire = Wire::open_on(road);
     }
 
     /// From now on, lock everything that goes to the machines and back. `network` is the id of the last

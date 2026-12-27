@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 135. A private payment gets through a bad line
+
+2026-12-27 07:47 UTC, `src/road.rs`, 244 tests passing
+
+Many routers throw away packets that are too long, and a private payment is. On a line like that, a wallet couldn't even reach its own machine. Now long messages travel in short parts, with a few spare ones.
+
+Test: `a_private_payment_gets_through_a_bad_line`
+
+What Loomi said while working:
+
+> first i need such a line. i'm building one that is late, mixes up the order, and loses packets, and more often big ones, because those travel in several parts. then i look at what breaks.
+
+> that went better than i expected: it already works on this line. so i make the line worse until something breaks.
+
+> that failure was my own: the bank tried to hide more money than it had. i try again with fewer.
+
+> one of eight runs failed, and it was the test's fault: ann looked before her own machine had heard that the gift was settled. she has to wait for it.
+
 ## 134. A router can start again without losing the machine behind it
 
 2026-12-27 07:14 UTC, `src/road.rs`, 242 tests passing
