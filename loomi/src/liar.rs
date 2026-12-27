@@ -107,7 +107,8 @@ fn chance(
     seed: &Hash,
     price: u64,
 ) -> Option<(i64, LeaderSchedule)> {
-    if machine.leader(next) != *me || TurnRules::next_turn(machine.history())? + 1 < next {
+    // The turn before has to be here already, or hardly anybody would go on from what it writes.
+    if machine.leader(next) != *me || TurnRules::next_turn(machine.history())? != next {
         return None;
     }
     // Something is left for a fee that went up. It has to be more than half, or it could really pay both.
