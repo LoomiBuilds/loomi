@@ -26,6 +26,11 @@
 //! and a `Proof` takes a pass through the whole ledger. The address on a packet can be made up,
 //! so the answer may go to someone who never asked. And if packets come in faster than this
 //! computer can read them, some get lost before anyone here can see who they are from.
+//!
+//! A machine that is started with `Node::start_locked` sends nothing to another machine that others
+//! could read, see `wire`. It only listens to machines that say who they are. Wallets still talk to it
+//! in the open. The program `machine` always does this. With `Node::start` everything is open, as it was at
+//! first.
 
 use bincode::{deserialize, serialize};
 use crowd::random_below;
