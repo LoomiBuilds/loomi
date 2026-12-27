@@ -1291,6 +1291,27 @@ impl Machine {
         self.tap.as_mut().map(|tap| tap.hear(wish, now));
     }
 
+    /// Say the wishes again that aren't granted. Whoever hands out the money may have been off when everyone
+    /// heard them, or cut off, and has forgotten all of them after a restart. Every machine that heard a wish
+    /// does this in the same way, so it says nothing about where one came from.
+    fn wish_again(&self, now: u64) -> Vec<Message> {
+        // Each has another turn for it.
+        let own = self.keypair.pubkey()[0] as u64;
+        if (now + own) % WISH_AGAIN != 0 {
+            return vec![];
+        }
+        let mut coins = HashSet::new();
+        let mut wishes: Vec<_> = self.wishes.values().collect();
+        wishes.sort_by_key(|(_, work, _)| Reverse(*work));
+        wishes.into_iter()
+            .filter(|(_, _, wish)| wish.commitment().map_or(false, |coin| {
+                !self.accountant.hidden_coins.contains(&coin) && coins.insert(coin.0)
+            }))
+            .take(MAX_WISHES_AGAIN)
+            .map(|(_, _, wish)| Message::Wish(wish.clone()))
+            .collect()
+    }
+
     /// The part of its history that nothing can undo any more.
     fn certain_history(&self) -> Option<&[Entry]> {
         let certain = self.certain.as_ref()?;
