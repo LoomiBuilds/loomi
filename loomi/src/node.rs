@@ -133,8 +133,7 @@ impl Node {
         cards: &[Card],
         clock: Clock,
     ) -> io::Result<Self> {
-        socket.set_read_timeout(Some(PAUSE))?;
-        let wire = Wire::locked_on(Arc::new(socket), machine.me());
+        let wire = Wire::locked_on(road, machine.me());
         Self::start_with(machine, wire, addrs, cards, clock)
     }
 
