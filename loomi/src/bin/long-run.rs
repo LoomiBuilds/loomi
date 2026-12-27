@@ -313,7 +313,14 @@ impl<'a> Machines<'a> {
                     if is_new { "is new, and asks the first ones to let it in" } else { "is started" });
             }
             let ended = self.running[i].as_mut().and_then(|machine| good(machine.try_wait()));
-            if ended.is_some() {
+            if ended.and_then(|status| status.code()) == Some(testnet_program::TOO_OLD) && !self.is_new[i] {
+                let screen = read_to_string(self.screen(i)).unwrap_or_default();
+                println!("turn {}: machine {} stops. it says: {}", turn, i + 1, screen.lines().last().unwrap_or("nothing"));
+                println!("turn {}: now its owner remembers, and gets the new program", turn);
+                self.running[i] = None;
+                self.stopped[i] = Some(turn);
+                self.is_new[i] = true;
+            } else if ended.is_some() {
                 let screen = read_to_string(self.screen(i)).unwrap_or_default();
                 let lines: Vec<&str> = screen.lines().rev().take(3).collect();
                 let problem = format!("turn {}: machine {} stopped by itself. {}", turn, i + 1, lines.join(" / "));
