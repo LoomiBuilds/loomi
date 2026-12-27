@@ -443,6 +443,7 @@ impl<'a> Person<'a> {
                         line.parse().ok()
                     };
                     self.says = after("in the open: ").and_then(|open| Some((open, after("in secret: ")?)));
+                    self.learn("show", &text);
                     if self.says.is_some() && self.unsent().is_none() {
                         return;
                     }
