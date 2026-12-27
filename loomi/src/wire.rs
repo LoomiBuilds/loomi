@@ -569,8 +569,8 @@ impl Wire {
         Wire { road, lines: Some(lines) }
     }
 
-    pub fn socket(&self) -> &UdpSocket {
-        &self.socket
+    pub fn road(&self) -> &dyn Road {
+        &*self.road
     }
 
     pub fn is_locked(&self) -> bool {
