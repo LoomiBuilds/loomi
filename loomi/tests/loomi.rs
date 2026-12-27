@@ -10748,7 +10748,7 @@ fn newcomers_vote_and_those_who_left_do_not() {
     hand_to_all(&mut machines, &on, Transaction::new_stake(&dan, 3_000, stamps.make(0)));
     hand_to_all(&mut machines, &on, take(0, 0));
     hand_to_all(&mut machines, &on, take(1, 0));
-    (1..20).for_each(|turn| live_through(&mut machines, &on, turn));
+    (1..30).for_each(|turn| live_through(&mut machines, &on, turn));
     // Until then nothing changed about who has a turn. Dan heard everything, but had no say.
     assert_eq!((machines[3].stake(&keys[3]), machines[3].caught().len()), (3_000, 0));
     assert_eq!(machines[3].history().len(), 22);
