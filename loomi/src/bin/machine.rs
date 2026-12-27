@@ -76,7 +76,7 @@ pub fn run(args: &[OsString]) {
         }
         _ => {
             eprintln!("say one of these: join <folder> <address> <name>, new <folder> <address>, \
-                join <folder> <invitation>, start <folder>, or open <invitation> <wallet> <money> <card> <card> ...");
+                join <folder> <invitation>, start <folder>, move <folder> <address>, or open <invitation> <wallet> <money> <card> <card> ...");
             exit(2);
         }
     };
