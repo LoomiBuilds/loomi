@@ -14512,6 +14512,73 @@ fn a_machine_that_lies_once_among_real_ones_is_caught() {
 }
 
 #[test]
+fn old_and_new_programs_with_a_ledger_on_disk_go_over_to_new_rules() {
+    let folder = std::env::temp_dir().join(format!("loomi-update-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let first_port = 1_100 + (std::process::id() % 8_000) as u16;
+    let addrs = (first_port..10_000).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+    let addrs: Vec<_> = addrs.filter(|addr| UdpSocket::bind(addr).is_ok()).take(4).collect();
+    let place = |i: usize| folder.join(format!("home-{}", i));
+    let homes: Vec<Home> = addrs.iter().enumerate().map(|(i, addr)| Home::create(&place(i), *addr).unwrap()).collect();
+    let cards: Vec<_> = homes.iter().map(|home| home.card().clone()).collect();
+    let stakes = cards.iter().map(|card| (card.key, 1_000)).collect();
+    let network = Network::open_with_stakes(&KeyPair::new(), 10_000, &stakes, 2, 5, 0).with_rules(VERSION - 1);
+    let invitation = Invitation::new(network.clone(), Duration::from_secs(1), cards);
+    homes.iter().for_each(|home| home.join(&invitation).unwrap());
+    let old = |i: usize| homes[i].start_knowing(VERSION - 1, false, None, |_| {}).unwrap();
+    let new = |i: usize| homes[i].start(false, |_| {}).unwrap();
+    let wait_for = |what: &str, is_done: &dyn Fn() -> bool| {
+        let start = Instant::now();
+        while !is_done() {
+            assert!(start.elapsed() < Duration::from_secs(100), "{} took too long", what);
+            sleep(Duration::from_millis(50));
+        }
+    };
+
+    // All of them start with the old program. Three get the new one, with the ledger that the old one wrote.
+    let mut nodes: Vec<Option<Node>> = (0..4).map(|i| Some(old(i))).collect();
+    let settled = |node: &Option<Node>| {
+        node.as_ref().unwrap().look(|machine| machine.certain().map_or(0, |vote| vote.slot))
+    };
+    wait_for("the first turns", &|| nodes.iter().all(|node| settled(node) > 2));
+    for i in 0..3 {
+        drop(nodes[i].take().unwrap().stop());
+        nodes[i] = Some(new(i));
+    }
+    let change = |node: &Option<Node>| node.as_ref().unwrap().look(|machine| machine.settled_change());
+    wait_for("the change", &|| nodes.iter().all(|node| change(node).is_some()));
+    let changes: Vec<_> = nodes.iter().map(change).collect();
+    let (first, version) = changes[0].unwrap();
+    assert!(version == VERSION && changes.iter().all(|other| *other == changes[0]), "{:?}", changes);
+
+    // The forgotten one stops there. With the new program it goes on, and the others never waited for it.
+    let stopped = |node: &Option<Node>| node.as_ref().unwrap().look(|machine| machine.too_old());
+    wait_for("the old program", &|| stopped(&nodes[3]) == Some((first, VERSION)));
+    wait_for("the new rules", &|| nodes[..3].iter().all(|node| settled(node) > first + 3));
+    drop(nodes[3].take().unwrap().stop());
+    nodes[3] = Some(new(3));
+    let end = settled(&nodes[0]) + 3;
+    wait_for("the way back", &|| nodes.iter().all(|node| settled(node) > end));
+    drop(nodes);
+    let paths: Vec<_> = (0..4).map(|i| place(i).join("ledger")).collect();
+    let ledgers: Vec<(&str, &std::path::Path)> = paths.iter().map(|path| ("somebody", path.as_path())).collect();
+    let verdict = judge(&evidence(&network, &ledgers));
+    assert!(verdict.is_good() && verdict.settled.unwrap() > first, "{:?}", verdict.explain());
+
+    // The plan of a hard day says who gets the new program when. One is forgotten, and it isn't the liar.
+    let plan = HardDay::new(7, 900, 5, 9).with_newcomers(2).with_liar();
+    let day = plan.clone().with_updates();
+    assert_eq!(day, plan.clone().with_updates());
+    assert_eq!((&day.crashes, &day.splits, &day.arrivals), (&plan.crashes, &plan.splits, &plan.arrivals));
+    assert_eq!((day.updates[4], &day.updates[7..]), (0, &[0, 0][..]));
+    let others: Vec<u64> = day.updates.iter().cloned().filter(|from| *from != 0).collect();
+    let known: Vec<_> = others.iter().filter(|from| **from != 0xffff_ffff_ffff_ffff).collect();
+    assert_eq!((others.len(), known.len()), (6, 5));
+    assert!(known.iter().all(|from| **from >= 20 && **from <= 150));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_ledger_that_was_broken_on_purpose_is_always_caught() {
     let folder = std::env::temp_dir().join(format!("loomi-broken-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
