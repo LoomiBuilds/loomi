@@ -210,6 +210,10 @@ impl Show {
         });
     }
 
+    fn switch_off(&mut self) {
+        self.nodes.iter_mut().for_each(|node| drop(node.take().map(|node| node.stop())));
+    }
+
     fn turn_of(&self, event: &Event) -> usize {
         let place = self.history(0).iter().position(|entry| entry.events.contains(event));
         found("finding a payment", place) - 2
