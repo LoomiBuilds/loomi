@@ -889,8 +889,74 @@ impl Machine {
         &self.meter
     }
 
+    /// Who has this turn, going by the history that this machine follows.
     pub fn leader(&self, turn: u64) -> PublicKey {
-        self.rules.schedule.leader(turn)
+        if !self.accountant.stakes.is_open() {
+            return self.rules.schedule.leader(turn);
+        }
+        self.draw(&self.voters_at(turn), turn)
+    }
+
+    fn draw(&self, voters: &Stakes, turn: u64) -> PublicKey {
+        let schedule = LeaderSchedule::new(voters, *self.tower.start_hash());
+        schedule.expect("somebody always has a stake").leader(turn)
+    }
+
+    /// Whose stake counts in this turn. If it is too far ahead to know that, this is how it will be if
+    /// nobody writes anything until then.
+    fn voters_at(&self, turn: u64) -> Cow<Stakes> {
+        if self.accountant.stakes.is_open() {
+            self.accountant.stakes.voters_at(turn)
+        } else {
+            Cow::Borrowed(&self.stakes)
+        }
+    }
+
+    /// The same for a vote. Its slot is one more than the number of its turn.
+    fn voters_for(&self, slot: u64) -> Cow<Stakes> {
+        self.voters_at(slot.saturating_sub(1))
+    }
+
+    fn is_too_far(&self, slot: u64) -> bool {
+        let stakes = &self.accountant.stakes;
+        stakes.is_open() && !stakes.is_fixed(slot.saturating_sub(1))
+    }
+
+    /// Everyone whose vote counts now.
+    pub fn staked(&self) -> HashSet<PublicKey> {
+        let voters = self.voters_at(self.next_turn().max(self.now));
+        voters.iter().filter(|(_, stake)| **stake > 0).map(|(key, _)| *key).collect()
+    }
+
+    /// Who has this turn if it follows the entry `after`? None if that isn't known, or if somebody on
+    /// that branch spent money that they don't have.
+    fn leader_after(&mut self, after: &Hash, turn: u64) -> Option<PublicKey> {
+        if !self.accountant.stakes.is_open() || *after == self.last_id() {
+            return Some(self.leader(turn));
+        }
+        // How far does its history go together with that one?
+        let mut id = *after;
+        let shared = loop {
+            let next = self.branches.next_turn(&id)?;
+            // Every turn is one entry, and there are two before the first.
+            if self.history.get(next as usize + 1).map_or(false, |entry| entry.id == id) {
+                break next;
+            }
+            id = self.branches.turn(&id)?.after;
+        };
+        let needed = self.accountant.stakes.turns_before(turn);
+        if shared >= needed {
+            return Some(self.leader(turn));
+        }
+        // Not far enough, so work it out from that branch. This takes long, but it happens rarely.
+        let mut history = self.branches.history(after)?;
+        history.truncate(needed as usize + 2);
+        let key = (history.last()?.id, self.accountant.stakes.turns_before(turn));
+        if !self.elsewhere.contains_key(&key) {
+            let stakes = Accountant::stakes_after(&history);
+            self.elsewhere.insert(key, stakes.map(|stakes| stakes.voters_at(turn).into_owned()));
+        }
+        self.elsewhere[&key].as_ref().map(|voters| self.draw(voters, turn))
     }
 
     /// The furthest history that more than two thirds of the stake voted for, as far as this
