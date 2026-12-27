@@ -12818,6 +12818,8 @@ fn a_machine_gets_a_say_and_nobody_sees_whose_it_is() {
                 staked.push(tr.plan.clone());
             }
             Event::Here(_) => {}
+            // The machines say which rules they know. That is about them, and not about who paid.
+            Event::Ready(ref ready) => assert!(ready.voter != owner.pubkey()),
             ref other => panic!("{:?}", other),
         }
     }
