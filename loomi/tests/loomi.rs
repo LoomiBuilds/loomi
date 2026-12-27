@@ -13769,7 +13769,7 @@ fn a_checker_that_believes_no_machine_counts_the_same_money() {
         tx_sig: waits.sig,
         sig: Signature::clone_from_slice(bank.sign(&waits.sig).as_ref()),
     };
-    let ann = open(KeyPair::new());
+    let ann = ReceiverKeys::new();
     let bank_keys = ReceiverKeys::from_keypair(&bank);
     let purse = Purse::new(machines[0].history(), &bank.pubkey(), &bank_keys);
     let second = vec![
