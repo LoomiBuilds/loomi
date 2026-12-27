@@ -733,12 +733,17 @@ impl Machine {
         let signatures = &mut self.signatures;
         let is_signed = pieces.first().map_or(false, |piece| piece.verify_with(&leader, signatures));
         // It was on time when it was written down, so there is no need for a clock.
-        if !is_signed || self.check_turn(next, &turn, turn.number).is_err() {
+        if !is_signed || self.check_turn(&leader, next, &turn, turn.number).is_err() {
             return false;
         }
         let first = &pieces[0];
         self.finished.insert((first.number, first.after, first.id, first.piece.root()));
+        let after = turn.after;
         self.keep_turn(turn, pieces);
+        // Who has the turns after this one may depend on what is in it, so it can't wait to the end.
+        if self.accountant.stakes.is_open() && after == self.last_id() {
+            id.into_iter().for_each(|id| drop(self.go_to(&id)));
+        }
         true
     }
 
