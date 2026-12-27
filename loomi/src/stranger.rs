@@ -42,8 +42,15 @@ pub struct Step {
 impl Stranger {
     /// Read a whole history. What comes late can give away something from early on.
     pub fn new(history: &[Entry]) -> Self {
+        Self::knowing(history, &HashMap::new())
+    }
+
+    /// The same for somebody who has coins in there too: the mark that each of theirs leaves or left. They
+    /// know which payments those were in, and so they know that everybody else's used other ones. Whoever has
+    /// many coins sees much more than a stranger. That is known about Monero as well.
+    pub fn knowing(history: &[Entry], own: &HashMap<KeyImage, Commitment>) -> Self {
         let mut stranger = Stranger {
-            rings: narrow_down(history),
+            rings: narrow_down(history, own),
             ..Stranger::default()
         };
         for event in history.iter().flat_map(|entry| &entry.events) {
