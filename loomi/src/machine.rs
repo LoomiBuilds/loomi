@@ -1576,7 +1576,7 @@ impl Machine {
                 vec![]
             }
             Message::Ask(known) => self.answer(&known),
-            Message::Answered(last) => {
+            Message::Answered(_) => {
                 // A part of it may be lost. But if it brought anything, go on from there. If not, wait for the next
                 // turn, and then somebody else is asked.
                 if self.branches.ends(MAX_ENDS) != self.asked_from {
