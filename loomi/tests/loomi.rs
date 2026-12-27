@@ -12606,10 +12606,14 @@ fn test_money_is_given_to_somebody_who_never_says_who_they_are() {
     // Mallory wants everything, and asks a dozen times. There is one gift in five turns, however many wishes there are.
     // Bob asks once, and works longer for it. He comes next, although he is the last to ask.
     let mut tap = again;
+    // She can be lucky and find a much better number than she needs. So bob has to beat the best of hers.
+    let mut best = LEAST_WORK;
     for _ in 0..12 {
-        assert!(tap.hear(ask(&mallory, LEAST_WORK), 2));
+        let wish = ask(&mallory, LEAST_WORK);
+        best = best.max(wish.work());
+        assert!(tap.hear(wish, 2));
     }
-    let bobs = ask(&bob, LEAST_WORK + 6);
+    let bobs = ask(&bob, best + 1);
     assert!(tap.hear(bobs.clone(), 2) && tap.hear(bobs, 2));
     assert_eq!(tap.waiting(), 13);
     let mut turns = vec![];
