@@ -168,7 +168,8 @@ impl Inbox {
             Message::Event(_) | Message::Events(_) | Message::Quiet(_) => true,
             _ => false,
         };
-        let has_room = match (self.machines.contains(&from), is_payment) {
+        let is_machine = self.machines.read().unwrap().contains(&from);
+        let has_room = match (is_machine, is_payment) {
             (true, false) => piles.urgent.add(message, from, bytes),
             (false, false) => piles.others[0].add(message, from, bytes),
             (true, true) => piles.others[1].add(message, from, bytes),
