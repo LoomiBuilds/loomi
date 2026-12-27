@@ -9022,8 +9022,13 @@ fn a_private_payment_gets_through_a_bad_line() {
     assert!(anns.hand_to_one(wait).is_some());
     let gift = banks.pay_hidden(&purse(&banks), &anns.hidden_address(), 50).unwrap();
     assert!(banks.prove(&gift, wait).is_some());
-    let before = purse(&anns);
-    assert_eq!(before.total(), 50);
+    // Her machine may hear a little later than the bank's that it is settled.
+    let start = Instant::now();
+    let mut before = purse(&anns);
+    while before.total() != 50 {
+        assert!(start.elapsed() < wait && before.total() == 0);
+        before = purse(&anns);
+    }
     let paid = anns.pay_hidden(&before, &banks.hidden_address(), 20).unwrap();
     assert!(anns.prove(&paid, wait).is_some());
     assert_eq!(purse(&anns).total(), 30);
