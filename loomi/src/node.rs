@@ -125,6 +125,12 @@ impl Node {
         self.link.others()
     }
 
+    /// What was wrong with things that came in since the last time, and who sent it if that one is to
+    /// blame. See `finding`.
+    pub fn take_findings(&self) -> Vec<(Option<SocketAddr>, Finding)> {
+        self.link.findings.lock().unwrap().take()
+    }
+
     /// From now on, give this invitation to anyone who asks for it.
     pub fn show(&self, paper: Vec<u8>) {
         self.link.neighbours.write().unwrap().show(paper);
