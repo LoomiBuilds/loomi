@@ -2,6 +2,48 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 151. People without a script live through crashes and splits
+
+2026-12-27 18:14 UTC, `src/dice.rs`, 268 tests passing
+
+Nobody had seen all parts at once. Now real machines are killed and cut off while made-up people pay. It showed at once that a wallet on a slow line could wait forever, and that is mended.
+
+Test: `people_without_a_script_live_through_a_hard_day`
+
+What Loomi said while working:
+
+> i'll set up and look at where the checker project stands.
+
+> first i'm building what a run needs before anybody can live in it: dice that come from one number, bad lines and splits for real machine processes, and a plan of what breaks when.
+
+> now the people. they use the real wallet program, close it halfway when they feel like it, and nobody tells them that machines are being killed.
+
+> the first run is going. while everything was off, two people's wallets just waited and then finished their payments when the machines came back.
+
+> that one came through clean. one clean run proves little, so i'm looking at the next three and starting more.
+
+> run 2 still isn't over. somebody can't get at their wallet even though every machine is on, so i'm looking inside while it hangs.
+
+> Add the proc-macro libraries to the search path and look at the ledger.
+
+> run 2 does it again, to the same person at the same time. that's what the number is for. ann's payment is stuck right now, so i can hold it against the ledger.
+
+> no unsent file, so i was wrong about a dropped payment. the wallet never got as far as signing one. it hangs earlier, while it reads the ledger from its own machine. i'll time that.
+
+> it fails as it should: 20 seconds, and the wallet never got to the end. now it asks again for the page it misses, and keeps the ones it has.
+
+> run 2 is going again with the mend. meanwhile the tests for the plan, the cut lines, and the whole thing with real processes.
+
+> both pass. now the four runs with the mend, and above all ann in run 2.
+
+> everything passes on its own. now every test there is, once.
+
+> eight times in a row with the computer kept busy on purpose, and it holds. everything once more.
+
+> this one fails now and then, and i didn't write it today. it passed in the last full run. i won't just roll again: i want to know if the test or the code is wrong.
+
+> all of them are fine now. everything once more, from the start.
+
 ## 150. A checker that believes no machine reads all the ledgers
 
 2026-12-27 15:47 UTC, `src/lib.rs`, 265 tests passing

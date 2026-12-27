@@ -32,6 +32,7 @@ use solana::fee;
 use solana::crowd::Crowd;
 use solana::finding::{self, Finding};
 use solana::giver::{self, Giver};
+use solana::hard_day::{Crash, Plan as HardDay, Split};
 use solana::explorer::{explain, explain_person, explain_turns};
 use solana::hash::{hash, Hash};
 use solana::hidden_deposit::HiddenDeposit;
@@ -93,6 +94,7 @@ use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::waiting::Waiting;
 use solana::wallet::Wallet;
+use solana::weather::Weather;
 use solana::wish::{Wish, LEAST_WORK};
 use solana::wire::{Lines, Packets, Sender, Wire, MAX_STRANGERS, RENEW};
 use std::collections::{HashMap, HashSet};
@@ -12604,10 +12606,14 @@ fn test_money_is_given_to_somebody_who_never_says_who_they_are() {
     // Mallory wants everything, and asks a dozen times. There is one gift in five turns, however many wishes there are.
     // Bob asks once, and works longer for it. He comes next, although he is the last to ask.
     let mut tap = again;
+    // She can be lucky and find a much better number than she needs. So bob has to beat the best of hers.
+    let mut best = LEAST_WORK;
     for _ in 0..12 {
-        assert!(tap.hear(ask(&mallory, LEAST_WORK), 2));
+        let wish = ask(&mallory, LEAST_WORK);
+        best = best.max(wish.work());
+        assert!(tap.hear(wish, 2));
     }
-    let bobs = ask(&bob, LEAST_WORK + 6);
+    let bobs = ask(&bob, best + 1);
     assert!(tap.hear(bobs.clone(), 2) && tap.hear(bobs, 2));
     assert_eq!(tap.waiting(), 13);
     let mut turns = vec![];
@@ -13065,6 +13071,107 @@ fn a_whole_test_network_opens_with_one_command() {
     assert!(finish(2, &[]).contains("this wallet has 163 in secret"));
     drop((machine, network));
     fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_hard_day_can_be_played_again() {
+    // The same number breaks the same things at the same time, and another one others.
+    let plan = HardDay::new(7, 1_000, 4, 6);
+    assert_eq!(plan, HardDay::new(7, 1_000, 4, 6));
+    assert_ne!(plan.crashes, HardDay::new(8, 1_000, 4, 6).crashes);
+    assert!(plan.crashes.len() > 10 && plan.splits.len() > 5);
+    for crash in &plan.crashes {
+        let on = |turn, after| plan.is_on(crash.machine, turn, after);
+        assert!(!on(crash.from, crash.after) && !on(crash.to - 1, 0) && on(crash.to, 0));
+        assert!(crash.after == 0 || on(crash.from, crash.after - 1));
+    }
+    // In the end all are on, and nothing is cut any more.
+    assert!((0..6).all(|i| plan.is_on(i, 1_000, 0)) && plan.is_enough(1_000));
+
+    // It takes three of the four that vote, and they have to hear each other.
+    let mut day = plan;
+    let off = |machine| Crash { machine, from: 10, after: 500, to: 20 };
+    let cut = |side: &[usize]| Split { side: side.to_vec(), from: 30, to: 40 };
+    day.crashes = vec![off(0), off(5)];
+    day.splits = vec![cut(&[1, 4])];
+    assert_eq!(day.awake(50), vec![(0, 50)]);
+    day.crashes.push(off(3));
+    day.splits = vec![cut(&[0, 1, 4])];
+    assert_eq!(day.awake(50), vec![(0, 9), (20, 29), (40, 50)]);
+
+    // What is in the folder of a machine says the same as the plan. This is how its line is then.
+    let bind = || {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+        Arc::new(socket)
+    };
+    let sockets: Vec<_> = (0..6).map(|_| bind()).collect();
+    let addrs: Vec<SocketAddr> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let at_turn = |turn: u64| Clock::new(SystemTime::now() - Duration::from_secs(1_000 * turn), Duration::from_secs(1_000));
+    for (turn, is_cut) in vec![(29, false), (30, true), (39, true), (40, false)] {
+        let road = written_and_read(&day.weather(0, &addrs)).over(sockets[0].clone(), at_turn(turn));
+        // What arrives has to be from this turn. If it should come, say it again until it does.
+        let hears = |i: usize, patience: Duration| {
+            let hello = [turn as u8];
+            let start = Instant::now();
+            let (mut in_there, mut out_there, mut buffer) = (false, false, [0; 100]);
+            while start.elapsed() < patience && !(in_there && out_there) {
+                sockets[i].send_to(&hello, addrs[0]).unwrap();
+                road.send_to(&hello, addrs[i]).unwrap();
+                sleep(Duration::from_millis(20));
+                while let Ok((_, from)) = road.recv_from(&mut buffer) {
+                    in_there |= from == addrs[i] && buffer[0] == hello[0];
+                }
+                while Road::recv_from(&*sockets[i], &mut buffer).is_ok() {
+                    out_there |= buffer[0] == hello[0];
+                }
+            }
+            (in_there, out_there)
+        };
+        let long = Duration::from_secs(30);
+        assert_eq!((hears(1, long), hears(4, long)), ((true, true), (true, true)));
+        for i in vec![2, 3, 5] {
+            let patience = if is_cut { Duration::from_millis(300) } else { long };
+            assert_eq!(hears(i, patience), (!is_cut, !is_cut), "machine {} in turn {}", i, turn);
+        }
+    }
+}
+
+/// What comes out again after it was written to a file.
+fn written_and_read(weather: &Weather) -> Weather {
+    let path = std::env::temp_dir().join(format!("loomi-weather-{}", std::process::id()));
+    fs::write(&path, weather.to_bytes()).unwrap();
+    let read = Weather::read(&path).unwrap().unwrap();
+    assert_eq!(read, *weather);
+    fs::remove_file(&path).unwrap();
+    assert_eq!(Weather::read(&path).unwrap(), None);
+    read
+}
+
+#[test]
+fn people_without_a_script_live_through_a_hard_day() {
+    // The first number with which a machine is killed and the network is cut in two within these turns.
+    let turns = 50;
+    let is_hard = |plan: HardDay| !plan.splits.is_empty() && plan.crashes.iter().any(|crash| crash.machine < 4);
+    let number = (1..).find(|number| is_hard(HardDay::new(*number, turns, 4, 6))).unwrap();
+    let (number, turns) = (number.to_string(), turns.to_string());
+    let run = Command::new(env!("CARGO_BIN_EXE_long-run")).args(&[&number, &turns]).output().unwrap();
+    let text = String::from_utf8(run.stdout).unwrap();
+    assert!(run.status.success(), "{}\n{}", text, String::from_utf8_lossy(&run.stderr));
+    for line in &[
+        &format!("the number of this run is {}", number)[..],
+        " is killed",
+        "the network is cut in two",
+        "the network is whole again",
+        "the checker reads all 6 ledgers",
+        "yes: every machine has the same history",
+        "yes: nothing that was settled ever went away again",
+        "yes: every wallet has what the ledger says",
+        "nothing went wrong in this run",
+    ] {
+        assert!(text.contains(line), "{:?} is missing in\n{}", line, text);
+    }
+    assert!(!text.contains("no, this isn't true"), "{}", text);
 }
 
 /// How somebody far away sees a rented server. They send to its address on the internet, and what is in front of
@@ -13623,6 +13730,34 @@ fn a_wallet_follows_the_voters_as_they_change() {
     assert_eq!(wallet.balance_of(&bob, Duration::from_secs(3)), None);
     assert!(wallet.everything(opening, length, Duration::from_secs(3)).is_none());
     assert!(wallet.lies(&at_dan) > 0);
+}
+
+#[test]
+fn a_wallet_reads_a_long_ledger_over_a_slow_line() {
+    let bank = Mint::new(10);
+    let (network, mints) = open_with_stakes(&bank.keypair(), &[1_000]);
+    let mut machine = network.machine(mints[0].keypair()).unwrap();
+    (0..600).for_each(|turn| drop(machine.take_turn(turn)));
+    let newest = machine.page(None).unwrap();
+    assert!(newest.entries.len() < 300, "it should take a few pages");
+    let end = machine.certain().unwrap().slot;
+    let at = answer_with(move |message| machine.receive(message, 600));
+
+    // Every answer takes a quarter of a second and a bit, so none comes right away. And some get lost.
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+    let line = Line {
+        delay: Duration::from_millis(130),
+        shuffle: Duration::from_millis(0),
+        lost: 20,
+        is_narrow: false,
+    };
+    let mut visitor = Visitor::new(network.stakes(), &[at]).unwrap();
+    let dice = solana::dice::Dice::new(1, "a slow line");
+    visitor.use_road(Arc::new(BadLine::with_dice(Arc::new(socket), line, dice)));
+    let history = visitor.whole_history(&network.opening, network.hashes_per_turn, Duration::from_secs(20));
+    assert_eq!(history.expect("it never came to an end").len() as u64, end + 2);
+    assert_eq!(visitor.lies(&at), 0);
 }
 
 #[test]

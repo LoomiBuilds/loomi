@@ -19,6 +19,7 @@
 //! servers are like that: whatever is in front of them has that address, and passes on what comes in.
 
 use crowd::random_below;
+use dice::Dice;
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
@@ -242,6 +243,9 @@ pub const PART_BYTES: usize = 1_472;
 
 type Late = Vec<(Instant, Vec<u8>, SocketAddr)>;
 
+/// Gives a number below the one that it gets.
+type Chance = Mutex<Box<dyn FnMut(u64) -> u64 + Send>>;
+
 /// What is on its way right now, in one direction.
 #[derive(Default)]
 struct Travelling {
@@ -252,14 +256,15 @@ struct Travelling {
 }
 
 impl Travelling {
-    fn add(&self, packet: &[u8], other: SocketAddr, line: &Line) {
+    fn add(&self, packet: &[u8], other: SocketAddr, line: &Line, chance: &Chance) {
+        let mut below = chance.lock().unwrap();
         let parts = packet.len().max(1).div_ceil(PART_BYTES);
         self.all.fetch_add(1, Ordering::Relaxed);
-        if (line.is_narrow && parts > 1) || (0..parts).any(|_| random_below(1_000) < line.lost) {
+        if (line.is_narrow && parts > 1) || (0..parts).any(|_| below(1_000) < line.lost) {
             self.lost.fetch_add(1, Ordering::Relaxed);
             return;
         }
-        let more = random_below(line.shuffle.as_millis() as u64 + 1);
+        let more = below(line.shuffle.as_millis() as u64 + 1);
         let due = Instant::now() + line.delay + Duration::from_millis(more);
         self.late.lock().unwrap().push((due, packet.to_vec(), other));
     }
@@ -300,11 +305,23 @@ pub struct BadLine {
     road: Arc<dyn Road>,
     going: Arc<Travelling>,
     coming: Arc<Travelling>,
+    chance: Arc<Chance>,
 }
 
 impl BadLine {
     /// `road` is the way from the end of this line on. It shouldn't wait for long when nothing comes in.
     pub fn new(road: Arc<dyn Road>, line: Line) -> Self {
+        Self::with_chance(road, line, Box::new(random_below))
+    }
+
+    /// The same, but what happens to the first packet, the second one and so on comes from these dice.
+    pub fn with_dice(road: Arc<dyn Road>, line: Line, mut dice: Dice) -> Self {
+        Self::with_chance(road, line, Box::new(move |end| dice.below(end)))
+    }
+
+    fn with_chance(road: Arc<dyn Road>, line: Line, chance: Box<dyn FnMut(u64) -> u64 + Send>) -> Self {
+        let chance: Arc<Chance> = Arc::new(Mutex::new(chance));
+        let own_chance = chance.clone();
         let (going, coming) = (Arc::new(Travelling::default()), Arc::new(Travelling::default()));
         // This ends when nobody has the line any more.
         let (out, back, end) = (going.clone(), Arc::downgrade(&coming), road.clone());
@@ -315,12 +332,12 @@ impl BadLine {
                     let _ = end.send_to(&packet, to);
                 }
                 match end.recv_from(&mut buffer) {
-                    Ok((len, from)) => back.add(&buffer[..len], from, &line),
+                    Ok((len, from)) => back.add(&buffer[..len], from, &line, &own_chance),
                     Err(_) => sleep(PAUSE),
                 }
             }
         });
-        BadLine { line, road, going, coming }
+        BadLine { line, road, going, coming, chance }
     }
 
     /// How many packets it was given, and how many of those it lost, in both directions.
@@ -335,7 +352,7 @@ impl BadLine {
 
 impl Road for BadLine {
     fn send_to(&self, packet: &[u8], to: SocketAddr) -> io::Result<usize> {
-        self.going.add(packet, to, &self.line);
+        self.going.add(packet, to, &self.line, &self.chance);
         Ok(packet.len())
     }
 

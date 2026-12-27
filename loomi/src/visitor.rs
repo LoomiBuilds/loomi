@@ -49,6 +49,10 @@ const MAX_PACKET: usize = 64 * 1024;
 /// How long to wait for one machine before asking the next.
 pub const WAIT: Duration = Duration::from_millis(200);
 
+/// How often to ask one machine for the same page. An answer that comes after `WAIT` still counts when it is asked
+/// again, so a slow line only has to be faster than all of these together.
+const TRIES: usize = 10;
+
 /// How long to read what one machine shows about the voters.
 const CATCH_UP: Duration = Duration::from_secs(60);
 
@@ -196,18 +200,11 @@ impl Visitor {
             (followed.book.clone(), followed.end, followed.hashes_per_turn)
         };
         let start = Instant::now();
-        self.send(&Message::Read(None), machine);
-        let (end, slot, mut page) = loop {
-            if let (Message::Page(page), _) = self.receive(start)? {
-                // Who may vote for this comes out at the end.
-                let vote = page.votes.first().map(|vote| (vote.id, vote.slot));
-                if let Some((end, slot)) = vote {
-                    if self.is_linked(&page, &end, hashes_per_turn) {
-                        break (end, slot, page);
-                    }
-                }
-            }
-        };
+        // Who may vote for this comes out at the end.
+        let mut page = self.keep_asking(None, machine, |page| {
+            page.votes.first().map_or(false, |vote| self.is_linked(page, &vote.id, hashes_per_turn))
+        })?;
+        let (end, slot) = page.votes.first().map(|vote| (vote.id, vote.slot))?;
         let missing = slot.checked_sub(book.turns()).filter(|missing| *missing > 0)? as usize;
         let votes = page.votes.clone();
         let mut entries = vec![];
@@ -222,7 +219,7 @@ impl Visitor {
             if start.elapsed() > CATCH_UP {
                 return None;
             }
-            page = self.page_with(&after, machine, |page| {
+            page = self.keep_asking(Some(&after), machine, |page| {
                 self.is_linked(page, &after, hashes_per_turn)
             })?;
         }
@@ -468,14 +465,23 @@ impl Visitor {
 
     /// Ask one machine for the page that ends with this entry.
     fn page_before(&self, end: &Hash, hashes_per_turn: u64, machine: &SocketAddr) -> Option<Page> {
-        self.page_with(end, machine, |page| self.is_sound(page, end, hashes_per_turn))
+        self.page_with(Some(end), machine, |page| self.is_sound(page, end, hashes_per_turn))
     }
 
-    fn page_with<F>(&self, end: &Hash, machine: &SocketAddr, is_good: F) -> Option<Page>
+    /// The same as `page_with`, but don't give up when nothing came in time. It may be on its way, or lost.
+    fn keep_asking<F>(&self, end: Option<&Hash>, machine: &SocketAddr, is_good: F) -> Option<Page>
     where
         F: Fn(&Page) -> bool,
     {
-        self.send(&Message::Read(Some(*end)), machine);
+        (0..TRIES).filter_map(|_| self.page_with(end, machine, &is_good)).next()
+    }
+
+    /// Without an `end` this asks for the newest one.
+    fn page_with<F>(&self, end: Option<&Hash>, machine: &SocketAddr, is_good: F) -> Option<Page>
+    where
+        F: Fn(&Page) -> bool,
+    {
+        self.send(&Message::Read(end.cloned()), machine);
         let start = Instant::now();
         while let Some((message, _)) = self.receive(start) {
             if let Message::Page(page) = message {

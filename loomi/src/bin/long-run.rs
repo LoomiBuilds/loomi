@@ -1,0 +1,528 @@
+//! A network on hard days, with made-up people in it who have no script. Afterwards a checker that believes no
+//! machine reads everything they left behind. Run it with a number and how many turns it goes on, a second each:
+//!
+//!     cargo run --release --bin long-run 7 300
+//!
+//! Without them it picks a number and takes 120 turns. The number is printed first, and what breaks and what
+//! people try all comes from it, see `hard_day`. How long things take on this computer doesn't come from the
+//! number. So a run that is played again has the same crashes and the same wishes, but not the same ledger.
+//!
+//! Every machine and every wallet is the real program, a process of its own with its own folder. Machines are killed
+//! without warning, and so are some wallets while they pay. Every machine has a bad line, see `weather`.
+//!
+//! What nobody does in here yet: make coins, use programs, put up stake, join later, lie, or change the rules.
+//!
+//! If the checker finds something, or if a payment ran out before it was settled, the folder stays where it is, and this ends with an error.
+
+extern crate bincode;
+extern crate solana;
+
+#[path = "testnet.rs"]
+mod testnet_program;
+#[path = "wallet.rs"]
+mod wallet_program;
+
+use bincode::serialize;
+use solana::dice::Dice;
+use solana::event::Event;
+use solana::hard_day::Plan;
+use solana::home::{Home, Invitation};
+use solana::judge::{judge, Claim, Evidence, Sighting};
+use solana::key_file;
+use solana::network_file::Network;
+use solana::node::Clock;
+use solana::one_time_address::ReceiverKeys;
+use solana::signature::{KeyPair, KeyPairUtil};
+use solana::spelled;
+use solana::unsent::Unsent;
+use solana::versions::VERSION;
+use std::collections::BTreeMap;
+use std::env::{args, args_os, current_exe, temp_dir};
+use std::ffi::OsString;
+use std::fmt::Display;
+use std::fs::{create_dir, read_to_string, remove_dir_all, write, OpenOptions};
+use std::io::Write;
+use std::net::{SocketAddr, UdpSocket};
+use std::path::{Path, PathBuf};
+use std::process::{exit, id, Child, Command, Stdio};
+use std::sync::Mutex;
+use std::thread::{scope, sleep};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// The first machines have a say. The others belong to people, and are guests.
+const VOTERS: usize = 4;
+const GUESTS: usize = 2;
+const MACHINES: usize = VOTERS + GUESTS;
+
+/// The first of these have a machine of their own. The rest use the ones of the network.
+const NAMES: [&str; 5] = ["ann", "bob", "cat", "dan", "eve"];
+
+const TURN: Duration = Duration::from_secs(1);
+const TOKENS: i64 = 1_000_000;
+const PRICE: u64 = 2;
+const GIFT: u64 = 500;
+const REWARD: u64 = 40;
+
+/// A price holds for so many turns, and a payment runs out after two times that.
+const PERIOD: u64 = 60;
+
+/// So many turns the network gets to settle something once enough machines are there.
+const PATIENCE: u64 = 40;
+
+/// How long everybody gets at the end to finish what they began.
+const LAST: Duration = Duration::from_secs(300);
+
+/// So many turns it stays quiet before people count their money.
+const QUIET: u64 = 15;
+
+/// This is no mistake if the wallet was closed for long. The machines lose no money by it, but somebody has to look
+/// why it happened, so the folder stays.
+const RAN_OUT: &str = "payments ran out before they were settled";
+
+const PASSWORD: &str = "seven otters";
+
+fn main() {
+    match args().nth(1).as_ref().map(|word| &word[..]) {
+        // Every process that this starts is this same program, with one of these words in front.
+        Some(testnet_program::ONE) => testnet_program::run_with(&args_os().skip(1).collect::<Vec<OsString>>()),
+        Some("wallet") => wallet_program::run(&args().skip(2).collect::<Vec<_>>()),
+        word => {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+            let read = |text: &str| good(text.parse::<u64>().map_err(|_| "say a number and how many turns"));
+            let number = word.map_or(now.as_nanos() as u64 % 1_000_000, read);
+            let turns = args().nth(2).map_or(120, |text| read(&text));
+            let folder = temp_dir().join(format!("loomi-long-run-{}-{}", number, id()));
+            good(create_dir(&folder));
+            if !run(&folder, number, turns) {
+                println!("\neverything that they wrote down is still in {}", folder.display());
+                exit(1);
+            }
+            good(remove_dir_all(&folder));
+        }
+    }
+}
+
+fn good<T, E: Display>(result: ::std::result::Result<T, E>) -> T {
+    result.unwrap_or_else(|err| {
+        println!("this didn't work: {}", err);
+        exit(1)
+    })
+}
+
+/// Ports in a row that nobody uses. Runs that start at the same moment look in different places, or they would
+/// find the same ones.
+fn free_addresses() -> Vec<SocketAddr> {
+    let first = 20_000 + (id() % 1_000 * 10) as u16;
+    let is_free = |port: u16| UdpSocket::bind(("127.0.0.1", port)).is_ok();
+    let port = (first..32_000).find(|port| (0..MACHINES as u16).all(|i| is_free(port + i)));
+    let port = good(port.ok_or("there are no free ports"));
+    (0..MACHINES as u16).map(|i| SocketAddr::from(([127, 0, 0, 1], port + i))).collect()
+}
+
+/// All machines, each on or off, as the plan wants it.
+struct Machines<'a> {
+    folder: &'a Path,
+    plan: &'a Plan,
+    clock: Clock,
+    running: Vec<Option<Child>>,
+    /// The last turn in which each stopped by itself.
+    stopped: Vec<Option<u64>>,
+    /// At first this one hands out test money.
+    has_tap: bool,
+    turn: u64,
+    since: Instant,
+    sightings: Vec<Sighting>,
+    kills: usize,
+    problems: Vec<String>,
+}
+
+impl<'a> Machines<'a> {
+    fn home(&self, i: usize) -> PathBuf {
+        self.folder.join(format!("machine-{}", i + 1))
+    }
+
+    fn screen(&self, i: usize) -> PathBuf {
+        self.folder.join(format!("screen-{}", i + 1))
+    }
+
+    fn start(&mut self, i: usize) {
+        let screen = good(OpenOptions::new().create(true).append(true).open(self.screen(i)));
+        let mut command = Command::new(good(current_exe()));
+        command.arg(testnet_program::ONE).arg(self.home(i));
+        if i == 0 && self.has_tap {
+            command.arg(self.folder.join("tap"));
+        }
+        command.stdin(Stdio::piped()).stdout(good(screen.try_clone())).stderr(screen);
+        let mut machine = good(command.spawn());
+        if let Some(way) = machine.stdin.as_mut() {
+            // If it stopped already, that shows soon.
+            let _ = writeln!(way, "{}", PASSWORD);
+        }
+        self.running[i] = Some(machine);
+    }
+
+    fn kill(&mut self, i: usize) {
+        if let Some(mut machine) = self.running[i].take() {
+            let _ = machine.kill();
+            let _ = machine.wait();
+        }
+    }
+
+    /// Do what the plan says for now, and look at everyone once in each turn.
+    fn step(&mut self) {
+        let turn = self.clock.turn().unwrap_or(0);
+        let is_new = turn != self.turn;
+        if is_new {
+            self.turn = turn;
+            self.since = Instant::now();
+            for split in &self.plan.splits {
+                if split.from == turn {
+                    let side: Vec<String> = split.side.iter().map(|i| (i + 1).to_string()).collect();
+                    println!("turn {}: the network is cut in two. {} on one side, the rest on the other", turn,
+                        side.join(" and "));
+                } else if split.to == turn {
+                    println!("turn {}: the network is whole again", turn);
+                }
+            }
+        }
+        let after = (self.since.elapsed().as_millis() * 1_000 / TURN.as_millis()).min(999) as u64;
+        for i in 0..MACHINES {
+            let is_on = self.plan.is_on(i, turn, after);
+            if !is_on && self.running[i].is_some() {
+                self.kill(i);
+                self.kills += 1;
+                println!("turn {}: machine {} is killed", turn, i + 1);
+            } else if is_on && self.running[i].is_none() && self.stopped[i] != Some(turn) {
+                self.start(i);
+                println!("turn {}: machine {} is started", turn, i + 1);
+            }
+            let ended = self.running[i].as_mut().and_then(|machine| good(machine.try_wait()));
+            if ended.is_some() {
+                let screen = read_to_string(self.screen(i)).unwrap_or_default();
+                let lines: Vec<&str> = screen.lines().rev().take(3).collect();
+                let problem = format!("turn {}: machine {} stopped by itself. {}", turn, i + 1, lines.join(" / "));
+                println!("{}", problem);
+                self.problems.push(problem);
+                self.running[i] = None;
+                self.stopped[i] = Some(turn);
+            }
+            if is_new && self.running[i].is_some() {
+                let who = format!("machine {}", i + 1);
+                self.sightings.extend(Sighting::read(&who, &self.home(i).join("ledger"), turn));
+            }
+        }
+    }
+
+    fn step_until<F: Fn(&Self) -> bool>(&mut self, is_done: F) {
+        while !is_done(self) {
+            self.step();
+            sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl<'a> Drop for Machines<'a> {
+    fn drop(&mut self) {
+        (0..MACHINES).for_each(|i| self.kill(i));
+    }
+}
+
+/// Everything that people know of each other, and what the clock says.
+struct Town<'a> {
+    network: &'a Network,
+    clock: Clock,
+    turns: u64,
+    folder: &'a Path,
+    /// The name of each, their hidden address and their open one.
+    people: Vec<(&'static str, String, String)>,
+    counts: Mutex<BTreeMap<String, usize>>,
+}
+
+impl<'a> Town<'a> {
+    fn turn(&self) -> u64 {
+        self.clock.turn().unwrap_or(0)
+    }
+
+    fn count(&self, what: String) {
+        *self.counts.lock().unwrap().entry(what).or_insert(0) += 1;
+    }
+}
+
+/// How it went with a wallet.
+enum Ending {
+    Done(String),
+    /// Its owner closed it before it was done.
+    Closed,
+    Refused(String),
+}
+
+struct Person<'a> {
+    i: usize,
+    town: &'a Town<'a>,
+    /// Their own machine, or the invitation.
+    place: PathBuf,
+    dice: Dice,
+    has_asked: bool,
+    /// What the wallet signed and has no proof of yet, and what it has proof of.
+    pending: Vec<Vec<Event>>,
+    proven: Vec<Vec<u8>>,
+    /// What it says it has at the end, open and hidden.
+    says: Option<(u64, u64)>,
+}
+
+impl<'a> Person<'a> {
+    fn new(i: usize, town: &'a Town<'a>, number: u64) -> Self {
+        let place = match i < GUESTS {
+            true => town.folder.join(format!("machine-{}", VOTERS + i + 1)),
+            false => town.folder.join("invitation"),
+        };
+        let dice = Dice::new(number, NAMES[i]);
+        Person { i, town, place, dice, has_asked: false, pending: vec![], proven: vec![], says: None }
+    }
+
+    fn wallet(&self) -> PathBuf {
+        self.town.folder.join(NAMES[self.i])
+    }
+
+    /// The payments that this wallet has to send again if it stops now.
+    fn unsent(&self) -> Option<Vec<Event>> {
+        Unsent::next_to(&self.wallet()).read(&self.town.network.seed, PASSWORD).ok()?
+    }
+
+    /// Use the wallet program, and close it after this time if it isn't done.
+    fn wallet_does(&mut self, what: &str, more: &[&str], patience: Duration) -> Ending {
+        let file = self.town.folder.join(format!("{}.unsent", NAMES[self.i]));
+        let mut had = file.exists();
+        let mut gone = 0;
+        let start = Instant::now();
+        let mut command = Command::new(good(current_exe()));
+        command.args(&["wallet", what]).arg(self.wallet()).arg(&self.place).args(more);
+        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut wallet = good(command.spawn());
+        if let Some(mut way) = wallet.stdin.take() {
+            let _ = writeln!(way, "{}", PASSWORD);
+        }
+        let mut is_closed = false;
+        loop {
+            let is_over = good(wallet.try_wait()).is_some();
+            let has = file.exists();
+            if has && !had {
+                self.pending.extend(self.unsent());
+            } else if had && !has {
+                gone += 1;
+            }
+            had = has;
+            if is_over {
+                break;
+            }
+            if start.elapsed() > patience {
+                let _ = wallet.kill();
+                is_closed = true;
+            }
+            sleep(Duration::from_millis(5));
+        }
+        let done = good(wallet.wait_with_output());
+        let text = String::from_utf8_lossy(&done.stdout).to_string();
+        for i in 0..gone.min(self.pending.len()) {
+            let events = self.pending.remove(0);
+            // Only the ones from the last time can run out.
+            if i == 0 && text.contains("can never happen any more") {
+                self.town.count(RAN_OUT.to_string());
+                // Whoever wants to know why finds it here.
+                let name = format!("{}.ran-out-{}", NAMES[self.i], self.town.turn());
+                good(write(self.town.folder.join(name), good(serialize(&events))));
+            } else {
+                self.proven.extend(events.iter().map(|event| event.seal()));
+            }
+        }
+        if done.status.success() {
+            Ending::Done(text)
+        } else if is_closed {
+            Ending::Closed
+        } else {
+            let problem = String::from_utf8_lossy(&done.stderr).to_string();
+            Ending::Refused(problem.lines().last().unwrap_or("it stopped without a word").to_string())
+        }
+    }
+
+    /// One thing after the other, until the hard days are over.
+    fn live(&mut self) {
+        while self.town.turn() < self.town.turns {
+            // Every choice is made before it shows what comes of it. So the next one always finds the same dice.
+            let wait = self.dice.between(1, 8_000);
+            let (choice, other) = (self.dice.below(100), self.dice.below(NAMES.len() as u64 - 1) as usize);
+            let amount = self.dice.between(1, 60).to_string();
+            let (is_hasty, haste) = (self.dice.below(4) == 0, self.dice.between(100, 8_000));
+            sleep(Duration::from_millis(wait));
+            let (friend, hidden, open) = &self.town.people[(self.i + 1 + other) % NAMES.len()];
+            let (what, more, words) = match choice {
+                _ if !self.has_asked => ("ask", vec![], "asks for test money".to_string()),
+                0..=44 => ("pay", vec![&hidden[..], &amount[..]], format!("pays {} {} in secret", friend, amount)),
+                45..=59 => ("pay-openly", vec![&open[..], &amount[..]], format!("pays {} {} openly", friend, amount)),
+                60..=71 => ("unhide", vec![&amount[..]], format!("takes {} out of hiding", amount)),
+                72..=81 => ("hide", vec![&amount[..]], format!("hides {}", amount)),
+                82..=91 => ("ask", vec![], "asks for test money".to_string()),
+                _ => ("show", vec![], "looks at the wallet".to_string()),
+            };
+            let left = Duration::from_secs(self.town.turns.saturating_sub(self.town.turn()) + 20);
+            let patience = if is_hasty { Duration::from_millis(haste) } else { left };
+            let from = self.town.turn();
+            let ending = self.wallet_does(what, &more, patience.min(left));
+            let result = match ending {
+                Ending::Done(_) => {
+                    self.has_asked |= what == "ask";
+                    self.town.count(format!("{} worked", what));
+                    "that worked".to_string()
+                }
+                Ending::Closed => {
+                    self.town.count(format!("{} was closed halfway", what));
+                    "the wallet is closed halfway".to_string()
+                }
+                Ending::Refused(problem) => {
+                    let short: String = problem.chars().take(110).collect();
+                    self.town.count(format!("{} didn't work", what));
+                    short
+                }
+            };
+            println!("turn {} to {}: {} {}. {}", from, self.town.turn(), NAMES[self.i], words, result);
+        }
+    }
+
+    /// Finish what was begun, and say how much there is.
+    fn count_money(&mut self) {
+        let start = Instant::now();
+        let mut problem = String::new();
+        while start.elapsed() < LAST {
+            match self.wallet_does("show", &[], LAST) {
+                Ending::Done(text) => {
+                    let after = |what: &str| {
+                        let line = text.lines().filter_map(|line| line.strip_prefix(what)).next()?;
+                        line.parse().ok()
+                    };
+                    self.says = after("in the open: ").and_then(|open| Some((open, after("in secret: ")?)));
+                    if self.says.is_some() && self.unsent().is_none() {
+                        return;
+                    }
+                }
+                Ending::Refused(why) => problem = why,
+                Ending::Closed => {}
+            }
+        }
+        println!("{} can't get at the wallet. {}", NAMES[self.i], problem);
+        self.says = None;
+    }
+
+    fn key(&self) -> KeyPair {
+        good(key_file::open_locked(&self.wallet(), PASSWORD))
+    }
+}
+
+/// Let all of them do this at once, while the machines go on.
+fn all_at_once<F: Fn(&mut Person) + Sync>(people: &mut Vec<Person>, machines: &mut Machines, what: F) {
+    scope(|scope| {
+        let what = &what;
+        let threads: Vec<_> = people.iter_mut().map(|person| scope.spawn(move || what(person))).collect();
+        machines.step_until(|_| threads.iter().all(|thread| thread.is_finished()));
+    });
+}
+
+/// Make everything new, live through it, and check it. Returns if all went well.
+fn run(folder: &Path, number: u64, turns: u64) -> bool {
+    println!("the number of this run is {}. to play it again: long-run {} {}", number, number, turns);
+    let plan = Plan::new(number, turns, VOTERS, MACHINES);
+    let addrs = free_addresses();
+    let homes: Vec<Home> = addrs.iter().enumerate()
+        .map(|(i, addr)| good(Home::create(&folder.join(format!("machine-{}", i + 1)), *addr)))
+        .collect();
+    let bank = good(key_file::open_or_create_locked(&folder.join("tap"), PASSWORD));
+    let people = NAMES.iter().map(|name| {
+        let key = good(key_file::open_or_create_locked(&folder.join(name), PASSWORD));
+        let hidden = spelled::hidden(&ReceiverKeys::from_keypair(&key).address());
+        (*name, hidden, spelled::open(&key.pubkey()))
+    }).collect();
+    let cards: Vec<_> = homes[..VOTERS].iter().map(|home| home.card().clone()).collect();
+    let stakes = cards.iter().map(|card| (card.key, TOKENS)).collect();
+    let network = Network::open_with_stakes(&bank, TOKENS, &stakes, PRICE, PERIOD, REWARD).with_rules(VERSION);
+    let invitation = good(Invitation::new(network, TURN, cards).with_gift(GIFT));
+    good(invitation.write(&folder.join("invitation")));
+    for (i, home) in homes.iter().enumerate() {
+        good(if i < VOTERS { home.join(&invitation) } else { home.join_at(&invitation, addrs[i % VOTERS]) });
+        let weather = plan.weather(i, &addrs);
+        println!("machine {}: everything takes {} to {} thousandths of a second, and {} of 1000 parts get lost", i + 1,
+            weather.delay, weather.delay + weather.shuffle, weather.lost);
+        good(write(folder.join(format!("machine-{}", i + 1)).join("weather"), weather.to_bytes()));
+    }
+
+    let clock = invitation.clock();
+    let mut machines = Machines {
+        folder,
+        plan: &plan,
+        clock,
+        running: (0..MACHINES).map(|_| None).collect(),
+        stopped: vec![None; MACHINES],
+        has_tap: true,
+        turn: u64::max_value(),
+        since: Instant::now(),
+        sightings: vec![],
+        kills: 0,
+        problems: vec![],
+    };
+    let town = Town {
+        network: &invitation.network,
+        clock,
+        turns,
+        folder,
+        people,
+        counts: Mutex::default(),
+    };
+    let mut people: Vec<Person> = (0..NAMES.len()).map(|i| Person::new(i, &town, number)).collect();
+    all_at_once(&mut people, &mut machines, |person| person.live());
+    println!("turn {}: nothing breaks any more. everybody finishes what they began", town.turn());
+    all_at_once(&mut people, &mut machines, |person| person.count_money());
+    // A gift could still come in while somebody counts, so the first machine goes on without giving any.
+    machines.has_tap = false;
+    machines.kill(0);
+    let quiet = town.turn() + QUIET;
+    machines.step_until(|machines| machines.turn != u64::max_value() && machines.turn >= quiet);
+    all_at_once(&mut people, &mut machines, |person| person.count_money());
+    let end = town.turn();
+    (0..MACHINES).for_each(|i| machines.kill(i));
+    println!("turn {}: everything is switched off\n", end);
+
+    let ledgers: Vec<_> =
+        (0..MACHINES).map(|i| (format!("machine {}", i + 1), machines.home(i).join("ledger"))).collect();
+    let mut problems = machines.problems.clone();
+    let claims = people.iter().filter_map(|person| {
+        let key = person.key();
+        let (owner, keys) = (key.pubkey(), ReceiverKeys::from_keypair(&key));
+        let (open, secret) = person.says?;
+        Some(Claim { who: NAMES[person.i].to_string(), owner, keys, open, secret })
+    }).collect::<Vec<_>>();
+    if claims.len() < people.len() {
+        problems.push(format!("{} people couldn't get at their wallet at the end", people.len() - claims.len()));
+    }
+    let proven = people.iter()
+        .flat_map(|person| person.proven.iter().map(move |seal| (NAMES[person.i].to_string(), seal.clone())))
+        .collect::<Vec<_>>();
+    let (sightings, awake) = (machines.sightings.clone(), plan.awake(end));
+    let (looks, proofs) = (sightings.len(), proven.len());
+    let network = &invitation.network;
+    let verdict = judge(&Evidence { network, ledgers, sightings, proven, claims, awake, patience: PATIENCE });
+
+    println!("this is what people did:");
+    for (what, count) in town.counts.lock().unwrap().iter() {
+        println!("  {}: {}", what, count);
+    }
+    println!("machines were killed {} times, and the network was cut in two {} times. enough machines were there \
+        in {} of {} turns", machines.kills, plan.splits.len(), (0..=end).filter(|turn| plan.is_enough(*turn)).count(),
+        end + 1);
+    println!("\nthe checker reads all {} ledgers. it also knows {} things that somebody had proof of, and what was \
+        settled at {} moments:\n", MACHINES, proofs, looks);
+    verdict.explain().iter().for_each(|line| println!("  {}", line));
+    println!("\n{} things are written down up to turn {}, and {} of them are payments in secret", verdict.written,
+        verdict.settled.unwrap_or(0), verdict.private);
+    problems.iter().for_each(|problem| println!("this went wrong too: {}", problem));
+    let is_good = verdict.is_good() && problems.is_empty();
+    println!("{}", if is_good { "nothing went wrong in this run" } else { "something went wrong in this run" });
+    is_good && !town.counts.lock().unwrap().contains_key(RAN_OUT)
+}

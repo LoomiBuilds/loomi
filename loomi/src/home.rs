@@ -9,6 +9,8 @@
 //!   have moved since.
 //! - `ledger` and `ledger.votes` are what it wrote down, and `promises` is what it said.
 //!
+//! There can be one called `weather` too, to try how the machine does on a bad line. See `weather`.
+//!
 //! There is no log. The machine prints how many things were written, and never who handed one in
 //! or from which address. The keys, stakes and addresses of machines are in the invitation, and
 //! everybody has that. Machines have to find each other, so it can't be hidden.
@@ -35,6 +37,7 @@ use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use versions::VERSION;
+use weather::Weather;
 use wire::{Sender, Wire};
 
 /// How it is in a network from `Invitation::open`.
@@ -489,6 +492,11 @@ impl Home {
         } else {
             Arc::new(socket)
         };
+        let weather = Weather::read(&self.folder.join("weather"))?;
+        let road = weather.map_or(road.clone(), |weather| {
+            tell("there is a file called weather in this folder. so this machine imitates a bad line.".to_string());
+            weather.over(road, invitation.clock())
+        });
         // If it moved, somebody else may be at the address that it had in the invitation.
         let others = invitation.machines.iter().filter(|card| card.key != self.card.key);
         let others: Vec<Card> = others.cloned().collect();

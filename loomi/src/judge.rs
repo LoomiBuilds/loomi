@@ -32,8 +32,9 @@ use sha2::{Digest, Sha256};
 use signature::PublicKey;
 use stamp::Stamps;
 use std::collections::{HashMap, HashSet};
-use std::fs::read;
-use std::path::PathBuf;
+use std::fs::{read, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use turn::Turn;
 
 /// The first bytes of a ledger file, before the name of the ledger.
@@ -90,6 +91,18 @@ pub struct Sighting {
     /// The last turn that was settled, and its id.
     pub turn: u64,
     pub id: Hash,
+}
+
+impl Sighting {
+    /// Look at the file with the votes of a machine that may be running. None if nothing is settled there yet.
+    pub fn read(who: &str, ledger: &Path, at: u64) -> Option<Self> {
+        let mut start = [0; MARK_BYTES + 32];
+        File::open(ledger).and_then(|mut file| file.read_exact(&mut start)).ok()?;
+        let (_, settled) = SettledFile::new(ledger).look(&Hash::clone_from_slice(&start[MARK_BYTES..])).ok()?;
+        let settled = settled?;
+        let vote = settled.proving.iter().max_by_key(|vote| vote.slot)?;
+        Some(Sighting { who: who.to_string(), at, turn: vote.slot.checked_sub(1)?, id: vote.id })
+    }
 }
 
 /// What a wallet says that it has.
