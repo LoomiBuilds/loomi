@@ -7,6 +7,7 @@
 use agreement::certain;
 use bincode::{deserialize, serialize};
 use checked::Checked;
+use crowd::random_below;
 use entry::Entry;
 use hash::Hash;
 use holding::Holding;
