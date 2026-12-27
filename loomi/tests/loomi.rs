@@ -75,6 +75,7 @@ use solana::transaction::Transaction;
 use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use solana::two_stories::TwoStories;
 use solana::two_views::{explain_to_owner, explain_to_stranger};
+use solana::unsent::Unsent;
 use solana::user_coin::CoinAction;
 use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
