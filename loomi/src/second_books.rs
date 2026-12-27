@@ -148,7 +148,7 @@ impl<'a> SecondBooks<'a> {
             signed: HashSet::new(),
             rings: vec![],
             source: None,
-            clock: 0,
+            clock: Utc.timestamp(0, 0),
             least: 0,
             prices: vec![],
             bytes: 0,
