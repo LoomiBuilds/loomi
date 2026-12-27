@@ -20,6 +20,7 @@
 //! machines with a stake, because each signs its own card.
 
 use bincode::serialize;
+use commitment::random_bytes;
 use hash::{hash, Hash};
 use machine::Message;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
