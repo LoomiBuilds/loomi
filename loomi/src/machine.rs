@@ -1896,7 +1896,10 @@ impl Machine {
     fn carry_out(&mut self, turn: &Turn) -> bool {
         let events: Vec<&Event> = turn.entries.iter().flat_map(|entry| &entry.events).collect();
         self.check_rings(&events);
-        if turn.entries.iter().all(|entry| self.accountant.accept_entry(entry).is_ok()) {
+        let is_done = turn.entries.iter().all(|entry| self.accountant.accept_entry(entry).is_ok());
+        // The turns that nobody took come first in here, so this is known even if it was decided in those.
+        self.stopped = self.unknown_at(turn.number);
+        if is_done && self.stopped.is_none() {
             return true;
         }
         // Part of it may have been carried out, so work out the balances again without it.
