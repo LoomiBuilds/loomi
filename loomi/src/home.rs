@@ -108,9 +108,7 @@ impl Invitation {
         Network::read(path)?;
         let invitation: Self = serde_json::from_slice(&read(path)?)
             .map_err(|_| wrong("this file describes a network, but it isn't an invitation"))?;
-        if invitation.turn_length == 0 {
-            return Err(wrong("in this network a turn takes no time"));
-        }
+        invitation.check_turns()?;
         Ok(invitation)
     }
 
