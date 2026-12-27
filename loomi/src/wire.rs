@@ -1,0 +1,522 @@
+//! The `wire` crate is what machines send to each other through. Everything on it is locked with a secret
+//! that only two of them have, see `noise`. Whoever listens in between only gets noise.
+//!
+//! To talk to an address, a machine calls it first. The other side doesn't do any work for somebody who
+//! may not be there: it only sends back a token, and the call has to come again with that. Then the
+//! three messages of `noise` follow, and after that letters. Until then letters wait. Everything can get
+//! lost, so whoever calls says things again until an answer comes.
+//!
+//! After two minutes the next letter leads to a new call, and the old secret is thrown away soon after
+//! that. So somebody who gets into a machine can't read what it said an hour ago. If the other side is
+//! silent for a while, it may have started again and forgotten the secret, so then it is called again too.
+//! WireGuard does nearly all of this like that, and the numbers are close to its.
+//!
+//! If it is known who should be at an address, letters only go to them. Somebody in between can still
+//! take the call, but then the caller hears the wrong name and hangs up.
+//!
+//! What a listener still sees: the addresses, when something is sent, and about how much. Letters are
+//! filled up, so that a vote and a small payment look the same. A long one still looks long.
+//!
+//! What this doesn't stop: somebody with many real addresses can use up all the answers that a machine
+//! gives in a second. The machine can still call others then, and it keeps the lines that it has.
+
+use bincode::serialize;
+use commitment::random_bytes;
+use hash::hash;
+use noise::{Answer, Call, Line, Me};
+use signature::PublicKey;
+use std::collections::{HashMap, HashSet};
+use std::io;
+use std::net::{SocketAddr, UdpSocket};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// Every packet starts with one of these. No message of the old way starts like that.
+const FIRST: [u8; 4] = *b"\x01loo";
+const TOKEN: [u8; 4] = *b"\x02loo";
+const SECOND: [u8; 4] = *b"\x03loo";
+const THIRD: [u8; 4] = *b"\x04loo";
+const LETTER: [u8; 4] = *b"\x05loo";
+
+/// How long to wait before something is said again, and how long a call lasts.
+const AGAIN: Duration = Duration::from_secs(1);
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// A third message goes along with the first letters, but not more often than this.
+const WITH_LETTERS: Duration = Duration::from_millis(200);
+
+/// Letters that wait for longer than this are thrown away. The others will ask for what they miss.
+const STALE: Duration = Duration::from_secs(4);
+const MAX_QUEUE_BYTES: usize = 512 * 1024;
+
+/// A line gets a new secret after this long, and ends after twice as long.
+pub const RENEW: Duration = Duration::from_secs(120);
+
+/// If nothing came back for this long, call again.
+const DEAF: Duration = Duration::from_secs(5);
+
+/// How many answers may wait for a third message, and how many of those for one address.
+const MAX_ANSWERS: usize = 128;
+const MAX_ANSWERS_EACH: usize = 4;
+
+/// How many calls to answer in a second.
+const MAX_ANSWERS_A_SECOND: usize = 50;
+
+/// How many lines there can be with those that have no stake.
+pub const MAX_STRANGERS: usize = 256;
+
+/// Letters are filled up to a multiple of this, as long as they fit into a packet.
+const FILLED_TO: usize = 256;
+const MAX_LETTER: usize = 65_400;
+
+/// What to send, and to where.
+pub type Packets = Vec<(Vec<u8>, SocketAddr)>;
+
+/// Who sent something.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Sender {
+    /// It wasn't locked, so anyone could have sent it, from any address.
+    Open,
+    /// It came over a line with somebody who didn't say who they are.
+    Nameless,
+    /// This machine sent it.
+    Machine(PublicKey),
+}
+
+/// A call that this side makes.
+struct Calling {
+    call: Call,
+    first: Vec<u8>,
+    id: u64,
+    /// Who has to answer, if that is known.
+    expected: Option<PublicKey>,
+    token: [u8; 32],
+    began: Instant,
+    said: Instant,
+    queue: Vec<(Instant, Vec<u8>)>,
+}
+
+/// An answer that went out.
+struct Answering {
+    answer: Answer,
+    second: Vec<u8>,
+    from: SocketAddr,
+    /// What the caller calls this line.
+    their_id: u64,
+    began: Instant,
+}
+
+/// A line to somebody.
+struct Talk {
+    line: Line,
+    who: Option<PublicKey>,
+    address: SocketAddr,
+    their_id: u64,
+    began: Instant,
+    /// The third message and when it was sent, until it is sure that it arrived.
+    third: Option<(Vec<u8>, Instant)>,
+    /// When something was sent that nothing came back for yet.
+    unheard: Option<Instant>,
+}
+
+impl Talk {
+    fn lock(&mut self, letter: &[u8]) -> (Vec<u8>, SocketAddr) {
+        let len = (letter.len() + 4 + FILLED_TO - 1) / FILLED_TO * FILLED_TO;
+        let mut filled = (letter.len() as u32).to_le_bytes().to_vec();
+        filled.extend_from_slice(letter);
+        if len <= MAX_LETTER {
+            filled.resize(len, 0);
+        }
+        let locked = self.line.lock(&filled);
+        (packet(LETTER, &[&self.their_id.to_le_bytes(), &locked]), self.address)
+    }
+}
+
+fn packet(kind: [u8; 4], parts: &[&[u8]]) -> Vec<u8> {
+    let mut packet = kind.to_vec();
+    parts.iter().for_each(|part| packet.extend_from_slice(part));
+    packet
+}
+
+fn read_id(rest: &mut &[u8]) -> Option<u64> {
+    let mut id = [0; 8];
+    id.copy_from_slice(rest.get(..8)?);
+    *rest = &rest[8..];
+    Some(u64::from_le_bytes(id))
+}
+
+fn new_id() -> u64 {
+    let mut id = [0; 8];
+    random_bytes(&mut id);
+    u64::from_le_bytes(id)
+}
+
+/// All lines of one machine. This only says what to send. `Wire` has the socket and the clock.
+pub struct Lines {
+    me: Me,
+    /// Nobody else knows this. It makes the tokens.
+    secret: [u8; 32],
+    calls: HashMap<SocketAddr, Calling>,
+    /// These two go by the name that this side gave to a line. It is on every letter that comes in.
+    answers: HashMap<u64, Answering>,
+    talks: HashMap<u64, Talk>,
+    /// Those with a stake always get a line.
+    members: HashSet<PublicKey>,
+    /// How many calls were answered in the second that began then.
+    answered: Option<(Instant, usize)>,
+}
+
+impl Lines {
+    pub fn new(me: Me) -> Self {
+        let mut secret = [0; 32];
+        random_bytes(&mut secret);
+        Lines {
+            me,
+            secret,
+            calls: HashMap::new(),
+            answers: HashMap::new(),
+            talks: HashMap::new(),
+            members: HashSet::new(),
+            answered: None,
+        }
+    }
+
+    pub fn set_members(&mut self, members: HashSet<PublicKey>) {
+        self.members = members;
+    }
+
+    /// The best line to this address: one that surely works, and of those the newest.
+    fn talk_to(&mut self, to: &SocketAddr, who: Option<PublicKey>) -> Option<&mut Talk> {
+        let talks = self.talks.values_mut().filter(|talk| talk.address == *to);
+        let talks = talks.filter(|talk| who.is_none() || talk.who == who);
+        talks.max_by_key(|talk| (talk.third.is_none(), talk.began))
+    }
+
+    pub fn has_line(&mut self, to: &SocketAddr) -> bool {
+        self.talk_to(to, None).is_some()
+    }
+
+    /// Send a letter to this address. With `who` only they can read it. If there is no line yet, this
+    /// calls them, and the letter waits.
+    pub fn send(
+        &mut self,
+        letter: &[u8],
+        to: SocketAddr,
+        who: Option<PublicKey>,
+        now: Instant,
+    ) -> Packets {
+        let mut packets = vec![];
+        let is_fine = match self.talk_to(&to, who) {
+            Some(talk) => {
+                if let Some((ref third, ref mut said)) = talk.third {
+                    if now >= *said + WITH_LETTERS {
+                        *said = now;
+                        packets.push((third.clone(), to));
+                    }
+                }
+                packets.push(talk.lock(letter));
+                let unheard = *talk.unheard.get_or_insert(now);
+                now < unheard + DEAF && now < talk.began + RENEW
+            }
+            None => false,
+        };
+        if is_fine {
+            return packets;
+        }
+        let is_sent = !packets.is_empty();
+        if self.calls.get(&to).map_or(true, |calling| who.is_some() && calling.expected != who) {
+            let (call, first) = Call::new(&self.me);
+            let calling = Calling {
+                call,
+                first,
+                id: new_id(),
+                expected: who,
+                token: [0; 32],
+                began: now,
+                said: now,
+                queue: vec![],
+            };
+            packets.push(calling.packet(to));
+            self.calls.insert(to, calling);
+        }
+        let calling = self.calls.get_mut(&to).expect("it is there now");
+        let waiting: usize = calling.queue.iter().map(|(_, letter)| letter.len()).sum();
+        if !is_sent && waiting + letter.len() <= MAX_QUEUE_BYTES {
+            calling.queue.push((now, letter.to_vec()));
+        }
+        packets
+    }
+
+    /// Say again what may have got lost, and forget what is over. Call this a few times each second.
+    pub fn look_after(&mut self, now: Instant) -> Packets {
+        let mut packets = vec![];
+        self.calls.retain(|_, calling| now < calling.began + PATIENCE);
+        for (to, calling) in &mut self.calls {
+            calling.queue.retain(|(since, _)| now < *since + STALE);
+            if now >= calling.said + AGAIN {
+                calling.said = now;
+                packets.push(calling.packet(*to));
+            }
+        }
+        self.answers.retain(|_, answering| now < answering.began + PATIENCE);
+        self.talks.retain(|_, talk| {
+            now < talk.began + RENEW * 2 && (talk.third.is_none() || now < talk.began + PATIENCE)
+        });
+        for talk in self.talks.values_mut() {
+            let address = talk.address;
+            if let Some((ref third, ref mut said)) = talk.third {
+                if now >= *said + AGAIN {
+                    *said = now;
+                    packets.push((third.clone(), address));
+                }
+            }
+        }
+        packets
+    }
+
+    /// Is this one of the packets that `receive` is for?
+    pub fn is_locked(packet: &[u8]) -> bool {
+        [FIRST, TOKEN, SECOND, THIRD, LETTER].iter().any(|kind| packet.starts_with(kind))
+    }
+
+    /// Read a packet. Returns what to send now, and the letter if it was one.
+    pub fn receive(
+        &mut self,
+        packet: &[u8],
+        from: SocketAddr,
+        now: Instant,
+    ) -> (Packets, Option<(Vec<u8>, Sender)>) {
+        if packet.len() < 4 {
+            return (vec![], None);
+        }
+        let (kind, rest) = packet.split_at(4);
+        let packets = match [kind[0], kind[1], kind[2], kind[3]] {
+            FIRST => self.hear_call(rest, from, now),
+            TOKEN => self.hear_token(rest, from, now),
+            SECOND => self.hear_answer(rest, from, now),
+            THIRD => self.hear_third(rest, from, now),
+            LETTER => return self.hear_letter(rest, from),
+            _ => None,
+        };
+        (packets.unwrap_or_default(), None)
+    }
+
+    fn token_for(&self, address: &SocketAddr) -> [u8; 32] {
+        let mut token = [0; 32];
+        token.copy_from_slice(&hash(&serialize(&(self.secret, address)).unwrap()));
+        token
+    }
+
+    fn may_answer(&mut self, from: &SocketAddr, now: Instant) -> bool {
+        let same = self.answers.values().filter(|answering| answering.from == *from).count();
+        if self.answers.len() >= MAX_ANSWERS || same >= MAX_ANSWERS_EACH {
+            return false;
+        }
+        let (began, count) = match self.answered {
+            Some((began, count)) if now < began + Duration::from_secs(1) => (began, count),
+            _ => (now, 0),
+        };
+        self.answered = Some((began, count + 1));
+        count < MAX_ANSWERS_A_SECOND
+    }
+
+    fn hear_call(&mut self, mut rest: &[u8], from: SocketAddr, now: Instant) -> Option<Packets> {
+        let their_id = read_id(&mut rest)?;
+        let right = self.token_for(&from);
+        if rest.len() < 32 {
+            return None;
+        }
+        let (token, first) = rest.split_at(32);
+        if *token != right {
+            return Some(vec![(packet(TOKEN, &[&their_id.to_le_bytes(), &right]), from)]);
+        }
+        let mut old = self.answers.values();
+        if let Some(old) = old.find(|old| old.from == from && old.their_id == their_id) {
+            return Some(vec![(old.second.clone(), from)]);
+        }
+        if !self.may_answer(&from, now) {
+            return None;
+        }
+        let (answer, said) = self.me.answer(first)?;
+        let id = new_id();
+        let second = packet(SECOND, &[&their_id.to_le_bytes(), &id.to_le_bytes(), &said]);
+        let packets = vec![(second.clone(), from)];
+        self.answers.insert(id, Answering { answer, second, from, their_id, began: now });
+        Some(packets)
+    }
+
+    fn hear_token(&mut self, mut rest: &[u8], from: SocketAddr, now: Instant) -> Option<Packets> {
+        let id = read_id(&mut rest)?;
+        let calling = self.calls.get_mut(&from).filter(|calling| calling.id == id)?;
+        if rest.len() != 32 || calling.token == *rest {
+            return None;
+        }
+        calling.token.copy_from_slice(rest);
+        calling.said = now;
+        Some(vec![calling.packet(from)])
+    }
+
+    fn hear_answer(&mut self, mut rest: &[u8], from: SocketAddr, now: Instant) -> Option<Packets> {
+        let (id, their_id) = (read_id(&mut rest)?, read_id(&mut rest)?);
+        let calling = self.calls.get(&from).filter(|calling| calling.id == id)?;
+        let (line, who, said) = calling.call.finish(rest)?;
+        // If this is somebody else, they don't hear who called. The right one may still answer.
+        if calling.expected.is_some() && calling.expected != who {
+            return None;
+        }
+        let queue = self.calls.remove(&from).expect("it was just there").queue;
+        let third = packet(THIRD, &[&their_id.to_le_bytes(), &said]);
+        let mut packets = vec![(third.clone(), from)];
+        let mut talk = Talk {
+            line,
+            who,
+            address: from,
+            their_id,
+            began: now,
+            third: Some((third, now)),
+            unheard: Some(now),
+        };
+        packets.extend(queue.iter().map(|(_, letter)| talk.lock(letter)));
+        self.talks.insert(id, talk);
+        Some(packets)
+    }
+
+    fn hear_third(&mut self, mut rest: &[u8], from: SocketAddr, now: Instant) -> Option<Packets> {
+        let id = read_id(&mut rest)?;
+        // An empty letter says that it arrived. That one may have got lost.
+        if let Some(talk) = self.talks.get_mut(&id).filter(|talk| talk.third.is_none()) {
+            return Some(vec![talk.lock(&[])]).filter(|_| talk.address == from);
+        }
+        let (line, who) = self.answers.get(&id)?.answer.finish(rest)?;
+        let answering = self.answers.remove(&id).expect("it was just there");
+        let is_member = |who: Option<PublicKey>| who.map_or(false, |who| self.members.contains(&who));
+        let strangers = self.talks.values().filter(|talk| !is_member(talk.who)).count();
+        if !is_member(who) && strangers >= MAX_STRANGERS {
+            return None;
+        }
+        let mut talk = Talk {
+            line,
+            who,
+            address: from,
+            their_id: answering.their_id,
+            began: now,
+            third: None,
+            unheard: None,
+        };
+        let packets = vec![talk.lock(&[])];
+        self.talks.insert(id, talk);
+        Some(packets)
+    }
+
+    fn hear_letter(
+        &mut self,
+        mut rest: &[u8],
+        from: SocketAddr,
+    ) -> (Packets, Option<(Vec<u8>, Sender)>) {
+        let talk = read_id(&mut rest).and_then(|id| self.talks.get_mut(&id));
+        let read = talk.and_then(|talk| {
+            let filled = talk.line.unlock(rest)?;
+            talk.third = None;
+            talk.unheard = None;
+            // Nobody else can write this, so if it comes from another address, that is where they are.
+            talk.address = from;
+            let mut len = [0; 4];
+            len.copy_from_slice(filled.get(..4)?);
+            let letter = filled[4..].get(..u32::from_le_bytes(len) as usize)?;
+            let sender = talk.who.map_or(Sender::Nameless, Sender::Machine);
+            Some((letter.to_vec(), sender))
+        });
+        (vec![], read.filter(|(letter, _)| !letter.is_empty()))
+    }
+}
+
+impl Calling {
+    fn packet(&self, to: SocketAddr) -> (Vec<u8>, SocketAddr) {
+        (packet(FIRST, &[&self.id.to_le_bytes(), &self.token, &self.first]), to)
+    }
+}
+
+/// A socket, and all the lines that go through it. Without lines everything is sent as it is, like the
+/// machines did at first.
+pub struct Wire {
+    socket: UdpSocket,
+    lines: Option<Arc<Mutex<(Lines, Instant)>>>,
+}
+
+/// How often to look after the lines.
+const LOOK: Duration = Duration::from_millis(100);
+
+impl Wire {
+    pub fn open(socket: UdpSocket) -> Self {
+        Wire { socket, lines: None }
+    }
+
+    /// Lock everything that goes through here. `me` is what the others hear about who this is.
+    pub fn locked(socket: UdpSocket, me: Me) -> Self {
+        let lines = Arc::new(Mutex::new((Lines::new(me), Instant::now())));
+        Wire { socket, lines: Some(lines) }
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.lines.is_some()
+    }
+
+    pub fn try_clone(&self) -> io::Result<Self> {
+        Ok(Wire { socket: self.socket.try_clone()?, lines: self.lines.clone() })
+    }
+
+    pub fn set_members(&self, members: HashSet<PublicKey>) {
+        if let Some(ref lines) = self.lines {
+            lines.lock().unwrap().0.set_members(members);
+        }
+    }
+
+    fn send_all(&self, packets: Packets) -> io::Result<()> {
+        // One that can't be sent is no reason to leave out the others.
+        let sent = packets.iter().map(|(packet, to)| self.socket.send_to(packet, to));
+        sent.fold(Ok(()), |all, sent| all.and(sent.map(|_| ())))
+    }
+
+    /// Send this to a machine. With `who`, only if it is them.
+    pub fn send(&self, bytes: &[u8], to: SocketAddr, who: Option<PublicKey>) -> io::Result<()> {
+        let packets = match self.lines {
+            Some(ref lines) => lines.lock().unwrap().0.send(bytes, to, who, Instant::now()),
+            None => vec![(bytes.to_vec(), to)],
+        };
+        self.send_all(packets)
+    }
+
+    /// Answer somebody who asked something. If they asked in the open, so is the answer.
+    pub fn answer(&self, bytes: &[u8], to: SocketAddr) -> io::Result<()> {
+        let has_line = self.lines.as_ref().map_or(false, |lines| lines.lock().unwrap().0.has_line(&to));
+        if has_line {
+            return self.send(bytes, to, None);
+        }
+        self.socket.send_to(bytes, to).map(|_| ())
+    }
+
+    /// Wait for a packet, as long as the socket does. The `buffer` has to have room for any packet. An
+    /// error is nearly always that there was nothing to read.
+    pub fn receive(&self, buffer: &mut [u8]) -> io::Result<(Vec<u8>, SocketAddr, Sender)> {
+        let received = self.socket.recv_from(buffer);
+        if let Some(ref lines) = self.lines {
+            let now = Instant::now();
+            let mut lines = lines.lock().unwrap();
+            if now >= lines.1 + LOOK {
+                lines.1 = now;
+                let packets = lines.0.look_after(now);
+                let _ = self.send_all(packets);
+            }
+            if let Ok((len, from)) = received {
+                if Lines::is_locked(&buffer[..len]) {
+                    let (packets, letter) = lines.0.receive(&buffer[..len], from, now);
+                    drop(lines);
+                    let _ = self.send_all(packets);
+                    let nothing = || io::Error::new(io::ErrorKind::WouldBlock, "no letter");
+                    return letter.map(|(letter, who)| (letter, from, who)).ok_or_else(nothing);
+                }
+            }
+        }
+        received.map(|(len, from)| (buffer[..len].to_vec(), from, Sender::Open))
+    }
+}
