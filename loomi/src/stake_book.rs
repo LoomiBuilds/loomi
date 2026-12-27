@@ -246,7 +246,7 @@ impl StakeBook {
         let all: u128 = honest.map(|(_, tokens)| *tokens as u128).sum();
         let here: u128 = self.here.iter().map(|voter| voters[voter] as u128).sum();
         if here * 3 <= all * 2 {
-            return;
+            return false;
         }
         let from = last + AHEAD;
         let mut next = HashMap::new();
