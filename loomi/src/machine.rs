@@ -335,7 +335,7 @@ pub struct Machine {
     /// The same for wishes.
     quiet_wishes: Quiet<Wish>,
     /// The wishes that everyone knows, by their `Wish::seal`: when each one runs out, and its work.
-    wishes: HashMap<Vec<u8>, (u64, u32)>,
+    wishes: HashMap<Vec<u8>, (u64, u32, Wish)>,
     /// If it hands out test money.
     tap: Option<Tap>,
     /// The ones of those that nobody else may know of, the longest ago first.
