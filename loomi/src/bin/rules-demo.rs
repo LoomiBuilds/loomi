@@ -308,7 +308,7 @@ fn main() {
     let first_kind = ann.hidden.deposit_coin(FIRST_KIND, &id);
     show.write(&[Event::HiddenDeposit(HiddenDeposit::new(&ann.key.keypair(), &first_kind, id))]);
     show.say(&format!("{} people have a hidden coin with {} in it. ann has one, {}, and one of the very \
-        first kind with {}.", CROWD + 1, COIN, name(&coin), FIRST_KIND));
+        first kind with {}.", CROWD + 1, COIN, coin_names(&[coin]), FIRST_KIND));
 
     println!("\nthe old way to pay in secret hides how much it is, and for whom. but it says which coin it \
         uses.");
