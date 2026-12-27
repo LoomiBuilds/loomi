@@ -47,7 +47,8 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// The first machines are the `voters`, and all of those have the same to say.
+    /// The first machines are the `voters`. They are there from the start, and have the same to say at first. The
+    /// others come one by one.
     pub fn new(number: u64, turns: u64, voters: usize, machines: usize) -> Self {
         let (mut crashes, mut splits) = (vec![], vec![]);
         // The two go on side by side, so a machine can also stop while the network is split.
@@ -84,7 +85,12 @@ impl Plan {
             splits.push(Split { side: (0..machines).filter(|i| some >> i & 1 == 1).collect(), from: turn, to });
             turn = to + dice.between(20, 80);
         }
-        Plan { number, turns, crashes, splits, voters, machines }
+        let mut dice = Dice::new(number, "newcomers");
+        let joins: Vec<u64> = (0..machines).map(|machine| {
+            if machine < voters { 0 } else { dice.between(FIRST_JOIN, FIRST_JOIN + turns / 3) }
+        }).collect();
+        crashes.retain(|crash| crash.from > joins[crash.machine]);
+        Plan { number, turns, crashes, splits, joins, voters, machines }
     }
 
     /// Should this machine be on, `after` thousandths into this turn?
