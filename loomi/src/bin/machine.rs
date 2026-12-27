@@ -38,9 +38,12 @@ fn main() {
         (Some(&"new"), 3) => new(Path::new(&args[1]), words[2]),
         (Some(&"join"), 3) => join(Path::new(&args[1]), Path::new(&args[2])),
         (Some(&"start"), 2) => start(Path::new(&args[1])),
+        (Some(&"open"), n) if n > 4 => {
+            open(Path::new(&args[1]), Path::new(&args[2]), words[3], &args[4..])
+        }
         _ => {
-            eprintln!("say one of these: new <folder> <address>, join <folder> <invitation>, or \
-                start <folder>");
+            eprintln!("say one of these: new <folder> <address>, join <folder> <invitation>, \
+                start <folder>, or open <invitation> <wallet> <money> <card> <card> ...");
             exit(2);
         }
     };
