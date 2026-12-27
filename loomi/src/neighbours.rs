@@ -416,10 +416,17 @@ impl Neighbours {
                     return vec![(Message::Token(right), from)];
                 }
                 // Only somebody who is really there can make this machine check a signature.
-                if !card.verify(&self.network) || !self.add(card, true, now) {
+                let before = self.list.iter().find(|other| other.key == Some(card.key));
+                let has_moved = before.map_or(false, |other| other.has_stake && other.address != from);
+                if !card.verify(&self.network) || !self.add(card.clone(), true, now) {
                     return vec![];
                 }
-                vec![(Message::Welcome(self.cards(&from)), from)]
+                let mut letters = vec![(Message::Welcome(self.cards(&from)), from)];
+                if has_moved {
+                    let others = self.members().into_iter().filter(|other| *other != from);
+                    letters.extend(others.map(|other| (Message::Welcome(vec![card.clone()]), other)));
+                }
+                letters
             }
             Message::Invite(token) => {
                 let right = self.token_for(&from);
