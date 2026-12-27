@@ -271,7 +271,16 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         settled: (best.history.len() as u64).checked_sub(3),
         written: events().count(),
         private: events().filter(is_private).count(),
+        stakes: books.owners().into_iter().map(|owner| (owner, books.staked_by(&owner))).collect(),
     }
+}
+
+/// Whose stake counted from which turn on, as the ledger that got furthest says. Nobody has to be believed for that.
+/// Whoever knows which machines were on needs this to tell when that was enough, see `Evidence::awake`.
+pub fn who_counts(network: &Network, ledgers: &[(String, PathBuf)]) -> Vec<(u64, Voters)> {
+    let copies = ledgers.iter().filter_map(|(who, path)| read_copy(network, who, path).0);
+    let history = copies.map(|copy| copy.history).max_by_key(|history| history.len());
+    SecondBooks::count(history.as_ref().unwrap_or(&network.opening), &network.stakes()).changes()
 }
 
 /// Find the history that enough voters pledged themselves to, by going back from there. Nothing in the file is
