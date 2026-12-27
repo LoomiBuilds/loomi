@@ -16,7 +16,8 @@
 //!
 //! What this doesn't hide: the machine that a wallet uses knows what it was handed, so it is best
 //! to run your own. The very next machine on the way is right if it guesses that the one before
-//! was the first, and it can't know when it is. With few machines, that happens often. Several
+//! was the first, and it can't know when it is. With few machines, that happens often. And whoever
+//! tells everyone is hardly ever the first, so a clever spy leaves that one out. Several
 //! spies who work together see more, and so does somebody who can watch all the wires, because
 //! the messages aren't encrypted.
 
