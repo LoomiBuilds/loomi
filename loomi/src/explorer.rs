@@ -210,6 +210,19 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
             price
         ),
         Event::Period(turns) => format!("what it costs can only change every {} turns", turns),
+        Event::FirstStakes { ref stakes, reward } => {
+            let stakes: Vec<_> = stakes
+                .iter()
+                .map(|(owner, tokens)| format!("{} puts up {}", short(owner), tokens))
+                .collect();
+            format!(
+                "so that others can believe them, {}. the ones that are there share up to {} new \
+                 tokens in each period",
+                stakes.join(", "),
+                reward
+            )
+        }
+        Event::Here(ref vote) => format!("{} is there, and voted", short(&vote.voter)),
         Event::HiddenPayment { ref payment, .. } => explain_hidden(payment),
         Event::AddressedPayment { ref payment, .. } => format!(
             "{}, with a note only each receiver can read",
