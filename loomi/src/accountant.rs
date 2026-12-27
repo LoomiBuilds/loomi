@@ -241,9 +241,25 @@ impl Accountant {
     }
 
     /// How much was paid in fees so far. That money is gone. Together with everyone's open money, what
-    /// is hidden and what programs hold, it is always as much as there was at the start.
+    /// is hidden, what programs hold and what is `staked`, it is always as much as there was at the
+    /// start and what was `earned` since.
     pub fn burned(&self) -> u64 {
         self.burned
+    }
+
+    /// Whose stake counts in the next turn.
+    pub fn voters(&self) -> HashMap<PublicKey, i64> {
+        self.stakes.voters(self.prices.turns() / self.prices.period())
+    }
+
+    /// All the money that machines put up and didn't get back yet.
+    pub fn staked(&self) -> u64 {
+        self.stakes.total()
+    }
+
+    /// How many new tokens the machines got for their work so far.
+    pub fn earned(&self) -> u64 {
+        self.stakes.earned()
     }
 
     /// What this event has to pay. A private payment has it written down already, so that one is
