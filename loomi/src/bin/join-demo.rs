@@ -125,6 +125,11 @@ fn lie(socket: UdpSocket, invitation: &Invitation, mut lies: Vec<Message>, is_ov
             Ok(received) => received,
             Err(_) => continue,
         };
+        for message in &mut lies {
+            if let Message::Vote(ref mut vote) = *message {
+                vote.slot = clock.turn().unwrap_or(0).max(LIES) + 1;
+            }
+        }
         let say = |message: &Message| {
             let _ = socket.send_to(&serialize(message).unwrap(), from);
         };
