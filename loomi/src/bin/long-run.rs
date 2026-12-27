@@ -648,8 +648,21 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     let (looks, proofs) = (sightings.len(), proven.len());
     let coins: BTreeSet<&String> = people.iter().flat_map(|person| &person.coins).map(|(coin, _)| coin).collect();
     println!("people have {} kinds of coins that they made themselves\n", coins.len());
-    let network = &invitation.network;
     let verdict = judge(&Evidence { network, ledgers, sightings, proven, claims, awake, patience: PATIENCE });
+    for person in people.iter().filter(|person| person.i < town.owners && person.says.is_some()) {
+        let there = verdict.stakes.get(&homes[VOTERS + person.i].card().key).cloned().unwrap_or(0);
+        if there != i128::from(person.stake) {
+            problems.push(format!("the machine of {} has {} at stake in the ledger, and the wallet says {}",
+                NAMES[person.i], there, person.stake));
+        }
+    }
+    for (from, _) in &counts {
+        let stakes = stakes_at(*from);
+        let say: Vec<String> = stakes.iter().enumerate().filter(|(_, stake)| **stake > 0)
+            .map(|(i, stake)| format!("machine {} with {}", i + 1, stake)).collect();
+        println!("from turn {} on, these have a say: {}", from, say.join(", "));
+    }
+    println!();
 
     println!("this is what people did:");
     for (what, count) in town.counts.lock().unwrap().iter() {
