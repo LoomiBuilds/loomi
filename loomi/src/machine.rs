@@ -1482,6 +1482,7 @@ impl Machine {
         }
         self.wishes.retain(|_, (last, ..)| *last >= now);
         messages.extend(self.wish_again(now));
+        messages.extend(self.waiting_again(now));
         messages.extend(self.give(now));
         messages.extend(self.tell_on());
         messages.extend(self.heard.drain(..).map(Message::Piece));
