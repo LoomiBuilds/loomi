@@ -1871,8 +1871,8 @@ impl Machine {
     /// that is later, because then its vote may have helped that along already.
     fn make_pledge(&mut self) -> Option<Message> {
         let me = self.keypair.pubkey();
-        let has_stake = self.stakes.get(&me).map_or(false, |stake| *stake > 0);
         let decided = self.decided.as_ref()?;
+        let voters = self.voters_for(decided.slot);
         let is_new = self.pledge.as_ref().map_or(true, |pledge| pledge.slot < decided.slot);
         if !is_new || !has_stake || is_enough_alone(&me, &self.stakes)
             || decided.slot < self.last_left() || !self.is_in_history(&decided.id)
