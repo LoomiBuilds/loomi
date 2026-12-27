@@ -387,7 +387,7 @@ fn show(folder: &Path) {
         all of those wishes wait:\n");
     let seconds = ben.ask();
     println!("\nthat took ben {}. his wallet works a little longer for its one wish, and the one with \
-        the most work in it comes first.", seconds);
+        the most work in it comes first.", in_seconds(seconds));
     let now = greedy.turn();
     sleep(Duration::from_secs((first + RUSH).saturating_sub(now)));
     let (got, turns) = (greedy.granted(), greedy.turn() - first);
