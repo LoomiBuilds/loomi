@@ -28,9 +28,10 @@
 //! computer can read them, some get lost before anyone here can see who they are from.
 //!
 //! A machine that is started with `Node::start_locked` sends nothing to another machine that others
-//! could read, see `wire`. It only listens to machines that say who they are. Wallets still talk to it
-//! in the open. The program `machine` always does this. With `Node::start` everything is open, as it was at
-//! first.
+//! could read, see `wire`. It only listens to machines that say who they are. Wallets do the same without
+//! saying who they are, see `Wallet::lock`. One that talks to it in the open still gets an answer, and that
+//! one is open too. The program `machine` always does this. With `Node::start` everything is open, as it was
+//! at first.
 
 use bincode::{deserialize, serialize};
 use crowd::random_below;
