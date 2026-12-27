@@ -10,6 +10,10 @@
 //! Each time it asks the next one, since any of them may be switched off. A payment is sent again
 //! by the machine that it was handed to, when that sees that somebody else doesn't have it.
 //!
+//! It has to be given the address of one other machine at least, and finds the rest by itself, see
+//! `neighbours`. So a machine can come in later, also one without a stake. That one can't vote or
+//! write, but it has everything that the others have, and wallets can use it.
+//!
 //! A payment that comes in as `Message::Quiet` first goes to one other machine, see `quiet`. For a
 //! while that is the same one for all of them. If each took another way, a spy could wait until
 //! somebody had paid often, and see which machine hands on their payments more than the others
@@ -27,10 +31,11 @@ use crowd::random_below;
 use event::Event;
 use inbox::Inbox;
 use machine::{Machine, Message};
+use neighbours::{Letters, Neighbours};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::thread::{sleep, spawn, JoinHandle};
 use std::time::{Duration, SystemTime};
 
@@ -81,7 +86,8 @@ pub struct Node {
 }
 
 impl Node {
-    /// Switch a machine on. `addrs` are the addresses of all machines. Its own may be among them.
+    /// Switch a machine on. `addrs` are the addresses of other machines that are known already. Its
+    /// own may be among them. One is enough, and none is only right for the very first machine.
     pub fn start(
         machine: Machine,
         socket: UdpSocket,
@@ -90,8 +96,8 @@ impl Node {
     ) -> io::Result<Self> {
         socket.set_read_timeout(Some(PAUSE))?;
         let addr = socket.local_addr()?;
-        let others = addrs.iter().cloned().filter(|other| *other != addr).collect();
-        let link = Link { socket, others };
+        let neighbours = machine.neighbours(addr, addrs, clock.turn().unwrap_or(0));
+        let link = Link { socket, neighbours: Arc::new(RwLock::new(neighbours)) };
         let machine = Arc::new(Mutex::new(machine));
         let visitors = Arc::new(AtomicUsize::new(0));
         let (own_link, own_machine) = (link.try_clone()?, machine.clone());
@@ -107,6 +113,11 @@ impl Node {
 
     pub fn addr(&self) -> SocketAddr {
         self.addr
+    }
+
+    /// The machines that this one sends everything to, as far as it found them.
+    pub fn others(&self) -> Vec<SocketAddr> {
+        self.link.others()
     }
 
     fn enter(&self) -> MutexGuard<Machine> {
@@ -147,21 +158,39 @@ impl Node {
 /// A socket, and everyone to tell.
 struct Link {
     socket: UdpSocket,
-    others: Vec<SocketAddr>,
+    neighbours: Arc<RwLock<Neighbours>>,
 }
 
 impl Link {
     fn try_clone(&self) -> io::Result<Self> {
         Ok(Link {
             socket: self.socket.try_clone()?,
-            others: self.others.clone(),
+            neighbours: self.neighbours.clone(),
         })
+    }
+
+    fn others(&self) -> Vec<SocketAddr> {
+        self.neighbours.read().unwrap().all()
+    }
+
+    /// The ones that aren't guests.
+    fn members(&self) -> Vec<SocketAddr> {
+        self.neighbours.read().unwrap().members()
+    }
+
+    fn knows(&self, other: &SocketAddr) -> bool {
+        self.neighbours.read().unwrap().contains(other)
+    }
+
+    fn deliver(&self, letters: Letters) {
+        letters.iter().for_each(|(message, to)| self.send_to(message, &[*to]));
     }
 
     /// Tell everyone.
     fn send(&self, messages: Vec<Message>) {
+        let others = self.others();
         for message in Message::pack(messages) {
-            self.send_to(&message, &self.others);
+            self.send_to(&message, &others);
         }
     }
 
@@ -176,24 +205,28 @@ impl Link {
     }
 }
 
-/// Which two machines get quiet payments now, as places among the others. The second is for what
-/// got lost on the first way.
+/// Which two machines get quiet payments now. The second is for what got lost on the first way.
 #[derive(Default)]
 struct Ways {
     picked_at: Option<u64>,
-    ways: [usize; 2],
+    ways: Vec<SocketAddr>,
 }
 
 impl Ways {
-    fn pick(&mut self, now: u64, others: usize) {
+    /// `members` are the ones to pick from. If one that was picked isn't among them any more, this
+    /// picks another in its place, and leaves the other one as it is.
+    fn pick(&mut self, now: u64, members: &[SocketAddr]) {
         let period = Some(now / SAME_WAY);
-        if self.picked_at != period && others > 0 {
-            let first = random_below(others as u64) as usize;
-            // Another one than the first, if there are two.
-            let step = 1 + random_below((others as u64 - 1).max(1)) as usize;
-            self.ways = [first, (first + step) % others];
-            self.picked_at = period;
+        if self.picked_at != period {
+            self.ways.clear();
         }
+        self.ways.retain(|way| members.contains(way));
+        let left = members.iter().filter(|member| !self.ways.contains(member));
+        let mut left: Vec<SocketAddr> = left.cloned().collect();
+        while self.ways.len() < 2 && !left.is_empty() {
+            self.ways.push(left.swap_remove(random_below(left.len() as u64) as usize));
+        }
+        self.picked_at = period;
     }
 
     /// Send off the quiet ones, and return the others.
@@ -202,7 +235,8 @@ impl Ways {
             if let Message::Quiet(_) = *message { true } else { false }
         });
         // Without anyone else it stays here, until the machine stops waiting for them.
-        if let Some(next) = link.others.get(self.ways[is_lost as usize]) {
+        let way = if is_lost { self.ways.last() } else { self.ways.first() };
+        if let Some(next) = way {
             quiet.iter().for_each(|message| link.send_to(message, &[*next]));
         }
         rest
@@ -219,11 +253,20 @@ fn is_private(message: &Message) -> bool {
     }
 }
 
+/// Is this about who is there?
+fn is_greeting(message: &Message) -> bool {
+    match *message {
+        Message::Knock(..) | Message::Token(_) | Message::Welcome(_) => true,
+        _ => false,
+    }
+}
+
 /// Would a machine do something with this if it came from a stranger?
 fn is_for_anyone(message: &Message) -> bool {
     match *message {
         Message::Find(_) | Message::Balance(_) => true,
         Message::Holding(_) | Message::Read(_) => true,
+        _ if is_greeting(message) => true,
         _ => !is_private(message),
     }
 }
@@ -236,7 +279,7 @@ fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
         if let Ok((len, from)) = link.socket.recv_from(&mut buffer) {
             // Anyone can send anything here. What doesn't make sense is skipped.
             if let Ok(message) = deserialize(&buffer[..len]) {
-                let is_welcome = is_for_anyone(&message) || link.others.contains(&from);
+                let is_welcome = is_for_anyone(&message) || link.knows(&from);
                 if is_welcome && !inbox.add(message, from, len) {
                     debug!("no room for a message from {}", from);
                 }
@@ -251,7 +294,7 @@ fn run(
     link: &Link,
     clock: Clock,
 ) -> Arc<Mutex<Machine>> {
-    let (inbox, stop) = (Arc::new(Inbox::new(&link.others)), Arc::new(AtomicBool::new(false)));
+    let (inbox, stop) = (Arc::new(Inbox::new(&link.members())), Arc::new(AtomicBool::new(false)));
     let listener = {
         let link = link.try_clone().expect("a socket can be shared");
         let (inbox, stop) = (inbox.clone(), stop.clone());
@@ -267,17 +310,21 @@ fn run(
         if let Some(now) = turn {
             if turn != last_turn {
                 last_turn = turn;
-                ways.pick(now, link.others.len());
+                let letters = link.neighbours.write().unwrap().take_turn(now);
+                link.deliver(letters);
+                let members = link.members();
+                inbox.know(&members);
+                ways.pick(now, &members);
                 let messages = machine.lock().unwrap().take_turn(now);
                 let messages = ways.send(link, messages, true);
                 let (questions, rest): (Vec<_>, Vec<_>) =
                     messages.into_iter().partition(|message| is_private(message));
                 link.send(rest);
                 // One answer is enough, so ask someone else each turn.
-                if !link.others.is_empty() {
-                    let someone = now as usize % link.others.len();
+                if !members.is_empty() {
+                    let someone = now as usize % members.len();
                     for question in questions {
-                        link.send_to(&question, &link.others[someone..someone + 1]);
+                        link.send_to(&question, &members[someone..someone + 1]);
                     }
                 }
             }
@@ -285,12 +332,18 @@ fn run(
 
         // Handle one message, or none, and then look at the clock again.
         if let Some((message, from)) = inbox.take(PAUSE) {
-            let is_private = is_private(&message);
             let now = clock.turn().unwrap_or(0);
-            ways.pick(now, link.others.len());
+            if is_greeting(&message) {
+                let letters = link.neighbours.write().unwrap().receive(message, from, now);
+                link.deliver(letters);
+                inbox.know(&link.members());
+                continue;
+            }
+            let is_private = is_private(&message);
+            ways.pick(now, &link.members());
             let messages = match message {
                 Message::Quiet(event) => {
-                    let is_first = !link.others.contains(&from);
+                    let is_first = !link.knows(&from);
                     machine.lock().unwrap().hand_on(event, is_first, now)
                 }
                 message => machine.lock().unwrap().receive(message, now),

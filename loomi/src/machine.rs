@@ -53,6 +53,7 @@ use leader_schedule::LeaderSchedule;
 use ledger_file::{Damage, LedgerFile, SavedTurn};
 use meter::{Meter, Work};
 use packed::{self, Packed, MAX_SILENT};
+use neighbours::{Neighbours, SignedCard};
 use page::Page;
 use promises::{PromiseFile, Promises, WAITS};
 use proof::{Proof, Statement};
@@ -64,6 +65,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::remove_file;
 use std::io;
 use std::mem;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use turn::{SignedTurn, Turn, TurnPiece, TurnRules};
 use two_stories::TwoStories;
@@ -167,6 +169,11 @@ pub enum Message {
     /// Something to write down that not everyone should hear yet. It goes to one machine only,
     /// see `quiet`. A wallet can hand it to a machine like this too.
     Quiet(Event),
+    /// "I am here", and the token if it has one. See `neighbours` for this and the next two.
+    Knock(SignedCard, Option<Hash>),
+    Token(Hash),
+    /// Where the machines with a stake are.
+    Welcome(Vec<SignedCard>),
 }
 
 impl Message {
@@ -753,6 +760,15 @@ impl Machine {
         }
     }
 
+    /// The list of others for this machine when it can be reached at `address`. It starts with the
+    /// ones that are `given`. `now` goes into its card.
+    pub fn neighbours(&self, address: SocketAddr, given: &[SocketAddr], now: u64) -> Neighbours {
+        let network = self.branches.root();
+        let card = SignedCard::new(&self.keypair, &network, address, now);
+        let staked = self.stakes.iter().filter(|(_, stake)| **stake > 0).map(|(key, _)| *key);
+        Neighbours::new(network, card, staked.collect(), given)
+    }
+
     pub fn history(&self) -> &[Entry] {
         &self.history
     }
@@ -1099,6 +1115,8 @@ impl Machine {
             Message::Read(end) => self.page(end).map(Message::Page).into_iter().collect(),
             // These are for visitors. A machine has its own copy of the ledger.
             Message::Found(_) | Message::Statement(_) | Message::Page(_) => vec![],
+            // And these are for the `node`, which knows the addresses.
+            Message::Knock(..) | Message::Token(_) | Message::Welcome(_) => vec![],
         }
     }
 

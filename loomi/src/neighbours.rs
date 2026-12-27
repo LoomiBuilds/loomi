@@ -1,0 +1,299 @@
+//! The `neighbours` crate is how a machine finds the others. It only needs the address of one, which
+//! tells it where the rest are. Then it says who it is to each of them, and from then on they send it
+//! what they send each other. Solana's machines find each other by gossip as well, but there everyone
+//! tells everyone about everybody, and here only those who have a stake are passed on.
+//!
+//! Whoever is in this list is sent every turn, so nobody may put somebody else in there. The address
+//! on a packet can be made up. So the first answer to a `Knock` is only a `Token`, which gets to
+//! whoever is really at that address, and the second knock has to have it. Nothing has to be
+//! remembered about somebody who knocked once, because the token can be worked out again. WireGuard
+//! and DTLS keep out made-up addresses in the same way.
+//!
+//! Anyone can make a thousand keys. So those without a stake are guests, and only so many get in.
+//! They hear everything and can hand in payments, but they are never picked to hand somebody's
+//! payment on quietly. Otherwise a spy would only have to come with enough machines, see `quiet`.
+//!
+//! What this gives away: the address of a machine is known to every machine it talks to. The ones
+//! with a stake are passed on to anybody who knocks, and guests aren't passed on to anyone.
+//!
+//! Whoever it asks first can stay silent about the others, or tell old addresses. It can't make up
+//! machines with a stake, because each signs its own card.
+
+use bincode::serialize;
+use commitment::random_bytes;
+use hash::{hash, Hash};
+use machine::Message;
+use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
+use std::collections::HashSet;
+use std::net::SocketAddr;
+
+/// How many without a stake one machine sends everything to.
+pub const MAX_GUESTS: usize = 64;
+
+/// How many cards to tell at once, so that it fits in a packet.
+const MAX_CARDS: usize = 200;
+
+/// Somebody who is there is asked again after this many turns.
+const KNOCK_AGAIN: u64 = 10;
+
+/// Somebody who said nothing for this many turns is gone.
+pub const GONE: u64 = 60;
+
+/// Where a machine is, signed by itself.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct SignedCard {
+    pub key: PublicKey,
+    pub address: SocketAddr,
+    /// The turn in which it was made. If a machine moved, the higher number counts.
+    pub number: u64,
+    pub sig: Signature,
+}
+
+impl SignedCard {
+    /// `network` is the id of the entry that its opening ends with. A card for one network means nothing in another.
+    pub fn new(keypair: &KeyPair, network: &Hash, address: SocketAddr, number: u64) -> Self {
+        let key = keypair.pubkey();
+        let mut card = SignedCard { key, address, number, sig: Signature::default() };
+        card.sig = Signature::clone_from_slice(keypair.sign(&card.sign_data(network)).as_ref());
+        card
+    }
+
+    fn sign_data(&self, network: &Hash) -> Vec<u8> {
+        serialize(&("loomi card", network, self.key, self.address, self.number)).unwrap()
+    }
+
+    pub fn verify(&self, network: &Hash) -> bool {
+        self.sig.verify(&self.key, &self.sign_data(network))
+    }
+}
+
+struct Neighbour {
+    address: SocketAddr,
+    /// None as long as only the address is known.
+    card: Option<SignedCard>,
+    /// Did the owner of this machine name the address? Then it is sent everything from the start.
+    is_given: bool,
+    has_stake: bool,
+    /// Did it answer from this address?
+    is_met: bool,
+    /// The turn in which it was last heard.
+    heard: u64,
+    /// What it wants to see in a knock.
+    token: Option<Hash>,
+    knocked: Option<u64>,
+    /// When it last sent a token. One answer to that in each turn is enough.
+    got_token: Option<u64>,
+}
+
+impl Neighbour {
+    fn new(address: SocketAddr) -> Self {
+        Neighbour {
+            address,
+            card: None,
+            is_given: false,
+            has_stake: false,
+            is_met: false,
+            heard: 0,
+            token: None,
+            knocked: None,
+            got_token: None,
+        }
+    }
+
+    fn is_guest(&self) -> bool {
+        !self.is_given && !self.has_stake
+    }
+}
+
+/// What to send, and to whom.
+pub type Letters = Vec<(Message, SocketAddr)>;
+
+pub struct Neighbours {
+    network: Hash,
+    own: SignedCard,
+    /// Nobody else knows this. It makes the tokens.
+    secret: [u8; 32],
+    staked: HashSet<PublicKey>,
+    list: Vec<Neighbour>,
+}
+
+impl Neighbours {
+    /// `given` are the addresses that the owner of this machine knows already. One is enough.
+    pub fn new(
+        network: Hash,
+        own: SignedCard,
+        staked: HashSet<PublicKey>,
+        given: &[SocketAddr],
+    ) -> Self {
+        let mut secret = [0; 32];
+        random_bytes(&mut secret);
+        let given = given.iter().filter(|address| **address != own.address);
+        let given = given.map(|address| Neighbour { is_given: true, ..Neighbour::new(*address) });
+        Neighbours {
+            network,
+            list: given.collect(),
+            own,
+            secret,
+            staked,
+        }
+    }
+
+    /// Everyone who is sent what is for all.
+    pub fn all(&self) -> Vec<SocketAddr> {
+        let there = self.list.iter().filter(|other| other.is_met || other.is_given);
+        there.map(|other| other.address).collect()
+    }
+
+    /// The same without the guests.
+    pub fn members(&self) -> Vec<SocketAddr> {
+        let there = self.list.iter().filter(|other| other.is_met || other.is_given);
+        there.filter(|other| !other.is_guest()).map(|other| other.address).collect()
+    }
+
+    pub fn contains(&self, address: &SocketAddr) -> bool {
+        self.at(address).map_or(false, |i| self.list[i].is_met || self.list[i].is_given)
+    }
+
+    fn at(&self, address: &SocketAddr) -> Option<usize> {
+        self.list.iter().position(|other| other.address == *address)
+    }
+
+    fn token_for(&self, address: &SocketAddr) -> Hash {
+        hash(&serialize(&(self.secret, address)).unwrap())
+    }
+
+    /// Call this in every turn. It says who has to be asked, and forgets those who are gone.
+    pub fn take_turn(&mut self, now: u64) -> Letters {
+        self.list.retain(|other| !other.is_guest() || other.heard + GONE >= now);
+        for other in &mut self.list {
+            other.is_met = other.is_met && other.heard + GONE >= now;
+        }
+        self.knock(now)
+    }
+
+    fn knock(&mut self, now: u64) -> Letters {
+        let own = &self.own;
+        let due = self.list.iter_mut().filter(|other| {
+            let pause = if other.is_met { KNOCK_AGAIN } else { 1 };
+            !other.is_guest() && other.knocked.map_or(true, |turn| turn + pause <= now)
+        });
+        due.map(|other| {
+            other.knocked = Some(now);
+            (Message::Knock(own.clone(), other.token), other.address)
+        }).collect()
+    }
+
+    /// Handle a message about who is there. All others are none of its business.
+    pub fn receive(&mut self, message: Message, from: SocketAddr, now: u64) -> Letters {
+        match message {
+            Message::Knock(card, token) => {
+                if card.address != from {
+                    return vec![];
+                }
+                let right = self.token_for(&from);
+                if token != Some(right) {
+                    return vec![(Message::Token(right), from)];
+                }
+                // Only somebody who is really there can make this machine check a signature.
+                if !card.verify(&self.network) || !self.add(card, true, now) {
+                    return vec![];
+                }
+                vec![(Message::Welcome(self.cards()), from)]
+            }
+            Message::Token(token) => match self.at(&from) {
+                Some(i) if !self.list[i].is_guest() && self.list[i].got_token != Some(now) => {
+                    let other = &mut self.list[i];
+                    other.token = Some(token);
+                    other.got_token = Some(now);
+                    vec![(Message::Knock(self.own.clone(), Some(token)), from)]
+                }
+                _ => vec![],
+            },
+            Message::Welcome(cards) => {
+                // Only from somebody that this machine knocked at.
+                match self.at(&from) {
+                    Some(i) if self.list[i].token.is_some() => {
+                        self.list[i].is_met = true;
+                        self.list[i].heard = now;
+                    }
+                    _ => return vec![],
+                }
+                for card in cards.into_iter().take(MAX_CARDS) {
+                    let mut known = self.list.iter().filter_map(|other| other.card.as_ref());
+                    if self.staked.contains(&card.key) && !known.any(|other| *other == card)
+                        && card.verify(&self.network)
+                    {
+                        self.add(card, false, now);
+                    }
+                }
+                self.knock(now)
+            }
+            _ => vec![],
+        }
+    }
+
+    /// The cards of those with a stake, and its own if it has one.
+    fn cards(&self) -> Vec<SignedCard> {
+        let own = Some(&self.own).into_iter().filter(|own| self.staked.contains(&own.key));
+        let others = self.list.iter().filter(|other| other.has_stake);
+        own.chain(others.filter_map(|other| other.card.as_ref())).take(MAX_CARDS).cloned().collect()
+    }
+
+    /// Put in a card that was checked. `is_here` says whether it came from that very address. False
+    /// if there is no room for it, or if it is older than what is known.
+    fn add(&mut self, card: SignedCard, is_here: bool, now: u64) -> bool {
+        if card.key == self.own.key || card.address == self.own.address {
+            return false;
+        }
+        let has_key = |other: &Neighbour| other.card.as_ref().map_or(false, |old| old.key == card.key);
+        let known = self.list.iter().position(has_key);
+        if let Some(old) = known.and_then(|i| self.list[i].card.as_ref()) {
+            let is_same = old.number == card.number && old.address == card.address;
+            if old.number >= card.number && !is_same {
+                return false;
+            }
+        }
+        let there = self.at(&card.address);
+        let has_stake = self.staked.contains(&card.key);
+        let index = match (known, there) {
+            (Some(i), Some(j)) if i != j => {
+                // Somebody else was at the address that it moved to. Only it itself can show that.
+                if !is_here && self.list[j].card.is_some() {
+                    return false;
+                }
+                self.list[i].is_given |= self.list[j].is_given;
+                self.list.remove(j);
+                if j < i { i - 1 } else { i }
+            }
+            (Some(i), _) => i,
+            (None, Some(j)) => {
+                if !is_here && self.list[j].card.is_some() {
+                    return false;
+                }
+                j
+            }
+            (None, None) => {
+                let guests = self.list.iter().filter(|other| other.is_guest()).count();
+                if !has_stake && (!is_here || guests >= MAX_GUESTS) {
+                    return false;
+                }
+                self.list.push(Neighbour::new(card.address));
+                self.list.len() - 1
+            }
+        };
+        let other = &mut self.list[index];
+        if other.address != card.address {
+            other.address = card.address;
+            other.is_met = false;
+            other.token = None;
+            other.knocked = None;
+        }
+        if is_here {
+            other.is_met = true;
+            other.heard = now;
+        }
+        other.has_stake = has_stake;
+        other.card = Some(card);
+        true
+    }
+}

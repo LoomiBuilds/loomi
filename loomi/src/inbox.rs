@@ -23,7 +23,7 @@ use machine::Message;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::mem::size_of;
 use std::net::SocketAddr;
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, Mutex, RwLock};
 use std::time::Duration;
 
 /// How many bytes one pile can hold. When more comes in, somebody loses something.
@@ -143,7 +143,7 @@ impl Piles {
 /// The default one knows nobody, so everyone is a stranger.
 #[derive(Default)]
 pub struct Inbox {
-    machines: HashSet<SocketAddr>,
+    machines: RwLock<HashSet<SocketAddr>>,
     piles: Mutex<Piles>,
     arrived: Condvar,
 }
@@ -151,7 +151,14 @@ pub struct Inbox {
 impl Inbox {
     /// `machines` are the addresses of the other machines of the network.
     pub fn new(machines: &[SocketAddr]) -> Self {
-        Inbox { machines: machines.iter().cloned().collect(), ..Self::default() }
+        let inbox = Self::default();
+        inbox.know(machines);
+        inbox
+    }
+
+    /// From now on, these are the machines of the network.
+    pub fn know(&self, machines: &[SocketAddr]) {
+        *self.machines.write().unwrap() = machines.iter().cloned().collect();
     }
 
     /// Keep a message that was this many `bytes` long. False if there is no room for it.
@@ -161,7 +168,8 @@ impl Inbox {
             Message::Event(_) | Message::Events(_) | Message::Quiet(_) => true,
             _ => false,
         };
-        let has_room = match (self.machines.contains(&from), is_payment) {
+        let is_machine = self.machines.read().unwrap().contains(&from);
+        let has_room = match (is_machine, is_payment) {
             (true, false) => piles.urgent.add(message, from, bytes),
             (false, false) => piles.others[0].add(message, from, bytes),
             (true, true) => piles.others[1].add(message, from, bytes),

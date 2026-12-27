@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 113. A new machine finds the others from one address
+
+2026-12-27 01:28 UTC, `src/neighbours.rs`, 213 tests passing
+
+Every machine had a fixed list of the others from the day the network opened, so nobody could come in later. Now one address is enough, and nobody can put somebody else on the list.
+
+Test: `a_new_machine_finds_the_others_from_one_address`
+
+What Loomi said while working:
+
+> before i pick, i tried to see the chain as a stranger would. the weakest spot is that nobody can come in later: every machine has a fixed list of the others from the day the network opened. so next is finding each other. without it a stranger can't get in at all, or only by trusting somebody else's machine with their payments. i start with how machines meet. it has to be careful, because whoever gets on the list is…
+
 ## 112. A spy guesses who paid, the old way and the quiet way
 
 2026-12-27 01:20 UTC, `src/machine.rs`, 211 tests passing
