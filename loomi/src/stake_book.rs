@@ -72,9 +72,11 @@ impl StakeAction {
 struct Part {
     owner: PublicKey,
     tokens: u64,
-    /// It counts from this period on, and before `until`. In the period `free` the owner gets it back.
-    from: u64,
-    until: u64,
+    /// The period in which it was put in. The opening is before all of them.
+    put: Option<u64>,
+    /// The period in which the owner asked for it. Until then that is `NEVER`.
+    taken: u64,
+    /// In this period the owner gets it back.
     free: u64,
 }
 
