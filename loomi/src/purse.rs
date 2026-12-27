@@ -143,7 +143,27 @@ impl Purse {
         tokens: u64,
         made: usize,
     ) -> Option<(Vec<(Coin, Vec<Member>)>, u64)> {
-        let fee = |used| self.price.checked_mul(steps_of_coins(used, made));
+        self.pick_at(self.price(), tokens, made)
+    }
+
+    /// The same for a payment that gets this stamp.
+    pub fn pick_for(
+        &self,
+        stamp: &Hash,
+        tokens: u64,
+        made: usize,
+    ) -> Option<(Vec<(Coin, Vec<Member>)>, u64)> {
+        let price = self.prices.as_ref().map_or(0, |prices| prices.with_stamp(stamp));
+        self.pick_at(price, tokens, made)
+    }
+
+    fn pick_at(
+        &self,
+        price: u64,
+        tokens: u64,
+        made: usize,
+    ) -> Option<(Vec<(Coin, Vec<Member>)>, u64)> {
+        let fee = |used| price.checked_mul(steps_of_coins(used, made));
         let mut guess = fee(1)?;
         loop {
             let picked = self.pick(tokens.checked_add(guess)?)?;
