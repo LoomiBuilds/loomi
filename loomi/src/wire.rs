@@ -177,6 +177,10 @@ fn new_id() -> u64 {
 /// All lines of one machine. This only says what to send. `Wire` has the socket and the clock.
 pub struct Lines {
     me: Me,
+    /// Who it is for those who ask for an invitation: nobody.
+    host: Me,
+    /// Does this side only ask for an invitation?
+    is_asking: bool,
     /// Nobody else knows this. It makes the tokens.
     secret: [u8; 32],
     calls: HashMap<SocketAddr, Calling>,
