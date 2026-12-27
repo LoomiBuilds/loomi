@@ -125,6 +125,10 @@ const MAX_SAID_AGAIN: usize = 800;
 /// How often to say the same event again. If nobody wrote it by then, it may not be possible.
 const MAX_REPEATS: usize = 5;
 
+/// If a payment that everyone should have waits for so many turns, say it again, or up to two times as many. After
+/// that it takes twice as long each time.
+const LONG_WAIT: u64 = 8;
+
 /// How many votes to remember from one voter while nothing is decided.
 const MAX_VOTES_EACH: usize = 32;
 
