@@ -172,9 +172,14 @@ fn open(
     let tokens = tokens.parse().ok().filter(|tokens| *tokens > 0).ok_or_else(|| {
         Error::new(ErrorKind::InvalidInput, "how much money there is has to be a number above 0")
     })?;
-    let price = price.parse().map_err(|_| {
-        Error::new(ErrorKind::InvalidInput, "the fee has to be a number, or 0 for none")
-    })?;
+    let price = read_number(rules.price, "the fee has to be a number, or 0 for none")?.unwrap_or(0);
+    let stake = read_number(rules.stake, "what each machine puts up has to be a number")?;
+    let reward = read_number(rules.reward, "the reward has to be a number, or 0 for none")?;
+    if stake.is_none() && reward.is_some() {
+        let problem = "with nothing at stake there is no reward. say how much each machine puts up";
+        return Err(Error::new(ErrorKind::InvalidInput, problem));
+    }
+    let reward = reward.unwrap_or(0);
     let cards: Result<Vec<Card>> = cards.iter().map(|card| Card::read(Path::new(card))).collect();
     let cards = cards?;
     Invitation::check_machines(&cards)?;
