@@ -65,6 +65,8 @@ pub enum Event {
         stories: TwoStories,
         by: PublicKey,
     },
+    /// Which version of the rules a machine knows. See `versions`.
+    Ready(Ready),
 }
 
 impl Event {
