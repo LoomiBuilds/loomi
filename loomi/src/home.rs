@@ -199,17 +199,25 @@ impl Invitation {
     /// if it is the right one.
     pub fn ask(address: SocketAddr, name: &[u8; 16], patience: Duration) -> Result<Self> {
         let socket = UdpSocket::bind(if address.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" })?;
-        socket.set_read_timeout(Some(Duration::from_millis(500)))?;
+        socket.set_read_timeout(Some(Duration::from_millis(50)))?;
+        let wire = Wire::asking(socket);
         let (start, mut buffer, mut token) = (Instant::now(), vec![0; 65_536], None);
+        let mut asked: Option<Instant> = None;
         while start.elapsed() < patience {
-            // It may be off for a moment, so an error is no reason to stop.
-            let _ = socket.send_to(&serialize(&Message::Invite(token)).unwrap(), address);
-            let bytes = match socket.recv_from(&mut buffer) {
-                Ok((len, from)) if from == address => &buffer[..len],
+            if asked.map_or(true, |asked| asked.elapsed() > Duration::from_millis(500)) {
+                // It may be off for a moment, so an error is no reason to stop.
+                let _ = wire.send(&serialize(&Message::Invite(token)).unwrap(), address, None);
+                asked = Some(Instant::now());
+            }
+            let bytes = match wire.receive(&mut buffer) {
+                Ok((bytes, from, Sender::Nameless)) if from == address => bytes,
                 _ => continue,
             };
-            match deserialize(bytes) {
-                Ok(Message::Token(new)) => token = Some(new),
+            match deserialize(&bytes) {
+                Ok(Message::Token(new)) => {
+                    token = Some(new);
+                    asked = None;
+                }
                 Ok(Message::Paper(paper)) => {
                     let invitation = Self::from_bytes(&paper)?;
                     if invitation.name() == *name {
