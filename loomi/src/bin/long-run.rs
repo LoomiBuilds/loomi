@@ -264,7 +264,7 @@ impl<'a> Machines<'a> {
 
 impl<'a> Drop for Machines<'a> {
     fn drop(&mut self) {
-        (0..MACHINES).for_each(|i| self.kill(i));
+        (0..self.running.len()).for_each(|i| self.kill(i));
     }
 }
 
