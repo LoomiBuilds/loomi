@@ -53,6 +53,7 @@ use leader_schedule::LeaderSchedule;
 use ledger_file::{Damage, LedgerFile, SavedTurn};
 use meter::{Meter, Work};
 use packed::{self, Packed, MAX_SILENT};
+use neighbours::{Neighbours, SignedCard};
 use page::Page;
 use promises::{PromiseFile, Promises, WAITS};
 use proof::{Proof, Statement};
