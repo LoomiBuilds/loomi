@@ -427,8 +427,7 @@ fn locked(demo: &Demo, machines: Vec<Machine>, first: &Event, addrs: Vec<SocketA
     println!("\nthis is what the listener wrote down right after she paid. the first 20 bytes of each only \
         say which line it is on, and count up, so they are left out:\n");
     let heard = std::mem::replace(&mut *notes.lock().unwrap(), vec![]);
-    let moved = heard.iter().position(|note| note.is_out && note.bytes.len() > 1_000);
-    for note in heard.iter().skip(moved.unwrap_or(0)).take(7) {
+    for note in heard.iter().skip(first_note).take(7) {
         let other = demo.who(&addrs, &note.other);
         let (from, to) = if note.is_out { ("cat", other) } else { (other, "cat") };
         let start: Vec<String> =
