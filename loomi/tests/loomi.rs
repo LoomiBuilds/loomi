@@ -10815,6 +10815,123 @@ fn newcomers_vote_and_those_who_left_do_not() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Something at an address that answers whatever comes in, until the test is over.
+fn answer_with<F: FnMut(Message) -> Vec<Message> + Send + 'static>(mut answer: F) -> SocketAddr {
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addr = socket.local_addr().unwrap();
+    spawn(move || {
+        let mut buffer = vec![0; 65_536];
+        while let Ok((len, from)) = socket.recv_from(&mut buffer) {
+            for message in answer(deserialize(&buffer[..len]).unwrap()) {
+                let _ = socket.send_to(&serialize(&message).unwrap(), from);
+            }
+        }
+    });
+    addr
+}
+
+#[test]
+fn a_wallet_follows_the_voters_as_they_change() {
+    let bank = Mint::new(10);
+    let (network, mints) = open_with_stakes(&bank.keypair(), &[1_000, 1_000, 1_000, 0]);
+    let make = |mint: &Mint| network.machine(mint.keypair()).unwrap();
+    let mut machines: Vec<Machine> = mints.iter().map(make).collect();
+    let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
+    let patience = Duration::from_secs(20);
+
+    // The three that opened the network leave, and dan stays. Everyone votes, and it is written down.
+    let on = [0, 1, 2, 3];
+    let dan = mints[3].keypair();
+    live_through(&mut machines, &on, 0);
+    let gift = Transaction::new(&bank.keypair(), dan.pubkey(), 3_000, stamps.make(0));
+    hand_to_all(&mut machines, &on, gift);
+    hand_to_all(&mut machines, &on, Transaction::new_stake(&dan, 3_000, stamps.make(0)));
+    (1..5).for_each(|turn| live_through(&mut machines, &on, turn));
+    for mint in &mints[..3] {
+        let take = Transaction::new_stake_withdrawal(&mint.keypair(), 1_000, stamps.make(0));
+        hand_to_all(&mut machines, &on, take);
+    }
+    (5..35).for_each(|turn| live_through(&mut machines, &on, turn));
+    let bob = KeyPair::new().pubkey();
+    let paid = Transaction::new(&bank.keypair(), bob, 70, stamps.make(35));
+    live_through(&mut machines, &[3], 35);
+    hand_to_all(&mut machines, &[3], paid.clone());
+    (36..45).for_each(|turn| live_through(&mut machines, &[3], turn));
+
+    // Only dan is there to ask. His proof means nothing to somebody who counts the first stakes.
+    let paid = Event::Transaction(paid);
+    assert_eq!(machines[3].staked(), vec![dan.pubkey()].into_iter().collect());
+    assert!(machines[3].find(&paid.seal()).unwrap().verify(&network.stakes()).is_none());
+    let honest = Arc::new(Mutex::new(machines.pop().unwrap()));
+    let at_dan = {
+        let honest = honest.clone();
+        answer_with(move |message| {
+            let mut machine = honest.lock().unwrap();
+            let now = machine.history().len() as u64 - 2;
+            machine.receive(message, now)
+        })
+    };
+    let open = |machines: &[SocketAddr]| {
+        let mut wallet =
+            Wallet::new(bank.keypair(), network.seed, network.stakes(), machines).unwrap();
+        wallet.learn(&network);
+        wallet
+    };
+    // This wallet knows the opening, and finds out by itself that dan is the one who counts now.
+    let wallet = open(&[at_dan]);
+    let proof = wallet.prove(&paid, patience).expect("no proof came");
+    assert_eq!(proof.votes[0].voter, dan.pubkey());
+    assert_eq!(wallet.balance_of(&bob, patience), Some(70));
+    assert_eq!(wallet.lies(&at_dan), 0);
+    let (opening, length) = (&network.opening, network.hashes_per_turn);
+    assert_eq!(wallet.everything(opening, length, patience).unwrap().1, 10_000 - 3_000 - 70);
+
+    // Time goes on, and it only has to read what is new.
+    for turn in 45..75 {
+        honest.lock().unwrap().take_turn(turn);
+    }
+    assert_eq!(wallet.balance_of(&bob, patience), Some(70));
+    // Somebody who starts with everything at once comes to the same history.
+    let visitor = Visitor::new(network.stakes(), &[at_dan]).unwrap();
+    let history = visitor.whole_history(opening, length, patience).unwrap();
+    assert!(history == honest.lock().unwrap().history());
+
+    // Mallory writes a history in which she puts up more than all others, and signs it alone. But
+    // none of the first voters confirmed that.
+    let mallory = Mint::new(10);
+    let stake = Transaction::new_stake(&mallory.keypair(), 1_000_000, stamps.make(0));
+    let mut fake = opening.clone();
+    for turn in 0..45 {
+        let last = fake[fake.len() - 1].id;
+        let events = if turn == 0 { vec![Event::Transaction(stake.clone())] } else { vec![] };
+        fake.push(Entry { num_hashes: length, id: next_hash(&last, length, &events), events });
+    }
+    let mut tower = Tower::new(network.seed, length);
+    let vote = SignedVote::new(&mut tower, &mallory.keypair(), &fake).unwrap();
+    let page = Page { after: fake[1].id, entries: fake[2..].to_vec(), votes: vec![vote] };
+    let at_mallory = answer_with(move |message| match message {
+        Message::Read(None) => vec![Message::Page(page.clone())],
+        _ => vec![],
+    });
+    let victim = Visitor::new(network.stakes(), &[at_mallory]).unwrap();
+    assert!(victim.whole_history(opening, length, Duration::from_secs(3)).is_none());
+    assert!(victim.lies(&at_mallory) > 0);
+
+    // The first three have their old keys, and nothing to lose. They go back to the start and sign
+    // another history together, in which nobody left and the payment never happened. This wallet has
+    // seen that they don't count any more, so it doesn't fall for that.
+    let mut old: Vec<Machine> = mints[..3].iter().map(make).collect();
+    (0..90).for_each(|turn| live_through(&mut old, &[0, 1, 2], turn));
+    let old = old.remove(0);
+    assert!(old.certain().unwrap().slot > 75 && old.balance(&bob) == 0);
+    assert!(old.statement(&bob).unwrap().verify(&bob, &network.stakes()).is_some());
+    // From now on they answer in dan's place.
+    *honest.lock().unwrap() = old;
+    assert_eq!(wallet.balance_of(&bob, Duration::from_secs(3)), None);
+    assert!(wallet.everything(opening, length, Duration::from_secs(3)).is_none());
+    assert!(wallet.lies(&at_dan) > 0);
+}
+
 #[test]
 fn half_of_a_network_cannot_make_itself_enough() {
     let bank = KeyPair::new();

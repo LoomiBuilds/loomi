@@ -30,13 +30,16 @@
 //! Who has a turn is drawn from these stakes too, always with the seed of the network. Somebody who
 //! joins could try many keys until one gets the turns they want. This doesn't prevent that.
 //!
-//! What is missing: wallets still go by the stakes that the network opened with. And nobody loses
-//! anything yet.
+//! Somebody who only knows the opening can follow the voters from there, see `StakeBook::read` and
+//! `Visitor`. Each change comes with the signatures of those who counted before.
+//!
+//! What is missing: nobody loses anything yet.
 
 use agreement::SignedVote;
 use entry::Entry;
 use event::Event;
 use hash::Hash;
+use plan::Plan;
 use price::period_in;
 use signature::PublicKey;
 use std::collections::{HashMap, HashSet};
@@ -68,6 +71,7 @@ impl StakeAction {
 }
 
 /// Some money that was put in at once. If only some of it is taken out, it becomes two parts.
+#[derive(Clone)]
 struct Part {
     owner: PublicKey,
     tokens: u64,
@@ -79,6 +83,7 @@ struct Part {
     free: u64,
 }
 
+#[derive(Clone)]
 pub struct StakeBook {
     period: u64,
     /// How many tokens there are to earn in a period, for all of them together.
@@ -110,6 +115,18 @@ pub(crate) fn are_good(stakes: &[(PublicKey, i64)]) -> bool {
     let owners: HashSet<_> = stakes.iter().map(|(owner, _)| owner).collect();
     let is_enough = stakes.iter().all(|(_, tokens)| *tokens > 0);
     !stakes.is_empty() && owners.len() == stakes.len() && is_enough
+}
+
+/// Can this change who counts?
+pub(crate) fn is_about_stakes(event: &Event) -> bool {
+    match *event {
+        Event::Here(_) => true,
+        Event::Transaction(ref tr) => match tr.plan {
+            Plan::Stake(_) => true,
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 impl StakeBook {
@@ -189,6 +206,29 @@ impl StakeBook {
         if *self.voters_in(from) != next {
             self.fixed.push((from, next));
         }
+    }
+
+    /// How many turns it has seen.
+    pub(crate) fn turns(&self) -> u64 {
+        self.turns
+    }
+
+    /// Read the next turn without knowing who has how much money. That is enough to follow the
+    /// voters: a stake that nobody could pay for is never confirmed, because honest machines don't
+    /// vote for a history that has it. False if this can't be in an honest history. The signatures of
+    /// everything that `is_about_stakes` have to be checked before.
+    pub(crate) fn read(&mut self, entry: &Entry) -> bool {
+        let is_good = entry.events.iter().all(|event| match *event {
+            Event::Here(ref vote) => self.count(vote),
+            Event::Transaction(ref tr) => match tr.plan {
+                Plan::Stake(StakeAction::Put) => self.put(tr.from, tr.tokens as u64),
+                Plan::Stake(StakeAction::Take(tokens)) => self.take(&tr.from, tokens),
+                _ => true,
+            },
+            _ => true,
+        });
+        self.end_turn(entry);
+        is_good
     }
 
     /// All that is in here, also what doesn't count yet or any more.

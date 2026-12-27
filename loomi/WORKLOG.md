@@ -2,6 +2,14 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 124. A wallet follows the voters as they change
+
+2026-12-27 04:05 UTC, `src/stake_book.rs`, 229 tests passing
+
+A wallet only believed the machines that opened the network, so it was lost once they had left. Now it follows each change of voters and checks that the ones before confirmed it.
+
+Test: `a_wallet_follows_the_voters_as_they_change`
+
 ## 123. Newcomers get to vote, and those who left stop
 
 2026-12-27 03:55 UTC, `src/agreement.rs`, 228 tests passing

@@ -15,6 +15,7 @@ use hidden_deposit::HiddenDeposit;
 use holding::Holding;
 use key_file;
 use machine::Message;
+use network_file::Network;
 use one_time_address::{Address, ReceiverKeys};
 use price::period_in;
 use program::{Op, SomeCoins, Value};
@@ -76,6 +77,13 @@ impl Wallet {
     /// saw proof of. That is too old if everyone was off for a while.
     pub fn it_is(&mut self, turn: u64) {
         self.turn = turn;
+    }
+
+    /// Learn the rules of this network, so that this wallet can follow them: how long its periods are, and
+    /// who votes now, if the stakes are in the ledger.
+    pub fn learn(&mut self, network: &Network) {
+        self.read_opening(&network.opening);
+        self.visitor.follow(&network.opening, network.hashes_per_turn);
     }
 
     /// Read how the history opens. That is only needed if the network has periods of its own, see

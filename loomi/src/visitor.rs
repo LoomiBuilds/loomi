@@ -3,8 +3,20 @@
 //!
 //! It has to be told the machines and their stakes by somebody it trusts. Anyone who wants to
 //! know something can use this, so a `Wallet` does too, and so can an explorer.
+//!
+//! Where the stakes are in the ledger, those who vote now may be others than at the start. Then it
+//! `follow`s them: it reads the turns that it hasn't seen, and each change in there has to be
+//! confirmed by more than two thirds of those who counted before. The light clients of Ethereum go from
+//! one group of voters to the next in this way too. To ask for the ledger says nothing about who is
+//! asking, because everyone gets the same.
+//!
+//! What this can't notice: if more than two thirds of the voters from back then left, and got their stake
+//! back, they have nothing to lose any more. They could sign another history from that time. Somebody
+//! who comes with nothing but an old opening, and meets nobody else, would believe it. Whoever
+//! followed the voters past that point doesn't. Ethereum has the same problem, and
+//! starts new clients from a recent point that they get from somebody they trust.
 
-use agreement::certain;
+use agreement::{certain, SignedVote};
 use bincode::{deserialize, serialize};
 use checked::Checked;
 use crowd::random_below;
@@ -16,6 +28,7 @@ use page::{Chapter, Page};
 use program::Value;
 use proof::{Proof, Statement};
 use signature::PublicKey;
+use stake_book::{is_about_stakes, stakes_in, StakeBook};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -27,6 +40,19 @@ const MAX_PACKET: usize = 64 * 1024;
 
 /// How long to wait for one machine before asking the next.
 const WAIT: Duration = Duration::from_millis(200);
+
+/// How long to read what one machine shows about the voters.
+const CATCH_UP: Duration = Duration::from_secs(60);
+
+type Stakes = HashMap<PublicKey, i64>;
+
+/// How far it followed the voters.
+struct Followed {
+    book: StakeBook,
+    /// The last entry of the last turn that is in the book. It was certain, so it stays.
+    end: Hash,
+    hashes_per_turn: u64,
+}
 
 /// What a message turns out to be when it is checked.
 enum Answer<T> {
@@ -49,6 +75,10 @@ pub struct Visitor {
     /// The events it has checked. Every machine shows the same ones, and the proofs of a hidden
     /// payment take long.
     checked: RefCell<Checked>,
+    /// None if the voters are always the same.
+    followed: RefCell<Option<Followed>>,
+    /// It got an answer that is too new to know who counts there.
+    is_behind: Cell<bool>,
 }
 
 impl Visitor {
@@ -62,6 +92,8 @@ impl Visitor {
             newest: Cell::new(0),
             lies: RefCell::new(HashMap::new()),
             checked: RefCell::new(Checked::default()),
+            followed: RefCell::new(None),
+            is_behind: Cell::new(false),
         })
     }
 
@@ -83,6 +115,107 @@ impl Visitor {
     /// anyone is on.
     pub fn turns(&self) -> u64 {
         self.newest.get()
+    }
+
+    /// Follow the voters from this opening on. It has to come from somebody who can be trusted, like
+    /// the stakes. This does nothing if the stakes aren't in the ledger, or if it follows them already.
+    pub fn follow(&self, opening: &[Entry], hashes_per_turn: u64) {
+        let mut followed = self.followed.borrow_mut();
+        if let (None, [_, last]) = (followed.as_ref(), opening) {
+            if stakes_in(last).is_some() {
+                let book = StakeBook::new(last);
+                *followed = Some(Followed { book, end: last.id, hashes_per_turn });
+            }
+        }
+    }
+
+    /// Whose stake counts for these votes. None if it isn't known yet.
+    fn voters_for(&self, votes: &[SignedVote]) -> Option<Stakes> {
+        let followed = self.followed.borrow();
+        let book = match *followed {
+            Some(ref followed) => &followed.book,
+            None => return Some(self.stakes.clone()),
+        };
+        // An honest machine only shows votes for the same thing. The slot of a vote is one more than
+        // the number of its turn.
+        let slot = votes.first().map_or(0, |vote| vote.slot);
+        if slot == 0 || votes.iter().any(|vote| vote.slot != slot) {
+            return Some(Stakes::new());
+        }
+        if !book.is_fixed(slot - 1) {
+            self.is_behind.set(true);
+            return None;
+        }
+        Some(book.voters_at(slot - 1).clone())
+    }
+
+    /// If it was `is_behind`, read what is missing. True if there is something new now.
+    fn catch_up(&self) -> bool {
+        self.is_behind.replace(false)
+            && self.machines.iter().any(|machine| self.follow_with(machine).unwrap_or(false))
+    }
+
+    /// Read the turns after the ones that it followed, as this machine shows them. False if they don't
+    /// follow, or if the votes for them aren't enough. None if it didn't show them.
+    fn follow_with(&self, machine: &SocketAddr) -> Option<bool> {
+        let (mut book, known, hashes_per_turn) = {
+            let followed = self.followed.borrow();
+            let followed = followed.as_ref()?;
+            (followed.book.clone(), followed.end, followed.hashes_per_turn)
+        };
+        let start = Instant::now();
+        self.send(&Message::Read(None), machine);
+        let (end, slot, mut page) = loop {
+            if let (Message::Page(page), _) = self.receive(start)? {
+                // Who may vote for this comes out at the end.
+                let vote = page.votes.first().map(|vote| (vote.id, vote.slot));
+                if let Some((end, slot)) = vote {
+                    if self.is_linked(&page, &end, hashes_per_turn) {
+                        break (end, slot, page);
+                    }
+                }
+            }
+        };
+        let missing = slot.checked_sub(book.turns()).filter(|missing| *missing > 0)? as usize;
+        let votes = page.votes.clone();
+        let mut entries = vec![];
+        loop {
+            let after = page.after;
+            let mut before = page.entries;
+            before.extend(entries);
+            entries = before;
+            if entries.len() >= missing {
+                break;
+            }
+            if start.elapsed() > CATCH_UP {
+                return None;
+            }
+            page = self.page_with(&after, machine, |page| {
+                self.is_linked(page, &after, hashes_per_turn)
+            })?;
+        }
+        // The oldest page may begin before what it knows.
+        let first = entries.len() - missing;
+        let before = if first == 0 { page.after } else { entries[first - 1].id };
+        let follows = before == known && entries[first..].iter().all(|entry| book.read(entry));
+        let is_certain = |votes: &[SignedVote]| {
+            let vote = certain(votes, book.voters_at(slot - 1));
+            vote.map_or(false, |vote| vote.id == end && vote.slot == slot)
+        };
+        if !follows || !is_certain(&votes) {
+            self.count_lie(*machine);
+            return Some(false);
+        }
+        *self.followed.borrow_mut() = Some(Followed { book, end, hashes_per_turn });
+        Some(true)
+    }
+
+    /// The same as `is_sound`, but of the events it only checks the ones that matter for who counts.
+    fn is_linked(&self, page: &Page, end: &Hash, hashes_per_turn: u64) -> bool {
+        let mut checked = self.checked.borrow_mut();
+        page.leads_to_with(end, hashes_per_turn, |event| {
+            !is_about_stakes(event) || checked.verify(event)
+        })
     }
 
     fn is_sound(&self, page: &Page, end: &Hash, hashes_per_turn: u64) -> bool {
@@ -132,20 +265,36 @@ impl Visitor {
     /// most likely the one who made it, and later it is still one of the two people in it.
     pub fn find_at(&self, machines: &[SocketAddr], seal: &[u8]) -> Option<Proof> {
         for machine in machines {
-            self.send(&Message::Find(seal.to_vec()), machine);
-            let start = Instant::now();
-            // The answer is checked, so it doesn't matter who it comes from.
-            while let Some((message, from)) = self.receive(start) {
-                if let Message::Found(proof) = message {
-                    match proof.verify(&self.stakes).map(|vote| vote.slot) {
-                        Some(slot) if proof.receipt.event.seal() == seal => {
-                            self.newest.set(self.newest.get().max(slot));
-                            return Some(proof);
-                        }
-                        // A real proof of something else may just have been slow.
-                        Some(_) => {}
-                        None => self.count_lie(from),
+            let mut proof = self.find_with(machine, seal);
+            // The answer may be too new to check. Whoever knows the voters can ask again.
+            if proof.is_none() && self.catch_up() {
+                proof = self.find_with(machine, seal);
+            }
+            if proof.is_some() {
+                return proof;
+            }
+        }
+        None
+    }
+
+    fn find_with(&self, machine: &SocketAddr, seal: &[u8]) -> Option<Proof> {
+        self.send(&Message::Find(seal.to_vec()), machine);
+        let start = Instant::now();
+        // The answer is checked, so it doesn't matter who it comes from.
+        while let Some((message, from)) = self.receive(start) {
+            if let Message::Found(proof) = message {
+                let voters = match self.voters_for(&proof.votes) {
+                    Some(voters) => voters,
+                    None => continue,
+                };
+                match proof.verify(&voters).map(|vote| vote.slot) {
+                    Some(slot) if proof.receipt.event.seal() == seal => {
+                        self.newest.set(self.newest.get().max(slot));
+                        return Some(proof);
                     }
+                    // A real proof of something else may just have been slow.
+                    Some(_) => {}
+                    None => self.count_lie(from),
                 }
             }
         }
@@ -154,46 +303,50 @@ impl Visitor {
 
     /// What does this person have? None if nobody could prove anything in time.
     pub fn balance_of(&self, owner: &PublicKey, patience: Duration) -> Option<i64> {
-        self.ask_everyone(&Message::Balance(*owner), patience, |message| match message {
-            Message::Statement(statement) => match statement.verify(owner, &self.stakes) {
-                Some((tokens, vote)) => Answer::Good(vote.slot, tokens),
-                None if statement.is_sound(&self.stakes) => Answer::Other,
-                None => Answer::Lie,
-            },
-            _ => Answer::Other,
+        self.ask_for_statement(&Message::Balance(*owner), patience, |statement, voters| {
+            let (tokens, vote) = statement.verify(owner, voters)?;
+            Some((vote.slot, tokens))
         })
     }
 
     /// How much of a coin does somebody have, or how much money does a program hold? None if
     /// nobody could prove anything in time.
     pub fn amount_of(&self, holding: &Holding, patience: Duration) -> Option<u64> {
-        self.ask_about(holding, patience, |statement| {
-            let (amount, vote) = statement.verify_holding(holding, &self.stakes)?;
+        let question = Message::Holding(holding.clone());
+        self.ask_for_statement(&question, patience, |statement, voters| {
+            let (amount, vote) = statement.verify_holding(holding, voters)?;
             Some((vote.slot, amount))
         })
     }
 
     /// What does a program remember here? This works for amounts too. Nothing reads as zero.
     pub fn value_of(&self, holding: &Holding, patience: Duration) -> Option<Value> {
-        self.ask_about(holding, patience, |statement| {
-            let (value, vote) = statement.verify_value(holding, &self.stakes)?;
+        let question = Message::Holding(holding.clone());
+        self.ask_for_statement(&question, patience, |statement, voters| {
+            let (value, vote) = statement.verify_value(holding, voters)?;
             Some((vote.slot, value))
         })
     }
 
-    /// Ask everyone about a holding. `read` checks the answer, and says how old it is.
-    fn ask_about<T, F>(&self, holding: &Holding, patience: Duration, read: F) -> Option<T>
+    /// Ask everyone what somebody has. `read` checks the answer, and says how old it is.
+    fn ask_for_statement<T, F>(&self, question: &Message, patience: Duration, read: F) -> Option<T>
     where
-        F: Fn(&Statement) -> Option<(u64, T)>,
+        F: Fn(&Statement, &Stakes) -> Option<(u64, T)>,
     {
-        let question = Message::Holding(holding.clone());
-        self.ask_everyone(&question, patience, |message| match message {
-            Message::Statement(statement) => match read(&statement) {
+        self.ask_everyone(question, patience, |message| {
+            let statement = match message {
+                Message::Statement(statement) => statement,
+                _ => return Answer::Other,
+            };
+            let voters = match self.voters_for(&statement.votes) {
+                Some(voters) => voters,
+                None => return Answer::Other,
+            };
+            match read(&statement, &voters) {
                 Some((slot, answer)) => Answer::Good(slot, answer),
-                None if statement.is_sound(&self.stakes) => Answer::Other,
+                None if statement.is_sound(&voters) => Answer::Other,
                 None => Answer::Lie,
-            },
-            _ => Answer::Other,
+            }
         })
     }
 
@@ -214,7 +367,11 @@ impl Visitor {
                 // Only the newest page comes with votes, so this is an earlier one.
                 Message::Page(ref page) if page.votes.is_empty() => Answer::Other,
                 Message::Page(page) => {
-                    match certain(&page.votes, &self.stakes).map(|vote| (vote.slot, vote.id)) {
+                    let voters = match self.voters_for(&page.votes) {
+                        Some(voters) => voters,
+                        None => return Answer::Other,
+                    };
+                    match certain(&page.votes, &voters).map(|vote| (vote.slot, vote.id)) {
                         Some((slot, end)) if self.is_sound(&page, &end, hashes_per_turn) => {
                             Answer::Good(slot, (slot, page))
                         }
@@ -269,6 +426,7 @@ impl Visitor {
         hashes_per_turn: u64,
         patience: Duration,
     ) -> Option<Vec<Entry>> {
+        self.follow(opening, hashes_per_turn);
         let turns = self.newest_turns(usize::max_value(), hashes_per_turn, patience)?;
         if opening.last()?.id != turns.after {
             return None;
@@ -278,11 +436,18 @@ impl Visitor {
 
     /// Ask one machine for the page that ends with this entry.
     fn page_before(&self, end: &Hash, hashes_per_turn: u64, machine: &SocketAddr) -> Option<Page> {
+        self.page_with(end, machine, |page| self.is_sound(page, end, hashes_per_turn))
+    }
+
+    fn page_with<F>(&self, end: &Hash, machine: &SocketAddr, is_good: F) -> Option<Page>
+    where
+        F: Fn(&Page) -> bool,
+    {
         self.send(&Message::Read(Some(*end)), machine);
         let start = Instant::now();
         while let Some((message, _)) = self.receive(start) {
             if let Message::Page(page) = message {
-                if self.is_sound(&page, end, hashes_per_turn) {
+                if is_good(&page) {
                     return Some(page);
                 }
             }
@@ -332,6 +497,8 @@ impl Visitor {
             if best.is_some() {
                 return best;
             }
+            // Maybe the answers were only too new to check.
+            self.catch_up();
         }
         None
     }

@@ -165,7 +165,7 @@ impl Pocket {
         let (seed, stakes) = (invitation.network.seed, invitation.network.stakes());
         let mut wallet = Wallet::new(key, seed, stakes, &machines)?;
         wallet.only_sign();
-        wallet.read_opening(&invitation.network.opening);
+        wallet.learn(&invitation.network);
         wallet.it_is(invitation.clock().turn().unwrap_or(0));
         match wallet.hand_to_one(HELLO) {
             Some(_) if is_own => {}
