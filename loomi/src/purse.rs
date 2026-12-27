@@ -143,7 +143,8 @@ impl Purse {
     /// isn't enough, or if there are too few coins to hide among.
     fn pick(&self, tokens: u64) -> Option<Vec<(Coin, Vec<Member>)>> {
         let (mut picked, mut sum) = (vec![], 0);
-        for (_, coin) in self.coins.iter().filter(|(image, _)| image.is_some()) {
+        let is_free = |image: &Option<KeyImage>| image.map_or(false, |image| !self.held.contains(&image));
+        for (_, coin) in self.coins.iter().filter(|(image, _)| is_free(image)) {
             if sum >= tokens {
                 break;
             }
