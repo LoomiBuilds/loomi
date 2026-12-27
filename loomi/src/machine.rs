@@ -1641,11 +1641,14 @@ impl Machine {
             let mut enough = self.pieces.iter().filter(|(key, heap)| {
             key.0 <= now && self.branches.contains(&key.1)
                 && heap.pieces.len() >= heap.pieces[0].piece.needed as usize
-        });
-        let (key, heap) = enough.next()?;
+            });
+            *enough.next()?.0
+        };
         let next = self.branches.next_turn(&key.1)?;
-        let turn = Turn::rebuild(&heap.pieces, &self.leader(key.0), key.0.saturating_sub(next));
-        Some((*key, next, turn))
+        // The pieces may have come before what they follow, and then it can be another leader.
+        let leader = self.leader_after(&key.1, key.0).unwrap_or_default();
+        let turn = Turn::rebuild(&self.pieces[&key].pieces, &leader, key.0.saturating_sub(next));
+        Some((key, leader, next, turn))
     }
 
     fn last_id(&self) -> Hash {
