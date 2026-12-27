@@ -97,7 +97,7 @@ type Notes = Arc<Mutex<HashMap<Vec<u8>, Heard>>>;
 
 struct Spy {
     machine: Machine,
-    socket: UdpSocket,
+    wire: Wire,
     /// The machines of the others, in the same order as `NAMES`.
     others: Vec<SocketAddr>,
     clock: Clock,
