@@ -10,7 +10,10 @@
 //! Every machine and every wallet is the real program, a process of its own with its own folder. Machines are killed
 //! without warning, and so are some wallets while they pay. Every machine has a bad line, see `weather`.
 //!
-//! What nobody does in here yet: make coins, use programs, put up stake, join later, lie, or change the rules.
+//! Two of the people get a machine of their own some time after the start. It joins while everything goes on. They can
+//! put up stake for it, and then it counts like the others, and is missed like them when it is off.
+//!
+//! What nobody does in here yet: make coins, use programs, lie, or change the rules.
 //!
 //! If the checker finds something, or if a payment ran out before it was settled, the folder stays where it is, and this ends with an error.
 
