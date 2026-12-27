@@ -29,6 +29,7 @@
 use bincode::{deserialize, serialize};
 use crowd::random_below;
 use event::Event;
+use finding::{Finding, Findings};
 use inbox::Inbox;
 use machine::{Machine, Message};
 use neighbours::{Letters, Neighbours};
