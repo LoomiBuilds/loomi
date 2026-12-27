@@ -391,7 +391,7 @@ impl<'a> Person<'a> {
     fn count_money(&mut self) {
         let start = Instant::now();
         let mut problem = String::new();
-        while start.elapsed() < LAST && !self.town.is_over.load(Ordering::Relaxed) {
+        while start.elapsed() < LAST {
             match self.wallet_does("show", &[], LAST) {
                 Ending::Done(text) => {
                     let after = |what: &str| {
