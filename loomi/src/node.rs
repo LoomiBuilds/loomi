@@ -86,7 +86,8 @@ pub struct Node {
 }
 
 impl Node {
-    /// Switch a machine on. `addrs` are the addresses of all machines. Its own may be among them.
+    /// Switch a machine on. `addrs` are the addresses of other machines that are known already. Its
+    /// own may be among them. One is enough, and none is only right for the very first machine.
     pub fn start(
         machine: Machine,
         socket: UdpSocket,
