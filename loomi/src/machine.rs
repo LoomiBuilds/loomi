@@ -695,7 +695,7 @@ impl Machine {
         let signatures = &mut self.signatures;
         let is_signed = pieces.first().map_or(false, |piece| piece.verify_with(&leader, signatures));
         // It was on time when it was written down, so there is no need for a clock.
-        if !is_signed || !self.check_turn(next, &turn, turn.number) {
+        if !is_signed || self.check_turn(next, &turn, turn.number).is_err() {
             return false;
         }
         let first = &pieces[0];
