@@ -199,13 +199,26 @@ pub fn size(entry: &Entry) -> usize {
 }
 
 pub fn pack(entries: &[Entry]) -> Vec<u8> {
-    serialize(&entries.iter().map(pack_entry).collect::<Vec<_>>()).unwrap()
+    let (kept, gaps) = leave_out(entries);
+    let mut data = serialize(&kept).unwrap();
+    if !gaps.is_empty() {
+        data.extend(serialize(&gaps).unwrap());
+    }
+    data
 }
 
 /// None if these bytes don't come from `pack`. There can be more than one way to write the same
 /// entries, so whoever cares has to `pack` them again and compare.
 pub fn unpack(data: &[u8]) -> Option<Vec<Entry>> {
-    unpack_entries(deserialize(data).ok()?)
+    unpack_up_to(data, MAX_SILENT)
+}
+
+/// The same with another limit on how many turns there can be that were left out.
+pub fn unpack_up_to(data: &[u8], most: u64) -> Option<Vec<Entry>> {
+    let kept: Vec<PackedEntry> = deserialize(data).ok()?;
+    let rest = &data[serialized_size(&kept).ok()? as usize..];
+    let gaps: Vec<Gap> = if rest.is_empty() { vec![] } else { deserialize(rest).ok()? };
+    fill_in(kept, gaps, most)
 }
 
 /// For a field with entries that is part of a message.
