@@ -301,7 +301,7 @@ impl StakeBook {
             let tokens = left.min(part.tokens);
             left -= tokens;
             part.tokens -= tokens;
-            leaving.push(Part { owner: *owner, tokens, put: part.put, taken, free: NEVER });
+            leaving.push(Part { owner: *owner, tokens, taken, ..part.clone() });
         }
         self.parts.extend(leaving);
         self.parts.retain(|part| part.tokens > 0);
