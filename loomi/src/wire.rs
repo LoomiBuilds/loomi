@@ -383,6 +383,7 @@ impl Lines {
             began: now,
             third: Some((third, now)),
             unheard: Some(now),
+            heard: None,
         };
         packets.extend(queue.iter().map(|(_, letter)| talk.lock(letter)));
         self.talks.insert(id, talk);
