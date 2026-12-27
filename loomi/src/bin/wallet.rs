@@ -1,0 +1,252 @@
+//! A wallet for a network that somebody opened with `machine open`:
+//!
+//!     cargo run --bin wallet new <wallet>                                      make a new one
+//!     cargo run --bin wallet show <wallet> <invitation>                        what is in it
+//!     cargo run --bin wallet pay <wallet> <invitation> <address> <amount>      pay in secret
+//!     cargo run --bin wallet hide <wallet> <invitation> <amount>
+//!     cargo run --bin wallet unhide <wallet> <invitation> <amount>
+//!     cargo run --bin wallet pay-openly <wallet> <invitation> <address> <amount>
+//!     cargo run --bin wallet forget <wallet>
+//!
+//! Only secret money can pay in secret. If there isn't enough, this says so, and doesn't use open
+//! money instead. It doesn't hide some on the way either: everyone sees when that is done and how
+//! much it is, so right before a payment it would give the payment away.
+//!
+//! It asks for the password each time. The machines are told no key and no address, because
+//! everything in the wallet is found by reading the whole ledger. But they do see which computer
+//! hands in a payment, and nothing here hides that yet.
+
+extern crate solana;
+
+use solana::event::Event;
+use solana::home::Invitation;
+use solana::key_file;
+use solana::one_time_address::ReceiverKeys;
+use solana::password;
+use solana::purse::Purse;
+use solana::ring_payment::RING_SIZE;
+use solana::signature::{KeyPair, KeyPairUtil};
+use solana::spelled;
+use solana::unsent::Unsent;
+use solana::wallet::Wallet;
+use std::env::args;
+use std::io::{Error, ErrorKind, Result};
+use std::path::Path;
+use std::process::exit;
+use std::time::Duration;
+
+/// How long to wait for the machines.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+fn main() {
+    let args: Vec<String> = args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(|arg| &arg[..]).collect();
+    let done = match args[..] {
+        ["new", wallet] => new(Path::new(wallet)),
+        ["show", wallet, paper] => Pocket::open(wallet, paper).and_then(|pocket| pocket.show()),
+        ["pay", wallet, paper, to, amount] => pay(wallet, paper, to, amount),
+        ["hide", wallet, paper, amount] => hide(wallet, paper, amount),
+        ["unhide", wallet, paper, amount] => unhide(wallet, paper, amount),
+        ["pay-openly", wallet, paper, to, amount] => pay_openly(wallet, paper, to, amount),
+        ["forget", wallet] => forget(Path::new(wallet)),
+        _ => {
+            eprintln!("say one of these: new <wallet>, show <wallet> <invitation>, \
+                pay <wallet> <invitation> <address> <amount>, hide <wallet> <invitation> <amount>, \
+                unhide <wallet> <invitation> <amount>, \
+                pay-openly <wallet> <invitation> <address> <amount>, or forget <wallet>");
+            exit(2);
+        }
+    };
+    if let Err(err) = done {
+        eprintln!("this didn't work: {}", err);
+        exit(1);
+    }
+}
+
+fn wrong<T, P: Into<String>>(problem: P) -> Result<T> {
+    Err(Error::new(ErrorKind::InvalidInput, problem.into()))
+}
+
+fn read_amount(text: &str) -> Result<u64> {
+    // The accountant counts open money with a sign, so more than this can't be in there.
+    let amount = text.parse().ok().filter(|amount| *amount > 0 && *amount <= i64::max_value() as u64);
+    amount.map_or_else(|| wrong("an amount has to be a number above 0"), Ok)
+}
+
+fn ask_password(wallet: &Path, is_new: bool) -> Result<String> {
+    println!("{} for {}. it can be seen while you type:",
+        if is_new { "choose a password" } else { "the password" }, wallet.display());
+    password::ask()
+}
+
+fn open_key(wallet: &Path) -> Result<(KeyPair, String)> {
+    if !wallet.exists() {
+        return wrong(format!("there is no wallet called {}", wallet.display()));
+    }
+    let password = ask_password(wallet, false)?;
+    Ok((key_file::open_locked(wallet, &password)?, password))
+}
+
+fn print_addresses(key: &KeyPair) {
+    println!("to get paid in secret, give people this address:");
+    println!("  {}", spelled::hidden(&ReceiverKeys::from_keypair(key).address()));
+    println!("everyone can see what is paid to this one, and what it pays:");
+    println!("  {}", spelled::open(&key.pubkey()));
+}
+
+fn new(wallet: &Path) -> Result<()> {
+    if wallet.exists() {
+        return wrong("there is a file with this name already");
+    }
+    let key = key_file::open_or_create_locked(wallet, &ask_password(wallet, true)?)?;
+    println!("this wallet is in {} now. if that file or its password is lost, so is the money.",
+        wallet.display());
+    print_addresses(&key);
+    Ok(())
+}
+
+fn forget(wallet: &Path) -> Result<()> {
+    // Whoever doesn't know the password can't make the owner pay twice.
+    open_key(wallet)?;
+    Unsent::next_to(wallet).clear()?;
+    println!("this wallet won't send its last payment again. it went out before, so it may still \
+        happen. if you pay again, it could be paid twice, and two secret payments with the same \
+        coin give away which coin it is.");
+    Ok(())
+}
+
+/// An open wallet, and what the ledger says about it.
+struct Pocket {
+    wallet: Wallet,
+    invitation: Invitation,
+    unsent: Unsent,
+    password: String,
+    secret: Purse,
+    open: u64,
+}
+
+impl Pocket {
+    fn open(wallet: &str, paper: &str) -> Result<Self> {
+        let (path, invitation) = (Path::new(wallet), Invitation::read(Path::new(paper))?);
+        let (key, password) = open_key(path)?;
+        let (seed, stakes) = (invitation.network.seed, invitation.network.stakes());
+        let mut wallet = Wallet::new(key, seed, stakes, &invitation.addrs())?;
+        wallet.only_sign();
+        let unsent = Unsent::next_to(path);
+        // What is left from the last time comes first, or this would count money that is gone.
+        if let Some(events) = unsent.read(&seed, &password)? {
+            println!("the last time this wallet stopped before it had proof. it sends the same \
+                payment again.");
+            settle(&wallet, &unsent, &events)?;
+            println!("that is settled now.");
+        }
+        let (secret, open) = Self::look(&wallet, &invitation)?;
+        Ok(Pocket { wallet, invitation, unsent, password, secret, open })
+    }
+
+    fn look(wallet: &Wallet, invitation: &Invitation) -> Result<(Purse, u64)> {
+        let network = &invitation.network;
+        let found = wallet.everything(&network.opening, network.hashes_per_turn, PATIENCE);
+        let late = || Error::new(ErrorKind::TimedOut, "the machines didn't show their ledger");
+        let (secret, open) = found.ok_or_else(late)?;
+        Ok((secret, open.max(0) as u64))
+    }
+
+    fn show(&self) -> Result<()> {
+        println!("in secret: {}", self.secret.total());
+        println!("in the open: {}", self.open);
+        println!("there are {} secret coins in the ledger to hide among, and each payment uses {}. \
+            that is a small crowd.", self.secret.crowd(), RING_SIZE);
+        println!("your hidden address: {}", spelled::hidden(&self.wallet.hidden_address()));
+        println!("your open address: {}", spelled::open(&self.wallet.pubkey()));
+        Ok(())
+    }
+
+    /// Can secret money pay this?
+    fn check_secret(&self, amount: u64) -> Result<()> {
+        let total = self.secret.total();
+        if amount > total {
+            let more = if self.open > 0 {
+                format!(". there is {} in the open, so hide some first, and not right before you \
+                    pay, because everyone sees when and how much", self.open)
+            } else {
+                String::new()
+            };
+            return wrong(format!("this wallet only has {} in secret{}", total, more));
+        }
+        if self.secret.crowd() < RING_SIZE {
+            return wrong(format!("there are only {} secret coins in the ledger, and it takes {} \
+                to hide one among the others", self.secret.crowd(), RING_SIZE));
+        }
+        Ok(())
+    }
+
+    fn check_open(&self, amount: u64) -> Result<()> {
+        if amount > self.open {
+            return wrong(format!("this wallet only has {} in the open", self.open));
+        }
+        Ok(())
+    }
+
+    /// Write it down, send it, and wait for proof.
+    fn send(&self, events: &[Event]) -> Result<()> {
+        self.unsent.write(&self.invitation.network.seed, events, &self.password)?;
+        settle(&self.wallet, &self.unsent, events)
+    }
+}
+
+fn settle(wallet: &Wallet, unsent: &Unsent, events: &[Event]) -> Result<()> {
+    events.iter().for_each(|event| wallet.hand_in(event));
+    if events.iter().any(|event| wallet.prove(event, PATIENCE).is_none()) {
+        let problem = "there is no proof yet that this was written down. don't pay again: the next \
+            time you use this wallet, it sends the same payment once more. to stop that, say forget";
+        return Err(Error::new(ErrorKind::TimedOut, problem));
+    }
+    unsent.clear()
+}
+
+fn pay(wallet: &str, paper: &str, to: &str, amount: &str) -> Result<()> {
+    let (to, amount) = (spelled::read_hidden(to).or_else(wrong)?, read_amount(amount)?);
+    let pocket = Pocket::open(wallet, paper)?;
+    pocket.check_secret(amount)?;
+    match pocket.wallet.pay_hidden(&pocket.secret, &to, amount) {
+        Some(event) => pocket.send(&[event])?,
+        None => return wrong("this payment can't be made with the coins in here"),
+    }
+    println!("{} is paid in secret. everyone can see that somebody paid somebody, but not who, to \
+        whom or how much.", amount);
+    Ok(())
+}
+
+fn hide(wallet: &str, paper: &str, amount: &str) -> Result<()> {
+    let amount = read_amount(amount)?;
+    let pocket = Pocket::open(wallet, paper)?;
+    pocket.check_open(amount)?;
+    let events = pocket.wallet.hide_in_parts(&pocket.secret, amount);
+    pocket.send(&events)?;
+    println!("{} is hidden now, in {} coins. everyone can see that you did this and how much it \
+        was, but not what happens to it from here on.", amount, events.len());
+    Ok(())
+}
+
+fn unhide(wallet: &str, paper: &str, amount: &str) -> Result<()> {
+    let amount = read_amount(amount)?;
+    let pocket = Pocket::open(wallet, paper)?;
+    pocket.check_secret(amount)?;
+    match pocket.wallet.unhide(&pocket.secret, pocket.wallet.pubkey(), amount) {
+        Some(event) => pocket.send(&[event])?,
+        None => return wrong("this can't be done with the coins in here"),
+    }
+    println!("{} is in the open now. everyone can see that you got it, but not what is left.",
+        amount);
+    Ok(())
+}
+
+fn pay_openly(wallet: &str, paper: &str, to: &str, amount: &str) -> Result<()> {
+    let (to, amount) = (spelled::read_open(to).or_else(wrong)?, read_amount(amount)?);
+    let pocket = Pocket::open(wallet, paper)?;
+    pocket.check_open(amount)?;
+    pocket.send(&[pocket.wallet.pay(to, amount as i64)])?;
+    println!("{} is paid. everyone can see who paid, who got it and how much it was.", amount);
+    Ok(())
+}
