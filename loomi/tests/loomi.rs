@@ -12191,9 +12191,11 @@ fn a_new_network_opens_with_the_newest_rules() {
         refused.push(Event::new_hidden_payment(&coins[2..3], &[Coin::new(100)], id).unwrap());
         let purse = Purse::new(machine.history(), &me, &ann);
         let paid = wallet.pay_hidden(&purse, &bob.address(), 150).unwrap();
-        assert!(refused.iter().all(|event| machine.submit(event.clone()).is_none()));
+        refused.iter().for_each(|event| drop(machine.submit(event.clone())));
         assert!(machine.submit(paid.clone()).is_some());
         (1..5).for_each(|turn| drop(machine.take_turn(turn)));
+        let is_there = |event| machine.history().iter().any(|entry| entry.events.contains(event));
+        assert!(hidden.iter().all(is_there) && !refused.iter().any(is_there));
         assert_eq!(Purse::new(machine.history(), &me, &bob).total(), 150);
         // If a leader wrote one down anyway, everybody would refuse its turn.
         for event in &refused {
