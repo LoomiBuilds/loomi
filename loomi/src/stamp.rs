@@ -53,7 +53,7 @@ impl Stamps {
         let all = hash(&serialize(&("loomi stamp", seed, stakes)).unwrap());
         let mut network = [0; NETWORK_BYTES];
         network.copy_from_slice(&all[..NETWORK_BYTES]);
-        Stamps { network }
+        Stamps { network, period }
     }
 
     /// A new one for something that is signed in this turn. No two are the same.
