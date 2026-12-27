@@ -1387,7 +1387,9 @@ impl Machine {
     /// If something is missing, say what is here. That is where the last answer ended, and
     /// then turns of this history, each time twice as far back.
     fn ask(&mut self, now: u64) -> Option<Message> {
-        if self.asks >= MAX_ASKS || self.missed_votes(now).next().is_none() {
+        // Those who vote now may all have come after what is here.
+        let is_far_behind = self.heard_ahead.map_or(false, |slot| self.is_too_far(slot));
+        if self.asks >= MAX_ASKS || (self.missed_votes(now).next().is_none() && !is_far_behind) {
             return None;
         }
         self.asks += 1;
