@@ -13189,6 +13189,54 @@ fn a_machine_that_missed_a_lot_catches_up_on_a_bad_line() {
 }
 
 #[test]
+fn a_machine_that_only_heard_the_votes_can_still_prove_what_it_has() {
+    let folder = std::env::temp_dir().join(format!("loomi-only-votes-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 10)).collect();
+    let network = Network::open(&bank.keypair(), 10_000, &stakes);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let (anns, guests) = (folder.join("ann"), folder.join("guest"));
+    machines[0].keep_ledger(&anns).unwrap();
+    let key = KeyPair::new();
+    let mut guest = network.machine(key).unwrap();
+    guest.keep_ledger(&guests).unwrap();
+    for turn in 0..10 {
+        live_and_be_heard(&mut machines, turn).into_iter().for_each(|message| drop(guest.receive(message, turn)));
+    }
+    // Of the next two turns, only the votes get to the guest. Then the guest is switched off.
+    for turn in 10..12 {
+        for message in live_and_be_heard(&mut machines, turn) {
+            if let Message::Vote(_) | Message::Pledge(_) = message {
+                guest.receive(message, turn);
+            }
+        }
+    }
+    let settled = guest.certain().unwrap().clone();
+    assert!(settled.slot > 10 && !guest.history().iter().any(|entry| entry.id == settled.id));
+    drop((guest, machines));
+
+    let look = |path: &std::path::Path| judge(&evidence(&network, &[("ann", &anns), ("the guest", path)]));
+    let verdict = look(&guests);
+    assert!(verdict.is_good(), "{}", verdict.explain().join("\n"));
+    // It forgot nothing of what it heard either, so it knows what to ask for.
+    let mut again = network.machine(KeyPair::new()).unwrap();
+    let reopened = again.keep_ledger(&guests).unwrap();
+    assert_eq!((reopened.turns, reopened.settled), (10, Some(settled.slot - 1)));
+
+    // But if the end of the ledger is gone, that still shows.
+    let bytes = fs::read(&anns).unwrap();
+    let short = folder.join("short");
+    fs::write(&short, &bytes[..bytes.len() / 2]).unwrap();
+    fs::copy(folder.join("ann.votes"), folder.join("short.votes")).unwrap();
+    let verdict = look(&short);
+    assert!(verdict.about(Question::Whole).iter().any(|problem| problem.contains("isn't in there")),
+        "{}", verdict.explain().join("\n"));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_wish_that_got_lost_is_said_again() {
     let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
     let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 10)).collect();
