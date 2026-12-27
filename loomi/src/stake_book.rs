@@ -347,7 +347,7 @@ impl StakeBook {
             let put = Some(self.now());
             self.parts.push(Part { owner, tokens, put, taken: NEVER, free: NEVER, was: 0 });
         }
-        self.is_open
+        may_put
     }
 
     /// False if the owner doesn't have so much in here that isn't on its way out already, or if nobody
