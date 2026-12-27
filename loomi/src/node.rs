@@ -165,6 +165,7 @@ impl Node {
 struct Link {
     socket: UdpSocket,
     neighbours: Arc<RwLock<Neighbours>>,
+    findings: Arc<Mutex<Findings>>,
 }
 
 impl Link {
