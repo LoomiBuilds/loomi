@@ -226,6 +226,7 @@ impl Node {
 }
 
 /// The way to the others, and everyone to tell.
+#[derive(Clone)]
 struct Link {
     wire: Wire,
     neighbours: Arc<RwLock<Neighbours>>,
