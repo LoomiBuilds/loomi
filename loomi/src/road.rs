@@ -19,6 +19,7 @@
 //! servers are like that: whatever is in front of them has that address, and passes on what comes in.
 
 use crowd::random_below;
+use dice::Dice;
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
@@ -252,16 +253,9 @@ struct Travelling {
 }
 
 impl Travelling {
-    fn add(&self, packet: &[u8], other: SocketAddr, line: Option<Line>) {
+    fn add(&self, packet: &[u8], other: SocketAddr, line: &Line) {
         let parts = packet.len().max(1).div_ceil(PART_BYTES);
         self.all.fetch_add(1, Ordering::Relaxed);
-        let line = match line {
-            Some(line) => line,
-            None => {
-                self.lost.fetch_add(1, Ordering::Relaxed);
-                return;
-            }
-        };
         if (line.is_narrow && parts > 1) || (0..parts).any(|_| random_below(1_000) < line.lost) {
             self.lost.fetch_add(1, Ordering::Relaxed);
             return;
@@ -301,23 +295,9 @@ pub struct Line {
     pub is_narrow: bool,
 }
 
-/// Says how good the way between two addresses is at this moment.
-pub trait Sky: Send + Sync {
-    /// None if nothing gets through at all.
-    fn between(&self, one: &SocketAddr, other: &SocketAddr) -> Option<Line>;
-}
-
-/// The same line to everybody, all the time.
-impl Sky for Line {
-    fn between(&self, _: &SocketAddr, _: &SocketAddr) -> Option<Line> {
-        Some(*self)
-    }
-}
-
 /// A road that is as bad as this `Line`, in both directions.
 pub struct BadLine {
-    here: SocketAddr,
-    sky: Arc<dyn Sky>,
+    line: Line,
     road: Arc<dyn Road>,
     going: Arc<Travelling>,
     coming: Arc<Travelling>,
@@ -326,16 +306,9 @@ pub struct BadLine {
 impl BadLine {
     /// `road` is the way from the end of this line on. It shouldn't wait for long when nothing comes in.
     pub fn new(road: Arc<dyn Road>, line: Line) -> Self {
-        Self::under(road, Arc::new(line)).expect("the road is there")
-    }
-
-    /// The same, but how bad it is can change, and be different for each address.
-    pub fn under(road: Arc<dyn Road>, sky: Arc<dyn Sky>) -> io::Result<Self> {
-        let here = road.local_addr()?;
         let (going, coming) = (Arc::new(Travelling::default()), Arc::new(Travelling::default()));
         // This ends when nobody has the line any more.
         let (out, back, end) = (going.clone(), Arc::downgrade(&coming), road.clone());
-        let above = sky.clone();
         spawn(move || {
             let mut buffer = vec![0; 64 * 1024];
             while let Some(back) = back.upgrade() {
@@ -343,12 +316,12 @@ impl BadLine {
                     let _ = end.send_to(&packet, to);
                 }
                 match end.recv_from(&mut buffer) {
-                    Ok((len, from)) => back.add(&buffer[..len], from, above.between(&here, &from)),
+                    Ok((len, from)) => back.add(&buffer[..len], from, &line),
                     Err(_) => sleep(PAUSE),
                 }
             }
         });
-        Ok(BadLine { here, sky, road, going, coming })
+        BadLine { line, road, going, coming }
     }
 
     /// How many packets it was given, and how many of those it lost, in both directions.
@@ -363,7 +336,7 @@ impl BadLine {
 
 impl Road for BadLine {
     fn send_to(&self, packet: &[u8], to: SocketAddr) -> io::Result<usize> {
-        self.going.add(packet, to, self.sky.between(&self.here, &to));
+        self.going.add(packet, to, &self.line);
         Ok(packet.len())
     }
 
