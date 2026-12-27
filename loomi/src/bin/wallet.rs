@@ -64,6 +64,7 @@ use solana::spelled;
 use solana::stake_book::{stakes_in, LOCKED};
 use solana::stamp::PERIOD;
 use solana::unsent::Unsent;
+use solana::user_coin::CoinAction;
 use solana::versions::{explain_wallet_change, explain_wallet_stop, VERSION};
 use solana::visitor::WAIT;
 use solana::wallet::Wallet;
