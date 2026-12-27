@@ -185,6 +185,11 @@ impl Network {
         if self.opening.is_empty() {
             return wrong("this network has no opening");
         }
+        // A machine would stop before its first turn, and a wallet would pay by rules that don't count.
+        let version = self.opening.get(1).map_or(1, rules_in);
+        if version > VERSION {
+            return Err(Error::new(ErrorKind::InvalidData, explain_too_new(version, VERSION)));
+        }
         // Whoever changed one of the two would have a machine that agrees with nobody.
         if self.opening.get(1).and_then(stakes_in).map_or(false, |found| found.0 != &self.stakes[..]) {
             return wrong("the stakes in this file aren't the ones that the ledger opens with");
