@@ -595,6 +595,65 @@ fn collect(wallet: &str, place: &str) -> Result<()> {
     }
 }
 
+fn make_coin(wallet: &str, place: &str, amount: &str) -> Result<()> {
+    let amount = read_amount(amount)?;
+    let mut pocket = Pocket::open(wallet, place)?;
+    let event = pocket.wallet.make_coin(amount);
+    let coin = pocket.try_and_send(event)?;
+    println!("you made a coin. there are {} of it, and there will never be more. it is worth what others give for \
+        it. everyone can see who made it, and who has how much. it is called {}", amount, spelled::coin(&coin));
+    Ok(())
+}
+
+fn send_coin(wallet: &str, place: &str, coin: &str, to: &str, amount: &str) -> Result<()> {
+    let (coin, to) = (spelled::read_coin(coin).or_else(wrong)?, spelled::read_open(to).or_else(wrong)?);
+    let amount = read_amount(amount)?;
+    let mut pocket = Pocket::open(wallet, place)?;
+    let event = pocket.wallet.send_coin(coin, to, amount);
+    pocket.try_and_send(event)?;
+    println!("{} of this coin are sent. everyone can see who sent them, who got them and how many.", amount);
+    Ok(())
+}
+
+fn publish(wallet: &str, place: &str, file: &str) -> Result<()> {
+    // This only takes what fits in one message.
+    let code = program_text::parse(&read_to_string(file)?);
+    let code = code.or_else(|mistake| wrong(format!("{}, {}", file, mistake)))?;
+    let mut pocket = Pocket::open(wallet, place)?;
+    let event = pocket.wallet.publish(code);
+    let program = pocket.try_and_send(event)?;
+    println!("the program is in the ledger, and nobody can change it or take it away. everyone can read it, see who \
+        published it, and use it. it is called {}", spelled::program(&program));
+    Ok(())
+}
+
+fn call(wallet: &str, place: &str, program: &str, tokens: &str, input: &[&str]) -> Result<()> {
+    let program = spelled::read_program(program).or_else(wrong)?;
+    let tokens = if tokens == "0" { 0 } else { read_amount(tokens)? };
+    let input = input.iter().map(|word| read_value(word)).collect::<Result<Vec<Value>>>()?;
+    let mut pocket = Pocket::open(wallet, place)?;
+    let event = pocket.wallet.call(program, tokens as i64, input);
+    pocket.try_and_send(event)?;
+    println!("the program did it, and {} went into it. everyone can see who called it and what they said to it.", tokens);
+    Ok(())
+}
+
+/// Something to say to a program: a number, somebody's open address, a coin or another program.
+fn read_value(text: &str) -> Result<Value> {
+    if text.starts_with("open-") {
+        return spelled::read_open(text).map(Value::Person).or_else(wrong);
+    }
+    if text.starts_with("coin-") {
+        return spelled::read_coin(text).map(Value::Coin).or_else(wrong);
+    }
+    if text.starts_with("program-") {
+        return spelled::read_program(text).map(Value::Coin).or_else(wrong);
+    }
+    text.parse().map(Value::Number).or_else(|_| {
+        wrong(format!("{} isn't a number, an open address, or the name of a coin or a program", text))
+    })
+}
+
 fn pay_openly(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
     let (to, amount) = (spelled::read_open(to).or_else(wrong)?, read_amount(amount)?);
     let pocket = Pocket::open(wallet, place)?;
