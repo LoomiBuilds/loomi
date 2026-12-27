@@ -82,7 +82,7 @@ use solana::wallet::Wallet;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{sink, ErrorKind};
-use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
