@@ -305,6 +305,10 @@ impl Greedy {
     }
 }
 
+fn in_seconds(count: u64) -> String {
+    format!("{} second{}", count, if count == 1 { "" } else { "s" })
+}
+
 /// Four ports in a row that nobody uses. The same part of the ports as in `join-demo`, for the same reason.
 fn free_address() -> SocketAddr {
     let first = 20_000 + ((id() + 5_000) % 10_000) as u16;
