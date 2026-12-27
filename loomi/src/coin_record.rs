@@ -136,6 +136,11 @@ impl CoinRecord {
         coins.iter().map(|coin| Some((self.coins.get(&coin.0)?.owner?, *coin))).collect()
     }
 
+    /// Could one of these be used without showing which one it is? A coin that isn't here doesn't count.
+    pub(crate) fn could_hide(&self, coins: &[Commitment]) -> bool {
+        coins.iter().any(|coin| self.coins.get(&coin.0).map_or(false, |state| state.owner.is_some()))
+    }
+
     /// Add a coin that has been paid for. The caller checks what it is worth.
     pub fn add(&mut self, coin: &Commitment) -> Result<()> {
         self.add_for(coin, None)
