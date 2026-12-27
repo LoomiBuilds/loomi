@@ -287,7 +287,13 @@ pub struct Mended {
 pub struct Machine {
     keypair: KeyPair,
     rules: TurnRules,
-    stakes: HashMap<PublicKey, i64>,
+    /// The ones that the network opened with. See `voters_at`.
+    stakes: Stakes,
+    /// Who counts in a period on another branch, by the last entry that decides it. None if that
+    /// branch isn't possible.
+    elsewhere: HashMap<(Hash, u64), Option<Stakes>>,
+    /// Somebody voted for this slot, and it is too far ahead to know who counts there.
+    heard_ahead: Option<u64>,
     /// Every turn that passed the check, also the ones that aren't in `history`.
     branches: Branches,
     /// The branch this machine follows.
