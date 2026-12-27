@@ -105,6 +105,7 @@ impl Home {
         let key = key_file::create(&folder.join("key"))?.pubkey();
         let card = Card { key, address };
         write_new(&folder.join("card"), &serde_json::to_vec(&card)?)?;
+        sync_folder(&folder.join("card"))?;
         sync_folder(folder)?;
         Ok(Home { folder: folder.to_path_buf(), card })
     }
