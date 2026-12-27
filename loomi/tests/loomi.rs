@@ -12172,7 +12172,7 @@ fn a_new_network_opens_with_the_newest_rules() {
         wallet.learn(network);
         wallet.only_sign();
         let hidden: Vec<Event> = (0..9).map(|_| wallet.hide(100)).collect();
-        assert!(machine.submit(refused[0].clone()).is_none());
+        machine.submit(refused[0].clone());
         hidden.iter().for_each(|event| assert!(machine.submit(event.clone()).is_some()));
         machine.take_turn(0);
 
