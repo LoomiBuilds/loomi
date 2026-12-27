@@ -73,7 +73,9 @@ enum Answer<T> {
 pub struct Visitor {
     stakes: HashMap<PublicKey, i64>,
     machines: Vec<SocketAddr>,
-    socket: UdpSocket,
+    /// Whose machine should be at an address. Only after `lock`.
+    keys: HashMap<SocketAddr, PublicKey>,
+    wire: Wire,
     /// The slot of the newest history that anything was proven for. It never goes back.
     newest: Cell<u64>,
     /// How often each machine sent something that was made up.
