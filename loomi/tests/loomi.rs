@@ -10416,6 +10416,8 @@ fn a_flood_makes_everything_cost_a_little_more_until_it_is_over() {
     wallet.it_is(12);
     let secret = wallet.pay_hidden(&purse(&machine, 12), &to, 10).unwrap();
     assert_eq!((fee(&secret), purse(&machine, 12).price()), (80, 80));
+    // It takes this once its clock says that the period has begun.
+    take_turn(&mut machine, &mut reader, 11);
     machine.submit(secret.clone()).unwrap();
     take_turn(&mut machine, &mut reader, 12);
     assert!(written(&machine, &secret));
