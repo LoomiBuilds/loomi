@@ -88,7 +88,7 @@ use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::waiting::Waiting;
 use solana::wallet::Wallet;
-use solana::wire::{Lines, Packets, Sender, MAX_STRANGERS, RENEW};
+use solana::wire::{Lines, Packets, Sender, Wire, MAX_STRANGERS, RENEW};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{sink, ErrorKind};
