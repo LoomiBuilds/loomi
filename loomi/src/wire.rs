@@ -92,6 +92,8 @@ pub enum Sender {
     Open,
     /// It came over a line with somebody who didn't say who they are.
     Nameless,
+    /// The same, but they only called to ask for an invitation.
+    Asking,
     /// This machine sent it.
     Machine(PublicKey),
 }
