@@ -1093,12 +1093,15 @@ impl Machine {
         if shared >= needed {
             return Some(self.leader(turn));
         }
-        // Not far enough, so work it out from that branch. This takes long, but it happens rarely.
-        let mut history = self.branches.history(after)?;
-        history.truncate(needed as usize + 2);
-        let key = (history.last()?.id, self.accountant.stakes.turns_before(turn));
+        // Not far enough, so work it out from that branch. It is the same for all turns of a period.
+        let mut last = *after;
+        while self.branches.next_turn(&last)? > needed {
+            last = self.branches.turn(&last)?.after;
+        }
+        let key = (last, needed);
         if !self.elsewhere.contains_key(&key) {
-            let stakes = Accountant::stakes_after(&history);
+            let history = self.branches.history(&last)?;
+            let stakes = self.accountant.stakes_after(&history);
             self.elsewhere.insert(key, stakes.map(|stakes| stakes.voters_at(turn).clone()));
         }
         self.elsewhere[&key].as_ref().map(|voters| self.draw(voters, turn))
