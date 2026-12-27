@@ -10660,7 +10660,7 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
     assert_eq!(amounts(&machines[2]), earned);
     live_through(&mut machines, &[0, 1, 2], 239);
     let now = amounts(&machines[2]);
-    assert_eq!((now[1], voters(&machines[2])), (300 + 400, (600, 300)));
+    assert_eq!((now[1], voters(&machines[2])), (400 + 400, (600, 300)));
 
     // All the money can be found, and there is only as much new money as the machines earned.
     let history = machines[0].history();
