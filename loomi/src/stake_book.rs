@@ -20,6 +20,17 @@
 //! period, and they are shared by stake. The share of someone who wasn't there isn't made at all, so
 //! nobody gains by keeping somebody else's vote out.
 //!
+//! Staying off costs a little of the stake too. For each period that a machine misses, it loses as much
+//! as it would have earned, and that money is gone. This is Ethereum's idea as well. Here the first
+//! period in a row that it misses is free, so that nobody loses anything by starting a machine
+//! again. So who is there only every other period loses no stake, but earns half as much. Someone who
+//! is gone for good counts for less and less.
+//!
+//! This only happens in periods that more than two thirds confirmed. If fewer can be heard, some are
+//! probably cut off, and nobody can tell which side is at fault. Ethereum takes more and more from the
+//! silent ones then, until the others are enough. Here the network waits for them, because
+//! both sides could do that to each other, and there would be two networks.
+//!
 //! These tokens are new. So where machines earn something, there gets to be more money, and everyone
 //! can see how much. They don't come from the fees, or a big machine could fill turns with its own
 //! payments and get a part of that back.
