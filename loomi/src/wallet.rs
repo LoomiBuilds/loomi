@@ -38,6 +38,8 @@ pub struct Wallet {
     /// The id of the ledger, which goes into everything that is signed. See `new_id`.
     seed: Hash,
     visitor: Visitor,
+    /// See `only_sign`.
+    only_signs: bool,
 }
 
 impl Wallet {
