@@ -179,6 +179,8 @@ impl Accountant {
         if let Event::Transaction(ref tr) = entry1.events[0] {
             acc.time_sources.insert(tr.from);
         }
+        // The opening itself was free.
+        acc.price = fee::price_in(entry1);
         acc
     }
 
