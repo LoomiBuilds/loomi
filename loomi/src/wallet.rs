@@ -332,6 +332,21 @@ impl Wallet {
         Some(self.submit_event(Event::RingPayment { payment, last_id }))
     }
 
+    /// Move your coins from before there were addresses to ones that have one, so that they can hide too.
+    /// Everyone sees which coins those were. Do it before you pay with them, and not in the same moment.
+    /// They don't go together, because that would show that they belong to one person. This only works where
+    /// payments are free, because there is no place for a fee in it.
+    pub fn bring_in(&self, purse: &Purse) -> Vec<Event> {
+        let move_one = |coin: Coin| {
+            let last_id = self.new_id();
+            // Two new coins, as in every other payment.
+            let to = with_change((self.hidden_address(), coin.tokens), (self.hidden_address(), 0));
+            let payment = AddressedPayment::new(&[coin], &to, &last_id)?;
+            Some(self.submit_event(Event::AddressedPayment { payment, last_id }))
+        };
+        purse.without_address().into_iter().filter_map(move_one).collect()
+    }
+
     /// Take money out of hiding and give it to `to`, which may be yourself. Everyone sees who gets
     /// it and how much, but not from whom or what is left. None for the same reasons as in
     /// `pay_hidden`, or if `tokens` is zero.
