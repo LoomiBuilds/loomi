@@ -208,8 +208,16 @@ impl Pocket {
             settle(&wallet, &unsent, &events, invitation.network.is_stamped)?;
             println!("that is settled now.");
         }
-        let (secret, open) = Self::look(&wallet, &invitation)?;
-        Ok(Pocket { wallet, invitation, unsent, password, secret, open })
+        let network = &invitation.network;
+        let found = wallet.with_books(&network.opening, network.hashes_per_turn, PATIENCE);
+        let late = || Error::new(ErrorKind::TimedOut, "the machines didn't show their ledger");
+        let (secret, books) = found.ok_or_else(late)?;
+        let open = books.get_balance(&wallet.pubkey()).unwrap_or(0).max(0) as u64;
+        let own = own.map(|key| Owned::new(key, &books));
+        let can_unstake_all = own.as_ref().map_or(false, |own| {
+            books.can_unstake(&own.pubkey(), own.stake)
+        });
+        Ok(Pocket { wallet, invitation, unsent, password, secret, open, own, can_unstake_all })
     }
 
     /// Are some of these not written down, and all of those too late for it?
