@@ -13723,7 +13723,8 @@ fn evidence<'a>(network: &'a Network, ledgers: &[(&str, &std::path::Path)]) -> E
 fn a_checker_that_believes_no_machine_counts_the_same_money() {
     let folder = std::env::temp_dir().join(format!("loomi-judge-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
-    let (bank, dan_mint) = (KeyPair::new(), Mint::new(10));
+    let (bank_mint, dan_mint) = (Mint::new(10), Mint::new(10));
+    let bank = bank_mint.keypair();
     let mut mints: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
     let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
     mints.push(dan_mint);
