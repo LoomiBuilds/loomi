@@ -261,6 +261,11 @@ impl Accountant {
         self.stakes.voters(self.prices.turns() / self.prices.period())
     }
 
+    /// Can this machine ask to get so much of its stake back? Somebody has to stay.
+    pub fn can_unstake(&self, owner: &PublicKey, tokens: u64) -> bool {
+        self.stakes.can_take(owner, tokens)
+    }
+
     /// All the money that machines put up and didn't get back yet.
     pub fn staked(&self) -> u64 {
         self.stakes.total()
