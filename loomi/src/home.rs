@@ -216,10 +216,7 @@ pub struct Home {
 impl Home {
     /// Make a new folder, with a new key in it. It never uses a folder that is there already.
     pub fn create(folder: &Path, address: SocketAddr) -> Result<Self> {
-        if address.port() == 0 || address.ip().is_unspecified() {
-            let problem = "others can't reach a machine at this address";
-            return Err(Error::new(ErrorKind::InvalidInput, problem));
-        }
+        check_address(&address)?;
         create_dir(folder)?;
         let key = key_file::create(&folder.join("key"))?.pubkey();
         let card = Card { key, address };
