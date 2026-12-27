@@ -197,6 +197,17 @@ impl Pocket {
                 was sent to any other one"),
             None => return wrong("none of the machines answers"),
         }
+        if !wallet.ask_for_rules(invitation.network.hashes_per_turn, PATIENCE) {
+            return Err(Error::new(ErrorKind::TimedOut, "the machines didn't show their newest turns. if \
+                the network has new rules, this program may be too old to read them"));
+        }
+        // This comes before anything is sent, also what is left from the last time.
+        if let Some(stopped) = wallet.too_old() {
+            return wrong(explain_wallet_stop(stopped, VERSION));
+        }
+        if let Some(change) = wallet.rules_to_come() {
+            println!("{}", explain_wallet_change(change, VERSION));
+        }
         let unsent = Unsent::next_to(path);
         // What is left from the last time comes first, or this would count money that is gone.
         let mut left = unsent.read(&seed, &password)?;
