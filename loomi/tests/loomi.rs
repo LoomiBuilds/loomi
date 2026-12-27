@@ -10578,6 +10578,134 @@ fn a_program_that_works_longer_costs_more() {
     assert_eq!((program.held, program.memory[0], program.notes()), (0, Value::Number(0), 0));
 }
 
+/// Everyone in `on` lives through this turn, and hears all that the others say.
+fn live_through(machines: &mut [Machine], on: &[usize], turn: u64) {
+    let mut said: Vec<(usize, Message)> = vec![];
+    for &i in on {
+        said.extend(machines[i].take_turn(turn).into_iter().map(|message| (i, message)));
+    }
+    while !said.is_empty() {
+        let (from, message) = said.remove(0);
+        for &i in on.iter().filter(|i| **i != from) {
+            let answers = machines[i].receive(message.clone(), turn);
+            said.extend(answers.into_iter().map(|message| (i, message)));
+        }
+    }
+}
+
+#[test]
+fn machines_put_up_money_and_earn_some_for_being_there() {
+    let (bank, dan) = (KeyPair::new(), KeyPair::new());
+    let mints: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
+    let keys: Vec<PublicKey> = mints.iter().map(|mint| mint.pubkey()).collect();
+    let (ann, ben, cat) = (keys[0], keys[1], keys[2]);
+    let stakes: HashMap<_, _> = vec![(ann, 2_000), (ben, 1_000), (cat, 1_000)].into_iter().collect();
+    // Periods of 10 turns, and 401 new tokens to share in each. Nothing costs anything here.
+    let network = Network::open_with_stakes(&bank, 10_000, &stakes, 0, 10, 401);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let amounts = |machine: &Machine| -> Vec<i64> {
+        keys.iter().map(|key| machine.balance(key)).collect()
+    };
+
+    // All are there in the first period. They earn by stake, and only when it is over.
+    (0..10).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+    assert_eq!(amounts(&machines[0]), vec![200, 100, 100]);
+    assert_eq!(machines[0].stake(&ann), 2_000);
+
+    // Then cat is off, and everyone else has as much as before. Nobody gets her share.
+    // Dan, who is new, puts up 300 of the 500 that he has. Ben wants 400 of his back.
+    let id = || stamps.make(10);
+    live_through(&mut machines, &[0, 1], 10);
+    let ben_key = mints[1].keypair();
+    for tr in vec![
+        Transaction::new(&bank, dan.pubkey(), 500, id()),
+        Transaction::new_stake(&dan, 300, id()),
+        Transaction::new_stake_withdrawal(&ben_key, 400, id()),
+        // He has no more than 600 now, and dan has no more than 200.
+        Transaction::new_stake_withdrawal(&ben_key, 601, id()),
+        Transaction::new_stake(&dan, 201, id()),
+    ] {
+        for message in machines[0].submit(Event::Transaction(tr)) {
+            machines[1].receive(message, 10);
+        }
+    }
+    (11..20).for_each(|turn| live_through(&mut machines, &[0, 1], turn));
+    assert_eq!(amounts(&machines[0]), vec![400, 200, 100]);
+    assert_eq!(machines[0].balance(&dan.pubkey()), 200);
+    // Neither counts yet, and both do from the next period but one.
+    let voters = |machine: &Machine| {
+        let count = |key| machine.stake(key);
+        (count(&ben), count(&dan.pubkey()))
+    };
+    assert_eq!(voters(&machines[0]), (1_000, 0));
+    live_through(&mut machines, &[0, 1, 2], 20);
+    // Cat came back and has all of it, and the three agree.
+    (21..30).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+    assert_eq!(voters(&machines[0]), (1_000, 0));
+    (30..32).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+    assert_eq!(voters(&machines[0]), (600, 300));
+    for machine in &machines {
+        assert_eq!(machine.history().len(), 34);
+        assert_eq!((voters(machine), amounts(machine)), (voters(&machines[0]), amounts(&machines[0])));
+    }
+    let earned = amounts(&machines[0]);
+    assert_eq!(earned, vec![600, 300, 200]);
+
+    // Ben's 400 stay locked for 20 periods after that. In all this time nobody is there, so nobody
+    // earns anything either.
+    live_through(&mut machines, &[0, 1, 2], 228);
+    assert_eq!(amounts(&machines[2]), earned);
+    live_through(&mut machines, &[0, 1, 2], 229);
+    live_through(&mut machines, &[0, 1, 2], 230);
+    let now = amounts(&machines[2]);
+    assert_eq!((now[1], voters(&machines[2])), (300 + 400, (600, 300)));
+
+    // All the money can be found, and there is only as much new money as the machines earned.
+    let history = machines[0].history();
+    let copy = Accountant::replay(history, &network.seed, None).unwrap();
+    assert_eq!(copy.earned() as i64, now.iter().sum::<i64>() - 400);
+    let open: i64 = copy.balances.values().sum();
+    assert_eq!(copy.staked(), 4_000 + 300 - 400);
+    assert_eq!(open as u64 + copy.staked(), 10_000 + 4_000 + copy.earned());
+
+    // Nobody can say twice that they were there, or say it later, or for a turn that isn't here.
+    let events = || history.iter().flat_map(|entry| &entry.events);
+    let here = |event: &&Event| match **event { Event::Here(_) => true, _ => false };
+    let old = events().find(here).unwrap();
+    let with = |history: &[Entry], event: &Event| {
+        let mut longer = history.to_vec();
+        longer.push(create_entry(&history[history.len() - 1].id, 1, vec![event.clone()]));
+        Accountant::replay(&longer, &network.seed, None).map(|_| ())
+    };
+    let place = history.iter().position(|entry| entry.events.contains(old)).unwrap();
+    assert_eq!(with(&history[..place], old), Ok(()));
+    assert_eq!(with(&history[..place + 1], old), Err(AccountingError::NoNews));
+    assert_eq!(with(&history[..12], old), Err(AccountingError::NoNews));
+    let mut elsewhere = history[..place].to_vec();
+    elsewhere[2] = create_entry(&elsewhere[1].id, 1, vec![Event::Transaction(Transaction::new(&bank, ann, 1, id()))]);
+    for i in 3..place {
+        elsewhere[i] = create_entry(&elsewhere[i - 1].id, 1, vec![]);
+    }
+    assert_eq!(with(&elsewhere, old), Err(AccountingError::NoNews));
+
+    // Somebody has to stay, or there would never be another turn. And the opening can't be changed later.
+    let sole: HashMap<_, _> = vec![(ann, 2_000)].into_iter().collect();
+    let small = Network::open_with_stakes(&bank, 10, &sole, 0, 10, 0);
+    let take = |tokens| {
+        let tr = Transaction::new_stake_withdrawal(&mints[0].keypair(), tokens, id());
+        let mut history = small.opening.clone();
+        history.push(create_entry(&history[1].id, 1, vec![Event::Transaction(tr)]));
+        Accountant::replay(&history, &small.seed, None).map(|_| ())
+    };
+    assert_eq!((take(1_999), take(2_000)), (Ok(()), Err(AccountingError::NoSuchStake)));
+    let again = Event::FirstStakes { stakes: vec![(ann, 5)], reward: 1 };
+    assert_eq!(with(history, &again), Err(AccountingError::BadHistory));
+    let words = explain(history, &network.seed).join("\n");
+    assert!(words.contains("puts up 300 as its stake"), "{}", words);
+}
+
 #[test]
 fn a_wallet_knows_when_a_lost_payment_cannot_happen_any_more() {
     let folder = std::env::temp_dir().join(format!("loomi-late-{}", std::process::id()));
