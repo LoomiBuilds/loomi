@@ -426,6 +426,7 @@ impl Visitor {
         hashes_per_turn: u64,
         patience: Duration,
     ) -> Option<Vec<Entry>> {
+        self.follow(opening, hashes_per_turn);
         let turns = self.newest_turns(usize::max_value(), hashes_per_turn, patience)?;
         if opening.last()?.id != turns.after {
             return None;
