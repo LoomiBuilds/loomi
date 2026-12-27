@@ -267,7 +267,6 @@ impl Home {
     /// The same for a machine that came in at the address `door`. It doesn't have to be in the
     /// invitation. Then it has no stake, so it can't write or vote, but it has all the rest.
     pub fn join_at(&self, invitation: &Invitation, door: SocketAddr) -> Result<()> {
-        invitation.check(&self.card, true)?;
         self.keep(invitation)?;
         replace(&self.folder.join("door"), &serde_json::to_vec(&door)?)
     }
