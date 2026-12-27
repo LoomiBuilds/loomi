@@ -400,18 +400,24 @@ impl Neighbours {
             }
         };
         let other = &mut self.list[index];
-        if other.address != card.address {
-            other.address = card.address;
+        let from = other.address;
+        let to = card.address;
+        if from != to {
+            other.address = to;
             other.is_met = false;
+            other.is_gone = false;
             other.token = None;
             other.knocked = None;
         }
-        if is_here {
-            other.is_met = true;
-            other.heard = now;
-        }
         other.has_stake = has_stake;
+        other.key = Some(card.key);
         other.card = Some(card);
+        if from != to && has_stake {
+            self.tell(News::Moved { from, to });
+        }
+        if is_here {
+            self.meet(index, now);
+        }
         true
     }
 }
