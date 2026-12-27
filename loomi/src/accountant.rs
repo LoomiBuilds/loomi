@@ -105,6 +105,9 @@ impl Accountant {
         let good_start = entries.len() >= 2 && entries[0].events.is_empty()
             && match entries[1].events[..] {
                 [Event::Transaction(ref tr)] => Self::is_deposit(true, &tr.from, &tr.plan),
+                [Event::Transaction(ref tr), Event::Price(price)] => {
+                    price > 0 && Self::is_deposit(true, &tr.from, &tr.plan)
+                }
                 _ => false,
             };
         if !good_start || !verify_slice(entries, start) {
