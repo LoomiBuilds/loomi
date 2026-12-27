@@ -60,6 +60,8 @@ pub enum AccountingError {
     NoNews,
     /// This has another fee than everything of its size, or no way to pay one.
     WrongFee,
+    /// This shows which hidden coin it uses, or makes one that can't hide, and that isn't allowed any more.
+    ShowsTheCoin,
     SendError,
 }
 
