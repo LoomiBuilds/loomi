@@ -213,8 +213,9 @@ fn pay(wallet: &str, paper: &str, to: &str, amount: &str) -> Result<()> {
         Some(event) => pocket.send(&[event])?,
         None => return wrong("this payment can't be made with the coins in here"),
     }
-    println!("{} is paid in secret. everyone can see that somebody paid somebody, but not who, to \
-        whom or how much.", amount);
+    println!("{} is paid in secret. the ledger shows that somebody paid somebody, but not who, to \
+        whom or how much. each coin hides among {}, so when few people have hidden money, a \
+        stranger can still make a good guess at who paid.", amount, RING_SIZE);
     Ok(())
 }
 
