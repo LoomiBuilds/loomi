@@ -290,7 +290,10 @@ impl Wallet {
     pub fn prove(&self, event: &Event, patience: Duration) -> Option<Proof> {
         let start = Instant::now();
         while start.elapsed() <= patience {
-            let proof = self.visitor.find(&event.seal());
+            let proof = match self.helper {
+                Some(machine) => self.visitor.find_at(&[machine], &event.seal()),
+                None => self.visitor.find(&event.seal()),
+            };
             if let Some(proof) = proof.filter(|proof| proof.receipt.event == *event) {
                 return Some(proof);
             }
