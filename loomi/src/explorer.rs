@@ -10,6 +10,7 @@
 use commitment::Commitment;
 use entry::Entry;
 use event::Event;
+use fee::{self, steps_of_work};
 use hash::Hash;
 use hidden_payment::HiddenPayment;
 use page::Chapter;
