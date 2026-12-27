@@ -276,10 +276,20 @@ impl Wallet {
         hashes_per_turn: u64,
         patience: Duration,
     ) -> Option<(Purse, i64)> {
+        let (purse, books) = self.with_books(opening, hashes_per_turn, patience)?;
+        Some((purse, books.get_balance(&self.pubkey()).unwrap_or(0)))
+    }
+
+    /// The same with everything that is in the open, also about others. See `owner`.
+    pub fn with_books(
+        &self,
+        opening: &[Entry],
+        hashes_per_turn: u64,
+        patience: Duration,
+    ) -> Option<(Purse, Accountant)> {
         let history = self.visitor.whole_history(opening, hashes_per_turn, patience)?;
-        let accountant = Accountant::replay(&history, &self.seed, None).ok()?;
-        let open = accountant.get_balance(&self.pubkey()).unwrap_or(0);
-        Some((self.read_purse(&history), open))
+        let books = Accountant::replay(&history, &self.seed, None).ok()?;
+        Some((self.read_purse(&history), books))
     }
 
     /// Read the whole history and tell what happened to your hidden money, in plain words. Compare
