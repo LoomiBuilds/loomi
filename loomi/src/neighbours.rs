@@ -132,6 +132,10 @@ struct Neighbour {
     knocked: Option<u64>,
     /// When it last sent a token. One answer to that in each turn is enough.
     got_token: Option<u64>,
+    /// The card of this machine for the address where that one sees it, if that isn't the usual one, and when
+    /// it last said so.
+    own: Option<SignedCard>,
+    saw: Option<u64>,
     /// The turn in which something made up came from this address, see `finding`.
     lied: Option<u64>,
 }
