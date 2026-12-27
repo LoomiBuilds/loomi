@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use std::fs::{read, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::Path;
+use stake_book::stakes_in;
 use stamp::PERIOD;
 use transaction::Transaction;
 
