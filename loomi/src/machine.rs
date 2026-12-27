@@ -1417,8 +1417,9 @@ impl Machine {
     /// Say again what stands in line here, if it can be paid by now. Those who write the turns forget what came
     /// before its money did, and after a restart they have forgotten everything. A machine that never has a turn
     /// would keep it until it runs out, and believe that all others have it too. Every machine does this in the
-    /// same way, whoever handed it over, so it says nothing about where a payment came from.
-    fn waiting_again(&self, now: u64) -> Vec<Message> {
+    /// same way, whoever handed it over, so it says nothing about where a payment came from. If nobody had a turn
+    /// with room for it since the last time, there is no reason to think that anything got lost.
+    fn waiting_again(&mut self, now: u64) -> Vec<Message> {
         // Each has another turn for it.
         let own = self.keypair.pubkey()[0] as u64;
         if (now + own) % WAITING_AGAIN != 0 {
