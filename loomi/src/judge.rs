@@ -453,7 +453,7 @@ fn coins_of(claim: &Claim, history: &[Entry]) -> Vec<Found> {
     for event in history.iter().flat_map(|entry| &entry.events) {
         let (coins, is_change): (Vec<_>, bool) = match *event {
             Event::HiddenDeposit(ref deposit) => {
-                (deposit.note.iter().map(|note| (*note, deposit.coin)).collect(), deposit.from == claim.owner)
+                (deposit.note.iter().map(|note| (*note, deposit.coin)).collect(), true)
             }
             Event::RingPayment { ref payment, .. } => {
                 let outputs = payment.hidden.payment.outputs.iter().map(|output| output.amount);
