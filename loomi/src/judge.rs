@@ -437,26 +437,83 @@ fn look_for_lost(evidence: &Evidence, history: &[Entry]) -> Vec<String> {
     problems
 }
 
-/// Find the coins of this wallet with its keys, and leave out the ones that left their mark.
-fn check_claim(claim: &Claim, books: &SecondBooks, history: &[Entry]) -> Option<String> {
-    let (mut secret, mut seen) = (0, HashSet::new());
-    let events = history.iter().flat_map(|entry| &entry.events);
-    let coins = events.flat_map(|event| match *event {
-        Event::HiddenDeposit(ref deposit) => deposit.note.iter().map(|note| (*note, deposit.coin)).collect(),
-        Event::RingPayment { ref payment, .. } => {
-            let outputs = payment.hidden.payment.outputs.iter().map(|output| output.amount);
-            payment.hidden.notes.iter().cloned().zip(outputs).collect()
-        }
-        _ => vec![],
-    });
-    for (note, coin) in coins {
-        if let Some((coin, key)) = note.open(&claim.keys, &coin) {
-            let mark = KeyImage::new(&key);
-            if seen.insert(mark) && !books.marks.contains(&mark) {
-                secret += coin.tokens;
+/// A hidden coin that somebody got.
+struct Found {
+    tokens: u64,
+    mark: KeyImage,
+    /// Is it the change from a payment of their own?
+    is_change: bool,
+}
+
+/// Find the coins of this wallet with its keys, spent or not.
+fn coins_of(claim: &Claim, history: &[Entry]) -> Vec<Found> {
+    let (mut found, mut marks) = (vec![], HashSet::new());
+    for event in history.iter().flat_map(|entry| &entry.events) {
+        let (coins, is_change): (Vec<_>, bool) = match *event {
+            Event::HiddenDeposit(ref deposit) => {
+                (deposit.note.iter().map(|note| (*note, deposit.coin)).collect(), deposit.from == claim.owner)
+            }
+            Event::RingPayment { ref payment, .. } => {
+                let outputs = payment.hidden.payment.outputs.iter().map(|output| output.amount);
+                let coins = payment.hidden.notes.iter().cloned().zip(outputs).collect();
+                (coins, payment.images().any(|image| marks.contains(&image)))
+            }
+            _ => continue,
+        };
+        for (note, coin) in coins {
+            if let Some((coin, key)) = note.open(&claim.keys, &coin) {
+                let mark = KeyImage::new(&key);
+                if marks.insert(mark) {
+                    found.push(Found { tokens: coin.tokens, mark, is_change });
+                }
             }
         }
     }
+    found
+}
+
+/// Did every payment get there, and only once?
+fn check_told(evidence: &Evidence, history: &[Entry]) -> Vec<(Question, String)> {
+    let mut problems = vec![];
+    for claim in &evidence.claims {
+        let secret = coins_of(claim, history).into_iter().filter(|coin| !coin.is_change).map(|coin| coin.tokens);
+        let open = history.iter().skip(2).flat_map(|entry| &entry.events).filter_map(|event| match *event {
+            Event::Transaction(ref tr) => match tr.plan {
+                Plan::Pay(ref payment) if payment.to == claim.owner => Some(payment.tokens as u64),
+                _ => None,
+            },
+            _ => None,
+        });
+        let came_in: Vec<u64> = secret.chain(open).collect();
+        for told in evidence.told.iter().filter(|told| told.to == claim.who) {
+            match came_in.iter().filter(|tokens| **tokens == told.tokens).count() {
+                0 if told.is_sure => problems.push((Question::NothingLost,
+                    format!("{} was told that {} is paid to {}, and it never came in", told.from, told.tokens,
+                        told.to))),
+                0 | 1 => {}
+                count => problems.push((Question::NothingTwice,
+                    format!("{} paid {} to {} once, and it came in {} times", told.from, told.tokens, told.to,
+                        count))),
+            }
+        }
+    }
+    problems
+}
+
+/// What a machine settled last, by the file next to its ledger. It can be on. None if there is nothing yet.
+pub fn look_at(who: &str, at: u64, ledger: &Path) -> Option<Sighting> {
+    let mut start = [0; MARK_BYTES + 32];
+    File::open(ledger).and_then(|mut file| file.read_exact(&mut start)).ok()?;
+    let name = Hash::clone_from_slice(&start[MARK_BYTES..]);
+    let settled = SettledFile::new(ledger).look(&name).ok()?.1?;
+    let vote = settled.proving.iter().max_by_key(|vote| vote.slot)?;
+    Some(Sighting { who: who.to_string(), at, turn: vote.slot.checked_sub(1)?, id: vote.id })
+}
+
+/// Leave out the coins that left their mark, and count the rest.
+fn check_claim(claim: &Claim, books: &SecondBooks, history: &[Entry]) -> Option<String> {
+    let coins = coins_of(claim, history);
+    let secret = coins.iter().filter(|coin| !books.marks.contains(&coin.mark)).map(|coin| coin.tokens).sum::<u64>();
     let open = books.open.get(&claim.owner).cloned().unwrap_or(0);
     if (open, secret) == (claim.open as i128, claim.secret) {
         return None;
