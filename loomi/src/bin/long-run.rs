@@ -34,6 +34,7 @@ use solana::home::{Home, Invitation};
 use solana::jar;
 use solana::judge::{judge, who_counts, Claim, Evidence, Sighting};
 use solana::key_file;
+use solana::liar::{lie_once, Lie};
 use solana::network_file::Network;
 use solana::node::Clock;
 use solana::one_time_address::ReceiverKeys;
