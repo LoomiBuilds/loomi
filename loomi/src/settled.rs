@@ -31,7 +31,8 @@ pub struct Settled {
     pub ledger: Hash,
     /// The votes of the first round.
     pub deciding: Vec<SignedVote>,
-    /// The pledges of the second. See `agreement` for why there are two.
+    /// The pledges of the second. See `agreement` for why there are two. They can arrive before the turn that they
+    /// are for. Until that is in the ledger, the ones for the last turn that is in there come before them.
     pub proving: Vec<SignedVote>,
     pub caught: Vec<TwoStories>,
 }
