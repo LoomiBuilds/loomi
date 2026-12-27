@@ -10026,6 +10026,51 @@ fn a_machine_can_be_started_on_its_own() {
 }
 
 #[test]
+fn a_spy_cannot_tell_who_paid_when_payments_travel_quietly() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_spy-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+
+    // These have to come in this order. Who is heard and guessed is different every time.
+    let mut rest = &text[..];
+    for line in &[
+        "machine new ann 127.0.0.1:",
+        "machine open invitation bank 1000 ann/card",
+        "machine start ann aloud",
+        "wallet pay ann-wallet ann hidden-",
+        "the old way",
+        "ann paid. the spy heard it first from ann",
+        "gus paid. the spy heard it first from gus",
+        "machine start ann\n",
+        "the quiet way",
+        "ann paid. ",
+        "gus paid. ",
+        "the spy was right this often",
+        "the old way: ",
+        "handed on quietly: ",
+        "a blind guess: ",
+        "the baker's wallet has 252",
+        "what a spy can still do",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
+    let count = |start: &str| -> usize {
+        let line = text.lines().find(|line| line.trim().starts_with(start)).unwrap();
+        let mut words = line.split_whitespace().rev();
+        assert_eq!((words.next(), words.next()), (Some("42"), Some("of")), "{}", line);
+        words.next().unwrap().parse().unwrap()
+    };
+    // The old way it nearly has to be all of them. The quiet way it is about ten on most days, but
+    // it depends a lot on whose payments happen to go past the spy.
+    let (aloud, quiet) = (count("the old way: "), count("handed on quietly: "));
+    println!("the spy was right {} times the old way, and {} times the quiet way", aloud, quiet);
+    assert!(aloud >= 40 && quiet <= 28, "{}", text);
+}
+
+#[test]
 fn the_speed_demo_runs_from_start_to_finish() {
     let demo = Command::new(env!("CARGO_BIN_EXE_speed-demo")).output().unwrap();
     let text = String::from_utf8(demo.stdout).unwrap();
