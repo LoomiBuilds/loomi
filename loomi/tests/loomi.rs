@@ -10656,9 +10656,9 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
 
     // Ben's 400 stay locked for 20 periods after that. In all this time nobody is there, so nobody
     // earns anything either.
-    live_through(&mut machines, &[0, 1, 2], 219);
-    assert_eq!(amounts(&machines[2]), earned);
     live_through(&mut machines, &[0, 1, 2], 229);
+    assert_eq!(amounts(&machines[2]), earned);
+    live_through(&mut machines, &[0, 1, 2], 239);
     let now = amounts(&machines[2]);
     assert_eq!((now[1], voters(&machines[2])), (300 + 400, (600, 300)));
 
