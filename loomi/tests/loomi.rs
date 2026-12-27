@@ -10476,7 +10476,7 @@ fn a_flood_makes_everything_cost_a_little_more_until_it_is_over() {
 
     // How long a period is can only be said in the opening, and it can't be nothing.
     let mut history = network.opening.clone();
-    history.push(create_entry(&history[1].id, 1, vec![Event::Period(10)]));
+    history.push(create_entry(&history[1].id, 0, vec![Event::Period(10)]));
     assert!(Accountant::replay(&history, &network.seed, None).is_err());
     let mut nothing = network.opening.clone();
     let mut events = nothing[1].events.clone();
