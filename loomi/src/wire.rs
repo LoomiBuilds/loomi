@@ -415,7 +415,7 @@ impl Lines {
             talk.unfinished.retain(|letter| now < letter.since + STALE);
             let address = talk.address;
             if talk.heard.map_or(false, |heard| now >= heard + NOD) {
-                packets.push(talk.lock(&[]));
+                packets.extend(talk.lock(&[]));
             }
             if let Some((ref third, ref mut said)) = talk.third {
                 if now >= *said + AGAIN {
