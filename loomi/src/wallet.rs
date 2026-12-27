@@ -40,6 +40,7 @@ use two_views::explain_to_owner;
 use user_coin::CoinId;
 use versions::{rules_in, VERSION};
 use visitor::Visitor;
+use wish::{Wish, LEAST_WORK};
 
 pub struct Wallet {
     keypair: KeyPair,
