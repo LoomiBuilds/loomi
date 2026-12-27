@@ -176,7 +176,7 @@ struct Pocket {
 impl Pocket {
     fn open(wallet: &str, place: &str) -> Result<Self> {
         let path = Path::new(wallet);
-        let (invitation, machines, is_own) = find_machines(Path::new(place))?;
+        let (invitation, machines, own) = find_machines(Path::new(place))?;
         let (key, password) = open_key(path)?;
         let (seed, stakes) = (invitation.network.seed, invitation.network.stakes());
         let mut wallet = Wallet::new(key, seed, stakes, &machines)?;
