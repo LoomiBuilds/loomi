@@ -3,6 +3,7 @@
 //! transfer funds to other users.
 
 use addressed_payment::AddressedPayment;
+use balance_tree::BalanceTree;
 use balances::Balances;
 use chrono::prelude::*;
 use coin_record::{CoinError, CoinRecord};
@@ -14,6 +15,7 @@ use hidden_deposit::HiddenDeposit;
 use hidden_payment::HiddenPayment;
 use hidden_withdrawal::HiddenWithdrawal;
 use historian::Historian;
+use holding::Holdings;
 use ledger::verify_slice;
 use mint::Mint;
 use plan::{Plan, Witness};
@@ -81,6 +83,7 @@ pub struct Accountant {
     pub coins: CoinBook,
     /// The programs that people published.
     pub programs: ProgramBook,
+    holdings: Holdings,
     pending: HashMap<Signature, Plan>,
     time_sources: HashSet<PublicKey>,
     last_time: DateTime<Utc>,
@@ -209,6 +212,7 @@ impl Accountant {
             hidden_total: 0,
             coins: CoinBook::default(),
             programs: ProgramBook::default(),
+            holdings: Holdings::default(),
             pending: HashMap::new(),
             time_sources: HashSet::new(),
             last_time: Utc.timestamp(0, 0),
@@ -259,6 +263,11 @@ impl Accountant {
     /// Whose stake counts in the next turn.
     pub fn voters(&self) -> HashMap<PublicKey, i64> {
         self.stakes.voters(self.prices.turns() / self.prices.period())
+    }
+
+    /// The tree of the coins and programs as they are now. See `holding`.
+    pub(crate) fn holdings(&mut self) -> BalanceTree {
+        self.holdings.tree(&mut self.coins, &mut self.programs)
     }
 
     /// All the money that machines put up and didn't get back yet.

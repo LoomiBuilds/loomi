@@ -6,11 +6,12 @@
 
 use plan::Payment;
 use bincode::serialize;
+use holding::Holding;
 use program::{check, check_up_to, run_with, Belongings, Call, CoinPayment, NextCall, Notebook, Op,
               Outcome, ProgramError, Result, SomeCoins, Value, MAX_CALLS, MAX_INPUTS,
               MAX_LONG_CODE_BYTES, MEMORY_SLOTS};
 use signature::{PublicKey, Signature};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem;
 use user_coin::CoinId;
 
@@ -148,6 +149,23 @@ struct Before {
     notes: Notebook,
 }
 
+impl Before {
+    /// What the call may have changed.
+    fn changed(&self, program: &Program) -> Vec<Holding> {
+        let id = self.id;
+        let slots = (0..).zip(self.memory.iter().zip(&program.memory));
+        let slots = slots.filter(|(_, (old, new))| old != new);
+        let mut changed: Vec<_> =
+            slots.map(|(slot, _)| Holding::Slot { program: id, slot }).collect();
+        changed.push(Holding::Program(id));
+        changed.extend(self.coins.keys().map(|coin| Holding::ProgramCoin { program: id, coin: *coin }));
+        changed.extend(self.notes.keys().map(|&(first, second)| {
+            Holding::Note { program: id, first, second }
+        }));
+        changed
+    }
+}
+
 impl Program {
     /// The note that is filed under these two values, or zero if there is none.
     pub fn recall(&self, first: Value, second: Value) -> Value {
@@ -222,6 +240,8 @@ pub struct ProgramBook {
     programs: HashMap<ProgramId, Program>,
     /// The steps up to the end of each part. Nothing removes a part that nobody goes on from.
     parts: HashMap<ProgramId, Vec<Op>>,
+    /// What calls changed since `take_changed`. A new program has nothing yet, so it isn't in here.
+    changed: HashSet<Holding>,
 }
 
 impl ProgramBook {
@@ -232,6 +252,11 @@ impl ProgramBook {
     /// Every program and its address.
     pub fn iter<'a>(&'a self) -> impl Iterator<Item = (&'a ProgramId, &'a Program)> + 'a {
         self.programs.iter()
+    }
+
+    /// What may have changed since the last time that somebody asked.
+    pub(crate) fn take_changed<'a>(&'a mut self) -> impl Iterator<Item = Holding> + 'a {
+        self.changed.drain()
     }
 
     /// Carry out an action that writes down steps. A call does nothing here. The caller checks
@@ -328,9 +353,12 @@ impl ProgramBook {
         let (mut done, mut changed) = (vec![], vec![]);
         let result =
             self.call_all(id, caller, paid, brought, time, input, can_pay, &mut done, &mut changed);
-        if result.is_err() {
-            for before in changed.into_iter().rev() {
-                let program = self.programs.get_mut(&before.id).expect("it was just called");
+        // One that was called twice is in here twice.
+        for before in changed.into_iter().rev() {
+            let program = self.programs.get_mut(&before.id).expect("it was just called");
+            if result.is_ok() {
+                self.changed.extend(before.changed(program));
+            } else {
                 program.undo(before);
             }
         }

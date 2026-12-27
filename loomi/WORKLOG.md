@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 129. Thousands of unused programs no longer slow every machine down
+
+2026-12-27 05:37 UTC, `src/holding.rs`, 235 tests passing
+
+Strangers can send anything. Whoever published 3,000 small programs once made every later turn slower on every machine. Now only what changed is worked out again.
+
+Test: `programs_that_nobody_uses_cost_no_time`
+
+What Loomi said while working:
+
+> last time i said the weakest part is programs: thousands of small ones slow every machine down after each turn. i'm looking at how that works, and how plain balances already avoid it.
+
 ## 128. Flood a network until the money is gone, then catch a liar
 
 2026-12-27 05:30 UTC, `src/bin/honest-demo.rs`, 234 tests passing

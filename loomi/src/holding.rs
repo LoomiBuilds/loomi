@@ -10,8 +10,13 @@
 //! separate tree, and that money ends up in the other one.
 //!
 //! Coins that are set aside in an offer are not in here. For those you still have to read the
-//! history. The whole tree is made again for every turn, so many notes make every turn slower.
-//! Plain balances don't have that problem any more. See `balances`.
+//! history.
+//!
+//! A turn changes a few of these, and there can be very many that it doesn't touch. So the books
+//! remember what changed, and `Holdings` only brings that up to date. Before, the whole tree was made
+//! again for every turn, and somebody could slow all machines down for good by publishing thousands
+//! of programs once. Now a program that nobody uses costs no time after it was written down. It still
+//! takes up memory for ever.
 
 use balance_tree::BalanceTree;
 use bincode::serialize;
@@ -19,10 +24,11 @@ use hash::{hash, Hash};
 use program::Value;
 use program_book::{ProgramBook, ProgramId};
 use signature::PublicKey;
+use std::iter::empty;
 use user_coin::{CoinBook, CoinId};
 
 /// Something that a wallet can ask about.
-#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Hash, Clone)]
 pub enum Holding {
     /// How much somebody has of a coin that people made.
     Coin { coin: CoinId, owner: PublicKey },
@@ -44,9 +50,54 @@ impl Holding {
     pub fn key(&self) -> Hash {
         hash(&serialize(&("loomi holding", self)).unwrap())
     }
+
+    /// What is there now. Nothing at all is zero.
+    fn value(&self, coins: &CoinBook, programs: &ProgramBook) -> Value {
+        // There can be more of a coin than fits in an i64. See `tree`.
+        let found = match *self {
+            Holding::Coin { ref coin, ref owner } => {
+                Some(Value::Number(coins.balance(coin, owner) as i64))
+            }
+            Holding::Program(ref id) => {
+                programs.get(id).map(|program| Value::Number(program.held))
+            }
+            Holding::Slot { ref program, slot } => {
+                let program = programs.get(program);
+                program.and_then(|program| program.memory.get(slot as usize).cloned())
+            }
+            Holding::Note { ref program, first, second } => {
+                programs.get(program).map(|program| program.recall(first, second))
+            }
+            Holding::ProgramCoin { ref program, ref coin } => {
+                programs.get(program).map(|program| Value::Number(program.coins(coin) as i64))
+            }
+        };
+        found.unwrap_or(Value::Number(0))
+    }
 }
 
-/// The tree of everything that isn't a plain balance.
+/// The same tree as from `tree`, for somebody who needs it again after every turn.
+pub struct Holdings(BalanceTree);
+
+impl Default for Holdings {
+    /// For two empty books.
+    fn default() -> Self {
+        Holdings(BalanceTree::with_values(empty()))
+    }
+}
+
+impl Holdings {
+    /// The tree as the books are now. They have to be the same two every time.
+    pub fn tree(&mut self, coins: &mut CoinBook, programs: &mut ProgramBook) -> BalanceTree {
+        let changed: Vec<Holding> = coins.take_changed().chain(programs.take_changed()).collect();
+        for holding in changed {
+            self.0.set(holding.key(), holding.value(coins, programs));
+        }
+        self.0.clone()
+    }
+}
+
+/// The tree of everything that isn't a plain balance, made from nothing.
 pub fn tree(coins: &CoinBook, programs: &ProgramBook) -> BalanceTree {
     // There can be more of a coin than fits in an i64. The bits are the same either way, and
     // `Statement::verify_holding` turns them back.

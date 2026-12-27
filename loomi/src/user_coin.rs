@@ -6,8 +6,9 @@
 //! Here a coin is named by the signature of the transaction that made it, which is
 //! already in the ledger and which the accountant never accepts twice.
 
+use holding::Holding;
 use signature::{PublicKey, Signature};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The signature of the transaction that made the coin.
 pub type CoinId = Signature;
@@ -64,6 +65,8 @@ struct Offer {
 pub struct CoinBook {
     balances: HashMap<(CoinId, PublicKey), u64>,
     offers: HashMap<Signature, Offer>,
+    /// Whose balance changed since `take_changed`.
+    changed: HashSet<(CoinId, PublicKey)>,
 }
 
 impl CoinBook {
@@ -76,6 +79,16 @@ impl CoinBook {
         self.balances.iter().map(|(&(coin, owner), amount)| (coin, owner, *amount))
     }
 
+    /// What may have changed since the last time that somebody asked.
+    pub(crate) fn take_changed<'a>(&'a mut self) -> impl Iterator<Item = Holding> + 'a {
+        self.changed.drain().map(|(coin, owner)| Holding::Coin { coin, owner })
+    }
+
+    fn set(&mut self, coin: CoinId, owner: PublicKey, amount: u64) {
+        self.balances.insert((coin, owner), amount);
+        self.changed.insert((coin, owner));
+    }
+
     /// Carry out an action signed by `from` in a transaction with the signature `sig`.
     /// The caller checks that signature, and that it hasn't been used before.
     /// Returns false, and changes nothing, if `from` doesn't have enough.
@@ -83,7 +96,7 @@ impl CoinBook {
     pub fn apply(&mut self, from: &PublicKey, sig: &Signature, action: &CoinAction) -> bool {
         match *action {
             CoinAction::Create { supply } => {
-                self.balances.insert((*sig, *from), supply);
+                self.set(*sig, *from, supply);
             }
             CoinAction::Send { coin, amount, to } => {
                 if !self.take(coin, from, amount) {
@@ -137,7 +150,7 @@ impl CoinBook {
     pub(crate) fn take(&mut self, coin: CoinId, from: &PublicKey, amount: u64) -> bool {
         match self.balance(&coin, from).checked_sub(amount) {
             Some(left) => {
-                self.balances.insert((coin, *from), left);
+                self.set(coin, *from, left);
                 true
             }
             None => false,
@@ -147,6 +160,7 @@ impl CoinBook {
     /// This can't overflow. A coin's balances, its offers and what programs hold of it add up to
     /// its supply.
     pub(crate) fn give(&mut self, coin: CoinId, to: PublicKey, amount: u64) {
-        *self.balances.entry((coin, to)).or_insert(0) += amount;
+        let has = self.balance(&coin, &to);
+        self.set(coin, to, has + amount);
     }
 }

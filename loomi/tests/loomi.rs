@@ -8317,6 +8317,84 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
 }
 
 #[test]
+fn programs_that_nobody_uses_cost_no_time() {
+    let mint = Mint::new(1_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let mut machine = Machine::new(mint.keypair(), &opening, &seed, &stakes, 50).unwrap();
+    let number = Value::Number;
+    // Hand these in, take a turn, and return the vote for it.
+    let mut turn = 0;
+    let mut write = |machine: &mut Machine, trs: Vec<Transaction>| {
+        let events: Vec<Event> = trs.into_iter().map(Event::Transaction).collect();
+        assert_eq!(machine.submit_all(events.clone()).len(), events.len());
+        let said = machine.take_turn(turn);
+        turn += 1;
+        let written = &machine.history().last().unwrap().events;
+        assert!(events.iter().all(|event| written.contains(event)));
+        said.into_iter().filter_map(|message| match message {
+            Message::Vote(vote) => Some(vote),
+            _ => None,
+        }).last().unwrap()
+    };
+
+    // One that remembers what it is told, and one that keeps coins and gives some back.
+    let ann = KeyPair::new();
+    let coin = Transaction::new_coin(&bank, 100, seed);
+    let coin_id = coin.sig;
+    let notes = vec![Op::Input(0), Op::Store(0), Op::Input(1), Op::Input(1), Op::Input(0), Op::Remember];
+    let notes = Transaction::new_program(&bank, notes, seed);
+    let safe = vec![Op::Caller, Op::Push(Value::Coin(coin_id)), Op::Input(0), Op::PayCoins];
+    let safe = Transaction::new_program(&bank, safe, seed);
+    let tell = |what, place, paid, n: &[u8]| {
+        Transaction::new_program_call(&bank, notes.sig, paid, vec![number(what), number(place)], hash(n))
+    };
+    let keep = |coins, back, n: &[u8]| {
+        let (id, input) = (hash(n), vec![number(back)]);
+        Transaction::new_program_call_with_coins(&bank, safe.sig, 0, (coin_id, coins), input, id)
+    };
+    let send = |from: &KeyPair, to, amount, n: &[u8]| {
+        Transaction::new_coin_payment(from, coin_id, to, amount, hash(n))
+    };
+    let turns = vec![
+        vec![coin.clone(), notes.clone(), safe.clone()],
+        vec![tell(5, 1, 7, b"1"), tell(6, 2, 0, b"2"), keep(10, 4, b"3")],
+        vec![send(&bank, ann.pubkey(), 20, b"4"), tell(8, 2, 0, b"5")],
+        // From here on some of it goes away again, and something that is empty isn't in the tree.
+        vec![send(&ann, mint.pubkey(), 20, b"6"), tell(0, 1, 0, b"7"), keep(1, 7, b"8")],
+        vec![],
+        vec![tell(0, 2, 1, b"9")],
+    ];
+    // Each vote has to be the same as from somebody who works out everything from the start.
+    let mut roots = vec![];
+    for trs in turns {
+        let vote = write(&mut machine, trs);
+        let slow = SignedVote::new(&mut Tower::new(seed, 50), &bank, machine.history()).unwrap();
+        assert_eq!((vote.id, vote.holdings), (slow.id, slow.holdings));
+        roots.push(vote.holdings);
+    }
+    assert!(roots[1] != roots[2] && roots[2] != roots[3] && roots[3] == roots[4]);
+
+    // Then somebody publishes thousands of programs that are never used.
+    for i in 0..30 {
+        let junk = |j: i64| Transaction::new_program(&bank, vec![Op::Push(number(i * 100 + j))], seed);
+        write(&mut machine, (0..100).map(junk).collect());
+    }
+    let before = machine.meter().time(Work::Balances);
+    let quiet: Vec<_> = (0..20).map(|_| write(&mut machine, vec![]).holdings).collect();
+    let time = machine.meter().time(Work::Balances) - before;
+    assert!(quiet.iter().all(|root| *root == roots[5]));
+    // Twenty turns in which nothing happens take less time than looking at all of them once.
+    let acc = Accountant::replay(machine.history(), &seed, None).unwrap();
+    let start = Instant::now();
+    let whole = holding::tree(&acc.coins, &acc.programs).root();
+    let once = start.elapsed();
+    println!("twenty turns took {:?}, and looking at everything once takes {:?}", time, once);
+    assert_eq!(Some(whole), roots[5]);
+    assert!(time < once, "{:?} and {:?}", time, once);
+}
+
+#[test]
 fn a_flood_ends_when_the_money_does_and_a_liar_has_to_leave() {
     let demo = Command::new(env!("CARGO_BIN_EXE_honest-demo")).output().unwrap();
     let text = String::from_utf8(demo.stdout).unwrap();

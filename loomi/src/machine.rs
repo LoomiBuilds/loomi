@@ -1846,12 +1846,12 @@ impl Machine {
     /// roots to vote for.
     fn keep_balances(&mut self) -> (Hash, Hash) {
         let id = self.last_id();
-        let balances = if self.old_way {
-            BalanceTree::new(&self.accountant.balances)
+        let acc = &mut self.accountant;
+        let (balances, holdings) = if self.old_way {
+            (BalanceTree::new(&acc.balances), holding::tree(&acc.coins, &acc.programs))
         } else {
-            self.accountant.balances.tree()
+            (acc.balances.tree(), acc.holdings())
         };
-        let holdings = holding::tree(&self.accountant.coins, &self.accountant.programs);
         let roots = (balances.root(), holdings.root());
         self.trees.retain(|trees| trees.id != id);
         if self.trees.len() >= MAX_TREES {
