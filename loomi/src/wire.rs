@@ -551,7 +551,7 @@ impl Lines {
         let id = read_id(&mut rest)?;
         // An empty letter says that it arrived. That one may have got lost.
         if let Some(talk) = self.talks.get_mut(&id).filter(|talk| talk.third.is_none()) {
-            return Some(vec![talk.lock(&[])]).filter(|_| talk.address == from);
+            return Some(talk.lock(&[])).filter(|_| talk.address == from);
         }
         let (line, who) = self.answers.get(&id)?.answer.finish(rest)?;
         let answering = self.answers.remove(&id).expect("it was just there");
