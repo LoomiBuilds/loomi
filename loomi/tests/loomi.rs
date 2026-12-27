@@ -10486,6 +10486,98 @@ fn a_flood_makes_everything_cost_a_little_more_until_it_is_over() {
 }
 
 #[test]
+fn a_program_that_works_longer_costs_more() {
+    let (bank, me, poor) = (KeyPair::new(), Mint::new(10), KeyPair::new());
+    let stakes: HashMap<_, _> = vec![(me.pubkey(), 10)].into_iter().collect();
+    let network = Network::open_with_price(&bank, 10_000, &stakes, 4);
+    let mut machine = network.machine(me.keypair()).unwrap();
+    let stamps = Stamps::new(&network.seed, &stakes);
+    let id = || stamps.make(0);
+
+    // This one counts down from what it is told. That takes 7 steps for each number and 5 more.
+    let count = |body: &[Op]| {
+        let mut code = vec![Op::Input(0), Op::Store(0), Op::Load(0), Op::JumpIf(5)];
+        code.push(Op::Jump(10 + body.len() as u16));
+        code.extend(body);
+        code.extend(vec![Op::Load(0), Op::Push(Value::Number(1)), Op::Subtract, Op::Store(0)]);
+        code.push(Op::Jump(2));
+        Transaction::new_program(&bank, code, id())
+    };
+    // This one also writes a note each time, which every machine has to keep.
+    let (zero, one) = (Op::Push(Value::Number(0)), Op::Push(Value::Number(1)));
+    let (counter, writer) = (count(&[]), count(&[zero, Op::Load(0), one, Op::Remember]));
+    // And this one lets the first one count to 100 three times.
+    let ask = vec![Op::Push(Value::Coin(counter.sig)), zero, Op::Input(0), Op::Call(1)];
+    let three = [&ask[..], &ask[..], &ask[..]].concat();
+    let three = Transaction::new_program(&bank, three, id());
+
+    let mut turn = 0;
+    // Hand it in, take a turn, and see what it cost. None if it wasn't written down.
+    let mut cost = |machine: &mut Machine, from: &KeyPair, tr: Transaction| {
+        let (before, event) = (machine.balance(&from.pubkey()), Event::Transaction(tr));
+        machine.submit(event.clone()).unwrap();
+        machine.take_turn(turn);
+        turn += 1;
+        let is_written = machine.history().iter().any(|entry| entry.events.contains(&event));
+        let cost = before - machine.balance(&from.pubkey());
+        assert!(is_written || cost == 0);
+        Some(cost).filter(|_| is_written)
+    };
+    let (counter_id, writer_id, three_id) = (counter.sig, writer.sig, three.sig);
+    for program in vec![counter, writer, three] {
+        assert_eq!(cost(&mut machine, &bank, program), Some(4));
+    }
+    let call = |from, program, n| {
+        Transaction::new_program_call(from, program, 0, vec![Value::Number(n)], id())
+    };
+
+    // A short run costs no more than any payment. After that, every 250 steps cost once more.
+    for (n, expected) in vec![(10, 4), (34, 4), (35, 8), (100, 12), (142, 16)] {
+        assert_eq!(cost(&mut machine, &bank, call(&bank, counter_id, n)), Some(expected), "{}", n);
+    }
+    // One that doesn't stop in time isn't written down, so there is nothing to pay for.
+    assert_eq!(cost(&mut machine, &bank, call(&bank, counter_id, 143)), None);
+    // 16 notes take only 181 steps, but they count as 50 steps each.
+    assert_eq!(cost(&mut machine, &bank, call(&bank, writer_id, 16)), Some(16));
+    assert_eq!(cost(&mut machine, &bank, call(&bank, writer_id, 2)), Some(4));
+    // Whoever calls a program also pays for the ones that it calls. These are 12 + 3 * 705 steps.
+    assert_eq!(cost(&mut machine, &bank, call(&bank, three_id, 100)), Some(4 + 8 * 4));
+
+    // Someone who can pay for the call but not for how long it runs doesn't get it, and nothing is
+    // left of it. The second of the three is where the money runs out.
+    let pay = Transaction::new(&bank, poor.pubkey(), 35, id());
+    assert_eq!(cost(&mut machine, &bank, pay), Some(35 + 4));
+    assert_eq!(cost(&mut machine, &poor, call(&poor, three_id, 100)), None);
+    assert_eq!(machine.balance(&poor.pubkey()), 35);
+    let pay = Transaction::new(&bank, poor.pubkey(), 1, id());
+    assert_eq!(cost(&mut machine, &bank, pay), Some(1 + 4));
+    assert_eq!(cost(&mut machine, &poor, call(&poor, three_id, 100)), Some(36));
+    assert_eq!(machine.balance(&poor.pubkey()), 0);
+
+    // It says so in plain words, and whoever reads the history comes to the same amounts.
+    let words = explain(machine.history(), &network.seed).join("\n");
+    assert!(words.contains("it took 1005 steps") == false);
+    assert!(words.contains("this took 705 steps, so it costs as much as 3 payments"), "{}", words);
+    assert!(words.contains("this took 181 steps and 16 notes, so it costs as much as 4 payments"));
+    assert!(words.contains("this took 2127 steps, so it costs as much as 9 payments"));
+    assert!(!words.contains("this took 75 steps"));
+    let copy = Accountant::replay(machine.history(), &network.seed, None).unwrap();
+    assert_eq!(copy.get_balance(&bank.pubkey()), Some(machine.balance(&bank.pubkey())));
+    let open: i64 = copy.balances.values().sum();
+    assert_eq!(open as u64 + copy.burned(), 10_000);
+
+    // In a program book of its own, the one that couldn't pay leaves no trace either.
+    let mut book = ProgramBook::default();
+    let store = vec![Op::Input(0), Op::Store(0), Op::Input(0), zero, one, Op::Remember];
+    book.publish(counter_id, store);
+    let (who, input) = (bank.pubkey(), [Value::Number(7)]);
+    let result = book.call_if(&counter_id, who, 5, None, 0, &input, &|work| work[0].steps < 6);
+    assert_eq!(result, Err(ProgramError::TooExpensive));
+    let program = book.get(&counter_id).unwrap();
+    assert_eq!((program.held, program.memory[0], program.notes()), (0, Value::Number(0), 0));
+}
+
+#[test]
 fn a_wallet_knows_when_a_lost_payment_cannot_happen_any_more() {
     let folder = std::env::temp_dir().join(format!("loomi-late-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
