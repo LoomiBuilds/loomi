@@ -386,7 +386,10 @@ impl Ways {
     /// Send off the quiet ones, and return the others.
     fn send(&self, link: &Link, messages: Vec<Message>, is_lost: bool) -> Vec<Message> {
         let (quiet, rest): (Vec<_>, Vec<_>) = messages.into_iter().partition(|message| {
-            if let Message::Quiet(_) = *message { true } else { false }
+            match *message {
+                Message::Quiet(_) | Message::QuietWish(_) => true,
+                _ => false,
+            }
         });
         // Without anyone else it stays here, until the machine stops waiting for them.
         let way = if is_lost { self.ways.last() } else { self.ways.first() };
