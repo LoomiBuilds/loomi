@@ -71,7 +71,7 @@ impl Follower {
                     || self.is_in_way(&otherwise.0, &otherwise.1)
             }
             Plan::Coin(CoinAction::Send { to, .. }) => to == self.person,
-            Plan::Coin(_) => false,
+            Plan::Coin(_) | Plan::Stake(_) => false,
             Plan::Program(ref action) => {
                 let input = action.as_call().map_or(&[][..], |(_, _, input)| input);
                 let code = action.code().unwrap_or(&[]);
