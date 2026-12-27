@@ -11053,7 +11053,7 @@ fn a_machine_that_stays_off_loses_a_little() {
     let story = |to: usize| {
         let mut history = network.opening.clone();
         let payment = Transaction::new(&bank, keys[to], 1, stamps.make(0));
-        history.push(create_entry(&history[1].id, 2, vec![Event::Transaction(payment)]));
+        add(&mut history, vec![Event::Transaction(payment)]);
         SignedVote::new(&mut Tower::new(network.seed, 2), &mints[3].keypair(), &history).unwrap()
     };
     let stories = TwoStories::from_votes(&story(0), &story(1)).unwrap();
