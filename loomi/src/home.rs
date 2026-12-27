@@ -69,6 +69,16 @@ impl Invitation {
     /// Open a new network for these machines, in which `owner` has all the money. They all get
     /// the same stake, so each has as many turns and as much to say as the next.
     pub fn open(owner: &KeyPair, tokens: i64, machines: Vec<Card>) -> Result<Self> {
+        Self::open_with_price(owner, tokens, machines, 0)
+    }
+
+    /// The same for a network where everything costs a little, see `fee`.
+    pub fn open_with_price(
+        owner: &KeyPair,
+        tokens: i64,
+        machines: Vec<Card>,
+        price: u64,
+    ) -> Result<Self> {
         Self::check_machines(&machines)?;
         if tokens <= 0 {
             return Err(wrong("a network needs some money"));
