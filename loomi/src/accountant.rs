@@ -86,6 +86,8 @@ pub struct Accountant {
     /// See `price` and `burned`.
     prices: Prices,
     burned: u64,
+    /// The money that machines put up.
+    pub(crate) stakes: StakeBook,
 }
 
 impl Accountant {
