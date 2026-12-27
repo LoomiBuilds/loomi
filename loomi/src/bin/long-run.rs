@@ -112,6 +112,9 @@ const LATE: &str = "late-machine";
 const KNOCKS: usize = 30;
 const KNOCK: Duration = Duration::from_secs(3);
 
+/// The first word for a machine with an old program.
+const OLD_ONE: &str = "old-machine";
+
 /// The first word for the machine that still has to lie, and the file in its folder that says when it did.
 const LIAR: &str = "lying-machine";
 const LIED: &str = "lied";
