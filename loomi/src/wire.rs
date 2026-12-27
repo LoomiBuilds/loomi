@@ -84,9 +84,21 @@ pub const MAX_STRANGERS: usize = 256;
 /// If there are too many, one that was silent for this long has to make room. Most wallets are done sooner.
 const SILENT: Duration = Duration::from_secs(30);
 
-/// Letters are filled up to a multiple of this, as long as they fit into a packet.
+/// Letters are filled up to a multiple of this. No message is longer than the last one.
 const FILLED_TO: usize = 256;
-const MAX_LETTER: usize = 65_400;
+const MAX_LETTER: usize = 65_536;
+
+/// So much can be locked in one packet. Then it is 1,232 bytes long, and that is what gets through everywhere
+/// where IPv6 does.
+const MAX_LOCKED: usize = 1_196;
+
+/// Instead of how long a letter is, this says that it is a part of a long one. Then come the number of that
+/// one, how long it is, how many parts it takes, and which one this is.
+const IS_PART: u32 = 0xffff_ffff;
+const PART_HEAD: usize = 4 + 4 + 4 + 1 + 1;
+
+/// How many bytes of unfinished letters one line can hold.
+const MAX_UNFINISHED: usize = 256 * 1024;
 
 /// What to send, and to where.
 pub type Packets = Vec<(Vec<u8>, SocketAddr)>;
