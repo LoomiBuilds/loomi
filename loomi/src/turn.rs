@@ -317,6 +317,23 @@ impl TurnRules {
     where
         F: FnOnce(&[&Event]) -> bool,
     {
+        self.check_from(&self.schedule.leader(turn.number), next, last, turn, latest, are_good)
+    }
+
+    /// The same when somebody else worked out who the `leader` has to be. Where the voters change
+    /// with the ledger, that depends on the history that this turn follows.
+    pub(crate) fn check_from<F>(
+        &self,
+        leader: &PublicKey,
+        next: u64,
+        last: &Hash,
+        turn: &Turn,
+        latest: u64,
+        are_good: F,
+    ) -> Result<(), TurnError>
+    where
+        F: FnOnce(&[&Event]) -> bool,
+    {
         if *last != turn.after {
             return Err(TurnError::DoesNotFollow);
         }
