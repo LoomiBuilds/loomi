@@ -175,6 +175,9 @@ struct Travelling(Mutex<Late>);
 impl Travelling {
     fn add(&self, packet: &[u8], other: SocketAddr, line: &Line) {
         let parts = packet.len().max(1).div_ceil(PART_BYTES);
+        if line.is_narrow && parts > 1 {
+            return;
+        }
         if (0..parts).any(|_| random_below(1_000) < line.lost) {
             return;
         }
