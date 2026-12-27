@@ -304,7 +304,7 @@ fn join_at(folder: &Path, door: &str, name: &str, sky: Option<Arc<dyn Sky>>) -> 
         }
     };
     home.join_at(&invitation, door)?;
-    start(folder, false, None)
+    start_under(folder, false, None, sky)
 }
 
 fn start_tap(folder: &Path, wallet: &Path) -> Result<()> {
