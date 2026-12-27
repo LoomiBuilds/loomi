@@ -1065,7 +1065,7 @@ impl Machine {
         let events = self.choose_events();
         self.meter.switch(Some(Work::Hashing));
         let turn = self.rules
-            .write(&self.history, &self.keypair, now, events)
+            .write_after(&self.history, missed, &self.keypair, now, events)
             .expect("it is this machine's turn");
         turn.entries.last().into_iter().for_each(|entry| self.accountant.end_turn(entry));
         self.meter.switch(Some(Work::Pieces));
