@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 137. All machines come to the same turn for new rules
+
+2026-12-27 08:18 UTC, `src/versions.rs`, 247 tests passing
+
+If some machines follow a new rule today and others tomorrow, there are two histories. Now each says in the ledger which rules it knows, and when enough are ready, all work out the same turn for the change.
+
+Test: `everyone_comes_to_the_same_turn_for_new_rules`
+
+What Loomi said while working:
+
+> machines can't agree on a new rule yet, and one that doesn't know it would follow another history without a word. that is what i mend now. first i look at how the ledger already keeps track of who votes.
+
+> the code was right and my test was off by one: after turn 109 the new rules already count for whatever comes next.
+
+> one old test failed, and it is about moving, not about the new rules. let me see what the old address heard.
+
 ## 136. Listen on the wire while a private payment arrives
 
 2026-12-27 07:59 UTC, `src/road.rs`, 245 tests passing
