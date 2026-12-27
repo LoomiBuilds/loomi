@@ -13953,6 +13953,28 @@ fn a_ledger_that_was_broken_on_purpose_is_always_caught() {
     only(&judge(&all), Question::WalletsAgree, "4379 in secret, and in the ledger it is 5440 and 4378");
     all.claims = vec![];
 
+    // Bob was paid 120 once. The checker finds it with his keys, and it doesn't take the bank's change for it.
+    all.claims = vec![Claim { who: "bob".to_string(), owner: KeyPair::new().pubkey(), keys: bob, open: 0, secret: 120 },
+        claim(10_000 - 9 * 502 - 42, 4_500 - 122)];
+    let told = |to: &str, tokens, is_sure| Told { from: "somebody".to_string(), to: to.to_string(), tokens, is_sure };
+    all.told = vec![told("bob", 120, true), told("bob", 121, false), told("the bank", 378, false)];
+    assert!(judge(&all).is_good(), "{:?}", judge(&all).explain());
+    all.told.push(told("bob", 121, true));
+    all.told.push(told("the bank", 378, true));
+    only(&judge(&all), Question::NothingLost, "121 is paid to bob, and it never came in");
+    only(&judge(&all), Question::NothingLost, "378 is paid to the bank, and it never came in");
+    let again = purse.pick_for(&stamps.make(5), 120, 2).map(|_| wallet.pay_hidden(&purse, &all_keys(&all, 0), 120));
+    twice[5] = again.into_iter().flatten().collect();
+    all.ledgers = vec![("ann".to_string(), write("both", &twice))];
+    all.sightings.clear();
+    all.claims.pop();
+    all.told = vec![told("bob", 120, true)];
+    says(&judge(&all), Question::NothingTwice, "somebody paid 120 to bob once, and it came in 2 times");
+    all = evidence(&network, &[("ann", &good), ("ben", &good)]);
+    all.sightings = vec![seen(6, 5, right(5)), seen(7, 6, right(6))];
+    let looked = look_at("ann", 9, &good).unwrap();
+    assert_eq!((looked.at, looked.turn, looked.id), (9, 6, right(6)));
+
     // 6. Enough machines were there, and nothing was settled any more, or nobody saw anything.
     all.awake = vec![(0, 20)];
     all.sightings.push(seen(12, 6, right(6)));
