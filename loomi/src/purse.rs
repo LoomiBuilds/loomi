@@ -95,6 +95,30 @@ impl Purse {
         }
     }
 
+    /// Read the next turn of a history that this began with `new`.
+    pub(crate) fn read_turn(&mut self, entry: &Entry, owner: &PublicKey, keys: &ReceiverKeys) {
+        entry.events.iter().for_each(|event| self.read(event, owner, keys));
+        if let Some(ref mut prices) = self.prices {
+            prices.end_turn(entry);
+            self.now = self.now.max(prices.turns());
+        }
+    }
+
+    /// Did a coin that was in here pay for this?
+    pub(crate) fn paid(&self, payment: &RingPayment) -> bool {
+        payment.images().any(|image| self.seen.contains(&image))
+    }
+
+    /// Don't pay with the coins in this payment again, because it is on its way.
+    pub(crate) fn hold(&mut self, payment: &RingPayment) {
+        self.held.extend(payment.images());
+    }
+
+    /// This payment isn't on its way any more.
+    pub(crate) fn let_go(&mut self, payment: &RingPayment) {
+        payment.images().for_each(|image| drop(self.held.remove(&image)));
+    }
+
     /// What is in each coin.
     pub(crate) fn amounts(&self) -> Vec<(Commitment, u64)> {
         self.coins.iter().map(|(_, coin)| (coin.commitment(), coin.tokens)).collect()
