@@ -20,6 +20,7 @@ use machine::{Machine, Message};
 use network_file::Network;
 use node::{Clock, Node, PAUSE};
 use promises::sync_folder;
+use road::{Rented, Road};
 use serde_json;
 use settled::with_end;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
