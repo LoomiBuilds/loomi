@@ -23,6 +23,7 @@ pub mod explorer;
 pub mod fee;
 pub mod finding;
 pub mod giver;
+pub mod hard_day;
 pub mod hash;
 pub mod hidden_deposit;
 pub mod hidden_payment;
