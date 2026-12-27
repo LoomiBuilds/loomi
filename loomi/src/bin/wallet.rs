@@ -177,7 +177,14 @@ impl Pocket {
         }
         let unsent = Unsent::next_to(path);
         // What is left from the last time comes first, or this would count money that is gone.
-        if let Some(events) = unsent.read(&seed, &password)? {
+        let mut left = unsent.read(&seed, &password)?;
+        if left.as_ref().map_or(Ok(false), |events| Self::is_over(&wallet, &invitation, events))? {
+            println!("the last time this wallet stopped before it had proof. what isn't in the \
+                ledger by now ran out, so it can never happen any more.");
+            unsent.clear()?;
+            left = None;
+        }
+        if let Some(events) = left {
             println!("the last time this wallet stopped before it had proof. it sends the same \
                 payment again.");
             settle(&wallet, &unsent, &events)?;
