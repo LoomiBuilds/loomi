@@ -10911,7 +10911,7 @@ fn a_machine_that_tells_two_stories_loses_its_stake() {
 
 #[test]
 fn a_group_that_lies_together_loses_more_than_one_alone() {
-    // One big machine and four small ones. Each turn is one hash here, and nobody draws who writes.
+    // One big machine and four small ones. Each turn is two hashes here, and nobody draws who writes.
     let (bank, big) = (KeyPair::new(), KeyPair::new());
     let small: Vec<KeyPair> = (0..4).map(|_| KeyPair::new()).collect();
     let mut stakes: HashMap<_, _> = small.iter().map(|key| (key.pubkey(), 100)).collect();
