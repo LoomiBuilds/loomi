@@ -29,6 +29,11 @@
 //! two only hear each other's turns through the others, and not their votes. This only works over lines, see
 //! `wire`. The first machine that it knocks at hears its address at home too.
 //!
+//! If the router starts again, the machine has another address and doesn't know it. Its next letter comes over
+//! the same line, so whoever hears it knows who that is, and tells it. Then it knocks with a new card, and
+//! that card goes to the others at once. One that is behind a router itself has to knock at the new
+//! address first, or nothing from there gets in.
+//!
 //! Whoever it asks first can stay silent about the others, or tell old addresses. It can't make up
 //! machines with a stake, because each signs its own card.
 
@@ -136,6 +141,10 @@ struct Neighbour {
     /// it last said so.
     own: Option<SignedCard>,
     saw: Option<u64>,
+    /// When something from it last came from another address.
+    strayed: Option<u64>,
+    /// The number of the newest card that somebody else showed, and that didn't count.
+    hint: Option<u64>,
     /// The turn in which something made up came from this address, see `finding`.
     lied: Option<u64>,
 }
@@ -156,6 +165,8 @@ impl Neighbour {
             got_token: None,
             own: None,
             saw: None,
+            strayed: None,
+            hint: None,
             lied: None,
         }
     }
@@ -183,8 +194,12 @@ pub struct Neighbours {
     /// What it tells somebody who wants to join.
     paper: Option<Vec<u8>>,
     news: Vec<News>,
-    /// Was there news about a router already?
-    is_outside: bool,
+    /// Where others see this machine, if that was news, and when.
+    outside: Option<(SocketAddr, u64)>,
+    /// The turn it is.
+    now: u64,
+    /// Where somebody may be who moved, to knock there once.
+    hints: Vec<SocketAddr>,
 }
 
 impl Neighbours {
@@ -207,7 +222,9 @@ impl Neighbours {
             staked,
             paper: None,
             news: vec![],
-            is_outside: false,
+            outside: None,
+            now: 0,
+            hints: vec![],
         }
     }
 
@@ -225,14 +242,38 @@ impl Neighbours {
             _ => return vec![],
         };
         let card = sign();
-        if card.address != self.own.address && !self.is_outside {
-            self.is_outside = true;
+        // Some routers have a new address for everyone, and that isn't news each time.
+        let is_news = match self.outside {
+            Some((address, told)) => {
+                let has_changed = self.list[i].own.as_ref().map_or(false, |own| own.address != card.address);
+                has_changed && address != card.address && told + KNOCK_AGAIN <= now
+            }
+            None => card.address != self.own.address,
+        };
+        if is_news {
+            self.outside = Some((card.address, now));
             self.tell(News::Outside { address: card.address });
         }
         let other = &mut self.list[i];
         other.saw = Some(now);
         other.own = Some(card.clone());
         vec![(Message::Knock(card, other.token), *from)]
+    }
+
+    /// Something from this machine came from here. Is that a new place, so that it should be told? Once in
+    /// each turn is enough.
+    pub fn has_strayed(&mut self, key: &PublicKey, from: &SocketAddr) -> bool {
+        if self.at(from).is_some() {
+            return false;
+        }
+        let now = self.now;
+        match self.list.iter_mut().find(|other| other.key.as_ref() == Some(key)) {
+            Some(ref mut other) if other.is_met && other.strayed != Some(now) => {
+                other.strayed = Some(now);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Say who has a stake now. Somebody who came as a guest can have got one since.
@@ -336,6 +377,7 @@ impl Neighbours {
 
     /// Call this in every turn. It says who has to be asked, and forgets those who are gone.
     pub fn take_turn(&mut self, now: u64) -> Letters {
+        self.now = now;
         self.list.retain(|other| !other.is_guest() || other.heard + GONE >= now);
         for i in 0..self.list.len() {
             let other = &mut self.list[i];
@@ -375,10 +417,17 @@ impl Neighbours {
                     return vec![(Message::Token(right), from)];
                 }
                 // Only somebody who is really there can make this machine check a signature.
-                if !card.verify(&self.network) || !self.add(card, true, now) {
+                let before = self.list.iter().find(|other| other.key == Some(card.key));
+                let has_moved = before.map_or(false, |other| other.has_stake && other.address != from);
+                if !card.verify(&self.network) || !self.add(card.clone(), true, now) {
                     return vec![];
                 }
-                vec![(Message::Welcome(self.cards(&from)), from)]
+                let mut letters = vec![(Message::Welcome(self.cards(&from)), from)];
+                if has_moved {
+                    let others = self.members().into_iter().filter(|other| *other != from);
+                    letters.extend(others.map(|other| (Message::Welcome(vec![card.clone()]), other)));
+                }
+                letters
             }
             Message::Invite(token) => {
                 let right = self.token_for(&from);
@@ -410,7 +459,11 @@ impl Neighbours {
                         self.add(card, false, now);
                     }
                 }
-                self.knock(now)
+                let mut letters = self.knock(now);
+                for address in mem::replace(&mut self.hints, vec![]) {
+                    letters.push((Message::Knock(self.own.clone(), None), address));
+                }
+                letters
             }
             _ => vec![],
         }
@@ -438,9 +491,14 @@ impl Neighbours {
             }
         }
         // Whoever is behind a router can be somewhere else for each of the others. So if it was here a short
-        // while ago, what the others say doesn't count.
-        let is_near = |i: usize| self.list[i].is_met && self.list[i].heard + 2 * KNOCK_AGAIN >= now;
-        if !is_here && known.map_or(false, is_near) {
+        // while ago, what the others say doesn't count. But it may just have moved, so knock there once.
+        let is_near = |i: &usize| self.list[*i].is_met && self.list[*i].heard + 2 * KNOCK_AGAIN >= now;
+        if let Some(i) = known.filter(is_near).filter(|_| !is_here) {
+            let other = &mut self.list[i];
+            if other.address != card.address && other.hint.map_or(true, |hint| hint < card.number) {
+                other.hint = Some(card.number);
+                self.hints.push(card.address);
+            }
             return false;
         }
         let there = self.at(&card.address);

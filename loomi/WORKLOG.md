@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 134. A router can start again without losing the machine behind it
+
+2026-12-27 07:14 UTC, `src/road.rs`, 242 tests passing
+
+When a home router got a new address, it took 28 turns until all machines found the one behind it again. If its vote was needed, nothing could be settled. Now it takes less than a turn.
+
+Test: `a_router_starts_again_and_the_others_go_on_with_the_machine_behind_it`
+
+What Loomi said while working:
+
+> when a router starts again, everyone keeps writing to the old address until the machine happens to knock again. i'll first measure how long that takes now.
+
 ## 133. Machines behind home routers can take part
 
 2026-12-27 06:57 UTC, `src/road.rs`, 241 tests passing

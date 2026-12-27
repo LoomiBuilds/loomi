@@ -300,6 +300,18 @@ impl Link {
             && (is_for_anyone(message) || neighbours.contains(from))
     }
 
+    /// If this came from a machine that is known at another address, tell it where it is now.
+    fn notice(&self, from: &SocketAddr, sender: Sender) {
+        if let Sender::Machine(key) = sender {
+            // This happens for every letter, and nearly always they are where they should be.
+            if self.neighbours.read().unwrap().key_of(from) != Some(key)
+                && self.neighbours.write().unwrap().has_strayed(&key, from)
+            {
+                self.answer(&Message::Seen(*from), from);
+            }
+        }
+    }
+
     /// Tell everyone.
     fn send(&self, messages: Vec<Message>) {
         let others = self.others();
@@ -428,6 +440,7 @@ fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
     while !stop.load(Ordering::Relaxed) {
         // An error is nearly always that nothing came in.
         if let Ok((bytes, from, sender)) = link.wire.receive(&mut buffer) {
+            link.notice(&from, sender);
             // Anyone can send anything here. What doesn't make sense is skipped.
             if let Ok(message) = deserialize(&bytes) {
                 let is_welcome = link.is_welcome(&message, &from, sender);

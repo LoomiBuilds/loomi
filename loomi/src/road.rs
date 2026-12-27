@@ -94,6 +94,11 @@ impl Router {
         doors.iter().filter_map(|door| door.socket.local_addr().ok()).collect()
     }
 
+    /// Switch it off and on again. It has forgotten every door, and gets another address.
+    pub fn restart(&self) {
+        self.doors.lock().unwrap().clear();
+    }
+
     /// How many packets it didn't let in.
     pub fn refused(&self) -> usize {
         *self.refused.lock().unwrap()

@@ -8864,6 +8864,80 @@ fn machines_behind_home_routers_take_part() {
 }
 
 #[test]
+fn a_router_starts_again_and_the_others_go_on_with_the_machine_behind_it() {
+    let bank = Mint::new(1_000);
+    let (seed, opening) = (bank.seed(), bank.create_entries());
+    let keys: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let clock = Clock::new(SystemTime::now(), Duration::from_millis(500));
+    let new = |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 50).unwrap();
+    // One machine can be reached, and two are at home. It takes all three to settle anything.
+    let ann = Node::start_locked(new(0), UdpSocket::bind("127.0.0.1:0").unwrap(), &[], clock).unwrap();
+    let home = |i: u8| Arc::new(Router::new(SocketAddr::from(([192, 168, 1, i], 4_001)), false));
+    let (cats, dans) = (home(2), home(3));
+    let start = |i, router: &Arc<Router>| {
+        Node::start_on(new(i), router.clone(), &[ann.addr()], clock).unwrap()
+    };
+    let (cat, dan) = (start(1, &cats), start(2, &dans));
+    let wait = |what: &str, is_done: &dyn Fn() -> bool| {
+        let start = clock.turn().unwrap();
+        while !is_done() {
+            assert!(clock.turn().unwrap() < start + 100, "{}", what);
+            sleep(Duration::from_millis(10));
+        }
+        clock.turn().unwrap() - start
+    };
+    // Everyone has the others where they are now, and nowhere else.
+    let is_found = || {
+        let door = |router: &Router| router.outside().first().cloned();
+        let sees = |node: &Node, others: [Option<SocketAddr>; 2]| {
+            let known = node.others();
+            known.len() == 2 && others.iter().all(|at| at.map_or(false, |at| known.contains(&at)))
+        };
+        let (ann_at, cat_at, dan_at) = (Some(ann.addr()), door(&cats), door(&dans));
+        sees(&ann, [cat_at, dan_at]) && sees(&cat, [ann_at, dan_at]) && sees(&dan, [ann_at, cat_at])
+    };
+    let bob = KeyPair::new().pubkey();
+    let has = |count: usize| [&ann, &cat, &dan].iter().all(|node| node.look(|machine| {
+        let slot = machine.certain().map_or(0, |vote| vote.slot as usize);
+        let entries = machine.history().iter().skip(2).take(slot);
+        let events = entries.flat_map(|entry| &entry.events);
+        events.filter(|event| matches!(**event, Event::Transaction(_))).count() == count
+    }));
+    let pay = |node: &Node, tokens| {
+        let tr = Transaction::new(&bank.keypair(), bob, tokens, seed);
+        assert!(node.submit(Event::Transaction(tr)));
+    };
+    wait("they find each other", &is_found);
+    pay(&dan, 1);
+    wait("the first payment", &|| has(1));
+    [&ann, &cat, &dan].iter().for_each(|node| drop(node.take_news()));
+
+    // Her router starts again and has another address. She pays right after that, and notices nothing.
+    for paid in 2..4 {
+        let old = cats.outside()[0];
+        cats.restart();
+        pay(&cat, paid as i64);
+        let turns = wait("they find her again", &is_found);
+        assert!(turns <= 8, "{} turns", turns);
+        let new = cats.outside()[0];
+        assert!(old != new);
+        wait("her payment", &|| has(paid));
+        for node in &[&ann, &dan] {
+            assert_eq!(node.take_news(), vec![News::Moved { from: old, to: new }]);
+        }
+        assert_eq!(cat.take_news(), vec![News::Outside { address: new }]);
+        // Whoever gets the old address after her hears nothing.
+        let next = UdpSocket::bind(old).unwrap();
+        next.set_nonblocking(true).unwrap();
+        while next.recv_from(&mut [0; 2_048]).is_ok() {}
+        sleep(Duration::from_secs(6));
+        assert!(next.recv_from(&mut [0; 2_048]).is_err());
+    }
+    vec![ann, cat, dan].into_iter().for_each(|node| drop(node.stop()));
+}
+
+#[test]
 fn whoever_listens_between_the_machines_only_hears_noise() {
     let bank = Mint::new(1_000);
     let (seed, opening) = (bank.seed(), bank.create_entries());
