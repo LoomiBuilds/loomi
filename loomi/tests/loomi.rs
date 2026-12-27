@@ -9453,8 +9453,8 @@ fn a_wallet_pays_in_private_unless_told_otherwise() {
     does("otter", &["show", bank_file, paper], &["is settled now", "in secret: 758", "in the open: 150"]);
     assert_eq!(unsent.read(&network.seed, "otter").unwrap(), None);
     does("teapot", &["show", bob_file, paper], &["in secret: 32", "in the open: 60"]);
-    let events = history().into_iter().flat_map(|entry| entry.events);
-    assert_eq!(events.filter(|event| *event == left).count(), 1);
+    let written = history().into_iter().flat_map(|entry| entry.events);
+    assert_eq!(written.filter(|event| *event == left).count(), 1);
 
     // It can also be let go, but only on purpose.
     unsent.write(&network.seed, &events, "otter").unwrap();
