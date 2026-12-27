@@ -77,7 +77,7 @@ impl Wallet {
     /// From now on, only these machines can read what this wallet says and asks, and nobody in between. It
     /// doesn't tell them who it is. See `Visitor::lock`.
     pub fn lock(&mut self, network: &Hash, machines: &[Card]) {
-        self.visitor.lock(network, machines)
+        self.visitor.lock(network, machines);
     }
 
     /// Say which turn it is, by the clock of the network. Otherwise this goes by the newest turn that it
