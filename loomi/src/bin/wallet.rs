@@ -250,7 +250,7 @@ impl Pocket {
         if let Some(events) = left {
             println!("the last time this wallet stopped before it had proof. it sends the same \
                 payment again.");
-            settle(&wallet, &unsent, &events, invitation.network.is_stamped)?;
+            settle(&wallet, &unsent, &mut seen, &events, &invitation)?;
             println!("that is settled now.");
         }
         let network = &invitation.network;
