@@ -189,8 +189,13 @@ fn guess(seal: &[u8], heard: Heard, hands_to_spy: &HashSet<usize>, is_quiet_way:
     others[hash(seal)[0] as usize % others.len()]
 }
 
+/// A new key is random, and it is used for nothing else.
+fn random_hash() -> Hash {
+    hash(&KeyPair::new().pubkey())
+}
+
 fn random_below(end: usize) -> usize {
-    let bytes = Blinding::random().0.to_bytes();
+    let bytes = random_hash();
     (bytes[0] as usize + 256 * bytes[1] as usize) % end
 }
 
