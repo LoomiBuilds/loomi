@@ -358,7 +358,8 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
                 }
             }
             let left = node.look(|machine| machine.tap().map(|tap| tap.total()));
-            if left != told_left && filled.is_some() | (left > Some(0)) {
+            // While it is hiding its money, nothing is there yet. That isn't the end of it.
+            if left != told_left && (left > Some(0) || told_left.is_some()) {
                 println!("there is {} of test money left to give.", left.unwrap_or(0));
                 told_left = left;
             }
