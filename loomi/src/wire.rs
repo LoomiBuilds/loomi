@@ -544,7 +544,7 @@ impl Lines {
             long: 0,
             unfinished: vec![],
         };
-        packets.extend(queue.iter().map(|(_, letter)| talk.lock(letter)));
+        packets.extend(queue.iter().flat_map(|(_, letter)| talk.lock(letter)));
         self.talks.insert(id, talk);
         Some(packets)
     }
