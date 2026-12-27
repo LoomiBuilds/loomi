@@ -173,8 +173,8 @@ fn run(network: &TestNetwork, password: &str) -> Result<()> {
     }
 }
 
-/// Be one machine, until whoever started this is gone.
-fn be_one(folder: &Path, tap: Option<&Path>) -> Result<()> {
+/// Be one machine that knows the rules up to `version`, until whoever started this is gone.
+pub fn be_one(version: u32, folder: &Path, tap: Option<&Path>) -> Result<()> {
     let key = match tap {
         Some(wallet) => Some(solana::key_file::open_locked(wallet, &password::ask()?)?),
         None => None,
