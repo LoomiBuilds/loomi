@@ -630,6 +630,9 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         way_in: Some(spelled::network(&invitation.name())).into_iter()
             .chain(addrs[..VOTERS].iter().map(|addr| addr.to_string()))
             .collect(),
+        lie: plan.liar.iter().map(|(_, from)| from.to_string())
+            .chain(people[..2].iter().map(|(_, _, open)| open.clone()))
+            .collect(),
         running: (0..count).map(|_| None).collect(),
         stopped: vec![None; count],
         has_tap: true,
