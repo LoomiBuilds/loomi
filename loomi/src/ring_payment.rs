@@ -112,8 +112,9 @@ impl RingPayment {
         self.is_well_formed() && self.hidden.verify_rest(self.public(), &hidden_message)
     }
 
-    fn public(&self) -> u64 {
-        self.payout.as_ref().map_or(0, |payout| payout.tokens)
+    /// How much isn't hidden any more after this: the payout and the fee.
+    pub fn public(&self) -> u64 {
+        add_up(&self.payout, self.fee).unwrap_or(u64::max_value())
     }
 
     fn is_well_formed(&self) -> bool {
