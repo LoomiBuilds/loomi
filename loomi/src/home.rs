@@ -492,6 +492,11 @@ impl Home {
         } else {
             Arc::new(socket)
         };
+        let weather = Weather::read(&self.folder.join("weather"))?;
+        let road = weather.map_or(road.clone(), |weather| {
+            tell("there is a file called weather in this folder. so this machine imitates a bad line.".to_string());
+            weather.over(road, invitation.clock())
+        });
         // If it moved, somebody else may be at the address that it had in the invitation.
         let others = invitation.machines.iter().filter(|card| card.key != self.card.key);
         let others: Vec<Card> = others.cloned().collect();
