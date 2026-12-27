@@ -10789,7 +10789,7 @@ fn newcomers_vote_and_those_who_left_do_not() {
     for piece in fake.cut(&mints[0].keypair()).unwrap() {
         machines[4].receive(Message::Piece(piece), old);
     }
-    assert_eq!(machines[4].history(), &history[..]);
+    assert!(machines[4].history() == &history[..]);
     assert!(machines[4].take_findings().contains(&Finding::NotSigned { turn: old }));
 
     // Dan's machine is switched off, and reads all of that from its own disk again.
