@@ -7,12 +7,18 @@
 //! each other are proof. An honest machine never signs such a pair, and nobody else can make one.
 //!
 //! This is called equivocation. Networks like Ethereum's take away part of what such a machine
-//! has at stake, and Solana collects the same kind of proof, as far as I know. Here it is only
-//! named so far. It doesn't change what machines agree on, because not all of them hear of it at
-//! the same moment.
+//! has at stake, and Solana collects the same kind of proof, as far as I know. Here it goes into the
+//! ledger as an `Event::Caught`, and the machine loses its stake, see `stake_book`. Before that is
+//! written down it doesn't change what machines agree on, because not all of them hear of it at the same
+//! moment.
+//!
+//! In Ethereum a vote names two points, and one that goes around an earlier one is proof too. Here a
+//! vote names only one, so there is nothing to go around. A machine that switches to another history
+//! too soon breaks its word as well, but its signatures alone don't show that.
 //!
 //! What a machine signs doesn't say which ledger it is for. So a key should be used for one
-//! ledger only, or an honest pair of turns from two ledgers would look like two stories.
+//! ledger only, or an honest pair of turns from two ledgers would look like two stories, and cost it
+//! its stake.
 
 use agreement::SignedVote;
 use checked::Signatures;
