@@ -402,7 +402,10 @@ impl Home {
             }
             result => {
                 let reopened = result?;
-                if reopened.turns > 0 {
+                if reopened.turns > 0 && machine.too_old().is_some() {
+                    tell(format!("it has {} turns in its ledger, but it doesn't know the rules of the \
+                        last ones", reopened.turns));
+                } else if reopened.turns > 0 {
                     tell(format!("it has {} turns in its ledger, and all of them are right",
                         reopened.turns));
                 }
