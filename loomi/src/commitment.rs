@@ -10,8 +10,6 @@ use curve25519_dalek::constants::{RISTRETTO_BASEPOINT_COMPRESSED, RISTRETTO_BASE
 use curve25519_dalek::ristretto::{CompressedRistretto, RistrettoPoint};
 use curve25519_dalek::scalar::Scalar;
 use sha2::{Digest, Sha512};
-use std::fs::File;
-use std::io::Read;
 
 /// The secret that hides an amount. It has no Debug or Serialize, so it can't be
 /// printed or put in the ledger by accident.
