@@ -13009,16 +13009,8 @@ fn a_machine_that_missed_a_lot_catches_up_on_a_bad_line() {
     let mut arrives = || dice.below(20) > 0;
     let mut caught_up = None;
     for turn in 300..340 {
-        let mut said = vec![];
-        for machine in &mut machines {
-            said.extend(machine.take_turn(turn));
-        }
-        for message in said {
-            machines.iter_mut().for_each(|machine| drop(machine.receive(message.clone(), turn)));
-            if arrives() {
-                guest.receive(message, turn);
-            }
-        }
+        let said = live_and_be_heard(&mut machines, turn).into_iter().filter(|_| arrives()).collect::<Vec<_>>();
+        said.into_iter().for_each(|message| drop(guest.receive(message, turn)));
         // A question and its answer take a while, so there are only a few in one turn.
         let mut asks = guest.take_turn(turn);
         for _ in 0..5 {
