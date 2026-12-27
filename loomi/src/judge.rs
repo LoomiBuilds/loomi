@@ -154,6 +154,8 @@ pub struct Verdict {
     /// How many things are written in it, and how many of those are private payments.
     pub written: usize,
     pub private: usize,
+    /// Everyone who ever had something at stake, and how much that is at the end.
+    pub stakes: BTreeMap<PublicKey, i128>,
 }
 
 impl Verdict {
