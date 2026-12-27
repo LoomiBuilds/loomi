@@ -386,6 +386,8 @@ pub struct Machine {
     /// The newest rules that it knows, and when it last said so.
     version: u32,
     said_ready: Option<u64>,
+    /// If there was a turn with rules that it doesn't know, the first one, and their version.
+    stopped: Option<(u64, u32)>,
     /// The same for proof that somebody lied.
     said_caught: Option<u64>,
     /// See `work_the_old_way`.
