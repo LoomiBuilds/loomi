@@ -603,7 +603,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         let hidden = spelled::hidden(&ReceiverKeys::from_keypair(&key).address());
         (*name, hidden, spelled::open(&key.pubkey()))
     }).collect();
-    let cards: Vec<_> = homes[..VOTERS].iter().map(|home| home.card().clone()).collect();
+    let cards: Vec<_> = homes[..voters].iter().map(|home| home.card().clone()).collect();
     let stakes = cards.iter().map(|card| (card.key, STAKE)).collect();
     let network = Network::open_with_stakes(&bank, TOKENS, &stakes, PRICE, PERIOD, REWARD).with_rules(VERSION);
     let invitation = good(Invitation::new(network, TURN, cards).with_gift(GIFT));
