@@ -168,7 +168,8 @@ fn narrow_down(
     for event in history.iter().flat_map(|entry| &entry.events) {
         match *event {
             Event::RingPayment { ref payment, .. } => {
-                rings.extend(payment.images().zip(payment.rings.iter().cloned()));
+                let seen = payment.images().zip(&payment.rings);
+                rings.extend(seen.map(|(image, ring)| (image, look(image, ring))));
             }
             Event::HiddenPayment { ref payment, .. } => named.extend(names(payment)),
             Event::AddressedPayment { ref payment, .. } => named.extend(names(&payment.payment)),
