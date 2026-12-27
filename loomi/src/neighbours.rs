@@ -29,6 +29,7 @@ use hash::{hash, Hash};
 use machine::Message;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::HashSet;
+use std::mem;
 use std::net::SocketAddr;
 
 /// How many without a stake one machine sends everything to.
