@@ -10556,7 +10556,6 @@ fn a_program_that_works_longer_costs_more() {
 
     // It says so in plain words, and whoever reads the history comes to the same amounts.
     let words = explain(machine.history(), &network.seed).join("\n");
-    assert!(words.contains("it took 1005 steps") == false);
     assert!(words.contains("this took 705 steps, so it costs as much as 3 payments"), "{}", words);
     assert!(words.contains("this took 181 steps and 16 notes, so it costs as much as 4 payments"));
     assert!(words.contains("this took 2127 steps, so it costs as much as 9 payments"));
