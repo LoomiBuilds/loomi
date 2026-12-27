@@ -16,6 +16,7 @@ use holding::Holding;
 use key_file;
 use machine::Message;
 use one_time_address::{Address, ReceiverKeys};
+use price::period_in;
 use program::{Op, SomeCoins, Value};
 use program_book::ProgramId;
 use proof::Proof;
@@ -27,7 +28,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::time::{Duration, Instant};
-use stamp::{last_turn, Stamps};
+use stamp::{Stamps, PERIOD};
 use transaction::Transaction;
 use two_views::explain_to_owner;
 use user_coin::CoinId;
@@ -41,6 +42,7 @@ pub struct Wallet {
     seed: Hash,
     /// These go into everything that is signed. See `new_id`.
     stamps: Stamps,
+    stakes: HashMap<PublicKey, i64>,
     /// See `it_is`.
     turn: u64,
     visitor: Visitor,
@@ -63,7 +65,8 @@ impl Wallet {
             seed,
             stamps: Stamps::new(&seed, &stakes),
             turn: 0,
-            visitor: Visitor::new(stakes, machines)?,
+            visitor: Visitor::new(stakes.clone(), machines)?,
+            stakes,
             only_signs: false,
             helper: None,
         })
@@ -75,10 +78,17 @@ impl Wallet {
         self.turn = turn;
     }
 
+    /// Read how the history opens. That is only needed if the network has periods of its own, see
+    /// `Event::Period`. Its stamps are other ones then.
+    pub fn read_opening(&mut self, opening: &[Entry]) {
+        let period = opening.get(1).map_or(PERIOD, period_in);
+        self.stamps = Stamps::with_period(&self.seed, &self.stakes, period);
+    }
+
     /// Can this never be written down any more, if it wasn't until now? Only right in a network that
     /// asks for stamps. It goes by what is settled, so there is no turn left where it could turn up.
     pub fn is_too_late(&self, event: &Event) -> bool {
-        event.last_id().map_or(false, |id| self.visitor.turns() > last_turn(id))
+        event.last_id().map_or(false, |id| self.visitor.turns() > self.stamps.last_turn(id))
     }
 
     /// Which of these are in the history that is settled? None if nobody could show it in time.
@@ -199,7 +209,17 @@ impl Wallet {
     /// Ethereum numbers each account's transactions for this, and Solana puts in a recent hash.
     /// This is a `stamp`, which also says for which network it is and until when.
     pub fn new_id(&self) -> Hash {
-        self.stamps.make(self.turn.max(self.visitor.turns()))
+        self.stamps.make(self.now())
+    }
+
+    fn now(&self) -> u64 {
+        self.turn.max(self.visitor.turns())
+    }
+
+    fn read_purse(&self, history: &[Entry]) -> Purse {
+        let mut purse = Purse::new(history, &self.pubkey(), &self.hidden_keys);
+        purse.it_is(self.now());
+        purse
     }
 
     /// Turn public money into a hidden coin of your own. Everyone sees this, and how much it is.
@@ -237,7 +257,7 @@ impl Wallet {
         patience: Duration,
     ) -> Option<Purse> {
         let history = self.visitor.whole_history(opening, hashes_per_turn, patience)?;
-        Some(Purse::new(&history, &self.pubkey(), &self.hidden_keys))
+        Some(self.read_purse(&history))
     }
 
     /// The same, and how much open money you have. That is worked out from the history too. Asking
@@ -251,7 +271,7 @@ impl Wallet {
         let history = self.visitor.whole_history(opening, hashes_per_turn, patience)?;
         let accountant = Accountant::replay(&history, &self.seed, None).ok()?;
         let open = accountant.get_balance(&self.pubkey()).unwrap_or(0);
-        Some((Purse::new(&history, &self.pubkey(), &self.hidden_keys), open))
+        Some((self.read_purse(&history), open))
     }
 
     /// Read the whole history and tell what happened to your hidden money, in plain words. Compare
@@ -272,10 +292,10 @@ impl Wallet {
     /// send the same payment again, use `hand_in`, since a second one would give the coin away.
     pub fn pay_hidden(&self, purse: &Purse, to: &Address, tokens: u64) -> Option<Event> {
         // One new coin for them, and one for the change.
-        let (spent, fee) = purse.pick_with_fee(tokens, 2)?;
+        let last_id = self.new_id();
+        let (spent, fee) = purse.pick_for(&last_id, tokens, 2)?;
         let sum: u64 = spent.iter().map(|(coin, _)| coin.tokens).sum();
         let to = with_change((*to, tokens), (self.hidden_address(), sum - tokens - fee));
-        let last_id = self.new_id();
         let payment = RingPayment::with_fee(&spent, &to, None, fee, &last_id)?;
         Some(self.submit_event(Event::RingPayment { payment, last_id }))
     }
@@ -284,10 +304,10 @@ impl Wallet {
     /// it and how much, but not from whom or what is left. None for the same reasons as in
     /// `pay_hidden`, or if `tokens` is zero.
     pub fn unhide(&self, purse: &Purse, to: PublicKey, tokens: u64) -> Option<Event> {
-        let (spent, fee) = purse.pick_with_fee(tokens, 1)?;
+        let last_id = self.new_id();
+        let (spent, fee) = purse.pick_for(&last_id, tokens, 1)?;
         let sum: u64 = spent.iter().map(|(coin, _)| coin.tokens).sum();
         let change = [(self.hidden_address(), sum - tokens - fee)];
-        let last_id = self.new_id();
         let payout = Some(Payout { to, tokens });
         let payment = RingPayment::with_fee(&spent, &change, payout, fee, &last_id)?;
         Some(self.submit_event(Event::RingPayment { payment, last_id }))

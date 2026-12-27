@@ -11,15 +11,16 @@ use accountant::AccountingError;
 use commitment::random_bytes;
 use entry::{create_entry, Entry};
 use event::Event;
-use fee::price_in;
 use hash::{hash, Hash};
 use machine::Machine;
+use price::price_in;
 use serde_json;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::HashMap;
 use std::fs::{read, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::Path;
+use stamp::PERIOD;
 use transaction::Transaction;
 
 /// The least work there is in a turn of a network from `Network::open`. More would make it slower
@@ -55,6 +56,18 @@ impl Network {
         stakes: &HashMap<PublicKey, i64>,
         price: u64,
     ) -> Self {
+        Self::open_with_period(owner, tokens, stakes, price, PERIOD)
+    }
+
+    /// The same with periods of another length. The price can only change from one to the next, and a
+    /// payment runs out after two of them. See `price` and `stamp`.
+    pub fn open_with_period(
+        owner: &KeyPair,
+        tokens: i64,
+        stakes: &HashMap<PublicKey, i64>,
+        price: u64,
+        period: u64,
+    ) -> Self {
         let mut random = [0; 32];
         random_bytes(&mut random);
         let seed = hash(&random);
@@ -64,6 +77,9 @@ impl Network {
         let mut start = vec![Event::Transaction(gift)];
         if price > 0 {
             start.push(Event::Price(price));
+        }
+        if price > 0 && period != PERIOD {
+            start.push(Event::Period(period));
         }
         let second = create_entry(&first.id, 0, start);
         let network = Self::new(seed, vec![first, second], stakes, HASHES_PER_TURN);
@@ -82,7 +98,7 @@ impl Network {
         Network { seed, opening, stakes, hashes_per_turn, is_stamped: false }
     }
 
-    /// What an ordinary payment costs here. Zero if everything is free.
+    /// What an ordinary payment costs here at least. Zero if everything is free.
     pub fn price(&self) -> u64 {
         self.opening.get(1).map_or(0, price_in)
     }

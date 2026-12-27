@@ -27,7 +27,7 @@ use signature::PublicKey;
 use std::collections::HashMap;
 
 /// How many turns a period has. With a turn in each second that is ten minutes. So everyone has time
-/// for a slow way through the network, and a lost payment is over soon.
+/// for a slow way through the network, and a lost payment is over soon. An opening can say another number.
 pub const PERIOD: u64 = 600;
 
 const PERIOD_BYTES: usize = 4;
@@ -36,24 +36,31 @@ const NETWORK_BYTES: usize = 16;
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Stamps {
     network: [u8; NETWORK_BYTES],
+    /// How many turns a period has here.
+    period: u64,
 }
 
 impl Stamps {
     pub fn new(seed: &Hash, stakes: &HashMap<PublicKey, i64>) -> Self {
+        Self::with_period(seed, stakes, PERIOD)
+    }
+
+    /// For a network with other periods. Its opening says how long they are.
+    pub fn with_period(seed: &Hash, stakes: &HashMap<PublicKey, i64>, period: u64) -> Self {
         // A HashMap has a different order on every machine, so sort.
         let mut stakes: Vec<_> = stakes.iter().filter(|(_, stake)| **stake > 0).collect();
         stakes.sort();
         let all = hash(&serialize(&("loomi stamp", seed, stakes)).unwrap());
         let mut network = [0; NETWORK_BYTES];
         network.copy_from_slice(&all[..NETWORK_BYTES]);
-        Stamps { network }
+        Stamps { network, period }
     }
 
     /// A new one for something that is signed in this turn. No two are the same.
     pub fn make(&self, turn: u64) -> Hash {
         let mut random = [0; 32 - PERIOD_BYTES - NETWORK_BYTES];
         random_bytes(&mut random);
-        let period = ((turn / PERIOD) as u32).to_be_bytes();
+        let period = ((turn / self.period) as u32).to_be_bytes();
         Hash::clone_from_slice(&[&period[..], &self.network, &random].concat())
     }
 
@@ -64,15 +71,21 @@ impl Stamps {
             None => return true,
         };
         let is_ours = id[PERIOD_BYTES..PERIOD_BYTES + NETWORK_BYTES] == self.network;
-        is_ours && turn / PERIOD >= period(id) && turn <= last_turn(id)
+        is_ours && turn / self.period >= number(id) && turn <= self.last_turn(id)
+    }
+
+    /// The last turn in which something with this stamp can be written down.
+    pub fn last_turn(&self, id: &Hash) -> u64 {
+        (number(id) + 2) * self.period - 1
     }
 }
 
-fn period(id: &Hash) -> u64 {
+/// The number of the period that is in a stamp.
+pub(crate) fn number(id: &Hash) -> u64 {
     id[..PERIOD_BYTES].iter().fold(0, |number, byte| number << 8 | u64::from(*byte))
 }
 
-/// The last turn in which something with this stamp can be written down.
+/// The same in a network with ordinary periods.
 pub fn last_turn(id: &Hash) -> u64 {
-    (period(id) + 2) * PERIOD - 1
+    (number(id) + 2) * PERIOD - 1
 }

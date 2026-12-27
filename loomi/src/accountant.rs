@@ -17,6 +17,7 @@ use historian::Historian;
 use ledger::verify_slice;
 use mint::Mint;
 use plan::{Plan, Witness};
+use price::Prices;
 use program::ProgramError;
 use program_book::{ProgramAction, ProgramBook};
 use recorder::Signal;
@@ -78,7 +79,7 @@ pub struct Accountant {
     time_sources: HashSet<PublicKey>,
     last_time: DateTime<Utc>,
     /// See `price` and `burned`.
-    price: u64,
+    prices: Prices,
     burned: u64,
 }
 
@@ -89,10 +90,18 @@ impl Accountant {
     {
         let entries: Vec<Entry> = entries.into_iter().collect();
         let mut acc = Self::open(&entries, ms_per_tick);
-        for event in entries[2..].iter().flat_map(|entry| &entry.events) {
-            acc.process_verified_event(event, false).unwrap();
-        }
+        acc.do_again(&entries[2..]);
         acc
+    }
+
+    /// Carry out entries that were checked before.
+    fn do_again(&mut self, entries: &[Entry]) {
+        for entry in entries {
+            for event in &entry.events {
+                self.process_verified_event(event, false).unwrap();
+            }
+            self.end_turn(entry);
+        }
     }
 
     /// Work out the balances from a history that someone else wrote, and refuse it if it has
@@ -108,6 +117,9 @@ impl Accountant {
                 [Event::Transaction(ref tr), Event::Price(price)] => {
                     price > 0 && Self::is_deposit(true, &tr.from, &tr.plan)
                 }
+                [Event::Transaction(ref tr), Event::Price(price), Event::Period(period)] => {
+                    price > 0 && period > 0 && Self::is_deposit(true, &tr.from, &tr.plan)
+                }
                 _ => false,
             };
         if !good_start || !verify_slice(entries, start) {
@@ -115,10 +127,20 @@ impl Accountant {
         }
 
         let mut acc = Self::open(entries, ms_per_tick);
-        for event in entries[2..].iter().flat_map(|entry| &entry.events) {
-            acc.accept_event(event)?;
-        }
+        entries[2..].iter().try_for_each(|entry| acc.accept_entry(entry))?;
         Ok(acc)
+    }
+
+    /// Carry out what somebody else wrote in one turn, if all of it is allowed.
+    pub(crate) fn accept_entry(&mut self, entry: &Entry) -> Result<()> {
+        entry.events.iter().try_for_each(|event| self.accept_event(event))?;
+        self.end_turn(entry);
+        Ok(())
+    }
+
+    /// This entry is over, and its events were carried out. How full it was can change the price.
+    pub(crate) fn end_turn(&mut self, entry: &Entry) {
+        self.prices.end_turn(entry);
     }
 
     /// Work out everything again from a history that was checked before. What is remembered about
@@ -126,9 +148,7 @@ impl Accountant {
     pub(crate) fn start_again(&mut self, entries: &[Entry]) {
         let mut acc = Self::open(entries, None);
         acc.hidden_coins.learn_rings_from(&mut self.hidden_coins);
-        for event in entries[2..].iter().flat_map(|entry| &entry.events) {
-            acc.process_verified_event(event, false).unwrap();
-        }
+        acc.do_again(&entries[2..]);
         *self = acc;
     }
 
@@ -164,7 +184,7 @@ impl Accountant {
             pending: HashMap::new(),
             time_sources: HashSet::new(),
             last_time: Utc.timestamp(0, 0),
-            price: 0,
+            prices: Prices::new(&entries[1]),
             burned: 0,
         };
 
@@ -172,15 +192,14 @@ impl Accountant {
         // fields are the same. That entry should be treated as a deposit, not a
         // transfer to oneself.
         let entry1 = &entries[1];
-        acc.process_verified_event(&entry1.events[0], true).unwrap();
+        // That itself is free.
+        acc.carry_out(&entry1.events[0], true).unwrap();
 
         // Whoever signed that also gets to tell the time. Believing the first person to state
         // one would let anybody release the payments that wait for a date.
         if let Event::Transaction(ref tr) = entry1.events[0] {
             acc.time_sources.insert(tr.from);
         }
-        // The opening itself was free.
-        acc.price = fee::price_in(entry1);
         acc
     }
 
@@ -196,9 +215,9 @@ impl Accountant {
         }
     }
 
-    /// What one step costs in this network. See `fee`.
+    /// What one step costs in the next turn. See `fee` and `price`.
     pub fn price(&self) -> u64 {
-        self.price
+        self.prices.at(self.prices.turns())
     }
 
     /// How much was paid in fees so far. That money is gone. Together with everyone's open money, what
@@ -210,7 +229,7 @@ impl Accountant {
     /// What this event has to pay. A private payment has it written down already, so that one is
     /// refused if it says anything else.
     fn fee(&self, event: &Event) -> Result<u64> {
-        let fee = match (self.price, fee::steps(event)) {
+        let fee = match (self.prices.of(event), fee::steps(event)) {
             (0, _) => 0,
             (price, Some(steps)) => price.saturating_mul(steps),
             _ => return Err(AccountingError::WrongFee),
@@ -274,7 +293,7 @@ impl Accountant {
             | Event::AddressedPayment { .. }
             | Event::HiddenWithdrawal(_)
             | Event::RingPayment { .. } => {}
-            Event::Price(_) => return Err(AccountingError::BadHistory),
+            Event::Price(_) | Event::Period(_) => return Err(AccountingError::BadHistory),
         }
         self.process_verified_event(event, false)
     }
@@ -292,7 +311,12 @@ impl Accountant {
     /// What would pay for this event as things are now? None if it was carried out already, or
     /// its coins are gone. This is only a quick look, to tell what deserves a place in line.
     pub(crate) fn backing(&self, event: &Event) -> Option<Backing> {
-        let fee = self.fee(event).ok()?.min(i64::max_value() as u64) as i64;
+        let fee = match self.fee(event) {
+            Ok(fee) => fee.min(i64::max_value() as u64) as i64,
+            // Whoever is behind doesn't know the price yet, and may think that this one is wrong.
+            Err(_) if self.prices.is_open_for(event) => 0,
+            Err(_) => return None,
+        };
         let can_pay = |from: &PublicKey| self.get_balance(from).unwrap_or(0) >= fee;
         match *event {
             Event::Transaction(ref tr) => {
@@ -329,7 +353,7 @@ impl Accountant {
             Event::HiddenWithdrawal(ref withdrawal) => {
                 self.hidden_coins.backing(&withdrawal.payment.payment)
             }
-            Event::Price(_) => None,
+            Event::Price(_) | Event::Period(_) => None,
         }
     }
 
@@ -654,7 +678,7 @@ impl Accountant {
                 ref payment,
                 ref last_id,
             } => self.record_addressed_payment(payment, last_id),
-            Event::Price(_) => Err(AccountingError::BadHistory),
+            Event::Price(_) | Event::Period(_) => Err(AccountingError::BadHistory),
         }
     }
 

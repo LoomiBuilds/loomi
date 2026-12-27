@@ -26,7 +26,6 @@
 extern crate solana;
 
 use solana::event::Event;
-use solana::fee;
 use solana::home::{Home, Invitation};
 use solana::key_file;
 use solana::one_time_address::ReceiverKeys;
@@ -166,6 +165,7 @@ impl Pocket {
         let (seed, stakes) = (invitation.network.seed, invitation.network.stakes());
         let mut wallet = Wallet::new(key, seed, stakes, &machines)?;
         wallet.only_sign();
+        wallet.read_opening(&invitation.network.opening);
         wallet.it_is(invitation.clock().turn().unwrap_or(0));
         match wallet.hand_to_one(HELLO) {
             Some(_) if is_own => {}
@@ -224,8 +224,8 @@ impl Pocket {
         println!("there are {} secret coins in the ledger to hide among, and each payment uses {}. \
             that is a small crowd.", self.secret.crowd(), RING_SIZE);
         if self.secret.price() > 0 {
-            println!("a payment costs {}, for everyone the same. one that needs more than two of your \
-                coins costs more. nobody gets the fee.", self.secret.price());
+            println!("a payment costs {} now, for everyone the same. one that needs more than two of your \
+                coins costs more. it goes up a little while the network is full. nobody gets the fee.", self.secret.price());
         }
         println!("your hidden address: {}", spelled::hidden(&self.wallet.hidden_address()));
         println!("your open address: {}", spelled::open(&self.wallet.pubkey()));
@@ -270,10 +270,9 @@ impl Pocket {
 
     /// Say what these cost, if they did.
     fn tell_fee(&self, events: &[Event]) {
-        let price = self.secret.price();
-        let steps: u64 = events.iter().filter_map(fee::steps).sum();
-        if price > 0 {
-            println!("the fee was {}. nobody gets it, and everyone pays the same for this.", price * steps);
+        let fee: u64 = events.iter().map(|event| self.secret.fee_of(event)).sum();
+        if fee > 0 {
+            println!("the fee was {}. nobody gets it, and everyone pays the same for this.", fee);
         }
     }
 

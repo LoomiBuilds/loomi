@@ -56,6 +56,7 @@ use meter::{Meter, Work};
 use packed::{self, Packed, MAX_SILENT};
 use neighbours::{Neighbours, SignedCard};
 use page::Page;
+use price::period_in;
 use promises::{PromiseFile, Promises, WAITS};
 use proof::{Proof, Statement};
 use quiet::{Next, Quiet};
@@ -76,7 +77,7 @@ use waiting::Waiting;
 
 /// How many bytes of `Packed` events go into one turn. The rest wait for the next one. A `Page` has to
 /// fit into one packet of 65,507 bytes, so this leaves room for about thirty votes.
-const MAX_TURN_BYTES: usize = 56 * 1024;
+pub(crate) const MAX_TURN_BYTES: usize = 56 * 1024;
 
 /// No more turns go on a page after this many bytes. One turn alone may be bigger.
 const MAX_PAGE_BYTES: usize = 16 * 1024;
@@ -422,7 +423,9 @@ impl Machine {
     /// From now on, only take payments that are for this network and haven't run out, see `stamp`. All
     /// machines have to do the same, so say this before anything else.
     pub fn ask_for_stamps(&mut self) {
-        self.rules.stamps = Some(Stamps::new(self.tower.start_hash(), &self.stakes));
+        let period = period_in(&self.branches.opening()[1]);
+        let seed = self.tower.start_hash();
+        self.rules.stamps = Some(Stamps::with_period(seed, &self.stakes, period));
     }
 
     /// From now on, write down every vote and every turn in this file before anyone hears of it.
@@ -1056,11 +1059,16 @@ impl Machine {
         }
         self.last_written = Some(now);
         let before = self.meter.switch(Some(Work::Moving));
+        // The turns that nobody took come first. They can change the price.
+        let missed = now - self.next_turn();
+        let empty = Entry::new_silent(&self.last_id());
+        (0..missed).for_each(|_| self.accountant.end_turn(&empty));
         let events = self.choose_events();
         self.meter.switch(Some(Work::Hashing));
         let turn = self.rules
             .write(&self.history, &self.keypair, now, events)
             .expect("it is this machine's turn");
+        turn.entries.last().into_iter().for_each(|entry| self.accountant.end_turn(entry));
         self.meter.switch(Some(Work::Pieces));
         let pieces = turn.cut(&self.keypair).expect("a turn is small enough to cut");
         self.meter.switch(before);
@@ -1589,7 +1597,7 @@ impl Machine {
     fn carry_out(&mut self, turn: &Turn) -> bool {
         let events: Vec<&Event> = turn.entries.iter().flat_map(|entry| &entry.events).collect();
         self.check_rings(&events);
-        if events.iter().all(|event| self.accountant.accept_event(event).is_ok()) {
+        if turn.entries.iter().all(|entry| self.accountant.accept_entry(entry).is_ok()) {
             return true;
         }
         // Part of it may have been carried out, so work out the balances again without it.

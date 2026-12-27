@@ -14,9 +14,11 @@ use commitment::{Blinding, Commitment};
 use crowd::Crowd;
 use entry::Entry;
 use event::Event;
-use fee::steps_of_coins;
+use fee::{steps, steps_of_coins};
+use hash::Hash;
 use hidden_payment::Coin;
 use one_time_address::{Address, ReceiverKeys};
+use price::Prices;
 use ring_signature::KeyImage;
 use signature::PublicKey;
 use std::collections::HashSet;
@@ -30,8 +32,10 @@ pub struct Purse {
     seen: HashSet<KeyImage>,
     /// Everybody's coins, to hide among.
     crowd: Crowd,
-    /// See `price`.
-    price: u64,
+    /// None if it wasn't given the whole history. It doesn't know what anything costs then.
+    prices: Option<Prices>,
+    /// The turn it is now, see `it_is`.
+    now: u64,
 }
 
 impl Purse {
@@ -41,6 +45,8 @@ impl Purse {
         for event in history.iter().flat_map(|entry| &entry.events) {
             purse.read(event, owner, keys);
         }
+        purse.prices = Prices::of_history(history);
+        purse.now = purse.prices.as_ref().map_or(0, |prices| prices.turns());
         purse
     }
 
@@ -49,7 +55,8 @@ impl Purse {
             coins: vec![],
             seen: HashSet::new(),
             crowd: Crowd::default(),
-            price: 0,
+            prices: None,
+            now: 0,
         }
     }
 
@@ -81,7 +88,6 @@ impl Purse {
             }
             Event::HiddenWithdrawal(ref taken) => self.follow(&taken.payment, keys),
             Event::HiddenPayment { ref payment, .. } => self.remove(&payment.inputs),
-            Event::Price(price) => self.price = price,
             _ => {}
         }
     }
@@ -114,19 +120,50 @@ impl Purse {
         Some(picked).filter(|_| sum >= tokens)
     }
 
-    /// What an ordinary payment costs in this network, open or private. See `fee`.
-    pub fn price(&self) -> u64 {
-        self.price
+    /// Say which turn it is, if the history ended before that. The price may have changed since.
+    pub fn it_is(&mut self, turn: u64) {
+        self.now = self.now.max(turn);
     }
 
-    /// The same, but enough for `tokens` and the fee of a payment that makes so many new coins. More
+    /// What an ordinary payment costs in this network now, open or private. See `fee` and `price`.
+    pub fn price(&self) -> u64 {
+        self.prices.as_ref().map_or(0, |prices| prices.at(self.now))
+    }
+
+    /// What this has to pay. That goes by its stamp, so it doesn't matter when anyone asks.
+    pub fn fee_of(&self, event: &Event) -> u64 {
+        let price = self.prices.as_ref().map_or(0, |prices| prices.of(event));
+        price.saturating_mul(steps(event).unwrap_or(0))
+    }
+
+    /// The same as `pick`, but enough for `tokens` and the fee of a payment that makes so many new coins. More
     /// coins can cost more, and then it may take one more coin to pay for that.
     pub fn pick_with_fee(
         &self,
         tokens: u64,
         made: usize,
     ) -> Option<(Vec<(Coin, Vec<Member>)>, u64)> {
-        let fee = |used| self.price.checked_mul(steps_of_coins(used, made));
+        self.pick_at(self.price(), tokens, made)
+    }
+
+    /// The same for a payment that gets this stamp.
+    pub fn pick_for(
+        &self,
+        stamp: &Hash,
+        tokens: u64,
+        made: usize,
+    ) -> Option<(Vec<(Coin, Vec<Member>)>, u64)> {
+        let price = self.prices.as_ref().map_or(0, |prices| prices.with_stamp(stamp));
+        self.pick_at(price, tokens, made)
+    }
+
+    fn pick_at(
+        &self,
+        price: u64,
+        tokens: u64,
+        made: usize,
+    ) -> Option<(Vec<(Coin, Vec<Member>)>, u64)> {
+        let fee = |used| price.checked_mul(steps_of_coins(used, made));
         let mut guess = fee(1)?;
         loop {
             let picked = self.pick(tokens.checked_add(guess)?)?;

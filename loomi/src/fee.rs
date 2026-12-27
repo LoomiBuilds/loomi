@@ -1,6 +1,6 @@
-//! The `fee` crate says what it costs to write something down. The price of a network is in its
-//! opening, right after the money, so everyone who reads the history knows it, and nobody can change
-//! it. A network without one is free, as all of them were at first.
+//! The `fee` crate says what it costs to write something down. The lowest price of a network is
+//! in its opening, right after the money, so everyone who reads the history knows it, and nobody can
+//! change it. A network without one is free, as all of them were at first.
 //!
 //! An ordinary payment is one step, whether it is open or private. So nobody has to pay for being
 //! private. What makes more work for the machines has more steps. This follows Zcash (ZIP-317), where the
@@ -16,24 +16,17 @@
 //! filling a turn with its own payments would be free for it. Ethereum does that with its base
 //! fee for the same reason (EIP-1559).
 //!
-//! What isn't counted yet: how long a program runs. And the price never changes, however full the turns are.
+//! What a step costs goes up while the turns are full, see `price`.
+//!
+//! What isn't counted yet: how long a program runs.
 
 use bincode::serialized_size;
-use entry::Entry;
 use event::Event;
 use signature::PublicKey;
 
 /// So many bytes, or so many coins that are used up or made, are one step.
 const BYTES: u64 = 4_096;
 const COINS: u64 = 2;
-
-/// What the opening of a history asks for one step. Zero if it says nothing about it.
-pub fn price_in(opening: &Entry) -> u64 {
-    match opening.events.get(1) {
-        Some(&Event::Price(price)) => price,
-        _ => 0,
-    }
-}
 
 fn round_up(count: u64, size: u64) -> u64 {
     count / size + (count % size > 0) as u64

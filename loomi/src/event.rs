@@ -47,6 +47,9 @@ pub enum Event {
     },
     /// What everything costs in this network. Only the opening can say that. See `fee`.
     Price(u64),
+    /// How many turns a period of the `stamp` has in this network. Only for the opening too, after the
+    /// price. Without it there are 600.
+    Period(u64),
 }
 
 impl Event {
@@ -82,7 +85,8 @@ impl Event {
             Event::Transaction(ref tr) => Some(tr.sig),
             Event::Signature { sig, .. } | Event::Timestamp { sig, .. } => Some(sig),
             Event::HiddenPayment { .. } | Event::AddressedPayment { .. } => None,
-            Event::HiddenWithdrawal(_) | Event::RingPayment { .. } | Event::Price(_) => None,
+            Event::HiddenWithdrawal(_) | Event::RingPayment { .. } => None,
+            Event::Price(_) | Event::Period(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(deposit.sig),
         }
     }
@@ -92,7 +96,8 @@ impl Event {
     pub fn last_id(&self) -> Option<&Hash> {
         match *self {
             Event::Transaction(ref tr) => Some(&tr.last_id),
-            Event::Signature { .. } | Event::Timestamp { .. } | Event::Price(_) => None,
+            Event::Signature { .. } | Event::Timestamp { .. } => None,
+            Event::Price(_) | Event::Period(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(&deposit.last_id),
             Event::HiddenWithdrawal(ref withdrawal) => Some(&withdrawal.last_id),
             Event::HiddenPayment { ref last_id, .. } => Some(last_id),
@@ -135,7 +140,7 @@ impl Event {
             } => payment.verify(last_id),
             Event::HiddenDeposit(ref deposit) => deposit.verify(),
             // Whether it is in the right place is up to the accountant.
-            Event::Price(_) => true,
+            Event::Price(_) | Event::Period(_) => true,
             Event::HiddenWithdrawal(ref withdrawal) => withdrawal.verify(),
             Event::RingPayment {
                 ref payment,
