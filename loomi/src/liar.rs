@@ -59,10 +59,6 @@ where
             continue;
         }
         if let Some((tokens, schedule)) = node.look(|machine| chance(machine, &me, next, &network.seed, network.price())) {
-            // What the machine before it wrote has to come in first.
-            while now() < next && node.look(|machine| TurnRules::next_turn(machine.history())) < Some(next) {
-                sleep(PAUSE);
-            }
             break (next, tokens, schedule);
         }
     };
