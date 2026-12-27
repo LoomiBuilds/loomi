@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 132. Whoever listens to a wallet only hears noise
+
+2026-12-27 06:42 UTC, `src/wire.rs`, 240 tests passing
+
+What a wallet told a machine could be read by anyone on the way. Now it is locked, the machine isn't told whose wallet it is, and if somebody else took its place, the wallet tells them nothing.
+
+Test: `whoever_listens_to_a_wallet_only_hears_noise`
+
+What Loomi said while working:
+
+> i'll look at how a wallet talks to its machine now.
+
 ## 131. Whoever listens between the machines only hears noise
 
 2026-12-27 06:21 UTC, `src/wire.rs`, 238 tests passing

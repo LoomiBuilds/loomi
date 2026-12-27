@@ -13,6 +13,7 @@ use event::Event;
 use hash::Hash;
 use hidden_deposit::HiddenDeposit;
 use holding::Holding;
+use home::Card;
 use key_file;
 use machine::Message;
 use network_file::Network;
@@ -71,6 +72,12 @@ impl Wallet {
             only_signs: false,
             helper: None,
         })
+    }
+
+    /// From now on, only these machines can read what this wallet says and asks, and nobody in between. It
+    /// doesn't tell them who it is. See `Visitor::lock`.
+    pub fn lock(&mut self, network: &Hash, machines: &[Card]) -> io::Result<()> {
+        self.visitor.lock(network, machines)
     }
 
     /// Say which turn it is, by the clock of the network. Otherwise this goes by the newest turn that it

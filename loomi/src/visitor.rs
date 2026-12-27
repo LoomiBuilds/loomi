@@ -10,6 +10,9 @@
 //! one group of voters to the next in this way too. To ask for the ledger says nothing about who is
 //! asking, because everyone gets the same.
 //!
+//! After `Visitor::lock` nobody in between can read what it asks, or what the machines answer, see `wire`.
+//! The machines don't hear who is asking. But they see the address, and so does whoever listens.
+//!
 //! What this can't notice: if more than two thirds of the voters from back then left, and got their stake
 //! back, they have nothing to lose any more. They could sign another history from that time. Somebody
 //! who comes with nothing but an old opening, and meets nobody else, would believe it. Whoever
@@ -23,7 +26,9 @@ use crowd::random_below;
 use entry::Entry;
 use hash::Hash;
 use holding::Holding;
+use home::Card;
 use machine::Message;
+use noise::Me;
 use page::{Chapter, Page};
 use program::Value;
 use proof::{Proof, Statement};
@@ -34,6 +39,7 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
+use wire::{Sender, Wire};
 
 /// More than the biggest UDP packet there can be.
 const MAX_PACKET: usize = 64 * 1024;
@@ -67,7 +73,9 @@ enum Answer<T> {
 pub struct Visitor {
     stakes: HashMap<PublicKey, i64>,
     machines: Vec<SocketAddr>,
-    socket: UdpSocket,
+    /// Whose machine should be at an address. Only after `lock`.
+    keys: HashMap<SocketAddr, PublicKey>,
+    wire: Wire,
     /// The slot of the newest history that anything was proven for. It never goes back.
     newest: Cell<u64>,
     /// How often each machine sent something that was made up.
@@ -88,13 +96,24 @@ impl Visitor {
         Ok(Visitor {
             stakes,
             machines: machines.to_vec(),
-            socket,
+            keys: HashMap::new(),
+            wire: Wire::open(socket),
             newest: Cell::new(0),
             lies: RefCell::new(HashMap::new()),
             checked: RefCell::new(Checked::default()),
             followed: RefCell::new(None),
             is_behind: Cell::new(false),
         })
+    }
+
+    /// From now on, lock everything that goes to the machines and back. `network` is the id of the last
+    /// entry of its opening. These cards have to come from somebody who can be trusted, because only the
+    /// machines that have those keys can read it. Whoever else is at one of the addresses hears nothing.
+    pub fn lock(&mut self, network: &Hash, machines: &[Card]) -> io::Result<()> {
+        let socket = self.wire.socket().try_clone()?;
+        self.wire = Wire::locked(socket, Me::nobody(network));
+        self.keys = machines.iter().map(|card| (card.address, card.key)).collect();
+        Ok(())
     }
 
     /// How many answers from this machine had a proof that doesn't fit. An old answer isn't
@@ -505,21 +524,29 @@ impl Visitor {
 
     /// Throw away everything that came in already.
     fn forget_unread(&self) {
-        if self.socket.set_nonblocking(true).is_err() {
+        let socket = self.wire.socket();
+        if socket.set_nonblocking(true).is_err() {
             return;
         }
-        // Someone could keep sending, so stop after a while.
-        let start = Instant::now();
-        while start.elapsed() < WAIT && self.socket.recv_from(&mut [0; 1]).is_ok() {}
-        self.socket.set_nonblocking(false).expect("it could be switched on");
+        // Someone could keep sending, so stop after a while. What the lines need may be among it, so they
+        // still get to see it.
+        let (start, mut buffer) = (Instant::now(), vec![0; MAX_PACKET]);
+        while start.elapsed() < WAIT && socket.peek(&mut buffer).is_ok() {
+            let _ = self.wire.receive(&mut buffer);
+        }
+        socket.set_nonblocking(false).expect("it could be switched on");
     }
 
     /// The next message that makes sense, if it comes within `WAIT` after `start`.
     fn receive(&self, start: Instant) -> Option<(Message, SocketAddr)> {
         let mut buffer = vec![0; MAX_PACKET];
         while start.elapsed() < WAIT {
-            if let Ok((len, from)) = self.socket.recv_from(&mut buffer) {
-                if let Ok(message) = deserialize(&buffer[..len]) {
+            if let Ok((bytes, from, sender)) = self.wire.receive(&mut buffer) {
+                // Once it is locked, nothing else counts. Anyone could have sent that.
+                if self.wire.is_locked() && sender == Sender::Open {
+                    continue;
+                }
+                if let Ok(message) = deserialize(&bytes) {
                     return Some((message, from));
                 }
             }
@@ -535,7 +562,8 @@ impl Visitor {
 
     pub(crate) fn send(&self, message: &Message, machine: &SocketAddr) {
         // It may be switched off. There are others to ask.
-        if let Err(err) = self.socket.send_to(&serialize(message).unwrap(), machine) {
+        let who = self.keys.get(machine).cloned();
+        if let Err(err) = self.wire.send(&serialize(message).unwrap(), *machine, who) {
             debug!("could not send to {}: {}", machine, err);
         }
     }

@@ -14,20 +14,26 @@
 //! If it is known who should be at an address, letters only go to them. Somebody in between can still
 //! take the call, but then the caller hears the wrong name and hangs up.
 //!
-//! What a listener still sees: the addresses, when something is sent, and about how much. Letters are
+//! A wallet calls its machine in the same way, but it doesn't say who it is. Somebody who asks for an
+//! invitation doesn't know the network yet, so that has a kind of call of its own. There the machine doesn't
+//! say who it is either, and nothing else can be said. Somebody in between could take that call and give
+//! another invitation, but it wouldn't have the right name.
+//!
+//! What a listener still sees: that somebody asks for an invitation, the addresses, when something is sent, and about how much. Letters are
 //! filled up, so that a vote and a small payment look the same. A long one still looks long.
 //!
 //! What this doesn't stop: somebody with many real addresses can use up all the answers that a machine
-//! gives in a second. The machine can still call others then, and it keeps the lines that it has.
+//! gives in a second, or all the lines that it has for strangers. The machine can still call others then,
+//! and it keeps the lines with those that have a stake.
 
 use bincode::serialize;
 use commitment::random_bytes;
-use hash::hash;
+use hash::{hash, Hash};
 use noise::{Answer, Call, Line, Me};
 use signature::PublicKey;
 use std::collections::{HashMap, HashSet};
 use std::io;
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -37,6 +43,8 @@ const TOKEN: [u8; 4] = *b"\x02loo";
 const SECOND: [u8; 4] = *b"\x03loo";
 const THIRD: [u8; 4] = *b"\x04loo";
 const LETTER: [u8; 4] = *b"\x05loo";
+/// Like the first, but from somebody who only wants an invitation.
+const FIRST_ASKING: [u8; 4] = *b"\x06loo";
 
 /// How long to wait before something is said again, and how long a call lasts.
 const AGAIN: Duration = Duration::from_secs(1);
@@ -67,6 +75,9 @@ const MAX_ANSWERS_A_SECOND: usize = 50;
 /// How many lines there can be with those that have no stake.
 pub const MAX_STRANGERS: usize = 256;
 
+/// If there are too many, one that was silent for this long has to make room. Most wallets are done sooner.
+const SILENT: Duration = Duration::from_secs(30);
+
 /// Letters are filled up to a multiple of this, as long as they fit into a packet.
 const FILLED_TO: usize = 256;
 const MAX_LETTER: usize = 65_400;
@@ -81,6 +92,8 @@ pub enum Sender {
     Open,
     /// It came over a line with somebody who didn't say who they are.
     Nameless,
+    /// The same, but they only called to ask for an invitation.
+    Asking,
     /// This machine sent it.
     Machine(PublicKey),
 }
@@ -88,6 +101,7 @@ pub enum Sender {
 /// A call that this side makes.
 struct Calling {
     call: Call,
+    kind: [u8; 4],
     first: Vec<u8>,
     id: u64,
     /// Who has to answer, if that is known.
@@ -105,6 +119,7 @@ struct Answering {
     from: SocketAddr,
     /// What the caller calls this line.
     their_id: u64,
+    is_asking: bool,
     began: Instant,
 }
 
@@ -112,9 +127,13 @@ struct Answering {
 struct Talk {
     line: Line,
     who: Option<PublicKey>,
+    /// Did the other one only call to ask for an invitation?
+    is_asking: bool,
     address: SocketAddr,
     their_id: u64,
     began: Instant,
+    /// When the last letter came in, also an empty one.
+    last: Instant,
     /// The third message and when it was sent, until it is sure that it arrived.
     third: Option<(Vec<u8>, Instant)>,
     /// When something was sent that nothing came back for yet.
@@ -159,6 +178,10 @@ fn new_id() -> u64 {
 /// All lines of one machine. This only says what to send. `Wire` has the socket and the clock.
 pub struct Lines {
     me: Me,
+    /// Who it is for those who ask for an invitation: nobody.
+    host: Me,
+    /// Does this side only ask for an invitation?
+    is_asking: bool,
     /// Nobody else knows this. It makes the tokens.
     secret: [u8; 32],
     calls: HashMap<SocketAddr, Calling>,
@@ -171,12 +194,24 @@ pub struct Lines {
     answered: Option<(Instant, usize)>,
 }
 
+/// Everyone knows this. It stands in for the network when somebody doesn't know that yet.
+fn any_network() -> Hash {
+    hash(b"loomi invitation")
+}
+
 impl Lines {
+    /// For somebody who only wants to ask for an invitation.
+    pub fn asking() -> Self {
+        Lines { is_asking: true, ..Self::new(Me::nobody(&any_network())) }
+    }
+
     pub fn new(me: Me) -> Self {
         let mut secret = [0; 32];
         random_bytes(&mut secret);
         Lines {
             me,
+            host: Me::nobody(&any_network()),
+            is_asking: false,
             secret,
             calls: HashMap::new(),
             answers: HashMap::new(),
@@ -238,6 +273,7 @@ impl Lines {
             let (call, first) = Call::new(&self.me);
             let calling = Calling {
                 call,
+                kind: if self.is_asking { FIRST_ASKING } else { FIRST },
                 first,
                 id: new_id(),
                 expected: who,
@@ -289,7 +325,8 @@ impl Lines {
 
     /// Is this one of the packets that `receive` is for?
     pub fn is_locked(packet: &[u8]) -> bool {
-        [FIRST, TOKEN, SECOND, THIRD, LETTER].iter().any(|kind| packet.starts_with(kind))
+        let kinds = [FIRST, TOKEN, SECOND, THIRD, LETTER, FIRST_ASKING];
+        kinds.iter().any(|kind| packet.starts_with(kind))
     }
 
     /// Read a packet. Returns what to send now, and the letter if it was one.
@@ -304,7 +341,8 @@ impl Lines {
         }
         let (kind, rest) = packet.split_at(4);
         let packets = match [kind[0], kind[1], kind[2], kind[3]] {
-            FIRST => self.hear_call(rest, from, now),
+            FIRST => self.hear_call(rest, from, false, now),
+            FIRST_ASKING => self.hear_call(rest, from, true, now),
             TOKEN => self.hear_token(rest, from, now),
             SECOND => self.hear_answer(rest, from, now),
             THIRD => self.hear_third(rest, from, now),
@@ -333,7 +371,13 @@ impl Lines {
         count < MAX_ANSWERS_A_SECOND
     }
 
-    fn hear_call(&mut self, mut rest: &[u8], from: SocketAddr, now: Instant) -> Option<Packets> {
+    fn hear_call(
+        &mut self,
+        mut rest: &[u8],
+        from: SocketAddr,
+        is_asking: bool,
+        now: Instant,
+    ) -> Option<Packets> {
         let their_id = read_id(&mut rest)?;
         let right = self.token_for(&from);
         if rest.len() < 32 {
@@ -350,11 +394,13 @@ impl Lines {
         if !self.may_answer(&from, now) {
             return None;
         }
-        let (answer, said) = self.me.answer(first)?;
+        let me = if is_asking { &self.host } else { &self.me };
+        let (answer, said) = me.answer(first)?;
         let id = new_id();
         let second = packet(SECOND, &[&their_id.to_le_bytes(), &id.to_le_bytes(), &said]);
         let packets = vec![(second.clone(), from)];
-        self.answers.insert(id, Answering { answer, second, from, their_id, began: now });
+        let answering = Answering { answer, second, from, their_id, is_asking, began: now };
+        self.answers.insert(id, answering);
         Some(packets)
     }
 
@@ -383,9 +429,11 @@ impl Lines {
         let mut talk = Talk {
             line,
             who,
+            is_asking: false,
             address: from,
             their_id,
             began: now,
+            last: now,
             third: Some((third, now)),
             unheard: Some(now),
             heard: None,
@@ -403,17 +451,17 @@ impl Lines {
         }
         let (line, who) = self.answers.get(&id)?.answer.finish(rest)?;
         let answering = self.answers.remove(&id).expect("it was just there");
-        let is_member = |who: Option<PublicKey>| who.map_or(false, |who| self.members.contains(&who));
-        let strangers = self.talks.values().filter(|talk| !is_member(talk.who)).count();
-        if !is_member(who) && strangers >= MAX_STRANGERS {
+        if !self.is_member(who) && !self.make_room(&from, now) {
             return None;
         }
         let mut talk = Talk {
             line,
             who,
+            is_asking: answering.is_asking,
             address: from,
             their_id: answering.their_id,
             began: now,
+            last: now,
             third: None,
             unheard: None,
             heard: None,
@@ -421,6 +469,30 @@ impl Lines {
         let packets = vec![talk.lock(&[])];
         self.talks.insert(id, talk);
         Some(packets)
+    }
+
+    fn is_member(&self, who: Option<PublicKey>) -> bool {
+        who.map_or(false, |who| self.members.contains(&who))
+    }
+
+    /// Is there room for one more stranger from this address? If not, the computer that has the most
+    /// lines loses one, or else whoever was silent for long. Many people can be behind one address, but
+    /// they can't keep out those at another one.
+    fn make_room(&mut self, from: &SocketAddr, now: Instant) -> bool {
+        let mut lines: HashMap<IpAddr, Vec<(Instant, u64)>> = HashMap::new();
+        for (id, talk) in self.talks.iter().filter(|(_, talk)| !self.is_member(talk.who)) {
+            lines.entry(talk.address.ip()).or_default().push((talk.last, *id));
+        }
+        if lines.values().map(Vec::len).sum::<usize>() < MAX_STRANGERS {
+            return true;
+        }
+        let own = lines.get(&from.ip()).map_or(0, Vec::len);
+        let most = lines.values().max_by_key(|lines| lines.len()).filter(|most| most.len() > own + 1);
+        let loser = match most {
+            Some(most) => most.iter().min(),
+            None => lines.values().flatten().min().filter(|(last, _)| now >= *last + SILENT),
+        };
+        loser.map_or(false, |(_, id)| self.talks.remove(id).is_some())
     }
 
     fn hear_letter(
@@ -434,6 +506,7 @@ impl Lines {
         let filled = talk.line.unlock(rest)?;
         talk.third = None;
         talk.unheard = None;
+        talk.last = now;
         // Nobody else can write this, so if it comes from another address, that is where they are.
         talk.address = from;
         let mut len = [0; 4];
@@ -443,13 +516,14 @@ impl Lines {
             return None;
         }
         talk.heard = talk.heard.or(Some(now));
-        Some((letter.to_vec(), talk.who.map_or(Sender::Nameless, Sender::Machine)))
+        let nameless = if talk.is_asking { Sender::Asking } else { Sender::Nameless };
+        Some((letter.to_vec(), talk.who.map_or(nameless, Sender::Machine)))
     }
 }
 
 impl Calling {
     fn packet(&self, to: SocketAddr) -> (Vec<u8>, SocketAddr) {
-        (packet(FIRST, &[&self.id.to_le_bytes(), &self.token, &self.first]), to)
+        (packet(self.kind, &[&self.id.to_le_bytes(), &self.token, &self.first]), to)
     }
 }
 
@@ -470,7 +544,16 @@ impl Wire {
 
     /// Lock everything that goes through here. `me` is what the others hear about who this is.
     pub fn locked(socket: UdpSocket, me: Me) -> Self {
-        let lines = Arc::new(Mutex::new((Lines::new(me), Instant::now())));
+        Self::with_lines(socket, Lines::new(me))
+    }
+
+    /// For somebody who only wants to ask for an invitation.
+    pub fn asking(socket: UdpSocket) -> Self {
+        Self::with_lines(socket, Lines::asking())
+    }
+
+    fn with_lines(socket: UdpSocket, lines: Lines) -> Self {
+        let lines = Arc::new(Mutex::new((lines, Instant::now())));
         Wire { socket, lines: Some(lines) }
     }
 

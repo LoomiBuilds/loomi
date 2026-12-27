@@ -37,7 +37,7 @@ use solana::hidden_deposit::HiddenDeposit;
 use solana::hidden_payment::{Coin, HiddenOutput, HiddenPayment};
 use solana::hidden_withdrawal::HiddenWithdrawal;
 use solana::holding::{self, Holding};
-use solana::home::{Home, Invitation};
+use solana::home::{Card, Home, Invitation};
 use solana::inbox::{Inbox, MAX_PILE_BYTES};
 use solana::key_file;
 use solana::leader_schedule::LeaderSchedule;
@@ -88,7 +88,7 @@ use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::waiting::Waiting;
 use solana::wallet::Wallet;
-use solana::wire::{Lines, Packets, Sender, MAX_STRANGERS, RENEW};
+use solana::wire::{Lines, Packets, Sender, Wire, MAX_STRANGERS, RENEW};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{sink, ErrorKind};
@@ -8638,6 +8638,140 @@ fn tap(
 }
 
 #[test]
+fn one_computer_cannot_take_every_line_of_a_machine() {
+    let network = hash(b"a network");
+    let mut machine = Lines::new(Me::new(&KeyPair::new(), &network));
+    let at = |computer: u8, port: u16| SocketAddr::from(([10, 0, 0, computer], port));
+    let start = Instant::now();
+    let after = |millis: u64| start + Duration::from_millis(millis);
+    // Each is a wallet, or somebody who wants an invitation. Neither of them gives a name.
+    let mut call = |from: SocketAddr, is_asking: bool, now| {
+        let mut wallet =
+            if is_asking { Lines::asking() } else { Lines::new(Me::nobody(&network)) };
+        let packets = vec![(0, wallet.send(b"hi", at(1, 1), None, now))];
+        let ends = [&mut wallet, &mut machine];
+        let sender = if is_asking { Sender::Asking } else { Sender::Nameless };
+        let heard = carry_all(ends, [from, at(1, 1)], packets, now, |_| false)[1].clone();
+        assert!(heard.is_empty() || heard == [(b"hi".to_vec(), sender)]);
+        !heard.is_empty()
+    };
+    // The one at the first address takes all it can get, and there is still room for the second.
+    let all = MAX_STRANGERS as u64;
+    let taken = (0..all + 5).filter(|i| call(at(2, 1_000 + *i as u16), false, after(50 * i)));
+    assert_eq!(taken.count(), MAX_STRANGERS);
+    let now = 50 * (all + 5);
+    assert!(call(at(3, 1), false, after(now)));
+    assert!(call(at(4, 1), true, after(now + 50)));
+    // Whoever has the most of them still can't get another one, until some were silent for long.
+    assert!(!call(at(2, 1), false, after(now + 100)));
+    assert!(call(at(2, 1), false, after(now + 40_000)));
+}
+
+/// Like `tap`, for one machine and somebody who thinks that the machine is at the tap.
+fn tap_one(machine: SocketAddr) -> (SocketAddr, Arc<Mutex<Vec<Vec<u8>>>>, Arc<AtomicBool>) {
+    let bind = || {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_read_timeout(Some(Duration::from_millis(1))).unwrap();
+        socket
+    };
+    let (front, back) = (bind(), bind());
+    let address = front.local_addr().unwrap();
+    let (heard, is_over) = (Arc::new(Mutex::new(vec![])), Arc::new(AtomicBool::new(false)));
+    let (notes, own_is_over) = (heard.clone(), is_over.clone());
+    spawn(move || {
+        let (mut buffer, mut caller) = (vec![0; 65_536], None);
+        while !own_is_over.load(Ordering::Relaxed) {
+            if let Ok((len, from)) = front.recv_from(&mut buffer) {
+                caller = Some(from);
+                notes.lock().unwrap().push(buffer[..len].to_vec());
+                let _ = back.send_to(&buffer[..len], machine);
+            }
+            if let (Ok((len, _)), Some(caller)) = (back.recv_from(&mut buffer), caller) {
+                notes.lock().unwrap().push(buffer[..len].to_vec());
+                let _ = front.send_to(&buffer[..len], caller);
+            }
+        }
+    });
+    (address, heard, is_over)
+}
+
+#[test]
+fn whoever_listens_to_a_wallet_only_hears_noise() {
+    // These can give the same key twice.
+    let (owner, key) = (Mint::new(1), Mint::new(1));
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = socket.local_addr().unwrap();
+    let card = Card { key: key.pubkey(), address };
+    let invitation = Invitation::open(&owner.keypair(), 1_000, vec![card]).unwrap();
+    let network = &invitation.network;
+    let id = network.opening[1].id;
+    let machine = network.machine(key.keypair()).unwrap();
+    let node = Node::start_locked(machine, socket, &[], invitation.clock()).unwrap();
+    node.show(invitation.to_bytes());
+    let (tapped, heard, is_over) = tap_one(address);
+    let card = |key: PublicKey| Card { key, address: tapped };
+    let wait = Duration::from_secs(60);
+    let take = || std::mem::take(&mut *heard.lock().unwrap());
+    let has = |heard: &[Vec<u8>], what: &[u8]| {
+        heard.iter().any(|packet| packet.windows(what.len()).any(|part| part == what))
+    };
+    let makes_sense = |packet: &Vec<u8>| deserialize::<Message>(packet).is_ok();
+    let open_wallet =
+        || Wallet::new(owner.keypair(), network.seed, network.stakes(), &[tapped]).unwrap();
+    let bob = KeyPair::new().pubkey();
+
+    // Without a lock, the listener reads who pays whom, and who asks for a balance.
+    let wallet = open_wallet();
+    let paid = wallet.pay(bob, 7);
+    assert!(wallet.prove(&paid, wait).is_some());
+    assert_eq!(wallet.balance_of(&bob, wait), Some(7));
+    let said = take();
+    assert!(has(&said, &paid.seal()) && has(&said, &bob) && said.iter().all(makes_sense));
+
+    // With one, the same things work, and there is nothing to read.
+    let mut wallet = open_wallet();
+    wallet.lock(&id, &[card(key.pubkey())]).unwrap();
+    assert_eq!(wallet.hand_to_one(wait), Some(tapped));
+    let paid = wallet.pay(bob, 5);
+    assert!(wallet.prove(&paid, wait).is_some());
+    assert_eq!(wallet.balance_of(&bob, wait), Some(12));
+    let said = take();
+    assert!(said.len() > 10 && !said.iter().any(makes_sense));
+    assert!(!has(&said, &paid.seal()) && !has(&said, &bob) && !has(&said, &owner.pubkey()));
+
+    // If somebody else is where the machine should be, the wallet doesn't say a word to them.
+    let mut fooled = open_wallet();
+    fooled.lock(&id, &[card(KeyPair::new().pubkey())]).unwrap();
+    assert_eq!(fooled.hand_to_one(Duration::from_secs(3)), None);
+    let said = take();
+    // Only the first message of a call, a token and the answer to it. The third one would be a 4.
+    assert!(!said.is_empty() && said.iter().all(|packet| packet[0] < 4));
+
+    // Somebody who asks for the invitation gets it, and the listener doesn't.
+    assert_eq!(Invitation::ask(tapped, &invitation.name(), wait).unwrap(), invitation);
+    let said = take();
+    assert!(!said.iter().any(makes_sense) && !has(&said, &key.pubkey()) && !has(&said, &id));
+    assert!(Invitation::ask(tapped, &[7; 16], wait).unwrap_err().to_string().contains("another"));
+
+    // Whoever calls like that can only ask for it. A payment that comes that way is dropped.
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket.set_read_timeout(Some(Duration::from_millis(10))).unwrap();
+    let wire = Wire::asking(socket);
+    let mut quiet = open_wallet();
+    quiet.only_sign();
+    let paid = quiet.pay(bob, 100);
+    let mut buffer = vec![0; 65_536];
+    for _ in 0..100 {
+        wire.send(&serialize(&Message::Event(paid.clone())).unwrap(), address, None).unwrap();
+        let _ = wire.receive(&mut buffer);
+    }
+    sleep(Duration::from_millis(2_500));
+    assert_eq!(wallet.balance_of(&bob, wait), Some(12));
+    is_over.store(true, Ordering::Relaxed);
+    node.stop();
+}
+
+#[test]
 fn whoever_listens_between_the_machines_only_hears_noise() {
     let bank = Mint::new(1_000);
     let (seed, opening) = (bank.seed(), bank.create_entries());
@@ -12082,6 +12216,55 @@ fn heard_from_strangers(spy: &UdpSocket, machines: &[SocketAddr]) -> Vec<Message
     heard
 }
 
+/// A machine that never votes or asks anything. It only lets strangers call, and notes what they say.
+struct Listener {
+    /// How many packets came from strangers, and what was in those that it could read.
+    heard: Arc<Mutex<(usize, Vec<Message>)>>,
+    is_over: Arc<AtomicBool>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl Listener {
+    fn start(address: SocketAddr, me: Me, machines: Vec<SocketAddr>) -> Self {
+        let socket = UdpSocket::bind(address).unwrap();
+        socket.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+        let (heard, is_over) = (Arc::default(), Arc::new(AtomicBool::new(false)));
+        let (notes, own_is_over): (Arc<Mutex<(usize, Vec<Message>)>>, _) =
+            (Arc::clone(&heard), is_over.clone());
+        let thread = spawn(move || {
+            let (mut lines, mut buffer) = (Lines::new(me), vec![0; 65_536]);
+            while !own_is_over.load(Ordering::Relaxed) {
+                let (len, from) = match socket.recv_from(&mut buffer) {
+                    Ok(received) => received,
+                    Err(_) => continue,
+                };
+                if machines.contains(&from) {
+                    continue;
+                }
+                let mut notes = notes.lock().unwrap();
+                notes.0 += 1;
+                let (packets, letter) = lines.receive(&buffer[..len], from, Instant::now());
+                packets.iter().for_each(|(packet, to)| drop(socket.send_to(packet, to)));
+                if let Some((letter, _)) = letter {
+                    notes.1.push(deserialize(&letter).unwrap());
+                }
+            }
+        });
+        Listener { heard, is_over, thread }
+    }
+
+    /// How many packets there were since the last time, and what it could read.
+    fn take(&self) -> (usize, Vec<Message>) {
+        sleep(Duration::from_millis(200));
+        std::mem::take(&mut *self.heard.lock().unwrap())
+    }
+
+    fn stop(self) {
+        self.is_over.store(true, Ordering::Relaxed);
+        self.thread.join().unwrap();
+    }
+}
+
 #[test]
 fn a_wallet_tells_only_its_own_machine() {
     let folder = std::env::temp_dir().join(format!("loomi-own-{}", std::process::id()));
@@ -12098,8 +12281,9 @@ fn a_wallet_tells_only_its_own_machine() {
     let (paper, bank) = (folder.join("invitation"), folder.join("bank"));
     assert!(open_a_network(&paper, &bank, "1000", &cards, "otter").0);
     // The last one is a spy. It is in the network, but it only listens and never answers.
-    let spy = UdpSocket::bind(addrs[4]).unwrap();
-    spy.set_nonblocking(true).unwrap();
+    let spy_key = key_file::open(&home(4).join("key")).unwrap();
+    let spy_me = Me::new(&spy_key, &Invitation::read(&paper).unwrap().network.opening[1].id);
+    let spy = Listener::start(addrs[4], spy_me, addrs[..4].to_vec());
     let mut machines: Vec<_> = (0..4).map(|i| {
         let place = home(i);
         assert!(machine_says(&["join".as_ref(), place.as_os_str(), paper.as_os_str()]).0);
@@ -12123,14 +12307,14 @@ fn a_wallet_tells_only_its_own_machine() {
         let (is_done, text) = wallet_says("otter", args);
         assert!(is_done && text.contains(line), "{:?} is missing in\n{}", line, text);
         assert!(!text.contains("no machine of your own"), "{}", text);
-        assert_eq!(heard_from_strangers(&spy, &addrs[..4]), vec![], "the spy heard the wallet");
+        assert_eq!(spy.take(), (0, vec![]), "the spy heard the wallet");
     }
 
     // Bob has only the invitation. He reads the ledger from everyone, because one machine alone
     // could show him an old one. But only one of them hears what he pays or asks about.
     let (is_done, text) = wallet_says("teapot", &["unhide", bob, paper, "10"]);
     assert!(is_done && text.contains("you gave no machine of your own"), "{}", text);
-    let heard = heard_from_strangers(&spy, &addrs[..4]);
+    let (_, heard) = spy.take();
     assert!(!heard.is_empty(), "bob didn't ask everyone for the ledger");
     for message in heard {
         match message {
@@ -12143,7 +12327,8 @@ fn a_wallet_tells_only_its_own_machine() {
     drop(machines.remove(0));
     let (is_done, text) = wallet_says("otter", &["pay", bank, own, to_bob, "5"]);
     assert!(!is_done && text.contains("your own machine doesn't answer"), "{}", text);
-    assert_eq!(heard_from_strangers(&spy, &addrs[..4]), vec![]);
+    assert_eq!(spy.take(), (0, vec![]));
+    spy.stop();
     drop(machines);
     fs::remove_dir_all(&folder).unwrap();
 }

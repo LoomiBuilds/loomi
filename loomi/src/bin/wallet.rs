@@ -26,13 +26,13 @@
 //! It asks for the password each time. The machines are told no key and no address, because
 //! everything in the wallet is found by reading the whole ledger. But without a machine of your
 //! own, one of them sees which computer hands in a payment. And the others see that this computer
-//! read the ledger right before, so they can guess. Nothing here is encrypted on its way, so
-//! whoever can watch the wires sees what your machine sees, if it is on another computer.
+//! read the ledger right before, so they can guess. What goes to a machine and back is locked, see
+//! `wire`. Whoever can watch the wires still sees that this computer talks to it, when, and about how much.
 
 extern crate solana;
 
 use solana::event::Event;
-use solana::home::{Home, Invitation};
+use solana::home::{Card, Home, Invitation};
 use solana::key_file;
 use solana::one_time_address::ReceiverKeys;
 use solana::owner::Owned;
@@ -151,14 +151,14 @@ fn forget(wallet: &Path) -> Result<()> {
 
 /// Which network is it, and which machines may this wallet talk to? With a machine of its own, only
 /// to that one, and then this returns its key too.
-fn find_machines(place: &Path) -> Result<(Invitation, Vec<SocketAddr>, Option<KeyPair>)> {
+fn find_machines(place: &Path) -> Result<(Invitation, Vec<Card>, Option<KeyPair>)> {
     if place.is_dir() {
         let home = Home::open(place)?;
-        return Ok((home.invitation()?, vec![home.card().address], Some(home.key()?)));
+        return Ok((home.invitation()?, vec![home.card().clone()], Some(home.key()?)));
     }
     let invitation = Invitation::read(place)?;
-    let addrs = invitation.addrs();
-    Ok((invitation, addrs, None))
+    let machines = invitation.machines.clone();
+    Ok((invitation, machines, None))
 }
 
 /// An open wallet, and what the ledger says about it.
@@ -179,7 +179,11 @@ impl Pocket {
         let (invitation, machines, own) = find_machines(Path::new(place))?;
         let (key, password) = open_key(path)?;
         let (seed, stakes) = (invitation.network.seed, invitation.network.stakes());
-        let mut wallet = Wallet::new(key, seed, stakes, &machines)?;
+        let addrs: Vec<SocketAddr> = machines.iter().map(|card| card.address).collect();
+        let mut wallet = Wallet::new(key, seed, stakes, &addrs)?;
+        if let Some(last) = invitation.network.opening.last() {
+            wallet.lock(&last.id, &machines)?;
+        }
         wallet.only_sign();
         wallet.learn(&invitation.network);
         wallet.it_is(invitation.clock().turn().unwrap_or(0));

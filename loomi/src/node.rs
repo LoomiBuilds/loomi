@@ -28,9 +28,10 @@
 //! computer can read them, some get lost before anyone here can see who they are from.
 //!
 //! A machine that is started with `Node::start_locked` sends nothing to another machine that others
-//! could read, see `wire`. It only listens to machines that say who they are. Wallets still talk to it
-//! in the open. The program `machine` always does this. With `Node::start` everything is open, as it was at
-//! first.
+//! could read, see `wire`. It only listens to machines that say who they are. Wallets do the same without
+//! saying who they are, see `Wallet::lock`. One that talks to it in the open still gets an answer, and that
+//! one is open too. The program `machine` always does this. With `Node::start` everything is open, as it was
+//! at first.
 
 use bincode::{deserialize, serialize};
 use crowd::random_below;
@@ -266,6 +267,10 @@ impl Link {
 
     /// Answer whoever asked, in the way that they asked.
     fn answer(&self, message: &Message, to: &SocketAddr) {
+        // A line without a name can seem to come from the address of a machine. That one gets nothing.
+        if self.wire.is_locked() && self.neighbours.read().unwrap().key_of(to).is_some() {
+            return self.send_to(message, &[*to]);
+        }
         if let Err(err) = self.wire.answer(&serialize(message).unwrap(), *to) {
             debug!("could not answer {}: {}", to, err);
         }
@@ -279,8 +284,8 @@ impl Link {
         }
         let key = match sender {
             Sender::Machine(key) => key,
-            Sender::Nameless => return is_from_wallet(message),
-            Sender::Open => return is_from_wallet(message) && !self.knows(from),
+            Sender::Asking => return is_invite(message),
+            Sender::Nameless | Sender::Open => return is_from_wallet(message) && !self.knows(from),
         };
         if let Message::Knock(ref card, _) = *message {
             return card.key == key;
@@ -375,6 +380,10 @@ fn is_for_anyone(message: &Message) -> bool {
         _ if is_greeting(message) => true,
         _ => !is_private(message),
     }
+}
+
+fn is_invite(message: &Message) -> bool {
+    if let Message::Invite(_) = *message { true } else { false }
 }
 
 /// Is this something that a wallet says, or somebody who wants to join?
