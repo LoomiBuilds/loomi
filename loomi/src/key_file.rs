@@ -62,7 +62,7 @@ pub fn lock(path: &Path, password: &str) -> Result<()> {
 /// An old copy of the file still opens with the old password.
 pub fn change_password(path: &Path, old: &str, new: &str) -> Result<()> {
     let pkcs8 = read_locked(path, old)?;
-    replace(path, &locked_text(&pkcs8, new)?)
+    replace(path, &lock_text(&pkcs8, new)?)
 }
 
 fn read_text(path: &Path) -> Result<Vec<u8>> {
