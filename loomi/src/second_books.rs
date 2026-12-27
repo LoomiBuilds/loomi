@@ -404,9 +404,8 @@ impl<'a> SecondBooks<'a> {
             Plan::Stake(StakeAction::Take(amount)) => self.ask_back(tr.from, amount as i128),
             ref plan => {
                 self.waiting.insert(tr.sig, (tokens, plan.clone()));
-                if let Some(time) = self.time() {
-                    self.witness(&Witness::Timestamp(time), Some(tr.sig));
-                }
+                let now = Witness::Timestamp(self.clock);
+                self.witness(&now, Some(tr.sig));
             }
         }
     }
