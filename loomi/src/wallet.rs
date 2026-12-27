@@ -394,6 +394,9 @@ impl Wallet {
     /// it and how much, but not from whom or what is left. None for the same reasons as in
     /// `pay_hidden`, or if `tokens` is zero.
     pub fn unhide(&self, purse: &Purse, to: PublicKey, tokens: u64) -> Option<Event> {
+        if self.too_old().is_some() {
+            return None;
+        }
         let last_id = self.new_id();
         let (spent, fee) = purse.pick_for(&last_id, tokens, 1)?;
         let sum: u64 = spent.iter().map(|(coin, _)| coin.tokens).sum();
