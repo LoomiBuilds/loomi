@@ -1,6 +1,6 @@
 //! Five machines are killed all at once while people pay each other, and come back with everything.
 //! Then one of their files is damaged, and that machine gets what is missing from the others. Run
-//! it with `cargo run --bin memory-demo`. It takes a minute or two, and makes new keys every time.
+//! it with `cargo run --bin memory-demo`. It takes about half a minute, and makes new keys every time.
 //!
 //! Each machine is a process of its own, which is this same program with other arguments. So when
 //! one is killed it has no time to put anything away, and only its files are left. That isn't
