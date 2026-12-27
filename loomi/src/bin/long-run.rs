@@ -208,6 +208,13 @@ impl<'a> Machines<'a> {
         self.folder.join(format!("screen-{}", i + 1))
     }
 
+    /// The turn that the liar wrote twice, and how much it paid in both.
+    fn read_lie(&self) -> Option<(u64, u64)> {
+        let text = read_to_string(self.home(self.plan.liar?.0).join(LIED)).ok()?;
+        let (turn, tokens) = text.split_once(' ')?;
+        Some((turn.parse().ok()?, tokens.parse().ok()?))
+    }
+
     fn start(&mut self, i: usize) {
         let screen = good(OpenOptions::new().create(true).append(true).open(self.screen(i)));
         let mut command = Command::new(good(current_exe()));
