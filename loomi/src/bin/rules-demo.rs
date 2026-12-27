@@ -1,7 +1,8 @@
 //! Four machines change their rules while they run. Before that, a stranger can follow a hidden coin from
 //! hand to hand. From one turn on nobody can pay like that any more, and the trail ends. One machine was
-//! never updated. It stops and says why, gets the new version and goes on. Run it with
-//! `cargo run --bin rules-demo`. It takes about two minutes, and makes new keys every time.
+//! never updated. It stops and says why, gets the new version and goes on. So does a wallet. Then a new
+//! network opens, and there the old way never works at all. Run it with `cargo run --bin rules-demo`. It
+//! takes about two minutes, and makes new keys every time.
 //!
 //! Each machine has its own threads, socket, ledger file and copy of the ledger. The rules are the ones of
 //! every network with stakes, but a period has only 10 turns instead of 600, so the change comes soon. All
