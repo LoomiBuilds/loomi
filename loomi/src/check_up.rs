@@ -47,6 +47,9 @@ pub struct CheckUp {
     pub untrue: Vec<Untrue>,
     pub unfinished: u64,
     pub votes: KeptVotes,
+    /// The first turn with rules that this program doesn't know, their version, and how many turns there
+    /// are from there on. It can't check those, so it says nothing about them.
+    pub unknown: Option<(u64, u32, usize)>,
     /// The last turn that the votes settle, and whether the history gets there.
     pub settled: Option<(u64, bool)>,
     pub hidden_total: u64,
