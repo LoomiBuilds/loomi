@@ -180,6 +180,9 @@ struct Talk {
     unheard: Option<Instant>,
     /// When something came in that this side said nothing after.
     heard: Option<Instant>,
+    /// How many long letters went out, and those that come in, the oldest first.
+    long: u32,
+    unfinished: Vec<Unfinished>,
 }
 
 impl Talk {
