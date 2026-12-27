@@ -21,7 +21,10 @@
 //! None of this can be private. Everyone sees which machine has how much at stake, when it was there
 //! and what it earned.
 //!
-//! What is missing: machines still go by the stakes that the network opened with. And nobody loses
+//! Who has a turn is drawn from these stakes too, always with the seed of the network. Somebody who
+//! joins could try many keys until one gets the turns they want. This doesn't prevent that.
+//!
+//! What is missing: wallets still go by the stakes that the network opened with. And nobody loses
 //! anything yet.
 
 use agreement::SignedVote;
