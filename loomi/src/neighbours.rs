@@ -137,6 +137,7 @@ impl Neighbours {
             own,
             secret,
             staked,
+            paper: None,
         }
     }
 
