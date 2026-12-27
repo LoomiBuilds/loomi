@@ -12791,7 +12791,8 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     let paper = Invitation::read(&home("paper")).unwrap();
     assert_eq!(paper.gift, Some(100));
     // How much it is belongs to the name, and a network without gifts keeps the one it had.
-    let without = Invitation { gift: None, ..paper.clone() };
+    let mut without = paper.clone();
+    without.gift = None;
     let other = without.clone().with_gift(101).unwrap();
     assert!(paper.name() != other.name() && paper.name() != without.name());
     assert!(!String::from_utf8(serde_json::to_vec(&without).unwrap()).unwrap().contains("gift"));
