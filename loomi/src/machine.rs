@@ -905,6 +905,9 @@ impl Machine {
             Some(event) => event,
             None => return vec![],
         };
+        if self.is_aloud && is_first {
+            return self.do_next(event, Next::TellEveryone);
+        }
         let next = self.quiet.hear(&event, is_first, now);
         self.do_next(event, next)
     }
