@@ -611,7 +611,7 @@ impl Lines {
     ) -> Option<(Vec<u8>, Sender)> {
         let id = read_id(&mut rest)?;
         let talk = self.talks.get_mut(&id)?;
-        let filled = talk.line.unlock(rest)?;
+        let mut filled = talk.line.unlock(rest)?;
         talk.third = None;
         talk.unheard = None;
         talk.last = now;
