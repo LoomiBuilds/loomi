@@ -252,7 +252,8 @@ impl StakeBook {
         let mut next = HashMap::new();
         for part in self.parts.iter_mut().filter(|part| part.put.map_or(true, |put| put < last)) {
             if part.taken >= last {
-                *next.entry(part.owner).or_insert(0) += part.tokens as i64;
+                // If somebody was caught in this period, that isn't confirmed yet.
+                *next.entry(part.owner).or_insert(0) += part.tokens.max(part.was) as i64;
             } else if part.free == NEVER {
                 part.free = from + LOCKED;
             }
