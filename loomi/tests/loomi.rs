@@ -10636,7 +10636,7 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
     live_through(&mut machines, &[0, 1, 2], 20);
     assert_eq!(amounts(&machines[0]), vec![400, 200, 100]);
     assert_eq!(machines[0].balance(&dan.pubkey()), 200);
-    // Neither counts yet, and both do from the next period but one.
+    // Neither counts before the voters have confirmed it in the next period, and then a period more.
     let voters = |machine: &Machine| {
         let count = |key| machine.stake(key);
         (count(&ben), count(&dan.pubkey()))
