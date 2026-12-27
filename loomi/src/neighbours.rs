@@ -29,6 +29,11 @@
 //! two only hear each other's turns through the others, and not their votes. This only works over lines, see
 //! `wire`. The first machine that it knocks at hears its address at home too.
 //!
+//! If the router starts again, the machine has another address and doesn't know it. Its next letter comes over
+//! the same line, so whoever hears it knows who that is, and tells it. Then it knocks with a new card, and
+//! that card goes to the others at once. One that is behind a router itself has to knock at the new
+//! address first, or nothing from there gets in.
+//!
 //! Whoever it asks first can stay silent about the others, or tell old addresses. It can't make up
 //! machines with a stake, because each signs its own card.
 
