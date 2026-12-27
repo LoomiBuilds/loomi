@@ -31,6 +31,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const STAKE: i64 = 10;
 const TURN_LENGTH: Duration = Duration::from_secs(1);
 
+/// Where a new machine looks for a free port. Systems don't hand these out by themselves, so it
+/// can use the same one again the next time.
+const FIRST_PORT: u16 = 4_001;
+
 /// How others know a machine.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Card {
