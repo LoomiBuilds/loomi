@@ -8938,6 +8938,45 @@ fn a_router_starts_again_and_the_others_go_on_with_the_machine_behind_it() {
 }
 
 #[test]
+fn a_long_letter_gets_through_although_some_parts_are_lost() {
+    let network = hash(b"a network");
+    let at = |port: u16| SocketAddr::from(([127, 0, 0, 1], port));
+    let (mut anns, mut bens) =
+        (Lines::new(Me::nobody(&network)), Lines::new(Me::new(&KeyPair::new(), &network)));
+    let now = Instant::now();
+    let packets = vec![(0, anns.send(b"hi", at(2), None, now))];
+    carry_all([&mut anns, &mut bens], [at(1), at(2)], packets, now, |_| false);
+
+    // This is nearly the longest thing that a machine ever says. It goes in short packets.
+    let letter: Vec<u8> = (0..65_000usize).map(|i| (i * i / 7) as u8).collect();
+    let mut deliver = |packets: Vec<Vec<u8>>| -> Vec<Vec<u8>> {
+        let letters = packets.iter().filter_map(|packet| bens.receive(packet, at(1), now).1);
+        letters.map(|(letter, _)| letter).collect()
+    };
+    let cut = |anns: &mut Lines, letter: &[u8]| -> Vec<Vec<u8>> {
+        anns.send(letter, at(2), None, now).into_iter().map(|(packet, _)| packet).collect()
+    };
+    let parts = cut(&mut anns, &letter);
+    assert!(parts.len() > 48 && parts.iter().all(|part| part.len() <= 1_392));
+    // Every fifth one is lost, and the others come in the wrong order, some of them twice.
+    let mut left: Vec<_> =
+        parts.iter().enumerate().filter(|(i, _)| i % 5 != 0).map(|(_, part)| part.clone()).collect();
+    left.reverse();
+    left.extend(parts[1..4].to_vec());
+    assert_eq!(deliver(left), vec![letter.clone()]);
+    // Two that come mixed up aren't mixed up, and with too many lost there is nothing.
+    let other: Vec<u8> = letter.iter().rev().cloned().collect();
+    let (one, two) = (cut(&mut anns, &letter), cut(&mut anns, &other));
+    let mixed = one.into_iter().zip(two).flat_map(|(one, two)| vec![one, two]).collect();
+    assert_eq!(deliver(mixed), vec![letter.clone(), other]);
+    let few = cut(&mut anns, &letter).into_iter().take(40).collect();
+    assert!(deliver(few).is_empty());
+    // A short one is still one packet.
+    let short = cut(&mut anns, &[1; 900]);
+    assert_eq!((short.len(), deliver(short)), (1, vec![vec![1; 900]]));
+}
+
+#[test]
 fn a_private_payment_gets_through_a_bad_line() {
     let (bank, ann_key) = (Mint::new(1_000), Mint::new(1));
     let (seed, opening) = (bank.seed(), bank.create_entries());
