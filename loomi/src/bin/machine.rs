@@ -117,9 +117,13 @@ fn join(folder: &Path, invitation: &Path) -> Result<()> {
     Ok(())
 }
 
-fn start(folder: &Path) -> Result<()> {
+fn start(folder: &Path, is_aloud: bool) -> Result<()> {
     let home = Home::open(folder)?;
-    let node = home.start(|line| println!("{}", line))?;
+    if is_aloud {
+        println!("this machine tells everyone at once what a wallet hands in. so all of them can \
+            tell that it came from here. use this only to compare.");
+    }
+    let node = home.start(is_aloud, |line| println!("{}", line))?;
     let opening = home.invitation()?.network.opening.len();
     println!("it is on, at {}.", node.addr());
     // What is settled stays like that, so it never has to be counted again.
