@@ -198,8 +198,16 @@ fn open(
 
     println!("this network has {} machines. it can go on as long as {} of them are on.",
         invitation.machines.len(), invitation.needed());
-    println!("all the money there will ever be is {}, and it is in {}. if that file or its \
-        password is lost, so is the money.", tokens, wallet.display());
+    if let Some(stake) = stake {
+        println!("{} has {}. if that file or its password is lost, so is the money.",
+            wallet.display(), tokens);
+        println!("each machine puts up {} besides that. one that lies loses it, and those that are on \
+            share up to {} new tokens every {} turns. others can put up money later, and get a say \
+            too.", stake, reward, PERIOD);
+    } else {
+        println!("all the money there will ever be is {}, and it is in {}. if that file or its \
+            password is lost, so is the money.", tokens, wallet.display());
+    }
     if price > 0 {
         println!("a payment costs {} here, open or in secret, and more if it is big or while the network \
             is full. nobody gets that money, it is gone. so nobody can fill this network up for free.", price);
