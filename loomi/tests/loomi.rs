@@ -13110,20 +13110,30 @@ fn a_hard_day_can_be_played_again() {
     let at_turn = |turn: u64| Clock::new(SystemTime::now() - Duration::from_secs(1_000 * turn), Duration::from_secs(1_000));
     for (turn, is_cut) in vec![(29, false), (30, true), (39, true), (40, false)] {
         let road = calm(day.weather(0, &addrs)).over(sockets[0].clone(), at_turn(turn));
-        let hears = |i: usize| {
-            sockets[i].send_to(b"hello", addrs[0]).unwrap();
-            road.send_to(b"hello", addrs[i]).unwrap();
+        // What arrives has to be from this turn. If it should come, say it again until it does.
+        let hears = |i: usize, patience: Duration| {
+            let hello = [turn as u8];
             let start = Instant::now();
             let (mut in_there, mut out_there, mut buffer) = (false, false, [0; 100]);
-            while start.elapsed() < Duration::from_millis(300) {
-                in_there |= road.recv_from(&mut buffer).map(|(_, from)| from == addrs[i]).unwrap_or(false);
-                out_there |= Road::recv_from(&*sockets[i], &mut buffer).is_ok();
+            while start.elapsed() < patience && !(in_there && out_there) {
+                sockets[i].send_to(&hello, addrs[0]).unwrap();
+                road.send_to(&hello, addrs[i]).unwrap();
+                sleep(Duration::from_millis(20));
+                while let Ok((_, from)) = road.recv_from(&mut buffer) {
+                    in_there |= from == addrs[i] && buffer[0] == hello[0];
+                }
+                while Road::recv_from(&*sockets[i], &mut buffer).is_ok() {
+                    out_there |= buffer[0] == hello[0];
+                }
             }
-            assert_eq!(in_there, out_there);
-            in_there
+            (in_there, out_there)
         };
-        assert!(hears(1) && hears(4));
-        assert_eq!((hears(2), hears(3), hears(5)), (!is_cut, !is_cut, !is_cut));
+        let long = Duration::from_secs(30);
+        assert_eq!((hears(1, long), hears(4, long)), ((true, true), (true, true)));
+        for i in vec![2, 3, 5] {
+            let patience = if is_cut { Duration::from_millis(300) } else { long };
+            assert_eq!(hears(i, patience), (!is_cut, !is_cut), "machine {} in turn {}", i, turn);
+        }
     }
 }
 
