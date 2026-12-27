@@ -13134,7 +13134,7 @@ fn a_hard_day_can_be_played_again() {
 }
 
 /// What comes out again after it was written to a file.
-fn serde_json_round(weather: &Weather) -> Weather {
+fn written_and_read(weather: &Weather) -> Weather {
     let path = std::env::temp_dir().join(format!("loomi-weather-{}", std::process::id()));
     fs::write(&path, weather.to_bytes()).unwrap();
     let read = Weather::read(&path).unwrap().unwrap();
