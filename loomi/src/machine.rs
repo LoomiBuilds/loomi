@@ -1401,8 +1401,9 @@ impl Machine {
                 && heap.pieces.len() >= heap.pieces[0].piece.needed as usize
         });
         let (key, heap) = enough.next()?;
-        let turn = Turn::rebuild(&heap.pieces, &self.leader(key.0));
-        Some((*key, self.branches.next_turn(&key.1)?, turn))
+        let next = self.branches.next_turn(&key.1)?;
+        let turn = Turn::rebuild(&heap.pieces, &self.leader(key.0), key.0.saturating_sub(next));
+        Some((*key, next, turn))
     }
 
     fn last_id(&self) -> Hash {
