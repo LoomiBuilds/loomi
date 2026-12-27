@@ -21,8 +21,8 @@
 //! calls a machine finds out its public key. The caller hears who answered before it says its own name,
 //! so it can stop there if that is the wrong one.
 //!
-//! This only makes and reads the messages, and nothing sends them yet. Whoever answers has to work out
-//! three secrets for a stranger, so it needs a limit before it is used.
+//! This only makes and reads the messages. Whoever answers has to work out three secrets for a stranger,
+//! so there has to be a limit on that. Sending them, and the limit, are in `wire`.
 
 use commitment::random_bytes;
 use curve25519_dalek::montgomery::MontgomeryPoint;
