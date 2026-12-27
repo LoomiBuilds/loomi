@@ -8,15 +8,22 @@
 //! such a file too, and call it the genesis.
 
 use accountant::AccountingError;
-use entry::Entry;
-use hash::Hash;
+use commitment::random_bytes;
+use entry::{create_entry, Entry};
+use event::Event;
+use hash::{hash, Hash};
 use machine::Machine;
 use serde_json;
-use signature::{KeyPair, PublicKey};
+use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::HashMap;
 use std::fs::{read, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::Path;
+use transaction::Transaction;
+
+/// The least work there is in a turn of a network from `Network::open`. More would make it slower
+/// to catch up after everyone was off, and less would make it easier to write a false history.
+const HASHES_PER_TURN: u64 = 1_000;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Network {
@@ -27,6 +34,23 @@ pub struct Network {
 }
 
 impl Network {
+    /// Start a new history in which `owner` has all the money there will ever be. Everyone who
+    /// gets this file can read how much that is, and whose it is.
+    ///
+    /// The seed is random, so no two networks have the same history. But a payment doesn't say
+    /// yet which network it is for. If a key has money in two, one can be used again in the other.
+    /// Ethereum had to mend the same thing (EIP-155).
+    pub fn open(owner: &KeyPair, tokens: i64, stakes: &HashMap<PublicKey, i64>) -> Self {
+        let mut random = [0; 32];
+        random_bytes(&mut random);
+        let seed = hash(&random);
+        // The same two entries that a `Mint` makes, but for a key that somebody has already.
+        let first = create_entry(&seed, 0, vec![]);
+        let gift = Transaction::new(owner, owner.pubkey(), tokens, seed);
+        let second = create_entry(&first.id, 0, vec![Event::Transaction(gift)]);
+        Self::new(seed, vec![first, second], stakes, HASHES_PER_TURN)
+    }
+
     pub fn new(
         seed: Hash,
         opening: Vec<Entry>,

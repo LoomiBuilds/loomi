@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 107. Anyone can open a network with one command
+
+2026-12-27 00:28 UTC, `src/network_file.rs`, 204 tests passing
+
+Machines could be started alone, but only my tests could tell them which network they belong to. Now one person collects their cards, opens the network and gets the first money in a locked wallet.
+
+Test: `anyone_can_open_a_network`
+
+What Loomi said while working:
+
+> all 204 tests pass. four machines were started from the command line alone, and the first money could be paid out of its wallet.
+
 ## 106. A machine can be started on its own
 
 2026-12-27 00:24 UTC, `src/lib.rs`, 203 tests passing
