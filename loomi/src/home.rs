@@ -20,7 +20,7 @@ use machine::{Machine, Message};
 use network_file::Network;
 use node::{Clock, Node, PAUSE};
 use promises::sync_folder;
-use road::{BadLine, Rented, Road, Sky};
+use road::{Rented, Road};
 use serde_json;
 use settled::with_end;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
@@ -35,6 +35,7 @@ use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use versions::VERSION;
+use weather::Weather;
 use wire::{Sender, Wire};
 
 /// How it is in a network from `Invitation::open`.
@@ -426,17 +427,6 @@ impl Home {
         &self,
         is_aloud: bool,
         tap: Option<&KeyPair>,
-        tell: F,
-    ) -> Result<Node> {
-        self.start_under(is_aloud, tap, None, tell)
-    }
-
-    /// The same with lines that can be bad. That is only there to try it out, see `weather`.
-    pub fn start_under<F: FnMut(String)>(
-        &self,
-        is_aloud: bool,
-        tap: Option<&KeyPair>,
-        sky: Option<Arc<dyn Sky>>,
         mut tell: F,
     ) -> Result<Node> {
         let invitation = self.invitation()?;
@@ -488,13 +478,7 @@ impl Home {
         let is_rented = Rented::is_needed(&address.ip());
         let socket = if is_rented { Rented::bind(address) } else { UdpSocket::bind(address) };
         let socket = socket.map_err(|err| {
-            // The port may have been free when this machine began, and its owner can't do much about it now.
-            let advice = match err.kind() {
-                ErrorKind::AddrInUse => ". something else uses it, or this machine is on already. to give it another \
-                    address, say move <folder> <address>",
-                _ => "",
-            };
-            Error::new(err.kind(), format!("{} can't be used on this computer: {}{}", address, err, advice))
+            Error::new(err.kind(), format!("{} can't be used on this computer: {}", address, err))
         })?;
         socket.set_read_timeout(Some(PAUSE))?;
         let road: Arc<dyn Road> = if is_rented {
@@ -505,10 +489,6 @@ impl Home {
             Arc::new(Rented::new(socket, address.ip()))
         } else {
             Arc::new(socket)
-        };
-        let road: Arc<dyn Road> = match sky {
-            Some(sky) => Arc::new(BadLine::under(road, sky)?),
-            None => road,
         };
         // If it moved, somebody else may be at the address that it had in the invitation.
         let others = invitation.machines.iter().filter(|card| card.key != self.card.key);
