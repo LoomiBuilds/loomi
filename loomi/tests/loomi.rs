@@ -12981,6 +12981,137 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Ports that nobody uses, one for each of these names, and a machine with that name at each of them.
+fn homes_in(folder: &std::path::Path, names: &[&str], first_port: u16) -> Vec<Home> {
+    let first_port = first_port + (std::process::id() % 900) as u16;
+    let addrs = (first_port..32_000).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+    let addrs = addrs.filter(|addr| UdpSocket::bind(addr).is_ok());
+    names.iter().zip(addrs).map(|(name, addr)| Home::create(&folder.join(name), addr).unwrap()).collect()
+}
+
+#[test]
+fn a_wish_that_ran_out_is_made_again() {
+    let folder = std::env::temp_dir().join(format!("loomi-ran-out-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let names = ["ann", "ben", "cat"];
+    let homes = homes_in(&folder, &names, 9_100);
+    let bank = key_file::open_or_create_locked(&folder.join("bank"), "otter").unwrap();
+    let cards: Vec<Card> = homes.iter().map(|home| home.card().clone()).collect();
+    let stakes = cards.iter().map(|card| (card.key, 1_000)).collect();
+    let network = Network::open_with_stakes(&bank, 10_000, &stakes, 2, 12, 0).with_rules(VERSION);
+    let paper = Invitation::new(network, Duration::from_millis(250), cards).with_gift(100).unwrap();
+    homes.iter().for_each(|home| home.join(&paper).unwrap());
+    let start = |name: &str| OnItsOwn::start(&folder.join(name), folder.join(format!("said-{}", name)));
+    let mut machines: Vec<OnItsOwn> = names.iter().map(|name| start(name)).collect();
+    machines[1].wait_until_it_says("settled up to turn");
+
+    // Dan asks, and nobody is there who gives. A wish holds for two periods at most, and he waits longer.
+    let turn = || paper.clock().turn().unwrap();
+    assert!(wallet_says("kettle", &["new", folder.join("dan").to_str().unwrap()]).0);
+    let mut dan = start_in(&folder, env!("CARGO_BIN_EXE_wallet"), &["ask", "dan", "ben"], "kettle", "said-dan");
+    dan.wait_until_it_says("it asks for 100 now");
+    let asked = turn();
+    while turn() < asked + 28 {
+        sleep(Duration::from_millis(50));
+    }
+    drop(machines.remove(0));
+    let args = ["start", "ann", "tap", "bank"];
+    let tap = start_in(&folder, env!("CARGO_BIN_EXE_machine"), &args, "otter", "said-tap");
+    tap.wait_until_it_says("of test money left to give");
+
+    let start = Instant::now();
+    while dan.0.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(40) {
+        sleep(Duration::from_millis(50));
+    }
+    let text = fs::read_to_string(&dan.1).unwrap();
+    assert!(text.contains("that wish ran out") && text.contains("100 came in"), "{}", text);
+    drop((dan, tap, machines));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_wallet_makes_a_coin_and_keeps_money_in_a_program() {
+    let folder = std::env::temp_dir().join(format!("loomi-jar-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = homes_in(&folder, &["ann"], 8_000).remove(0);
+    let keys: Vec<KeyPair> = ["bank", "bob"].iter()
+        .map(|name| key_file::open_or_create_locked(&folder.join(name), "otter").unwrap()).collect();
+    let stakes = Some((home.card().key, 1_000)).into_iter().collect();
+    let network = Network::open_with_stakes(&keys[0], 10_000, &stakes, 2, 600, 0).with_rules(VERSION);
+    let paper = Invitation::new(network, Duration::from_millis(200), vec![home.card().clone()]);
+    home.join(&paper).unwrap();
+    let ann = folder.join("ann");
+    let machine = OnItsOwn::start(&ann, folder.join("said"));
+    machine.wait_until_it_says("settled up to turn");
+
+    let run = |who: &str, what: &str, more: &[&str]| {
+        let wallet = folder.join(who);
+        let mut words = vec![what, wallet.to_str().unwrap(), ann.to_str().unwrap()];
+        words.extend(more);
+        wallet_says("otter", &words)
+    };
+    let does = |who: &str, what: &str, more: &[&str]| {
+        let (is_done, text) = run(who, what, more);
+        assert!(is_done, "{} {:?}\n{}", what, more, text);
+        text
+    };
+    let fails = |who: &str, what: &str, more: &[&str], problem: &str| {
+        let (is_done, text) = run(who, what, more);
+        assert!(!is_done && text.contains(problem), "{} {:?}\n{}", what, more, text);
+    };
+    let name_in = |text: &str| -> String {
+        let line = text.lines().find(|line| line.contains(" is called ")).unwrap();
+        line.split_whitespace().last().unwrap().to_string()
+    };
+
+    // The bank makes a coin of its own, and gives bob some of it. Everyone sees that, and it says so.
+    let bob = spelled::open(&keys[1].pubkey());
+    let text = does("bank", "make-coin", &["1000"]);
+    assert!(text.contains("everyone can see"), "{}", text);
+    let coin = name_in(&text);
+    does("bank", "send-coin", &[&coin, &bob, "250"]);
+    assert!(does("bank", "show", &[]).contains(&format!("of the coin {}: 750\n", coin)));
+    assert!(does("bob", "show", &[]).contains(&format!("of the coin {}: 250\n", coin)));
+    fails("bank", "send-coin", &[&coin, &bob, "751"], "doesn't have that much of this coin");
+    fails("bank", "send-coin", &[&coin[..coin.len() - 1], &bob, "1"], "typing mistake");
+    // Bob has some of the coin, and nothing to pay the fee with.
+    fails("bob", "send-coin", &[&coin, &bob, "1"], "open");
+
+    // It publishes a jar, and that keeps money for whoever brings some, and gives nobody more than that.
+    let file = folder.join("jar.txt");
+    fs::write(&file, jar::text()).unwrap();
+    let file = file.to_str().unwrap();
+    let jar = name_in(&does("bank", "publish", &[file]));
+    does("bank", "pay-openly", &[&bob, "50"]);
+    does("bank", "call", &[&jar, "500", "0"]);
+    does("bob", "call", &[&jar, "20", "0"]);
+    // Whatever the program refuses isn't even sent. So the wallet has nothing to repeat the next time.
+    fails("bob", "call", &[&jar, "0", "21"], "the program refuses");
+    fails("bob", "call", &[&jar, "0", "-1"], "the program refuses");
+    assert!(!folder.join("bob.unsent").exists());
+    does("bob", "call", &[&jar, "0", "15"]);
+    let text = does("bob", "show", &[]);
+    assert!(text.contains(&format!("in the open: {}\n", 50 - 20 - 2 - 2 + 15)), "{}", text);
+    fails("bob", "call", &[&jar, "1", "a word"], "isn't a number");
+    fails("bob", "call", &[&coin.replace("coin-", "program-"), "1"], "typing mistake");
+
+    // The checker finds the same in the ledger, and notices a wallet that says something else.
+    drop(machine);
+    let mut all = evidence(&paper.network, &[("ann", &ann.join("ledger"))]);
+    let claim = |amount| Claim {
+        who: "bob".to_string(), owner: keys[1].pubkey(), keys: ReceiverKeys::from_keypair(&keys[1]), open: 41, secret: 0,
+        coins: vec![(spelled::read_coin(&coin).unwrap(), amount)],
+    };
+    all.claims = vec![claim(250)];
+    let verdict = judge(&all);
+    assert!(verdict.is_good() && verdict.money.in_programs == 505, "{}", verdict.explain().join("\n"));
+    all.claims = vec![claim(249)];
+    let verdict = judge(&all);
+    let wrong = verdict.about(Question::WalletsAgree);
+    assert!(wrong.len() == 1 && wrong[0].contains("249") && wrong[0].contains("250"), "{:?}", wrong);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 /// All of them live through this turn like in `live_through`. Returns everything that was said.
 fn live_and_be_heard(machines: &mut [Machine], turn: u64) -> Vec<Message> {
     let mut said: Vec<(usize, Message)> = vec![];
