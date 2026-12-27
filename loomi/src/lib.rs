@@ -80,6 +80,7 @@ pub mod two_stories;
 pub mod two_views;
 pub mod unsent;
 pub mod user_coin;
+pub mod versions;
 pub mod visitor;
 pub mod vote_tower;
 pub mod waiting;
