@@ -13090,7 +13090,7 @@ fn a_wish_that_got_lost_is_said_again() {
         wish.dig_until(work);
         wish
     };
-    let mut anns = ask(&ann, LEAST_WORK);
+    let mut anns = ask_without_luck(&|| ask(&ann, LEAST_WORK));
     let old = anns.clone();
     anns.dig_until(old.work() + 1);
     let bobs = ask(&bob, LEAST_WORK);
