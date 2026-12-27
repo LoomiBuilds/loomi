@@ -14623,32 +14623,50 @@ fn a_payment_isnt_lost_with_the_machine_that_looked_after_it() {
 }
 
 #[test]
-fn a_machine_back_from_a_side_road_counts_its_own_vote() {
-    let bank = Mint::new(10_000);
-    let mints: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
-    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
-    let network = Network::new(bank.seed(), bank.create_entries(), &stakes, 50);
-    let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
-    // It takes four of the five. Machine 4 is alone for some turns, and writes and votes on a road of its own.
-    let cut = (8..).find(|turn| machines[0].leader(*turn) == mints[3].pubkey()).unwrap();
-    (0..cut).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
-    for turn in cut..cut + 3 {
-        live_through(&mut machines, &[3], turn);
-        live_through(&mut machines, &[0, 1, 2, 4], turn);
+fn nobody_waits_for_somebody_who_waits_for_them() {
+    let read = |name: &str, usual: u64| std::env::var(name).ok().and_then(|text| text.parse().ok()).unwrap_or(usual);
+    let (first, count) = (read("LOOMI_FIRST", 1), read("LOOMI_COUNT", 20));
+    let stakes_of = [1_000, 1_000, 1_000, 1_000, 1_000, 184, 292, 433];
+    let mut late = vec![];
+    for number in first..first + count {
+        let mut dice = Dice::new(number, "cuts");
+        let bank = Mint::new(10_000);
+        let mints: Vec<Mint> = stakes_of.iter().map(|_| Mint::new(10)).collect();
+        let stakes: HashMap<_, _> = mints.iter().zip(&stakes_of).map(|(mint, stake)| (mint.pubkey(), *stake)).collect();
+        let network = Network::new(bank.seed(), bank.create_entries(), &stakes, 5);
+        let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+        let mut turn = 0;
+        let mut live = |machines: &mut Vec<Machine>, turns: u64, sides: &[Vec<usize>]| {
+            for _ in 0..turns {
+                sides.iter().for_each(|side| live_through(machines, side, turn));
+                turn += 1;
+            }
+            turn
+        };
+        let all: Vec<usize> = (0..8).collect();
+        for _ in 0..3 {
+            live(&mut machines, dice.between(1, 12), &[all.clone()]);
+            let side = dice.below(256);
+            let (here, there): (Vec<usize>, Vec<usize>) = all.iter().partition(|i| side >> **i & 1 == 1);
+            live(&mut machines, dice.between(1, 9), &[here, there]);
+        }
+        // One stops, on whatever road it is. The others go on for a while, then another one is gone for good, and
+        // they aren't enough. When the first one is back, they are.
+        let without = |off: &[usize]| all.iter().cloned().filter(|i| !off.contains(i)).collect::<Vec<usize>>();
+        live(&mut machines, dice.between(0, 15), &[without(&[1])]);
+        live(&mut machines, dice.between(5, 30), &[without(&[1, 4])]);
+        let back = live(&mut machines, 0, &[]);
+        let slot = |machines: &[Machine]| machines[0].certain().map_or(0, |vote| vote.slot);
+        let mut waited = 0;
+        while slot(&machines) <= back && waited < 60 {
+            live(&mut machines, 1, &[without(&[4])]);
+            waited += 1;
+        }
+        if waited > 20 {
+            late.push((number, waited));
+        }
     }
-    // It is off, and the others go on until nobody remembers that road.
-    (cut + 3..cut + 12).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 4], turn));
-    let slot = |machine: &Machine| machine.certain().map_or(0, |vote| vote.slot);
-    assert!(slot(&machines[0]) > cut + 3, "they didn't go on");
-
-    // Machine 5 is off for good. Three aren't enough, so they vote a few times and then wait.
-    (cut + 12..cut + 22).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
-    let stuck = slot(&machines[0]);
-    assert!(stuck < cut + 15, "{} of {}", stuck, cut);
-    // Machine 4 is back, and four are enough. Nobody may wait for somebody who waits for them.
-    (cut + 22..cut + 32).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
-    let after: Vec<u64> = machines[..4].iter().map(slot).collect();
-    assert!(after.iter().all(|slot| *slot > cut + 25), "all four are there, and they settled {:?}, from {}", after, cut);
+    assert!(late.is_empty(), "with these numbers it took so many turns: {:?}", late);
 }
 
 #[test]
