@@ -172,9 +172,9 @@ impl StakeBook {
     /// written before it, and that decides who counts from the next period but one.
     fn confirm(&mut self, last: u64) {
         let voters = self.voters_in(last);
-        let sum = |tokens: &mut dyn Iterator<Item = &i64>| tokens.map(|n| *n as u128).sum::<u128>();
-        let here = voters.iter().filter(|(voter, _)| self.here.contains(voter));
-        if sum(&mut here.map(|(_, tokens)| tokens)) * 3 <= sum(&mut voters.values()) * 2 {
+        let all: u128 = voters.values().map(|tokens| *tokens as u128).sum();
+        let here: u128 = self.here.iter().map(|voter| voters[voter] as u128).sum();
+        if here * 3 <= all * 2 {
             return;
         }
         let from = last + AHEAD;
