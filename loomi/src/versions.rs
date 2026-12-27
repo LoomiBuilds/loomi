@@ -146,9 +146,9 @@ impl Versions {
         self.starts.iter().find(|(_, new)| *new > version).cloned()
     }
 
-    /// What this machine said last. Whoever said nothing has the first one.
+    /// What this machine said last. Whoever said nothing knows the ones that the network opened with.
     pub fn of(&self, voter: &PublicKey) -> u32 {
-        self.said.get(voter).map_or(1, |(version, _)| *version)
+        self.said.get(voter).map_or(self.starts[0].1, |(version, _)| *version)
     }
 
     /// Is this something new? Each can say one thing in a period. Whether it has a stake is checked by the
