@@ -681,7 +681,9 @@ impl Machine {
         let mut stakes: Vec<_> = self.stakes.iter().collect();
         stakes.sort();
         let rules = (self.branches.root(), self.rules.hashes_per_turn, stakes);
-        hash(&serialize(&("loomi ledger", rules)).unwrap())
+        // The ledgers from before there were stamps keep their name.
+        let label = if self.rules.stamps.is_some() { "loomi stamped ledger" } else { "loomi ledger" };
+        hash(&serialize(&(label, rules)).unwrap())
     }
 
     /// Take a turn from the file. Whoever can write to the disk could have changed it, so it is
