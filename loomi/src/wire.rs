@@ -33,6 +33,7 @@ use bincode::serialize;
 use commitment::random_bytes;
 use hash::{hash, Hash};
 use noise::{Answer, Call, Line, Me};
+use piece::{cut_plain, join_plain};
 use road::Road;
 use signature::PublicKey;
 use std::collections::{HashMap, HashSet};
