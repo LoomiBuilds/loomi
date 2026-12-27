@@ -59,6 +59,11 @@ pub enum Event {
     },
     /// A vote that shows that somebody was there in this period.
     Here(SignedVote),
+    /// Proof that a machine told two stories, and who gets the reward for showing it.
+    Caught {
+        stories: TwoStories,
+        by: PublicKey,
+    },
 }
 
 impl Event {
