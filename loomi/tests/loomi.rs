@@ -10256,10 +10256,8 @@ fn everything_costs_a_little_and_a_flood_runs_out_of_money() {
     let secret = wallet.pay_hidden(&purse, &bobs.address(), 30).unwrap();
     let (picked, fee) = purse.pick_with_fee(30, 2).unwrap();
     assert_eq!((picked.len(), fee), (1, 3));
-    let build = |fee, others: usize, change| {
-        let mut to = vec![(ann.address(), change)];
-        to.extend((0..others).map(|_| (bobs.address(), 30 / others as u64)));
-        let last_id = id();
+    let build = |fee, change| {
+        let (to, last_id) = ([(ann.address(), change), (bobs.address(), 30)], id());
         let payment = RingPayment::with_fee(&picked, &to, None, fee, &last_id)?;
         Some(Event::RingPayment { payment, last_id })
     };
