@@ -57,7 +57,7 @@ pub(crate) fn steps_of_coins(used: usize, made: usize) -> u64 {
 
 /// How many steps is this? None if there is no way to pay for it. The first kinds of hidden payments
 /// have no place for a fee, so they only work where everything is free. The same goes for a
-/// price that isn't in the opening.
+/// price that isn't in the opening. What programs do comes on top, see `steps_of_work`.
 pub fn steps(event: &Event) -> Option<u64> {
     match *event {
         Event::RingPayment { ref payment, .. } => {
