@@ -219,7 +219,7 @@ impl Visitor {
             if start.elapsed() > CATCH_UP {
                 return None;
             }
-            page = self.page_with(&after, machine, |page| {
+            page = self.keep_asking(Some(&after), machine, |page| {
                 self.is_linked(page, &after, hashes_per_turn)
             })?;
         }
