@@ -8730,7 +8730,7 @@ fn whoever_listens_to_a_wallet_only_hears_noise() {
 
     // With one, the same things work, and there is nothing to read.
     let mut wallet = open_wallet();
-    wallet.lock(&id, &[card(key.pubkey())]).unwrap();
+    wallet.lock(&id, &[card(key.pubkey())]);
     assert_eq!(wallet.hand_to_one(wait), Some(tapped));
     let paid = wallet.pay(bob, 5);
     assert!(wallet.prove(&paid, wait).is_some());
