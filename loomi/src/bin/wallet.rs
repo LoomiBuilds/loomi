@@ -45,6 +45,7 @@
 
 extern crate solana;
 
+use solana::accountant::{Accountant, AccountingError};
 use solana::event::Event;
 use solana::home::{Card, Home, Invitation};
 use solana::key_file;
