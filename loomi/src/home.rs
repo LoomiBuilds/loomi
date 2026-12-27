@@ -5,6 +5,8 @@
 //!   folder somewhere else, because two machines with one key look like a liar.
 //! - `card` has its public key and its address, to give to others.
 //! - `invitation` says which network it belongs to, and where the others are.
+//! - `door` is the address that it joined at, if it was told one. The machines in the invitation may
+//!   have moved since.
 //! - `ledger` and `ledger.votes` are what it wrote down, and `promises` is what it said.
 //!
 //! There is no log. The machine prints how many things were written, and never who handed one in
