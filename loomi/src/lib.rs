@@ -92,6 +92,7 @@ pub mod second_books;
 pub mod vote_tower;
 pub mod waiting;
 pub mod wallet;
+pub mod weather;
 pub mod wire;
 pub mod wish;
 extern crate bincode;
