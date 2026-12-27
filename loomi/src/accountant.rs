@@ -193,6 +193,7 @@ impl Accountant {
             last_time: Utc.timestamp(0, 0),
             prices: Prices::new(&entries[1]),
             burned: 0,
+            stakes: StakeBook::new(&entries[1]),
         };
 
         // The second item in the ledger is a special transaction where the to and from
