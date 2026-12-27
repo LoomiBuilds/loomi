@@ -149,7 +149,7 @@ fn cut(mut data: Vec<u8>, needed: u8, extra: u8) -> Option<(Hash, Vec<Piece>)> {
             index: index as u8,
             bytes: match real.get(index as usize) {
                 Some(piece) => piece.1.to_vec(),
-                None => point_on_curve(&real, index as u8),
+                None => point_on_curve(&real, &shares, index as u8),
             },
             path: vec![],
             sig: Signature::default(),
