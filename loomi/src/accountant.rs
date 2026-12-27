@@ -371,7 +371,7 @@ impl Accountant {
         // anything to wait for.
         let result = match tr.plan {
             Plan::Coin(ref action) => Some(self.process_coin_action(tr, action)),
-            Plan::Program(ref action) => Some(self.process_program_action(tr, action)),
+            Plan::Program(ref action) => Some(self.process_program_action(tr, action, fee)),
             _ => None,
         };
         if let Some(result) = result {
