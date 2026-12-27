@@ -138,7 +138,7 @@ fn new_pkcs8() -> Result<Vec<u8>> {
 }
 
 /// Write a file that only its owner can read. Fails if there is one already.
-pub(crate) fn write_new(path: &Path, text: &[u8]) -> Result<()> {
+fn write_new(path: &Path, text: &[u8]) -> Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     only_for_owner(&mut options);
