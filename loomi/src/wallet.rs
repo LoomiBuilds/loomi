@@ -79,7 +79,36 @@ impl Wallet {
             stakes,
             only_signs: false,
             helper: None,
+            version: VERSION,
+            first_version: 1,
         })
+    }
+
+    /// This is the `VERSION` of this program. With another one it can play a wallet that is older or newer.
+    pub fn know_version(&mut self, version: u32) {
+        self.version = version;
+    }
+
+    /// The first turn with rules that this wallet doesn't know, and their version, as far as it has read. That
+    /// turn may be still to come.
+    pub fn rules_to_come(&self) -> Option<(u64, u32)> {
+        if self.first_version > self.version {
+            return Some((0, self.first_version));
+        }
+        self.visitor.first_beyond(self.version)
+    }
+
+    /// The same if those rules count by now. Then nothing leaves this wallet any more, because it doesn't know
+    /// what it would be doing. Only a new version of the program helps, see `versions`.
+    pub fn too_old(&self) -> Option<(u64, u32)> {
+        self.rules_to_come().filter(|(first, _)| *first <= self.now())
+    }
+
+    /// Find out which rules count now. Do this before you pay. Whatever reads the ledger does it too, but
+    /// before that, a wallet knows nothing newer than the opening. It has to `learn` the network first. False
+    /// if nobody could show it in time.
+    pub fn ask_for_rules(&self, hashes_per_turn: u64, patience: Duration) -> bool {
+        self.visitor.newest_turns(1, hashes_per_turn, patience).is_some()
     }
 
     /// From now on, everything goes over this road. Call it before `lock`.
