@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 146. A stranger gets test money with one command
+
+2026-12-27 15:03 UTC, `src/home.rs`, 260 tests passing
+
+Until now, whoever joined had to wait for the person who opened the network to send them money. Now one machine can give it away by itself, and a wallet asks for it without saying whose it is.
+
+Test: `a_stranger_asks_for_test_money_with_one_command`
+
+What Loomi said while working:
+
+> Next, the commands. A wallet has to know how much a gift is, so whoever opens a network can put that in the invitation. It becomes part of the network's name, so nobody can change it on the way.
+
 ## 145. A wish for test money travels quietly through the network
 
 2026-12-27 14:55 UTC, `src/quiet.rs`, 259 tests passing
