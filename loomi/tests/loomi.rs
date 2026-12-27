@@ -8983,7 +8983,6 @@ fn a_private_payment_gets_through_a_bad_line() {
     assert!(anns.hand_to_one(wait).is_some());
     let gift = banks.pay_hidden(&purse(&banks), &anns.hidden_address(), 50).unwrap();
     assert!(banks.prove(&gift, wait).is_some());
-    println!("gift after {:?}", start.elapsed());
     let before = purse(&anns);
     assert_eq!(before.total(), 50);
     println!("ann read the ledger after {:?}", start.elapsed());
