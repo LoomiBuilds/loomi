@@ -555,6 +555,8 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         .collect::<Vec<_>>();
     let (sightings, awake) = (machines.sightings.clone(), plan.awake(end));
     let (looks, proofs) = (sightings.len(), proven.len());
+    let coins: BTreeSet<&String> = people.iter().flat_map(|person| &person.coins).map(|(coin, _)| coin).collect();
+    println!("people have {} kinds of coins that they made themselves\n", coins.len());
     let network = &invitation.network;
     let verdict = judge(&Evidence { network, ledgers, sightings, proven, claims, awake, patience: PATIENCE });
 
