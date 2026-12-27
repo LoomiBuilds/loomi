@@ -97,7 +97,7 @@ use solana::wallet::Wallet;
 use solana::weather::Weather;
 use solana::wish::{Wish, LEAST_WORK};
 use solana::wire::{Lines, Packets, Sender, Wire, MAX_STRANGERS, RENEW};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{sink, ErrorKind};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
