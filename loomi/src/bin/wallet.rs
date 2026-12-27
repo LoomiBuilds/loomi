@@ -3,6 +3,7 @@
 //!     cargo run --bin wallet new <wallet>                                   make a new one
 //!     cargo run --bin wallet show <wallet> <machine>                        what is in it
 //!     cargo run --bin wallet pay <wallet> <machine> <address> <amount>      pay in secret
+//!     cargo run --bin wallet ask <wallet> <machine>                         get some test money
 //!     cargo run --bin wallet hide <wallet> <machine> <amount>
 //!     cargo run --bin wallet unhide <wallet> <machine> <amount>
 //!     cargo run --bin wallet pay-openly <wallet> <machine> <address> <amount>
