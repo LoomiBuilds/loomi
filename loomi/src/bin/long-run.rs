@@ -282,12 +282,8 @@ struct Person<'a> {
 
 impl<'a> Person<'a> {
     fn new(i: usize, town: &'a Town<'a>, number: u64) -> Self {
-        let place = match i < GUESTS {
-            true => town.folder.join(format!("machine-{}", VOTERS + i + 1)),
-            false => town.folder.join("invitation"),
-        };
         let dice = Dice::new(number, NAMES[i]);
-        Person { i, town, place, dice, has_asked: false, pending: vec![], proven: vec![], says: None }
+        Person { i, town, dice, has_asked: false, has_staked: false, pending: vec![], proven: vec![], says: None }
     }
 
     fn wallet(&self) -> PathBuf {
