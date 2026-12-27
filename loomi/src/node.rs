@@ -480,9 +480,7 @@ fn run(
             };
             let messages = ways.send(link, messages, false);
             if is_private {
-                for message in &messages {
-                    link.send_to(message, &[from]);
-                }
+                messages.iter().for_each(|message| link.answer(message, &from));
             } else {
                 link.send(messages);
             }
