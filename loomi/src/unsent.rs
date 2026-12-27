@@ -32,7 +32,12 @@ impl Unsent {
     /// Write these down before they are sent. `seed` says for which network they are. This fails
     /// if there are some already, because those come first.
     pub fn write(&self, seed: &Hash, events: &[Event], password: &str) -> Result<()> {
-        write_new(&self.path, &lock_text(&serialize(&(seed, events)).unwrap(), password)?)
+        if self.path.exists() {
+            let problem = "this wallet still has to send another payment first";
+            return Err(Error::new(ErrorKind::AlreadyExists, problem));
+        }
+        // It gets this name when all of it is there. If it stops before, nothing was sent yet.
+        replace(&self.path, &lock_text(&serialize(&(seed, events)).unwrap(), password)?)
     }
 
     /// None if there is nothing left to send.
