@@ -193,7 +193,7 @@ impl Accountant {
         // transfer to oneself.
         let entry1 = &entries[1];
         // That itself is free.
-        acc.carry_out(&entry1.events[0], true).unwrap();
+        acc.carry_out(&entry1.events[0], true, 0).unwrap();
 
         // Whoever signed that also gets to tell the time. Believing the first person to state
         // one would let anybody release the payments that wait for a date.
