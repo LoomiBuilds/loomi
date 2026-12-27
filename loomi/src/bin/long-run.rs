@@ -150,6 +150,24 @@ fn join_late(words: &[String]) {
     testnet_program::run_with(&[testnet_program::ONE.into(), folder.into()]);
 }
 
+/// Be a machine that lies once, see `liar`, and then go on as an ordinary one.
+fn lie(words: &[String]) {
+    let folder = PathBuf::from(&words[0]);
+    let to = |word: &String| good(spelled::read_open(word));
+    let from = good(words[1].parse::<u64>());
+    spawn(|| {
+        // Like the ordinary ones, it ends when the program that started it is gone.
+        let _ = stdin().read_to_end(&mut vec![]);
+        exit(0);
+    });
+    // If it is killed while it lies, it doesn't do that again.
+    let note = |lie: &Lie| write(folder.join(LIED), format!("{} {}", lie.turn, lie.tokens));
+    let home = good(Home::open(&folder));
+    let lie = good(lie_once(&home, from, [to(&words[2]), to(&words[3])], note, |line| println!("{}", line)));
+    println!("it wrote turn {} twice, and paid two people with the same {}.", lie.turn, lie.tokens);
+    good(testnet_program::start_one(&folder));
+}
+
 /// Ports in a row that nobody uses. Runs that start at the same moment look in different places, or they would
 /// find the same ones.
 fn free_addresses(count: usize) -> Vec<SocketAddr> {
