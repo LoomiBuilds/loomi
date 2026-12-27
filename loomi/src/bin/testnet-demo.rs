@@ -474,7 +474,8 @@ fn open_everything(
         let known = format!("turn {}: {} into the coin {}", gift.turn, gift.tokens, coin_names(&[gift.coin]));
         println!("  {:<45} {}", known, found(whose(&gift.coin)));
     }
-    println!("\nthey also see what other people paid later, and can leave out their own coins there:\n");
+    println!("\nthey also see that other people paid later. they know that it wasn't with their own coins, so they can \
+        say more about that than a stranger. but it is about coins again, and not about people:\n");
     for seen in &giver.others {
         println!("  turn {}: {}", seen.turn, giver.explain(seen));
     }
