@@ -8,6 +8,9 @@
 //! With one, see `password`, they have to guess it first. A locked file also doesn't say whose it
 //! is. If the file is gone or the password forgotten, so is the money. There is no other copy.
 
+use commitment::random_bytes;
+use password::Locked;
+use promises::sync_folder;
 use ring::rand::SystemRandom;
 use serde_json;
 use signature::KeyPair;
