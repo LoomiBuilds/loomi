@@ -69,6 +69,31 @@ impl Wallet {
         })
     }
 
+    /// Say which turn it is, by the clock of the network. Otherwise this goes by the newest turn that it
+    /// saw proof of. That is too old if everyone was off for a while.
+    pub fn it_is(&mut self, turn: u64) {
+        self.turn = turn;
+    }
+
+    /// Can this never be written down any more, if it wasn't until now? Only right in a network that
+    /// asks for stamps. It goes by what is settled, so there is no turn left where it could turn up.
+    pub fn is_too_late(&self, event: &Event) -> bool {
+        event.last_id().map_or(false, |id| self.visitor.turns() > last_turn(id))
+    }
+
+    /// Which of these are in the history that is settled? None if nobody could show it in time.
+    pub fn are_written(
+        &self,
+        events: &[Event],
+        opening: &[Entry],
+        hashes_per_turn: u64,
+        patience: Duration,
+    ) -> Option<Vec<bool>> {
+        let history = self.visitor.whole_history(opening, hashes_per_turn, patience)?;
+        let is_there = |event| history.iter().any(|entry| entry.events.contains(event));
+        Some(events.iter().map(is_there).collect())
+    }
+
     /// From now on, whatever makes a payment only signs it. Then it can be written down before it
     /// goes out with `hand_in` or `prove`. See `unsent` for why.
     pub fn only_sign(&mut self) {
