@@ -42,6 +42,7 @@ use solana::holding::{self, Holding};
 use solana::home::{Card, Home, Invitation};
 use solana::inbox::{Inbox, MAX_PILE_BYTES};
 use solana::jar;
+use solana::liar::lie_once;
 use solana::judge::{judge, who_counts, Claim, Evidence, Question, Sighting, Verdict};
 use solana::key_file;
 use solana::leader_schedule::LeaderSchedule;
