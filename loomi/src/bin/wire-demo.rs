@@ -456,7 +456,8 @@ fn locked(demo: &Demo, machines: Vec<Machine>, first: &Event, addrs: Vec<SocketA
     println!("\nwhat a listener still sees: which addresses talk, when, and about how much. they see her \
         old address and the new one, and can guess that it is the same house. when it gets busy there \
         right before a private payment is in the ledger, they can guess again. ann or ben can guess too, \
-        because her machine hands the payment to one of them first. the router and the bad line are only \
+        because her machine hands the payment to one of them first. each machine still tells the others who \
+        it is. the router and the bad line are only \
         imitated here, and all of this ran on one computer.");
     drop((cats, bens));
     vec![ann, ben, cat].into_iter().for_each(|node| drop(node.stop()));
