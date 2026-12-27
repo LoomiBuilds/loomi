@@ -231,12 +231,35 @@ impl Pocket {
         Ok(!missing.is_empty() && missing.into_iter().all(|event| wallet.is_too_late(event)))
     }
 
-    fn look(wallet: &Wallet, invitation: &Invitation) -> Result<(Purse, u64)> {
-        let network = &invitation.network;
-        let found = wallet.everything(&network.opening, network.hashes_per_turn, PATIENCE);
-        let late = || Error::new(ErrorKind::TimedOut, "the machines didn't show their ledger");
-        let (secret, open) = found.ok_or_else(late)?;
-        Ok((secret, open.max(0) as u64))
+    /// How many turns a period has, in which the machines confirm who has a say.
+    fn period(&self) -> u64 {
+        self.invitation.network.opening.get(1).map_or(PERIOD, period_in)
+    }
+
+    /// The machine that can put up money or get it back. That needs a network with stakes in its
+    /// ledger, and a machine of your own.
+    fn machine(&self) -> Result<&Owned> {
+        let own = self.own.as_ref().map_or_else(|| wrong("give the folder of your own machine for \
+            this"), Ok)?;
+        if self.invitation.network.opening.get(1).and_then(stakes_in).is_none() {
+            return wrong("in this network only the machines that opened it have a say, and that can't \
+                change");
+        }
+        Ok(own)
+    }
+
+    /// Send something that the machine signed. If it doesn't have enough open money for that, give it
+    /// the rest out of the hidden coins in here.
+    fn send_for(&self, own: &Owned, event: Event) -> Result<()> {
+        let missing = own.missing(&self.secret, &event);
+        if missing == 0 {
+            return self.send(&[event]);
+        }
+        self.check_secret(missing)?;
+        match self.wallet.unhide(&self.secret, own.pubkey(), missing) {
+            Some(gift) => self.send(&[gift, event]),
+            None => wrong("this can't be done with the coins in here"),
+        }
     }
 
     fn show(&self) -> Result<()> {
