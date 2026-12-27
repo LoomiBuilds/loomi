@@ -738,7 +738,14 @@ impl Accountant {
                 ref payment,
                 ref last_id,
             } => self.record_addressed_payment(payment, last_id),
-            Event::Price(_) | Event::Period(_) => Err(AccountingError::BadHistory),
+            Event::Here(ref vote) => if self.stakes.count(vote) {
+                Ok(())
+            } else {
+                Err(AccountingError::NoNews)
+            },
+            Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => {
+                Err(AccountingError::BadHistory)
+            }
         }
     }
 
