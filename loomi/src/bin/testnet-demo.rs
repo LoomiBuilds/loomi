@@ -340,7 +340,7 @@ fn show(folder: &Path) {
     let start = Instant::now();
     let mut mias = mia.switch_on("machine join", "screen");
     println!("  {}", mias.wait_for("settled up to turn"));
-    println!("\nafter {} seconds she has the whole history, and her machine checked it. she makes a wallet, and \
+    println!("\nafter {} she has the whole history, and her machine checked it. she makes a wallet, and \
         asks for money:\n", start.elapsed().as_secs());
     mia.wallet("wallet new", "", true);
     let seconds = mia.ask();
