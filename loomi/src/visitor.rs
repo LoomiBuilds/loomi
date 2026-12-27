@@ -465,14 +465,23 @@ impl Visitor {
 
     /// Ask one machine for the page that ends with this entry.
     fn page_before(&self, end: &Hash, hashes_per_turn: u64, machine: &SocketAddr) -> Option<Page> {
-        self.page_with(end, machine, |page| self.is_sound(page, end, hashes_per_turn))
+        self.page_with(Some(end), machine, |page| self.is_sound(page, end, hashes_per_turn))
     }
 
-    fn page_with<F>(&self, end: &Hash, machine: &SocketAddr, is_good: F) -> Option<Page>
+    /// The same as `page_with`, but don't give up when nothing came in time. It may be on its way, or lost.
+    fn keep_asking<F>(&self, end: Option<&Hash>, machine: &SocketAddr, is_good: F) -> Option<Page>
     where
         F: Fn(&Page) -> bool,
     {
-        self.send(&Message::Read(Some(*end)), machine);
+        (0..TRIES).filter_map(|_| self.page_with(end, machine, &is_good)).next()
+    }
+
+    /// Without an `end` this asks for the newest one.
+    fn page_with<F>(&self, end: Option<&Hash>, machine: &SocketAddr, is_good: F) -> Option<Page>
+    where
+        F: Fn(&Page) -> bool,
+    {
+        self.send(&Message::Read(end.cloned()), machine);
         let start = Instant::now();
         while let Some((message, _)) = self.receive(start) {
             if let Message::Page(page) = message {
