@@ -246,7 +246,7 @@ impl Talk {
         }
         // The oldest is the least likely to be finished.
         let mut all: usize = self.unfinished.iter().map(Unfinished::bytes).sum();
-        while all > MAX_UNFINISHED {
+        while all > MAX_UNFINISHED || self.unfinished.len() > MAX_LONG {
             all -= self.unfinished.remove(0).bytes();
         }
         None
