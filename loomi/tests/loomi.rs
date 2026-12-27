@@ -10920,7 +10920,7 @@ fn a_group_that_lies_together_loses_more_than_one_alone() {
     let stamps = Stamps::with_period(&network.seed, &stakes, 10);
     let add = |history: &mut Vec<Entry>, events: Vec<Event>| {
         let last = history[history.len() - 1].id;
-        history.push(Entry { num_hashes: 1, id: next_hash(&last, 1, &events), events });
+        history.push(Entry { num_hashes: 2, id: next_hash(&last, 2, &events), events });
     };
     let vote = |key: &KeyPair, history: &[Entry]| {
         SignedVote::new(&mut Tower::new(network.seed, 1), key, history).unwrap()
