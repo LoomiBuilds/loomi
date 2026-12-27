@@ -793,6 +793,11 @@ impl Accountant {
             } else {
                 Err(AccountingError::NoNews)
             },
+            Event::Ready(ref ready) => if self.stakes.say(ready) {
+                Ok(())
+            } else {
+                Err(AccountingError::NoNews)
+            },
             Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => {
                 Err(AccountingError::BadHistory)
             }
