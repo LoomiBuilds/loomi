@@ -524,13 +524,17 @@ impl Visitor {
 
     /// Throw away everything that came in already.
     fn forget_unread(&self) {
-        if self.socket.set_nonblocking(true).is_err() {
+        let socket = self.wire.socket();
+        if socket.set_nonblocking(true).is_err() {
             return;
         }
-        // Someone could keep sending, so stop after a while.
-        let start = Instant::now();
-        while start.elapsed() < WAIT && self.socket.recv_from(&mut [0; 1]).is_ok() {}
-        self.socket.set_nonblocking(false).expect("it could be switched on");
+        // Someone could keep sending, so stop after a while. What the lines need may be among it, so they
+        // still get to see it.
+        let (start, mut buffer) = (Instant::now(), vec![0; MAX_PACKET]);
+        while start.elapsed() < WAIT && socket.peek(&mut buffer).is_ok() {
+            let _ = self.wire.receive(&mut buffer);
+        }
+        socket.set_nonblocking(false).expect("it could be switched on");
     }
 
     /// The next message that makes sense, if it comes within `WAIT` after `start`.
