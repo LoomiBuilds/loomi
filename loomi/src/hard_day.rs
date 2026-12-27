@@ -41,6 +41,8 @@ pub struct Plan {
     pub arrivals: Vec<u64>,
     /// If there is a liar, which machine that is, and from which turn on it waits for its chance.
     pub liar: Option<(usize, u64)>,
+    /// From which turn on each machine has the new program. One that is told `NEVER` gets it when it can't go on.
+    pub updates: Vec<u64>,
     voters: usize,
     machines: usize,
 }
