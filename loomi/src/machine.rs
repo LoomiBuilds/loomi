@@ -1596,7 +1596,7 @@ impl Machine {
     fn carry_out(&mut self, turn: &Turn) -> bool {
         let events: Vec<&Event> = turn.entries.iter().flat_map(|entry| &entry.events).collect();
         self.check_rings(&events);
-        if events.iter().all(|event| self.accountant.accept_event(event).is_ok()) {
+        if turn.entries.iter().all(|entry| self.accountant.accept_entry(entry).is_ok()) {
             return true;
         }
         // Part of it may have been carried out, so work out the balances again without it.
