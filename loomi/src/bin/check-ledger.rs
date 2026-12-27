@@ -3,7 +3,8 @@
 //!     cargo run --bin check-ledger <network file> <ledger file>
 //!
 //! It is fine if the machine is on. This stops with 0 if the ledger is whole, with 1 if it isn't,
-//! and with 2 if it couldn't be checked at all.
+//! and with 2 if it couldn't be checked, or not to its end. That happens if the network has new rules that
+//! this program doesn't know. See `versions`.
 
 extern crate solana;
 
