@@ -136,6 +136,7 @@ impl Story {
         Story {
             programs: ProgramBook::default(),
             clock: Clock::new(entries),
+            has_fees: entries.get(1).map_or(0, price_in) > 0,
         }
     }
 
