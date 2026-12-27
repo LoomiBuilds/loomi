@@ -357,7 +357,7 @@ impl Lines {
                         packets.push((third.clone(), to));
                     }
                 }
-                packets.push(talk.lock(letter));
+                packets.extend(talk.lock(letter));
                 let unheard = *talk.unheard.get_or_insert(now);
                 now < unheard + DEAF && now < talk.began + RENEW
             }
