@@ -145,6 +145,8 @@ pub enum ProgramError {
     NotEnoughCoins,
     /// More programs would have to run than one transaction may start.
     TooManyCalls,
+    /// Whoever called can't pay for how long this ran, see `fee`.
+    TooExpensive,
 }
 
 pub type Result<T> = result::Result<T, ProgramError>;
