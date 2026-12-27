@@ -72,7 +72,13 @@ impl Network {
 
     /// A machine for this network that knows nothing but the opening.
     pub fn machine(&self, keypair: KeyPair) -> ::std::result::Result<Machine, AccountingError> {
-        Machine::new(keypair, &self.opening, &self.seed, &self.stakes(), self.hashes_per_turn)
+        let (seed, stakes) = (&self.seed, self.stakes());
+        let mut machine =
+            Machine::new(keypair, &self.opening, seed, &stakes, self.hashes_per_turn)?;
+        if self.is_stamped {
+            machine.ask_for_stamps();
+        }
+        Ok(machine)
     }
 
     pub fn read(path: &Path) -> Result<Self> {
