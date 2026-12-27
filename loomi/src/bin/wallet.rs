@@ -282,7 +282,7 @@ fn unhide(wallet: &str, place: &str, amount: &str) -> Result<()> {
 
 fn pay_openly(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
     let (to, amount) = (spelled::read_open(to).or_else(wrong)?, read_amount(amount)?);
-    let pocket = Pocket::open(wallet, paper)?;
+    let pocket = Pocket::open(wallet, place)?;
     pocket.check_open(amount)?;
     pocket.send(&[pocket.wallet.pay(to, amount as i64)])?;
     println!("{} is paid. everyone can see who paid, who got it and how much it was.", amount);
