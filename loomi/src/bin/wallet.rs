@@ -399,7 +399,7 @@ fn settle(
             time you use this wallet, it sends the same payment once more. to stop that, say forget";
         let end = format!(". after {} turns it can't happen any more, and this wallet will tell you",
             2 * PERIOD);
-        let problem = problem.to_string() + if runs_out { &end } else { "" };
+        let problem = problem.to_string() + if invitation.network.is_stamped { &end } else { "" };
         return Err(Error::new(ErrorKind::TimedOut, problem));
     }
     unsent.clear()
