@@ -211,7 +211,10 @@ impl<'a> Machines<'a> {
     fn start(&mut self, i: usize) {
         let screen = good(OpenOptions::new().create(true).append(true).open(self.screen(i)));
         let mut command = Command::new(good(current_exe()));
-        if self.home(i).join("invitation").exists() {
+        let is_liar = self.plan.liar.map_or(false, |(liar, _)| liar == i);
+        if is_liar && self.read_lie().is_none() {
+            command.arg(LIAR).arg(self.home(i)).args(&self.lie);
+        } else if self.home(i).join("invitation").exists() {
             command.arg(testnet_program::ONE).arg(self.home(i));
         } else {
             command.arg(LATE).arg(self.home(i)).args(&self.way_in);
