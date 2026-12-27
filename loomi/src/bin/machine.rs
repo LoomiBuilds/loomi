@@ -314,11 +314,20 @@ fn start_tap(folder: &Path, wallet: &Path, sky: Option<Arc<dyn Sky>>) -> Result<
     }
     println!("the password for {}. it can be seen while you type:", wallet.display());
     let key = key_file::open_locked(wallet, &password::ask()?)?;
-    start(folder, false, Some(key))
+    start_under(folder, false, Some(key), sky)
 }
 
 /// `testnet` uses this too. It only comes back if something went wrong.
 pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> {
+    start_under(folder, is_aloud, tap, None)
+}
+
+fn start_under(
+    folder: &Path,
+    is_aloud: bool,
+    tap: Option<KeyPair>,
+    sky: Option<Arc<dyn Sky>>,
+) -> Result<()> {
     let home = Home::open(folder)?;
     if is_aloud {
         println!("this machine tells everyone at once what a wallet hands in. so all of them can \
