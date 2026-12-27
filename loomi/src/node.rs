@@ -435,6 +435,7 @@ fn run(
                     let mut machine = machine.lock().unwrap();
                     (machine.take_turn(now), machine.take_findings(), machine.staked())
                 };
+                link.wire.set_members(staked.clone());
                 link.neighbours.write().unwrap().set_staked(staked);
                 link.report(findings, None, now);
                 let messages = ways.send(link, messages, true);
