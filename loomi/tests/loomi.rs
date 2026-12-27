@@ -14672,6 +14672,58 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
 }
 
 #[test]
+fn a_machine_doesnt_go_back_and_forth_between_two_histories_forever() {
+    // Ben gets all of his stake back at turn 30. Turn 28 is cat's and she votes for it, and ben hasn't heard
+    // it, so he votes for his own turn 29. On her side his vote still counts, and on his it doesn't. So
+    // somebody who counts by the side that he is on always wants to be on the other one.
+    let (machines, last) = (0..200).filter_map(|_| {
+        let bank = Mint::new(10);
+        let mints: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+        let stakes = mints.iter().zip(&[1_000, 1_000, 500]).map(|(mint, stake)| (mint.pubkey(), *stake));
+        let stakes: HashMap<_, _> = stakes.collect();
+        let network = Network::open_with_stakes(&bank.keypair(), 10_000, &stakes, 0, 10, 0);
+        let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+        let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+        let back = Transaction::new_stake_withdrawal(&mints[1].keypair(), 1_000, stamps.make(1));
+        let all = [0, 1, 2, 3, 4];
+        live_through(&mut machines, &all, 0);
+        let said = machines[0].submit(Event::Transaction(back)).unwrap();
+        machines[1..].iter_mut().for_each(|machine| drop(machine.receive(said.clone(), 0)));
+        (1..21).for_each(|turn| live_through(&mut machines, &all, turn));
+        // Who has a turn is drawn, so try until it is like that.
+        if (machines[3].leader(28), machines[3].leader(29)) != (mints[2].pubkey(), mints[1].pubkey()) {
+            return None;
+        }
+        (21..28).for_each(|turn| live_through(&mut machines, &all, turn));
+        assert_eq!(machines[3].history().len(), 30);
+        let (hers, his) = (machines[2].take_turn(28), machines[1].take_turn(29));
+        let ends = vec![machines[2].history().last().unwrap().id, machines[1].history().last().unwrap().id];
+        assert_eq!((machines[2].history().len(), machines[1].history().len()), (31, 32));
+        assert_ne!(ends[0], ends[1]);
+        assert_eq!((machines[2].stake(&mints[1].pubkey()), machines[1].stake(&mints[1].pubkey())), (1_000, 0));
+        Some((machines.split_off(3), (hers, his, ends)))
+    }).next().expect("two hundred tries are enough");
+
+    // Two others hear both, one of them hers first and the other one his. If they don't stop, this waits no
+    // longer than half a minute.
+    let (hers, his, ends) = last;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    for (i, mut machine) in machines.into_iter().enumerate() {
+        let sides = if i == 0 { [hers.clone(), his.clone()] } else { [his.clone(), hers.clone()] };
+        let sender = sender.clone();
+        std::thread::spawn(move || {
+            for message in sides.iter().flatten() {
+                machine.receive(message.clone(), 29);
+            }
+            sender.send(machine.history().last().unwrap().id).unwrap();
+        });
+    }
+    let wait = || receiver.recv_timeout(Duration::from_secs(30)).expect("it goes back and forth");
+    // Where they part, his vote still counts. So that is what both of them go by.
+    assert_eq!((wait(), wait()), (ends[1], ends[1]));
+}
+
+#[test]
 fn a_ledger_that_was_broken_on_purpose_is_always_caught() {
     let folder = std::env::temp_dir().join(format!("loomi-broken-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
