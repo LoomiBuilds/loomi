@@ -295,9 +295,7 @@ impl Home {
             let problem = "this machine has no invitation yet. it has to join a network first";
             return Err(Error::new(ErrorKind::NotFound, problem));
         }
-        let invitation = Invitation::read(&path)?;
-        invitation.check(&self.card, true)?;
-        Ok(invitation)
+        Invitation::read(&path)
     }
 
     /// The address it joined at. None if it was given the invitation.
