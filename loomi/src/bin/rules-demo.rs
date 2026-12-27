@@ -457,7 +457,7 @@ fn main() {
     check("keeping the money", open + hidden + staked == begin);
 
     // The nodes let go of their files first.
-    show.nodes.iter_mut().for_each(|node| drop(node.take().map(|node| node.stop())));
+    show.switch_off();
     println!("\nall are off now. i check the file of machine 4 with both programs:");
     for version in 1..VERSION + 1 {
         let mut reader = good("the opening", show.network.machine(KeyPair::new()));
