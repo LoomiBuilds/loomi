@@ -11,6 +11,7 @@ use accountant::AccountingError;
 use commitment::random_bytes;
 use entry::{create_entry, Entry};
 use event::Event;
+use fee::price_in;
 use hash::{hash, Hash};
 use machine::Machine;
 use serde_json;
