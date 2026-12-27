@@ -345,7 +345,7 @@ fn show(folder: &Path) {
     mia.wallet("wallet new", "", true);
     let seconds = mia.ask();
     println!("\nthat took {}. her friend ben does the same, and gives her his hidden address. she \
-        pays him:\n", seconds);
+        pays him:\n", in_seconds(seconds));
     let bens = ben.switch_on("machine join", "screen");
     let text = ben.wallet("wallet new", "", true);
     let to_ben = found(text.split_whitespace().find(|word| word.starts_with("hidden-")));
