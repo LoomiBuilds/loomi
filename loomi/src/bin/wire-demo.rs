@@ -19,7 +19,7 @@ use solana::node::{Clock, Node};
 use solana::one_time_address::ReceiverKeys;
 use solana::purse::Purse;
 use solana::road::{BadLine, Line, Road, Router};
-use solana::signature::{KeyPairUtil, PublicKey};
+use solana::signature::PublicKey;
 use solana::two_views::explain_to_stranger;
 use solana::wallet::Wallet;
 use std::collections::{HashMap, HashSet};
