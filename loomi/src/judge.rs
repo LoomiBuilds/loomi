@@ -342,6 +342,7 @@ fn read_copy(network: &Network, who: &str, path: &PathBuf) -> (Option<Copy>, Vec
         }
         problems.push(format!("the votes for turn {} have {} of {} behind them, and that isn't enough", turn, agree, all));
     }
+    problems.extend(not_here_yet);
     problems.push("nothing in it is settled".to_string());
     (None, problems)
 }
