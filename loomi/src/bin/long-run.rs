@@ -95,6 +95,11 @@ const RAN_OUT: &str = "payments ran out before they were settled";
 
 const PASSWORD: &str = "seven otters";
 
+/// The first word for a machine that isn't in the network yet, and how often and how long it asks to come in.
+const LATE: &str = "late-machine";
+const KNOCKS: usize = 30;
+const KNOCK: Duration = Duration::from_secs(3);
+
 fn main() {
     match args().nth(1).as_ref().map(|word| &word[..]) {
         // Every process that this starts is this same program, with one of these words in front.
