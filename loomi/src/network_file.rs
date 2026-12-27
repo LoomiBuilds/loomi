@@ -164,6 +164,10 @@ impl Network {
         if self.opening.is_empty() {
             return wrong("this network has no opening");
         }
+        // Whoever changed one of the two would have a machine that agrees with nobody.
+        if self.opening.get(1).and_then(stakes_in).map_or(false, |found| found.0 != &self.stakes[..]) {
+            return wrong("the stakes in this file aren't the ones that the ledger opens with");
+        }
         Ok(())
     }
 
