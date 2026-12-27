@@ -49,8 +49,13 @@ const PATIENCE: Duration = Duration::from_secs(60);
 /// How long to look for one that is on.
 const HELLO: Duration = Duration::from_secs(15);
 
+#[allow(dead_code)]
 fn main() {
-    let args: Vec<String> = args().skip(1).collect();
+    run(&args().skip(1).collect::<Vec<_>>());
+}
+
+/// Do what these words say. `spy-demo` uses this too.
+pub fn run(args: &[String]) {
     let args: Vec<&str> = args.iter().map(|arg| &arg[..]).collect();
     let done = match args[..] {
         ["new", wallet] => new(Path::new(wallet)),
