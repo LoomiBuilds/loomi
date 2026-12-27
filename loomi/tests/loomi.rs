@@ -13025,9 +13025,9 @@ fn a_machine_that_missed_a_lot_catches_up_on_a_bad_line() {
         // A question and its answer take a while, so there are only a few in one turn.
         let mut asks = guest.take_turn(turn);
         for _ in 0..5 {
-            asks.retain(|message| if let Message::Ask(_) = *message { true } else { false });
+            asks.retain(|message| if let Message::Ask(_) = *message { arrives() } else { false });
             let mut next = vec![];
-            for ask in asks.into_iter().filter(|_| arrives()) {
+            for ask in asks {
                 for answer in machines[turn as usize % 4].receive(ask, turn) {
                     if arrives() {
                         next.extend(guest.receive(answer, turn));
