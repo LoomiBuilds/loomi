@@ -46,6 +46,8 @@ use solana::key_file;
 use solana::machine::Machine;
 use solana::password;
 use solana::spelled;
+use solana::stake_book::stakes_in;
+use solana::stamp::PERIOD;
 use std::env::args_os;
 use std::ffi::OsString;
 use std::io::{Error, ErrorKind, Result};
