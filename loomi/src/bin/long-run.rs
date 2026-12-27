@@ -616,7 +616,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     });
     all_at_once(&mut people, &mut machines, |person| person.count_money());
     let end = town.turn();
-    (0..MACHINES).for_each(|i| machines.kill(i));
+    (0..count).for_each(|i| machines.kill(i));
     println!("turn {}: everything is switched off\n", end);
 
     let ledgers: Vec<_> =
