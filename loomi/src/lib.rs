@@ -33,6 +33,7 @@ pub mod ledger;
 pub mod ledger_file;
 pub mod machine;
 pub mod members;
+pub mod neighbours;
 pub mod meter;
 pub mod mint;
 pub mod network_file;
