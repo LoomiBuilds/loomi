@@ -23,7 +23,7 @@ use machine::Message;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::mem::size_of;
 use std::net::SocketAddr;
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, Mutex, RwLock};
 use std::time::Duration;
 
 /// How many bytes one pile can hold. When more comes in, somebody loses something.
