@@ -117,7 +117,19 @@ impl Node {
         addrs: &[SocketAddr],
         clock: Clock,
     ) -> io::Result<Self> {
-        let wire = Wire::locked(socket, machine.me());
+        socket.set_read_timeout(Some(PAUSE))?;
+        Self::start_on(machine, Arc::new(socket), addrs, clock)
+    }
+
+    /// The same on any `road`. It shouldn't wait for long when nothing comes in, because the clock can't be
+    /// looked at in the meantime.
+    pub fn start_on(
+        machine: Machine,
+        road: Arc<dyn Road>,
+        addrs: &[SocketAddr],
+        clock: Clock,
+    ) -> io::Result<Self> {
+        let wire = Wire::locked_on(road, machine.me());
         Self::start_with(machine, wire, addrs, clock)
     }
 
