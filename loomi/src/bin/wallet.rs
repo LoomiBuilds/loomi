@@ -169,6 +169,8 @@ struct Pocket {
     password: String,
     secret: Purse,
     open: u64,
+    /// The machine of whoever has this wallet, if there is one.
+    own: Option<Owned>,
 }
 
 impl Pocket {
