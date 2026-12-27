@@ -362,8 +362,8 @@ pub struct Machine {
     kept: HashMap<Hash, Vec<TurnPiece>>,
     /// How often it asked for something in this turn.
     asks: usize,
-    /// Where the last answer ended.
-    answered: Option<Hash>,
+    /// Where the branches ended when it last asked.
+    asked_from: Vec<Hash>,
     /// The last turn that this machine wrote. It never writes one twice.
     last_written: Option<u64>,
     /// Where it writes down its votes and turns before it sends them, if anywhere.
