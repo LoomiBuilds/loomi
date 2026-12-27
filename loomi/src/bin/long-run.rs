@@ -424,8 +424,10 @@ impl Run {
                 self.units[i].process = None;
                 let text = good(read_to_string(self.screen(i)));
                 let last = text.lines().last().unwrap_or("").to_string();
-                if self.units[i].is_in || !last.contains("this didn't work") {
-                    let name = self.units[i].name.clone();
+                let name = self.units[i].name.clone();
+                if last.contains("something else uses it") && i >= FOUNDERS {
+                    self.move_away(i);
+                } else if self.units[i].is_in || !last.contains("this didn't work: nobody answers") {
                     self.note_problem(format!("{} stopped by itself. the last thing it said: {}", name, last));
                 }
                 // Somebody who couldn't get in tries again a little later.
