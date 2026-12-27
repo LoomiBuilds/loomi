@@ -315,6 +315,7 @@ impl Demo {
         for ((payer, seal), heard) in payments.iter().zip(heard) {
             let guessed = heard.map(|heard| guess(seal, heard, &hands_to_spy, is_quiet_way));
             right += (guessed == Some(*payer)) as usize;
+            simple += (heard.map(|heard| heard.from) == Some(*payer)) as usize;
             if is_shown {
                 let what = match (heard, guessed) {
                     (Some(heard), Some(guessed)) => format!(
