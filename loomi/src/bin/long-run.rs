@@ -462,7 +462,7 @@ impl<'a> Person<'a> {
                     }
                     Some(ref jar) => ("call", vec![&jar[..], "0", &amount[..]], format!("takes {} out of a jar", amount)),
                 },
-                85..=90 => ("ask", vec![], "asks for test money".to_string()),
+                85..=88 => ("ask", vec![], "asks for test money".to_string()),
                 // As much as comes out of hiding, so it can take a few of these until a machine counts for something.
                 91..=95 if self.machine().is_some() => {
                     ("stake", vec![&more_open[..]], format!("puts up {} for the machine", more_open))
