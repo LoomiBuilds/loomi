@@ -141,6 +141,11 @@ impl Neighbours {
         }
     }
 
+    /// From now on, give this to anyone who asks what network it is.
+    pub fn show(&mut self, paper: Vec<u8>) {
+        self.paper = Some(paper);
+    }
+
     /// Everyone who is sent what is for all.
     pub fn all(&self) -> Vec<SocketAddr> {
         let there = self.list.iter().filter(|other| other.is_met || other.is_given);
