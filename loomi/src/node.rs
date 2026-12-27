@@ -139,9 +139,7 @@ impl Node {
         addrs: &[SocketAddr],
         clock: Clock,
     ) -> io::Result<Self> {
-        let socket = wire.socket();
-        socket.set_read_timeout(Some(PAUSE))?;
-        let addr = socket.local_addr()?;
+        let addr = wire.road().local_addr()?;
         let neighbours = machine.neighbours(addr, addrs, clock.turn().unwrap_or(0));
         let link = Link {
             wire,
