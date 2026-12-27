@@ -34,6 +34,8 @@ pub enum TwoStories {
     },
     /// Two votes that say something else about the same point in the history.
     Votes([SignedVote; 2]),
+    /// Two pledges like that. An honest machine makes only one for each point.
+    Pledges([SignedVote; 2]),
 }
 
 impl TwoStories {
