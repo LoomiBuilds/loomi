@@ -8935,7 +8935,7 @@ fn a_router_starts_again_and_the_others_go_on_with_the_machine_behind_it() {
         sleep(Duration::from_secs(6));
         assert!(next.recv_from(&mut [0; 2_048]).is_err());
     }
-    [ann, cat, dan].into_iter().for_each(|node| drop(node.stop()));
+    vec![ann, cat, dan].into_iter().for_each(|node| drop(node.stop()));
 }
 
 #[test]
