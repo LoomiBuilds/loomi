@@ -32,6 +32,7 @@ use solana::fee;
 use solana::crowd::Crowd;
 use solana::finding::{self, Finding};
 use solana::giver::{self, Giver};
+use solana::hard_day::{Crash, Plan as HardDay, Split};
 use solana::explorer::{explain, explain_person, explain_turns};
 use solana::hash::{hash, Hash};
 use solana::hidden_deposit::HiddenDeposit;
