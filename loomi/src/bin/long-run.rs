@@ -645,7 +645,8 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     }).collect();
     let cards: Vec<_> = homes[..voters].iter().map(|home| home.card().clone()).collect();
     let stakes = cards.iter().map(|card| (card.key, STAKE)).collect();
-    let network = Network::open_with_stakes(&bank, TOKENS, &stakes, PRICE, PERIOD, REWARD).with_rules(VERSION);
+    let network = Network::open_with_stakes(&bank, TOKENS, &stakes, PRICE, PERIOD, REWARD)
+        .with_rules(if has_change { OLD } else { VERSION });
     let invitation = good(Invitation::new(network, TURN, cards).with_gift(GIFT));
     good(invitation.write(&folder.join("invitation")));
     for (i, home) in homes.iter().enumerate() {
