@@ -655,9 +655,8 @@ impl Run {
     fn join(&mut self, i: usize) {
         let person = &mut self.people[i];
         person.joins_at = None;
-        let door = self.invitation.machines[person.dice.pick(FOUNDERS - 1)].address;
+        let doors = person.dice.pick(LIAR);
         let folder = person.place.clone();
-        let line = format!("join {} {} {}", folder, door, spelled::network(&self.invitation.name()));
         person.unit = Some(self.units.len());
         let name = format!("{}'s machine", person.name);
         self.units.push(Unit {
