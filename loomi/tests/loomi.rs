@@ -13124,6 +13124,47 @@ fn a_wish_that_got_lost_is_said_again() {
     assert!(!late.iter().any(|message| if let Message::Wish(_) = *message { true } else { false }));
 }
 
+#[test]
+fn a_payment_that_was_too_early_is_said_again() {
+    // Four write turns. The fifth is somebody's own machine without a stake, so it never does.
+    let bank = KeyPair::new();
+    let mints: Vec<Mint> = (0..5).map(|_| Mint::new(1)).collect();
+    let stakes: HashMap<_, _> = mints[..4].iter().map(|mint| (mint.pubkey(), 10)).collect();
+    let network = Network::open_with_stakes(&bank, 10_000, &stakes, 2, 100, 0).with_rules(VERSION);
+    let stamps = Stamps::with_period(&network.seed, &stakes, 100);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let all = [0, 1, 2, 3, 4];
+    (0..3).for_each(|turn| live_through(&mut machines, &all, turn));
+
+    // Everyone hears of a stake whose money is still on its way. All who write a turn leave it out, and forget it.
+    let owner = KeyPair::new();
+    let stake = Event::Transaction(Transaction::new_stake(&owner, 300, stamps.make(3)));
+    machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Event(stake.clone()), 3)));
+    (3..30).for_each(|turn| live_through(&mut machines, &all, turn));
+    let has = |machine: &Machine, event: &Event| machine.history().iter().any(|entry| entry.events.contains(event));
+    assert!(machines.iter().all(|machine| !has(machine, &stake)));
+
+    // Then the money comes. The wallet asks its own machine again and again.
+    let money = Event::Transaction(Transaction::new(&bank, owner.pubkey(), 400, stamps.make(30)));
+    machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Event(money.clone()), 30)));
+    for turn in 30..55 {
+        for message in machines[4].hand_on(stake.clone(), true, turn) {
+            (0..4).for_each(|i| drop(machines[i].receive(message.clone(), turn)));
+        }
+        live_through(&mut machines, &all, turn);
+    }
+    assert!(machines.iter().all(|machine| has(machine, &money)));
+    assert!(machines.iter().all(|machine| has(machine, &stake)), "the stake is still not written down");
+
+    // Now nobody mentions it any more.
+    for turn in 55..67 {
+        for machine in &mut machines {
+            assert!(!machine.take_turn(turn).contains(&Message::Event(stake.clone())));
+        }
+    }
+}
+
 /// Start a program that asks for a password first. What it says goes to a file.
 fn start_in(place: &std::path::Path, program: &str, args: &[&str], password: &str, said: &str) -> OnItsOwn {
     let said = place.join(said);
