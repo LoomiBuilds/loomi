@@ -380,9 +380,12 @@ fn start_spy(folder: &Path, invitation: &Invitation, notes: &Notes)
     let addrs = invitation.addrs();
     let key = good(key_file::open(&folder.join("spy").join("key")));
     let machine = invitation.network.machine(key);
+    let machine = machine.unwrap_or_else(|_| give_up("the opening isn't valid"));
+    let socket = good(UdpSocket::bind(addrs[PEOPLE]));
+    good(socket.set_read_timeout(Some(Duration::from_millis(10))));
     let spy = Spy {
-        machine: machine.unwrap_or_else(|_| give_up("the opening isn't valid")),
-        socket: good(UdpSocket::bind(addrs[PEOPLE])),
+        wire: Wire::locked(socket, machine.me()),
+        machine,
         others: addrs[..PEOPLE].to_vec(),
         clock: invitation.clock(),
         notes: notes.clone(),
