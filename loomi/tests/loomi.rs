@@ -12982,6 +12982,85 @@ fn a_stranger_asks_for_test_money_with_one_command() {
 }
 
 #[test]
+fn a_machine_that_missed_a_lot_catches_up_on_a_bad_line() {
+    let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 10)).collect();
+    let network = Network::open(&bank.keypair(), 10_000, &stakes);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let mut guest = network.machine(KeyPair::new()).unwrap();
+    // It is there for a while. Some turns are heard by nobody but the guest, so the others go on without
+    // them. Those are roads that lead nowhere, and the guest knows them.
+    for turn in 0..60 {
+        let writer = machines.iter().position(|machine| machine.leader(turn) == machine.me_key()).unwrap();
+        if turn % 9 == 4 {
+            let mut alone = network.machine(mints[writer].keypair()).unwrap();
+            alone.receive(Message::Answered(Hash::default()), turn);
+            for message in all_turns(&machines[writer]) {
+                alone.receive(message, turn);
+            }
+            alone.take_turn(turn).into_iter().for_each(|message| drop(guest.receive(message, turn)));
+            continue;
+        }
+        let mut all = vec![];
+        for machine in &mut machines {
+            all.extend(machine.take_turn(turn));
+        }
+        for message in all {
+            machines.iter_mut().for_each(|machine| drop(machine.receive(message.clone(), turn)));
+            guest.receive(message, turn);
+        }
+    }
+    let before = guest.certain().unwrap().slot;
+    assert!(before > 40, "{}", before);
+
+    // It misses a lot, and comes back on a line on which one letter in twenty gets lost.
+    (60..300).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    let mut dice = solana::dice::Dice::new(3, "a bad line");
+    let mut arrives = || dice.below(20) > 0;
+    let mut caught_up = None;
+    for turn in 300..340 {
+        let mut said = vec![];
+        for machine in &mut machines {
+            said.extend(machine.take_turn(turn));
+        }
+        for message in said {
+            machines.iter_mut().for_each(|machine| drop(machine.receive(message.clone(), turn)));
+            if arrives() {
+                guest.receive(message, turn);
+            }
+        }
+        // A question and its answer take a while, so there are only a few in one turn.
+        let mut asks = guest.take_turn(turn);
+        for _ in 0..5 {
+            asks.retain(|message| if let Message::Ask(_) = *message { true } else { false });
+            let mut next = vec![];
+            for ask in asks.into_iter().filter(|_| arrives()) {
+                for answer in machines[turn as usize % 4].receive(ask, turn) {
+                    if arrives() {
+                        next.extend(guest.receive(answer, turn));
+                    }
+                }
+            }
+            asks = next;
+        }
+        let has_it = guest.certain().map_or(false, |vote| guest.history().iter().any(|entry| entry.id == vote.id));
+        if has_it && guest.certain().unwrap().slot + 3 >= turn {
+            caught_up = Some(turn);
+            break;
+        }
+    }
+    let turns = guest.history().len();
+    let turn = caught_up.unwrap_or_else(|| panic!("it never catches up, and has {} turns", turns));
+    println!("it has everything again after {} turns", turn - 299);
+}
+
+/// Everything in the history of this machine, as another one would get it.
+fn all_turns(machine: &Machine) -> Vec<Message> {
+    unimplemented!()
+}
+
+#[test]
 fn a_wish_that_got_lost_is_said_again() {
     let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
     let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 10)).collect();
