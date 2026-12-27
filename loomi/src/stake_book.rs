@@ -262,6 +262,7 @@ impl StakeBook {
     pub(crate) fn read(&mut self, entry: &Entry) -> bool {
         let is_good = entry.events.iter().all(|event| match *event {
             Event::Here(ref vote) => self.count(vote),
+            Event::Caught { ref stories, .. } => self.punish(&stories.liar()).is_some(),
             Event::Transaction(ref tr) => match tr.plan {
                 Plan::Stake(StakeAction::Put) => self.put(tr.from, tr.tokens as u64),
                 Plan::Stake(StakeAction::Take(tokens)) => self.take(&tr.from, tokens),
