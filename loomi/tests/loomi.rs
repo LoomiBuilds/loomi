@@ -13033,7 +13033,6 @@ fn a_machine_that_missed_a_lot_catches_up_on_a_bad_line() {
         for _ in 0..5 {
             asks.retain(|message| if let Message::Ask(_) = *message { arrives() } else { false });
             let mut next = vec![];
-            println!("turn {}: {} asks, len {}", turn, asks.len(), guest.history().len());
             for ask in asks {
                 for answer in machines[turn as usize % 4].receive(ask, turn) {
                     if arrives() {
