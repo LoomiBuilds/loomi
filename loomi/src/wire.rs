@@ -99,6 +99,7 @@ const PART_HEAD: usize = 4 + 4 + 4 + 1 + 1;
 
 /// How many bytes of unfinished letters one line can hold.
 const MAX_UNFINISHED: usize = 256 * 1024;
+const MAX_LONG: usize = 512;
 
 /// What to send, and to where.
 pub type Packets = Vec<(Vec<u8>, SocketAddr)>;
