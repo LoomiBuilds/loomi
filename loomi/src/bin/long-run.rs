@@ -579,8 +579,11 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         folder,
         plan: &plan,
         clock,
-        running: (0..MACHINES).map(|_| None).collect(),
-        stopped: vec![None; MACHINES],
+        way_in: Some(spelled::network(&invitation.name())).into_iter()
+            .chain(addrs[..VOTERS].iter().map(|addr| addr.to_string()))
+            .collect(),
+        running: (0..count).map(|_| None).collect(),
+        stopped: vec![None; count],
         has_tap: true,
         turn: u64::max_value(),
         since: Instant::now(),
