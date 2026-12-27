@@ -53,7 +53,8 @@ pub enum AccountingError {
     BadHistory,
     /// This isn't there to take out, or this network has no stakes.
     NoSuchStake,
-    /// Whoever voted has no stake, was counted already, or voted for something else.
+    /// Whoever voted has no stake, was counted already, or voted for something else. Or this liar has
+    /// no stake, or was punished before.
     NoNews,
     /// This has another fee than everything of its size, or no way to pay one.
     WrongFee,
