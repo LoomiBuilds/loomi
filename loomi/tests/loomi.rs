@@ -9250,6 +9250,160 @@ fn a_network_comes_back_after_all_of_it_was_killed() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+/// The quiet and the loud messages about payments. The others don't matter here.
+fn about_payments(messages: Vec<Message>) -> (Vec<Event>, Vec<Event>) {
+    let (mut quiet, mut loud) = (vec![], vec![]);
+    for message in messages {
+        match message {
+            Message::Quiet(event) => quiet.push(event),
+            Message::Event(event) => loud.push(event),
+            Message::Events(events) => loud.extend(events),
+            _ => {}
+        }
+    }
+    (quiet, loud)
+}
+
+#[test]
+fn the_first_to_hear_a_payment_cannot_tell_who_made_it() {
+    let mint = Mint::new(1_000_000);
+    let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
+    let bob = KeyPair::new().pubkey();
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let new_machine = |key| Machine::new(key, &opening, &seed, &stakes, 50).unwrap();
+    let pay = |tokens| Event::Transaction(Transaction::new(&bank, bob, tokens, seed));
+    let mut machines: Vec<Machine> = (0..5).map(|_| new_machine(KeyPair::new())).collect();
+    let mut random = {
+        let mut state = 0;
+        move |end: usize| {
+            state += 1;
+            hash(&serialize(&(state, seed)).unwrap())[0] as usize % end
+        }
+    };
+
+    // The last machine is a spy. For each payment it notes who it hears it from first, and says
+    // that this must be where it was handed in. The old way that is always right.
+    let (spy, count) = (4, 400);
+    let (mut right, mut most_steps) = (0, 0);
+    for i in 0..count {
+        let (event, source) = (pay(1 + i as i64), i % spy);
+        let mut said = machines[source].hand_on(event.clone(), true, 0);
+        assert_eq!(said, vec![Message::Quiet(event.clone())], "the first one told everyone");
+        let (mut holder, mut steps, mut heard_from) = (source, 0, None);
+        while let Some(Message::Quiet(quiet)) = said.pop() {
+            steps += 1;
+            let before = holder;
+            holder = (before + 1 + random(4)) % 5;
+            if holder == spy {
+                heard_from = heard_from.or(Some(before));
+            }
+            said = machines[holder].receive(Message::Quiet(quiet), 0);
+            assert_eq!(said.len(), 1);
+            // What was said to everyone comes to everyone.
+            if said[0] == Message::Event(event.clone()) {
+                heard_from = heard_from.or(Some(holder));
+                for (j, machine) in machines.iter_mut().enumerate() {
+                    if j != holder {
+                        assert_eq!(machine.receive(said[0].clone(), 0), vec![]);
+                    }
+                    // From here on it is nothing new, also when it comes quietly once more.
+                    assert_eq!(machine.receive(Message::Quiet(event.clone()), 0), vec![]);
+                    assert_eq!(machine.hand_on(event.clone(), true, 0), vec![]);
+                }
+                said.clear();
+            }
+        }
+        right += (heard_from == Some(source)) as usize;
+        most_steps = most_steps.max(steps);
+    }
+    println!("the spy is right {} times of {}, and the longest way had {} steps", right, count, most_steps);
+    // With four to pick from, a blind guess is right 100 times.
+    assert!(right > 60 && right < 180, "right {} times", right);
+
+    // Junk goes nowhere.
+    let mut forged = Transaction::new(&bank, bob, 5, seed);
+    forged.sig = Transaction::new(&bank, bob, 6, seed).sig;
+    assert_eq!(machines[0].hand_on(Event::Transaction(forged), true, 0), vec![]);
+
+    // This one writes every turn, but it doesn't write what it only heard quietly. The turn would
+    // tell everybody where the payment came from.
+    let mut writer = new_machine(mint.keypair());
+    let secret = pay(777);
+    assert_eq!(writer.hand_on(secret.clone(), true, 0), vec![Message::Quiet(secret.clone())]);
+    // The wallet may ask again. That is no reason to send it off a second time.
+    assert_eq!(writer.hand_on(secret.clone(), true, 0), vec![]);
+    let (mut quiet, mut loud) = (vec![], vec![]);
+    for now in 0..60 {
+        let is_known = !loud.is_empty();
+        let said = about_payments(writer.take_turn(now));
+        assert!(is_known || said.1.len() > 0 || writer.balance(&bob) == 0, "it gave it away");
+        quiet.extend(said.0.into_iter().map(|_| now));
+        loud.extend(said.1.into_iter().map(|_| now));
+    }
+    // Whoever got it is switched off. So it tries another way, and then tells everyone itself.
+    assert_eq!((quiet.len(), loud.len()), (1, 1), "{:?} {:?}", quiet, loud);
+    assert!(quiet[0] >= 2 && loud[0] >= quiet[0] + 2 && loud[0] < 60);
+    assert_eq!(writer.balance(&bob), 777);
+
+    // If it hears that somebody wrote it down or told everyone, there is nothing left to do.
+    for is_written in &[false, true] {
+        let mut helper = new_machine(KeyPair::new());
+        let mut writer = new_machine(mint.keypair());
+        helper.hand_on(secret.clone(), true, 0);
+        if *is_written {
+            writer.submit(secret.clone()).unwrap();
+            for message in writer.take_turn(0) {
+                helper.receive(message, 0);
+            }
+            assert_eq!(helper.balance(&bob), 777);
+        } else {
+            helper.receive(Message::Event(secret.clone()), 0);
+        }
+        let said: Vec<_> = (1..60).flat_map(|now| helper.take_turn(now)).collect();
+        assert_eq!(about_payments(said), (vec![], vec![]));
+    }
+}
+
+#[test]
+fn a_quiet_payment_gets_through_although_someone_swallows_it() {
+    let mint = Mint::new(1_000);
+    let keys: Vec<KeyPair> = (0..5).map(|_| KeyPair::new()).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let mut sockets: Vec<UdpSocket> =
+        (0..5).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    // The last one only listens, and never passes anything on.
+    let spy = sockets.pop().unwrap();
+    spy.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+    let clock = Clock::new(SystemTime::now(), Duration::from_millis(400));
+    let nodes: Vec<Node> = keys.into_iter().zip(sockets).map(|(key, socket)| {
+        let opening = mint.create_entries();
+        let machine = Machine::new(key, &opening, &mint.seed(), &stakes, 50).unwrap();
+        Node::start(machine, socket, &addrs, clock).unwrap()
+    }).collect();
+
+    // Someone hands ten payments to each machine, and to nobody else.
+    let (bob, someone) = (KeyPair::new().pubkey(), UdpSocket::bind("127.0.0.1:0").unwrap());
+    for i in 0..40 {
+        let event = Transaction::new(&mint.keypair(), bob, 1, hash(&[i as u8]));
+        let message = Message::Quiet(Event::Transaction(event));
+        someone.send_to(&serialize(&message).unwrap(), addrs[i % 4]).unwrap();
+    }
+    let (start, mut buffer, mut quiet) = (Instant::now(), vec![0; 65_536], 0);
+    while nodes.iter().any(|node| node.look(|machine| machine.balance(&bob)) < 40) {
+        assert!(start.elapsed() < Duration::from_secs(60), "some payments never arrived");
+        if let Ok((len, _)) = spy.recv_from(&mut buffer) {
+            if let Ok(Message::Quiet(_)) = deserialize(&buffer[..len]) {
+                quiet += 1;
+            }
+        }
+    }
+    println!("all are there after {:?}, and the spy swallowed {}", start.elapsed(), quiet);
+    nodes.into_iter().for_each(|node| {
+        assert_eq!(node.stop().balance(&bob), 40);
+    });
+}
+
 /// Run a command of the `machine` program that ends by itself. Returns if it worked, and the text.
 fn machine_says(args: &[&std::ffi::OsStr]) -> (bool, String) {
     let done = Command::new(env!("CARGO_BIN_EXE_machine")).args(args).output().unwrap();
