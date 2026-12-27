@@ -647,7 +647,7 @@ fn main() {
             let (id, sig) = (short(&turn.id), short(&turn.sig));
             println!("  turn {} ends with {}. signed: {}", turn.number, id, sig);
         },
-        TwoStories::Votes(votes) => for vote in votes {
+        TwoStories::Votes(votes) | TwoStories::Pledges(votes) => for vote in votes {
             println!("  my vote: after turn {} the ledger ends with {}. signed: {}",
                 vote.slot - 1, short(&vote.id), short(&vote.sig));
         },
