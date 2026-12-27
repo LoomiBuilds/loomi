@@ -101,7 +101,7 @@ impl Purse {
 
     /// Take the oldest coins until there is enough, each with a ring around it. None if there
     /// isn't enough, or if there are too few coins to hide among.
-    pub(crate) fn pick(&self, tokens: u64) -> Option<Vec<(Coin, Vec<Member>)>> {
+    fn pick(&self, tokens: u64) -> Option<Vec<(Coin, Vec<Member>)>> {
         let (mut picked, mut sum) = (vec![], 0);
         for (_, coin) in self.coins.iter().filter(|(image, _)| image.is_some()) {
             if sum >= tokens {
