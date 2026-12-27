@@ -140,6 +140,7 @@ fn cut(mut data: Vec<u8>, needed: u8, extra: u8) -> Option<(Hash, Vec<Piece>)> {
     data.resize(size * needed as usize, 0);
 
     let real: Vec<(u8, &[u8])> = (0..needed).zip(data.chunks(size)).collect();
+    let shares = shares_of(&real);
     let mut pieces: Vec<Piece> = (0..total)
         .map(|index| Piece {
             batch,
@@ -148,7 +149,7 @@ fn cut(mut data: Vec<u8>, needed: u8, extra: u8) -> Option<(Hash, Vec<Piece>)> {
             index: index as u8,
             bytes: match real.get(index as usize) {
                 Some(piece) => piece.1.to_vec(),
-                None => point_on_curve(&real, index as u8),
+                None => point_on_curve(&real, &shares, index as u8),
             },
             path: vec![],
             sig: Signature::default(),
@@ -187,12 +188,13 @@ pub fn join_bytes(pieces: &[Piece], leader: &PublicKey) -> Option<Vec<u8>> {
         return None;
     }
 
+    let shares = shares_of(&points);
     let mut data = vec![];
     for index in 0..first.needed {
         // A real piece that arrived is used as it is. Only the missing ones are worked out.
         match points.iter().find(|point| point.0 == index) {
             Some(point) => data.extend_from_slice(point.1),
-            None => data.extend(point_on_curve(&points, index)),
+            None => data.extend(point_on_curve(&points, &shares, index)),
         }
     }
     data.truncate(first.len as usize);
@@ -202,23 +204,39 @@ pub fn join_bytes(pieces: &[Piece], leader: &PublicKey) -> Option<Vec<u8>> {
     Some(data)
 }
 
+/// The part of how much each point counts that is the same at every `x`. The points must all be at
+/// different places. Dividing is slow, so gather everything to divide by and do it once.
+fn shares_of(points: &[(u8, &[u8])]) -> Vec<u8> {
+    let share = |&(here, _): &(u8, &[u8])| {
+        let others = points.iter().filter(|point| point.0 != here);
+        invert(others.fold(1, |below, &(there, _)| multiply(below, here ^ there)))
+    };
+    points.iter().map(share).collect()
+}
+
 /// Draw the curve through `points` and return its height at `x`, for every byte (Lagrange
-/// interpolation). The points must all be at different places.
-fn point_on_curve(points: &[(u8, &[u8])], x: u8) -> Vec<u8> {
+/// interpolation). `shares` are the `shares_of` these points.
+fn point_on_curve(points: &[(u8, &[u8])], shares: &[u8], x: u8) -> Vec<u8> {
+    // For each point, the distances from `x` to all that come after it, multiplied.
+    let mut after = vec![1; points.len()];
+    for i in (1..points.len()).rev() {
+        after[i - 1] = multiply(after[i], x ^ points[i].0);
+    }
+    let mut before = 1;
     let mut heights = vec![0; points[0].1.len()];
-    for &(here, bytes) in points {
+    for ((&(here, bytes), share), after) in points.iter().zip(shares).zip(after) {
         // How much this point counts at `x`: all of it if `x` is here, none at the others.
-        // Dividing is slow, so gather everything to divide by and do it once.
-        let (mut above, mut below) = (1, 1);
-        for &(there, _) in points.iter().filter(|point| point.0 != here) {
-            above = multiply(above, x ^ there);
-            below = multiply(below, here ^ there);
-        }
-        let weight = multiply(above, invert(below));
-        // A byte has only 256 values, so work out each answer once and look it up after that.
+        let weight = multiply(multiply(before, after), *share);
+        before = multiply(before, x ^ here);
+        // A byte has only 256 values, so work out each answer once and look it up after that. Those with
+        // one bit are multiplied. All others are a sum of two that are there already.
         let mut answers = [0; 256];
-        for (byte, answer) in answers.iter_mut().enumerate() {
-            *answer = multiply(weight, byte as u8);
+        for byte in 1..256usize {
+            let rest = byte & (byte - 1);
+            answers[byte] = match rest {
+                0 => multiply(weight, byte as u8),
+                _ => answers[rest] ^ answers[byte ^ rest],
+            };
         }
         for (height, byte) in heights.iter_mut().zip(bytes) {
             *height ^= answers[*byte as usize];

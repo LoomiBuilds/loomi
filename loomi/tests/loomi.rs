@@ -8317,6 +8317,55 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
 }
 
 #[test]
+fn a_flood_ends_when_the_money_does_and_a_liar_has_to_leave() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_honest-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+
+    let mut rest = &text[..];
+    for line in &[
+        "alice pays bob 25 in secret. it costs 40",
+        "mallory has 150000, and starts to flood",
+        // In the middle of the flood it costs the same as before.
+        "in the middle of it alice pays bob 25 in secret. it costs 40",
+        "in the middle of it alice pays bob 25 in secret",
+        "that isn't enough for one more, so the flood is over",
+        "and 0 of them are written down",
+        "someone pays someone in secret. it comes from one of 8 coins",
+        "finds 3 payments with 75 in them",
+        "and signs it twice",
+        "wrote the proof into the ledger",
+        "machine 5 signs: ",
+        "machine 5 signs: ",
+        "500 of its 1000 are gone at once. 31 go to machine",
+        "so only one of them was paid",
+        "none of the next 100 turns is its own",
+        "machine 5 has 0 at stake",
+        "nothing of its stake came back",
+        "is all the money there? 1005000 at the start",
+        "969 gone because of the lie",
+        "a payment costs 40 again",
+        "what this doesn't show",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
+    // The price went up while it lasted.
+    let next = text.lines().filter_map(|line| line.split(" on a payment costs ").nth(1));
+    let prices: Vec<u64> = next
+        .filter_map(|rest| rest.split(',').next().and_then(|price| price.parse().ok()))
+        .collect();
+    assert!(prices.first() == Some(&40) && prices.iter().any(|price| *price > 40), "{}", text);
+    // Exactly one of the four others got the reward, and the money adds up.
+    assert_eq!(text.matches(". it showed the proof").count(), 1, "{}", text);
+    let ends = text.lines().filter_map(|line| line.split("that is ").nth(1));
+    let totals: Vec<u64> = ends.filter_map(|end| end.trim_matches('.').parse().ok()).collect();
+    assert_eq!((totals.len(), totals[0]), (2, totals[1]), "{}", text);
+}
+
+#[test]
 fn seven_machines_survive_a_very_bad_day() {
     let demo = Command::new(env!("CARGO_BIN_EXE_bad-day-demo")).output().unwrap();
     let text = String::from_utf8(demo.stdout).unwrap();
