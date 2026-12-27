@@ -473,6 +473,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         clock,
         running: (0..MACHINES).map(|_| None).collect(),
         stopped: vec![None; MACHINES],
+        joined: vec![None; MACHINES],
         has_tap: true,
         turn: u64::max_value(),
         since: Instant::now(),
