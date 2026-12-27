@@ -47,6 +47,7 @@ use check_up::{CheckUp, Untrue};
 use checked::{Checked, Signatures};
 use entry::Entry;
 use event::Event;
+use finding::Finding;
 use hash::{hash, Hash};
 use holding::{self, Holding};
 use leader_schedule::LeaderSchedule;
