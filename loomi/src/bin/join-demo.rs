@@ -119,7 +119,7 @@ fn make_up(invitation: &Invitation, key: &KeyPair) -> Vec<Message> {
 
 /// Answer like a machine should. Whoever comes in gets the lies. The votes are always for the turn it is
 /// now, because nobody looks at one for a turn that was settled long ago.
-fn lie(socket: UdpSocket, invitation: &Invitation, mut lies: Vec<Message>, is_over: &AtomicBool) {
+fn lie(wire: Wire, invitation: &Invitation, mut lies: Vec<Message>, is_over: &AtomicBool) {
     let (paper, clock) = (invitation.to_bytes(), invitation.clock());
     let (mut buffer, token) = (vec![0; 65_536], hash(b"come in"));
     while !is_over.load(Ordering::Relaxed) {
