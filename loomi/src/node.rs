@@ -7,7 +7,8 @@
 //! blocks over UDP too, but through a tree of machines (Turbine), so that the leader doesn't
 //! have to reach everyone itself. UDP doesn't promise that anything arrives. The spare pieces
 //! make up for some of that, and a machine that still misses a turn asks another one for it.
-//! Each time it asks the next one, since any of them may be switched off. A payment is sent again
+//! Each time it asks the next one, since any of them may be switched off, and those that sent something
+//! made up come last. A payment is sent again
 //! by the machine that it was handed to, when that sees that somebody else doesn't have it.
 //!
 //! It has to be given the address of one other machine at least, and finds the rest by itself, see
