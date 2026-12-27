@@ -258,7 +258,7 @@ fn pay(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
 
 fn hide(wallet: &str, place: &str, amount: &str) -> Result<()> {
     let amount = read_amount(amount)?;
-    let pocket = Pocket::open(wallet, paper)?;
+    let pocket = Pocket::open(wallet, place)?;
     pocket.check_open(amount)?;
     let events = pocket.wallet.hide_in_parts(&pocket.secret, amount);
     pocket.send(&events)?;
