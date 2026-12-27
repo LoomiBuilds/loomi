@@ -69,7 +69,8 @@ fn wrong<T, P: Into<String>>(problem: P) -> Result<T> {
 
 fn read_amount(text: &str) -> Result<u64> {
     // The accountant counts open money with a sign, so more than this can't be in there.
-    let amount = text.parse().ok().filter(|amount| *amount > 0 && *amount <= i64::max_value() as u64);
+    let most = i64::max_value() as u64;
+    let amount = text.parse().ok().filter(|amount| *amount > 0 && *amount <= most);
     amount.map_or_else(|| wrong("an amount has to be a number above 0"), Ok)
 }
 
