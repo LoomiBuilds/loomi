@@ -138,12 +138,12 @@ fn write_new(path: &Path, text: &[u8]) -> Result<()> {
     only_for_owner(&mut options);
     let mut file = options.open(path)?;
     // Wait until it is really on the disk. Someone may send money to this key right after.
-    if let Err(err) = file.write_all(&text).and_then(|_| file.sync_all()) {
-        // Nobody has seen this key yet, so nothing is lost with it.
+    if let Err(err) = file.write_all(text).and_then(|_| file.sync_all()) {
+        // Nobody has seen a new key yet, and an old one still has its file, so nothing is lost.
         let _ = remove_file(path);
         return Err(err);
     }
-    keypair(&pkcs8)
+    sync_folder(path)
 }
 
 /// The bytes that the numbers in a key file stand for.
