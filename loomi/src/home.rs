@@ -402,7 +402,17 @@ impl Home {
     /// Switch the machine on, with everything it had when it stopped. If its ledger is damaged,
     /// it keeps the good turns and asks the others for the rest. `tell` hears what it finds. For
     /// `is_aloud` see `Machine::say_aloud`.
-    pub fn start<F: FnMut(String)>(&self, is_aloud: bool, mut tell: F) -> Result<Node> {
+    pub fn start<F: FnMut(String)>(&self, is_aloud: bool, tell: F) -> Result<Node> {
+        self.start_with(is_aloud, None, tell)
+    }
+
+    /// The same, and it hands out the money that belongs to the key `tap`.
+    pub fn start_with<F: FnMut(String)>(
+        &self,
+        is_aloud: bool,
+        tap: Option<&KeyPair>,
+        mut tell: F,
+    ) -> Result<Node> {
         let invitation = self.invitation()?;
         let ledger = self.folder.join("ledger");
         let mut machine = self.new_machine(&invitation)?;
