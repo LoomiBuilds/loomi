@@ -23,6 +23,7 @@ use promises::sync_folder;
 use serde_json;
 use settled::with_end;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
+use spelled;
 use std::fs::{create_dir, read, rename, File, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::net::{SocketAddr, UdpSocket};
