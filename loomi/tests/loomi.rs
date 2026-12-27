@@ -13709,6 +13709,63 @@ fn a_wallet_knows_when_a_lost_payment_cannot_happen_any_more() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+fn all_keys(evidence: &Evidence, i: usize) -> Address {
+    evidence.claims[i].keys.address()
+}
+
+#[test]
+fn a_storm_can_come_and_go_while_machines_run() {
+    // The same number gives the same day again, and each has their own dice.
+    let throws = |number, name: &str| -> Vec<u64> {
+        let mut dice = Dice::new(number, name);
+        (0..200).map(|_| dice.throw(3, 9)).collect()
+    };
+    assert_eq!(throws(7, "ann"), throws(7, "ann"));
+    assert!(throws(7, "ann") != throws(8, "ann") && throws(7, "ann") != throws(7, "ben"));
+    let all: HashSet<u64> = throws(7, "ann").into_iter().collect();
+    assert_eq!(all, (3..10).collect());
+
+    // Three roads look at the same file. One of them isn't a machine.
+    let file = std::env::temp_dir().join(format!("loomi-weather-{}", std::process::id()));
+    let sockets: Vec<UdpSocket> = (0..4).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<SocketAddr> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let calm = Weather { machines: addrs[..3].to_vec(), ..Weather::default() };
+    calm.write(&file).unwrap();
+    let roads: Vec<BadLine> = sockets.into_iter().map(|socket| {
+        socket.set_read_timeout(Some(Duration::from_millis(2))).unwrap();
+        BadLine::under(Arc::new(socket), Arc::new(Outside::new(&file).unwrap())).unwrap()
+    }).collect();
+    // How many of so many get there in time.
+    let count = |from: usize, to: usize, all: usize| {
+        let mut buffer = [0; 100];
+        while roads[to].recv_from(&mut buffer).is_ok() {}
+        for i in 0..all {
+            roads[from].send_to(&[i as u8], addrs[to]).unwrap();
+        }
+        let (start, mut came) = (Instant::now(), 0);
+        while start.elapsed() < Duration::from_millis(600) && came < all {
+            came += roads[to].recv_from(&mut buffer).map_or(0, |(_, from_whom)| (from_whom == addrs[from]) as usize);
+        }
+        came
+    };
+    let change = |weather: Weather| {
+        weather.write(&file).unwrap();
+        sleep(Duration::from_millis(250));
+    };
+    assert_eq!((count(0, 1, 50), count(1, 2, 50)), (50, 50));
+    // The first is cut off from the other two, but not from its own wallet.
+    change(Weather { cut_off: vec![addrs[0]], ..calm.clone() });
+    assert_eq!((count(0, 1, 50), count(1, 0, 50), count(1, 2, 50), count(0, 3, 50)), (0, 0, 50, 50));
+    // Half gets lost on each side of the line, so about a quarter is left.
+    change(Weather { lost: 500, shuffle: 20, ..calm.clone() });
+    let came = count(0, 1, 200);
+    assert!(came > 15 && came < 100, "{}", came);
+    assert_eq!(count(3, 1, 50), 50);
+    change(calm);
+    assert_eq!(count(0, 1, 50), 50);
+    fs::remove_file(&file).unwrap();
+}
+
 fn evidence<'a>(network: &'a Network, ledgers: &[(&str, &std::path::Path)]) -> Evidence<'a> {
     Evidence {
         network,
