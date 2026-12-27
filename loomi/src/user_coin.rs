@@ -65,6 +65,8 @@ struct Offer {
 pub struct CoinBook {
     balances: HashMap<(CoinId, PublicKey), u64>,
     offers: HashMap<Signature, Offer>,
+    /// Whose balance changed since `take_changed`.
+    changed: HashSet<(CoinId, PublicKey)>,
 }
 
 impl CoinBook {
