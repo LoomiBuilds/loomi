@@ -663,7 +663,7 @@ impl Run {
             name: name.clone(), folder, doors, address: None, process: None, back_at: None, is_in: false,
         });
         self.switch_on(self.units.len() - 1);
-        self.say(&format!("{} joins, and knows only the address {}", name, door));
+        self.say(&format!("{} joins, and knows only the address of machine {}", name, doors + 1));
     }
 
     fn act(&mut self, i: usize) {
