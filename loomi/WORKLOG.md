@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 112. A spy guesses who paid, the old way and the quiet way
+
+2026-12-27 01:20 UTC, `src/machine.rs`, 211 tests passing
+
+The ledger doesn't say who paid, but the first machine to speak of a payment gives it away. Now you can watch a spy use that, and see how much less it learns when payments go quietly.
+
+Test: `a_spy_cannot_tell_who_paid_when_payments_travel_quietly`
+
+What Loomi said while working:
+
+> this is the last step of the project: the program with the spy. first i'll look at which pieces i can reuse.
+
+> in seven runs the spy was right between 8 and 14 times of 42 the quiet way. a blind guess gives 6, so it still learns something, and the program says so. now every test.
+
+> the program ran fine, but my own test read the wrong line: "the old way: " is also how an explanation starts. i'll have it look only below the results heading.
+
 ## 111. A network comes back after days with nobody on
 
 2026-12-27 01:00 UTC, `src/entry.rs`, 210 tests passing

@@ -200,8 +200,9 @@ impl Home {
     }
 
     /// Switch the machine on, with everything it had when it stopped. If its ledger is damaged,
-    /// it keeps the good turns and asks the others for the rest. `tell` hears what it finds.
-    pub fn start<F: FnMut(String)>(&self, mut tell: F) -> Result<Node> {
+    /// it keeps the good turns and asks the others for the rest. `tell` hears what it finds. For
+    /// `is_aloud` see `Machine::say_aloud`.
+    pub fn start<F: FnMut(String)>(&self, is_aloud: bool, mut tell: F) -> Result<Node> {
         let invitation = self.invitation()?;
         let ledger = self.folder.join("ledger");
         let mut machine = self.new_machine(&invitation)?;
@@ -232,6 +233,9 @@ impl Home {
                 on that, so they are gone", reopened.unfinished));
         }
         machine.keep_promises(&self.folder.join("promises"))?;
+        if is_aloud {
+            machine.say_aloud();
+        }
 
         let address = self.card.address;
         let socket = UdpSocket::bind(address).map_err(|err| {

@@ -333,6 +333,8 @@ pub struct Machine {
     meter: Meter,
     /// See `work_the_old_way`.
     old_way: bool,
+    /// See `say_aloud`.
+    is_aloud: bool,
 }
 
 impl Machine {
@@ -391,6 +393,7 @@ impl Machine {
             caught: HashMap::new(),
             meter: Meter::default(),
             old_way: false,
+            is_aloud: false,
         })
     }
 
@@ -736,6 +739,12 @@ impl Machine {
         self.old_way = true;
     }
 
+    /// From now on, tell everyone at once what a wallet hands in. This is only here to show what
+    /// that gives away: whoever hears it knows that it came in at this machine.
+    pub fn say_aloud(&mut self) {
+        self.is_aloud = true;
+    }
+
     fn are_good(old_way: bool, checked: &mut Checked, events: &[&Event]) -> Vec<bool> {
         if old_way {
             events.iter().map(|event| checked.verify(event)).collect()
@@ -896,6 +905,9 @@ impl Machine {
             Some(event) => event,
             None => return vec![],
         };
+        if self.is_aloud && is_first {
+            return self.do_next(event, Next::TellEveryone);
+        }
         let next = self.quiet.hear(&event, is_first, now);
         self.do_next(event, next)
     }

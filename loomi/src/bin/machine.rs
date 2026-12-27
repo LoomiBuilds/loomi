@@ -9,6 +9,9 @@
 //!
 //!     cargo run --bin machine open <invitation> <wallet> <money> <card> <card> ...
 //!
+//! With the word `aloud` after it, `start` makes a machine that tells everyone at once what its
+//! wallets hand in, so that all of them know where it came from. That is only there to compare.
+//!
 //! An address is where the others can reach it, such as 127.0.0.1:4001. It runs until somebody
 //! stops it. That can be done at any moment and in any way, and `start` goes on from there.
 
@@ -32,13 +35,19 @@ const PAUSE: Duration = Duration::from_millis(200);
 /// If nothing is written, it still shows that it is alive after this many turns.
 const QUIET_TURNS: usize = 30;
 
+#[allow(dead_code)]
 fn main() {
-    let args: Vec<OsString> = args_os().skip(1).collect();
+    run(&args_os().skip(1).collect::<Vec<_>>());
+}
+
+/// Do what these words say. `spy-demo` uses this too.
+pub fn run(args: &[OsString]) {
     let words: Vec<&str> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
     let done = match (words.first(), args.len()) {
         (Some(&"new"), 3) => new(Path::new(&args[1]), words[2]),
         (Some(&"join"), 3) => join(Path::new(&args[1]), Path::new(&args[2])),
-        (Some(&"start"), 2) => start(Path::new(&args[1])),
+        (Some(&"start"), 2) => start(Path::new(&args[1]), false),
+        (Some(&"start"), 3) if words[2] == "aloud" => start(Path::new(&args[1]), true),
         (Some(&"open"), n) if n > 4 => {
             open(Path::new(&args[1]), Path::new(&args[2]), words[3], &args[4..])
         }
@@ -108,9 +117,13 @@ fn join(folder: &Path, invitation: &Path) -> Result<()> {
     Ok(())
 }
 
-fn start(folder: &Path) -> Result<()> {
+fn start(folder: &Path, is_aloud: bool) -> Result<()> {
     let home = Home::open(folder)?;
-    let node = home.start(|line| println!("{}", line))?;
+    if is_aloud {
+        println!("this machine tells everyone at once what a wallet hands in. so all of them can \
+            tell that it came from here. use this only to compare.");
+    }
+    let node = home.start(is_aloud, |line| println!("{}", line))?;
     let opening = home.invitation()?.network.opening.len();
     println!("it is on, at {}.", node.addr());
     // What is settled stays like that, so it never has to be counted again.
