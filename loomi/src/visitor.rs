@@ -49,6 +49,10 @@ const MAX_PACKET: usize = 64 * 1024;
 /// How long to wait for one machine before asking the next.
 pub const WAIT: Duration = Duration::from_millis(200);
 
+/// How often to ask one machine for the same page. An answer that comes after `WAIT` still counts when it is asked
+/// again, so a slow line only has to be faster than all of these together.
+const TRIES: usize = 10;
+
 /// How long to read what one machine shows about the voters.
 const CATCH_UP: Duration = Duration::from_secs(60);
 
