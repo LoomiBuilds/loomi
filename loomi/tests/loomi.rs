@@ -12555,7 +12555,8 @@ fn test_money_is_given_to_somebody_who_never_says_who_they_are() {
     // that is the same for everyone. So look at what is before and after it. A part with most of the amount and one more
     // byte would be in both by chance now and then.
     let whole = bytes(&anns);
-    let amount = 32 + 72..32 + 72 + 8;
+    // After it come 32 bytes of the secret, and the number that was found.
+    let amount = whole.len() - 48..whole.len() - 40;
     assert_eq!(whole[amount.clone()], 100u64.to_le_bytes());
     for own in &[&whole[32..amount.start], &whole[amount.end..]] {
         assert!(!own.windows(8).any(|part| is_in(part, &bytes(&other)[32..])));
