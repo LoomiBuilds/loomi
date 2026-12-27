@@ -316,6 +316,7 @@ impl Accountant {
             }
             Event::Timestamp { from, dt, .. } => {
                 let is_next = self.time_sources.contains(&from) && dt > self.last_time;
+                let is_next = is_next && can_pay(&from);
                 Some(Backing::once("clock", &from, is_next))
             }
             Event::RingPayment { ref payment, ref last_id } => {
