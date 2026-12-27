@@ -148,6 +148,8 @@ pub struct StakeBook {
     liars: Vec<Liar>,
     /// What the liars lost, without the rewards, and what others lost by being off.
     destroyed: u64,
+    /// Which rules count when. Those who have a stake decide about that too.
+    versions: Versions,
 }
 
 /// The stakes in the opening, and what there is to earn.
