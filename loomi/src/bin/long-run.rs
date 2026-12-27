@@ -14,7 +14,11 @@
 //! ledger. Whoever has a machine can put up money for it, and then it gets a say. If a run is long enough for that to
 //! count, two more machines come while it goes on. They know one address and the name of the network, like any
 //! stranger. There is also a fifth first machine then, and it belongs to somebody who lies: once, it signs its turn
-//! twice, and pays Ann and Bob with the same money. See `liar`. What nobody does in here yet: change the rules.
+//! twice, and pays Ann and Bob with the same money. See `liar`.
+//!
+//! A run of 720 turns or more also changes the rules. The network opens with the old ones, and nearly all machines
+//! start with an old program. Their owners get them the new one, each at another time, and one of them forgets. When
+//! enough know the new rules, all have to go over to them in the same turn. See `versions`.
 //!
 //! If the checker finds something, or if a payment ran out before it was settled, the folder stays where it is, and this ends with an error.
 
