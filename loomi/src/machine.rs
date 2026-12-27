@@ -321,7 +321,13 @@ pub struct Machine {
     tower: Tower,
     waiting: Waiting,
     /// What it heard of, but not everyone. It never writes these.
-    quiet: Quiet,
+    quiet: Quiet<Event>,
+    /// The same for wishes.
+    quiet_wishes: Quiet<Wish>,
+    /// The wishes that everyone knows, by their `Wish::seal`: when each one runs out, and its work.
+    wishes: HashMap<Vec<u8>, (u64, u32)>,
+    /// If it hands out test money.
+    tap: Option<Tap>,
     /// The ones of those that nobody else may know of, the longest ago first.
     handed: VecDeque<Handed>,
     /// The newest turn of somebody else that could have had more in it.
