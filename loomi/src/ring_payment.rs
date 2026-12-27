@@ -76,8 +76,8 @@ impl RingPayment {
         message: &[u8],
     ) -> Option<Self> {
         let stand_ins: Vec<Coin> = spent.iter().map(|(coin, _)| Coin::new(coin.tokens)).collect();
-        let public = payout.as_ref().map_or(0, |payout| payout.tokens);
-        let hidden_message = hidden_message(&payout, message);
+        let public = add_up(&payout, fee)?;
+        let hidden_message = hidden_message(&payout, fee, message);
         let hidden = AddressedPayment::new_with_public(&stand_ins, to, public, &hidden_message)?;
         // Sorted, so that the place in the ring doesn't tell which one was put in first.
         let mut members: Vec<Vec<Member>> = spent.iter().map(|(_, ring)| ring.clone()).collect();
