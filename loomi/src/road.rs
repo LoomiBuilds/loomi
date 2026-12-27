@@ -161,3 +161,108 @@ impl Road for Router {
         Ok(self.inside)
     }
 }
+
+/// This much of a packet travels in one part.
+pub const PART_BYTES: usize = 1_472;
+
+type Late = Vec<(Instant, Vec<u8>, SocketAddr)>;
+
+/// What is on its way right now, in one direction.
+#[derive(Default)]
+struct Travelling(Mutex<Late>);
+
+impl Travelling {
+    fn add(&self, packet: &[u8], other: SocketAddr, line: &Line) {
+        let parts = packet.len().max(1).div_ceil(PART_BYTES);
+        if (0..parts).any(|_| random_below(1_000) < line.lost) {
+            return;
+        }
+        let more = random_below(line.shuffle.as_millis() as u64 + 1);
+        let due = Instant::now() + line.delay + Duration::from_millis(more);
+        self.0.lock().unwrap().push((due, packet.to_vec(), other));
+    }
+
+    /// The first one that is there by now.
+    fn take(&self) -> Option<(Vec<u8>, SocketAddr)> {
+        let mut late = self.0.lock().unwrap();
+        let first = (0..late.len()).min_by_key(|i| late[*i].0)?;
+        if late[first].0 > Instant::now() {
+            return None;
+        }
+        let (_, packet, other) = late.swap_remove(first);
+        Some((packet, other))
+    }
+
+    fn has_more(&self) -> bool {
+        let now = Instant::now();
+        self.0.lock().unwrap().iter().any(|(due, _, _)| *due <= now)
+    }
+}
+
+/// How bad a line is.
+#[derive(Debug, Clone, Copy)]
+pub struct Line {
+    /// How long everything takes, each way.
+    pub delay: Duration,
+    /// Up to this much more, by chance. So what was sent later can come first.
+    pub shuffle: Duration,
+    /// How many of 1,000 parts get lost.
+    pub lost: u64,
+}
+
+/// A road that is as bad as this `Line`, in both directions.
+pub struct BadLine {
+    line: Line,
+    road: Arc<dyn Road>,
+    going: Arc<Travelling>,
+    coming: Arc<Travelling>,
+}
+
+impl BadLine {
+    /// `road` is the way from the end of this line on. It shouldn't wait for long when nothing comes in.
+    pub fn new(road: Arc<dyn Road>, line: Line) -> Self {
+        let (going, coming) = (Arc::new(Travelling::default()), Arc::new(Travelling::default()));
+        // This ends when nobody has the line any more.
+        let (out, back, end) = (going.clone(), Arc::downgrade(&coming), road.clone());
+        spawn(move || {
+            let mut buffer = vec![0; 64 * 1024];
+            while let Some(back) = back.upgrade() {
+                while let Some((packet, to)) = out.take() {
+                    let _ = end.send_to(&packet, to);
+                }
+                match end.recv_from(&mut buffer) {
+                    Ok((len, from)) => back.add(&buffer[..len], from, &line),
+                    Err(_) => sleep(PAUSE),
+                }
+            }
+        });
+        BadLine { line, road, going, coming }
+    }
+}
+
+impl Road for BadLine {
+    fn send_to(&self, packet: &[u8], to: SocketAddr) -> io::Result<usize> {
+        self.going.add(packet, to, &self.line);
+        Ok(packet.len())
+    }
+
+    fn recv_from(&self, buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+        for _ in 0..PAUSES {
+            if let Some((packet, from)) = self.coming.take() {
+                let len = packet.len().min(buffer.len());
+                buffer[..len].copy_from_slice(&packet[..len]);
+                return Ok((len, from));
+            }
+            sleep(PAUSE);
+        }
+        Err(io::Error::new(io::ErrorKind::WouldBlock, "nothing came in"))
+    }
+
+    fn has_more(&self) -> bool {
+        self.coming.has_more()
+    }
+
+    fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.road.local_addr()
+    }
+}
