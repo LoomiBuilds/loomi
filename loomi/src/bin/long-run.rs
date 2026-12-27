@@ -524,5 +524,5 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     problems.iter().for_each(|problem| println!("this went wrong too: {}", problem));
     let is_good = verdict.is_good() && problems.is_empty();
     println!("{}", if is_good { "nothing went wrong in this run" } else { "something went wrong in this run" });
-    is_good
+    is_good && !town.counts.lock().unwrap().contains_key(RAN_OUT)
 }
