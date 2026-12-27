@@ -441,6 +441,19 @@ impl Accountant {
         Ok(())
     }
 
+    /// That whoever puts something up has it was checked before.
+    fn process_stake_action(&mut self, tr: &Transaction, action: &StakeAction) -> Result<()> {
+        let is_done = match *action {
+            StakeAction::Put => self.stakes.put(tr.from, tr.tokens as u64),
+            StakeAction::Take(tokens) => self.stakes.take(&tr.from, tokens),
+        };
+        if !is_done {
+            return Err(AccountingError::NoSuchStake);
+        }
+        self.balances.take(tr.from, tr.tokens);
+        Ok(())
+    }
+
     fn process_coin_action(&mut self, tr: &Transaction, action: &CoinAction) -> Result<()> {
         match *action {
             CoinAction::Buy { ref offer } => {
