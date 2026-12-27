@@ -466,7 +466,8 @@ fn main() {
         let has_say = |i| show.look(i, |machine| machine.stake(&liar) > 0);
         Some(()).filter(|_| !(0..MACHINES).any(has_say))
     });
-    let next = show.now();
+    // That is so from the next turn on.
+    let next = show.now() + 1;
     let is_out = |turn| show.look(0, |machine| machine.leader(turn) != liar);
     assert!((next..next + 100).all(is_out), "the liar still has turns");
     show.say("the others confirmed it. machine 5 is still on, but its votes don't count, and none of the \
