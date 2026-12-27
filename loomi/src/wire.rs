@@ -28,7 +28,7 @@
 
 use bincode::serialize;
 use commitment::random_bytes;
-use hash::hash;
+use hash::{hash, Hash};
 use noise::{Answer, Call, Line, Me};
 use signature::PublicKey;
 use std::collections::{HashMap, HashSet};
