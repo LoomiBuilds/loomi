@@ -349,7 +349,13 @@ impl Home {
         let socket = UdpSocket::bind(address).map_err(|err| {
             Error::new(err.kind(), format!("{} can't be used on this computer: {}", address, err))
         })?;
-        Node::start(machine, socket, &invitation.addrs(), invitation.clock())
+        let mut known = invitation.addrs();
+        if let Some(door) = self.door()?.filter(|door| !known.contains(door)) {
+            known.push(door);
+        }
+        let node = Node::start(machine, socket, &known, invitation.clock())?;
+        node.show(invitation.to_bytes());
+        Ok(node)
     }
 
     fn new_machine(&self, invitation: &Invitation) -> Result<Machine> {
