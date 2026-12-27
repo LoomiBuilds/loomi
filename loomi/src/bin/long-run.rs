@@ -303,9 +303,8 @@ impl Run {
         let units = homes.iter().enumerate().map(|(i, home)| {
             good(home.join(&invitation));
             let name = format!("machine-{}", i + 1);
-            let tap = if i == 0 { " tap bank-wallet" } else { "" };
             Unit {
-                line: format!("start {}{}", name, tap),
+                doors: 0,
                 name: format!("machine {}", i + 1),
                 folder: name,
                 address: Some(home.card().address),
