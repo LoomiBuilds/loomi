@@ -193,12 +193,24 @@ pub struct Lines {
     answered: Option<(Instant, usize)>,
 }
 
+/// Everyone knows this. It stands in for the network when somebody doesn't know that yet.
+fn any_network() -> Hash {
+    hash(b"loomi invitation")
+}
+
 impl Lines {
+    /// For somebody who only wants to ask for an invitation.
+    pub fn asking() -> Self {
+        Lines { is_asking: true, ..Self::new(Me::nobody(&any_network())) }
+    }
+
     pub fn new(me: Me) -> Self {
         let mut secret = [0; 32];
         random_bytes(&mut secret);
         Lines {
             me,
+            host: Me::nobody(&any_network()),
+            is_asking: false,
             secret,
             calls: HashMap::new(),
             answers: HashMap::new(),
