@@ -1059,6 +1059,9 @@ impl Machine {
         }
         self.last_written = Some(now);
         let before = self.meter.switch(Some(Work::Moving));
+        // The turns that nobody took come first. They can change the price.
+        let missed = now - self.next_turn();
+        (0..missed).for_each(|_| self.accountant.end_turn(&Entry::new_silent(&self.last_id())));
         let events = self.choose_events();
         self.meter.switch(Some(Work::Hashing));
         let turn = self.rules
