@@ -548,6 +548,10 @@ fn run(
                     let is_first = !link.knows(&from);
                     machine.lock().unwrap().hand_on(event, is_first, now)
                 }
+                Message::QuietWish(wish) => {
+                    let is_first = !link.knows(&from);
+                    machine.lock().unwrap().pass_wish(wish, is_first, now)
+                }
                 message => {
                     let mut machine = machine.lock().unwrap();
                     let messages = machine.receive(message, now);
