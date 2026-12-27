@@ -8950,12 +8950,12 @@ fn a_private_payment_gets_through_a_bad_line() {
         socket.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
         socket
     };
-    // Everything takes a quarter of a second, comes in any order, and one part in twenty is lost.
-    let env = |name: &str| std::env::var(name).unwrap().parse::<u64>().unwrap();
+    // Everything takes about a quarter of a second, comes in any order, and one packet in twenty is lost.
+    // Those that are too long for one part never arrive.
     let line = Line {
-        delay: Duration::from_millis(env("D")),
-        shuffle: Duration::from_millis(env("S")),
-        lost: env("L"),
+        delay: Duration::from_millis(200),
+        shuffle: Duration::from_millis(100),
+        lost: 50,
         is_narrow: true,
     };
     let new = |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, length).unwrap();
