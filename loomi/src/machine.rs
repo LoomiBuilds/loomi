@@ -1220,6 +1220,26 @@ impl Machine {
         self.submit(event)
     }
 
+    /// Have it written down which rules this machine knows, if the ledger says something else. It can get lost
+    /// too, so try again after a while.
+    fn say_ready(&mut self, now: u64) -> Option<Message> {
+        let me = self.keypair.pubkey();
+        let is_known = self.accountant.stakes.version_of(&me) == self.version;
+        if is_known || self.said_ready.map_or(false, |turn| now < turn + SAY_HERE_AGAIN) {
+            return None;
+        }
+        let last_id = match self.rules.stamps {
+            Some(ref stamps) => stamps.make(now),
+            None => *self.tower.start_hash(),
+        };
+        let ready = Ready::new(&self.keypair, self.version, last_id);
+        if !self.accountant.stakes.can_say(&ready) {
+            return None;
+        }
+        self.said_ready = Some(now);
+        self.submit(Event::Ready(ready))
+    }
+
     /// Call this once in every turn. If it is this machine's own, it writes it. A `Message::Quiet`
     /// in here is one that got lost on its way, so give it to another machine than the last time.
     pub fn take_turn(&mut self, now: u64) -> Vec<Message> {
