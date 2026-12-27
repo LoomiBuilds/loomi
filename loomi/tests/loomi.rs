@@ -8360,7 +8360,8 @@ fn a_flood_ends_when_the_money_does_and_a_liar_has_to_leave() {
     assert!(prices.first() == Some(&40) && prices.iter().any(|price| *price > 40), "{}", text);
     // Exactly one of the four others got the reward, and the money adds up.
     assert_eq!(text.matches(". it showed the proof").count(), 1, "{}", text);
-    let totals: Vec<&str> = text.lines().filter_map(|line| line.split("that is ").nth(1)).collect();
+    let ends = text.lines().filter_map(|line| line.split("that is ").nth(1));
+    let totals: Vec<u64> = ends.filter_map(|end| end.trim_matches('.').parse().ok()).collect();
     assert_eq!((totals.len(), totals[0]), (2, totals[1]), "{}", text);
 }
 
