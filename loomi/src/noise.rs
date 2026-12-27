@@ -293,6 +293,141 @@ impl Me {
         let mut handshake = self.start(false);
         handshake.read(first)?;
         let second = handshake.write(&self.paper)?;
-        Some((Answer { handshake }, second))
+        Some((Answer { handshake, network: self.network }, second))
+    }
+}
+
+/// Whom does this paper name, if it came with the key in this handshake? None if it isn't true.
+fn read_paper(
+    handshake: &Handshake,
+    network: &Hash,
+    paper: &[u8],
+) -> Option<Option<PublicKey>> {
+    if paper.len() != PAPER_BYTES {
+        return None;
+    }
+    if paper[0] == 0 {
+        return Some(None);
+    }
+    let (key, sig) = paper[1..].split_at(32);
+    let sig = Signature::clone_from_slice(sig);
+    let is_good = sig.verify(key, &paper_data(network, &handshake.their_s?));
+    Some(Some(PublicKey::clone_from_slice(key))).filter(|_| is_good)
+}
+
+/// A call that nobody answered yet. The first message can be sent again if it got lost.
+pub struct Call {
+    handshake: Handshake,
+    network: Hash,
+    paper: Vec<u8>,
+}
+
+impl Call {
+    /// Call somebody. Returns the first message for them.
+    pub fn new(me: &Me) -> (Self, Vec<u8>) {
+        let mut handshake = me.start(true);
+        let filling = vec![0; ANSWER_BYTES - KEY_BYTES];
+        let first = handshake.write(&filling).expect("the caller goes first");
+        (Call { handshake, network: me.network, paper: me.paper.clone() }, first)
+    }
+
+    /// Read the second message. Returns the way to talk to them, who they are if they said so, and the
+    /// third message for them. None if it isn't an answer to this call. Anybody can send such a thing,
+    /// so the real one may still come.
+    pub fn finish(&self, second: &[u8]) -> Option<(Line, Option<PublicKey>, Vec<u8>)> {
+        let mut handshake = self.handshake.clone();
+        let paper = handshake.read(second)?;
+        let who = read_paper(&handshake, &self.network, &paper)?;
+        let third = handshake.write(&self.paper)?;
+        Some((handshake.line()?, who, third))
+    }
+}
+
+/// An answer that went out. The second message can be sent again too.
+pub struct Answer {
+    handshake: Handshake,
+    network: Hash,
+}
+
+impl Answer {
+    /// Read the third message. None if it doesn't belong to this, and then the real one may still come.
+    pub fn finish(&self, third: &[u8]) -> Option<(Line, Option<PublicKey>)> {
+        let mut handshake = self.handshake.clone();
+        let paper = handshake.read(third)?;
+        let who = read_paper(&handshake, &self.network, &paper)?;
+        Some((handshake.line()?, who))
+    }
+}
+
+/// How many letters back one may still arrive. This is a multiple of 64.
+const WINDOW: u64 = 1_024;
+
+/// Which letters came in. Their numbers are on them, and one that is too old counts as seen. IPsec and
+/// WireGuard do this too (RFC 6479).
+#[derive(Default)]
+struct Seen {
+    /// One more than the highest number.
+    next: u64,
+    /// One bit for each number. A number comes back to the same place, but only after it is too old.
+    bits: [u64; (WINDOW / 64) as usize],
+}
+
+impl Seen {
+    fn place(number: u64) -> (usize, u64) {
+        ((number % WINDOW / 64) as usize, 1 << (number % 64))
+    }
+
+    fn has(&self, number: u64) -> bool {
+        let (word, bit) = Self::place(number);
+        number.saturating_add(WINDOW) < self.next
+            || (number < self.next && self.bits[word] & bit != 0)
+    }
+
+    fn add(&mut self, number: u64) {
+        if number >= self.next {
+            // Whatever was in the places between is too old now.
+            for skipped in self.next.max((number + 1).saturating_sub(WINDOW))..=number {
+                let (word, bit) = Self::place(skipped);
+                self.bits[word] &= !bit;
+            }
+            self.next = number + 1;
+        }
+        let (word, bit) = Self::place(number);
+        self.bits[word] |= bit;
+    }
+}
+
+/// A way to talk that only two can read. Its letters can get lost or come in any order, because each
+/// has its number in front. Everyone can see that number.
+pub struct Line {
+    own: Secret,
+    their: Secret,
+    /// How many letters went out.
+    sent: u64,
+    seen: Seen,
+}
+
+impl Line {
+    pub fn lock(&mut self, letter: &[u8]) -> Vec<u8> {
+        let number = self.sent;
+        self.sent += 1;
+        let locked = seal(&self.own, &nonce(number), &[], letter);
+        [&number.to_le_bytes()[..], &locked].concat()
+    }
+
+    /// None if it isn't from the other one, was changed, came before, or is much too late.
+    pub fn unlock(&mut self, letter: &[u8]) -> Option<Vec<u8>> {
+        let mut rest = letter;
+        let mut number = [0; 8];
+        number.copy_from_slice(cut(&mut rest, 8)?);
+        let number = u64::from_le_bytes(number);
+        // The very last number can't be counted any more. Nobody ever gets there.
+        if number == u64::max_value() || self.seen.has(number) {
+            return None;
+        }
+        let data = open(&self.their, &nonce(number), &[], rest)?;
+        // Only now it is sure that the number is real.
+        self.seen.add(number);
+        Some(data)
     }
 }
