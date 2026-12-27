@@ -391,7 +391,7 @@ impl<'a> Person<'a> {
                 _ if !self.has_asked => ("ask", vec![], "asks for test money".to_string()),
                 0..=34 => ("pay", vec![&hidden[..], &amount[..]], format!("pays {} {} in secret", friend, amount)),
                 35..=46 => ("pay-openly", vec![&open[..], &amount[..]], format!("pays {} {} openly", friend, amount)),
-                47..=57 => ("unhide", vec![&amount[..]], format!("takes {} out of hiding", amount)),
+                47..=57 => ("unhide", vec![&more_open[..]], format!("takes {} out of hiding", more_open)),
                 58..=64 => ("hide", vec![&amount[..]], format!("hides {}", amount)),
                 65..=74 => match coin {
                     Some(ref coin) => ("send-coin", vec![&coin[..], &open[..], &amount[..]], coin_words),
