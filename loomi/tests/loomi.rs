@@ -11605,7 +11605,13 @@ fn a_program_that_works_longer_costs_more() {
 
 /// Everyone in `on` lives through this turn, and hears all that the others say.
 fn live_through(machines: &mut [Machine], on: &[usize], turn: u64) {
+    live_and_listen(machines, on, turn);
+}
+
+/// The same, and return who said what.
+fn live_and_listen(machines: &mut [Machine], on: &[usize], turn: u64) -> Vec<(usize, Message)> {
     let mut said: Vec<(usize, Message)> = vec![];
+    let mut heard = vec![];
     for &i in on {
         said.extend(machines[i].take_turn(turn).into_iter().map(|message| (i, message)));
     }
