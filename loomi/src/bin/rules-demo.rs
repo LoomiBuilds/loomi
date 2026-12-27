@@ -132,7 +132,7 @@ impl Show {
         let keys: Vec<Mint> = versions.iter().map(|_| Mint::new(1)).collect();
         let stakes = keys.iter().map(|key| (key.pubkey(), STAKE)).collect();
         // Everything is free here, because the first ways to pay in secret had no place for a fee.
-        let network = Network::open_with_stakes(bank, BANK, &stakes, 0, PERIOD, 0);
+        let network = Network::open_with_stakes(bank, BANK, &stakes, 0, PERIOD, 0).with_rules(first);
         let socket = |_| good("finding a free port", UdpSocket::bind("127.0.0.1:0"));
         let sockets: Vec<UdpSocket> = (0..MACHINES).map(socket).collect();
         let mut show = Show {
