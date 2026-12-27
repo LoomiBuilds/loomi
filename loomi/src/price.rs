@@ -128,8 +128,11 @@ impl Prices {
     /// What one step of this event costs. A clock reading or an approval has no stamp, so it pays the
     /// price of the turn that it is written in.
     pub fn of(&self, event: &Event) -> u64 {
-        let period = event.last_id().map_or(self.turns / self.period, number);
-        self.in_period(period)
+        event.last_id().map_or_else(|| self.at(self.turns), |id| self.with_stamp(id))
+    }
+
+    pub fn with_stamp(&self, stamp: &Hash) -> u64 {
+        self.in_period(number(stamp))
     }
 
     /// Could the price for this still be another one? Only for somebody who is behind.
