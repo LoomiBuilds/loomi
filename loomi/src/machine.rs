@@ -347,6 +347,8 @@ pub struct Machine {
     old_way: bool,
     /// See `say_aloud`.
     is_aloud: bool,
+    /// What was wrong with things that came in, see `take_findings`.
+    findings: Vec<Finding>,
 }
 
 impl Machine {
