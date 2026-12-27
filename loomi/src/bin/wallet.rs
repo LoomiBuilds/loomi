@@ -59,7 +59,7 @@ use solana::program_text;
 use solana::purse::Purse;
 use solana::ring_payment::RING_SIZE;
 use solana::seen::Seen;
-use solana::signature::{KeyPair, KeyPairUtil};
+use solana::signature::{KeyPair, KeyPairUtil, Signature};
 use solana::spelled;
 use solana::stake_book::{stakes_in, LOCKED};
 use solana::stamp::PERIOD;
