@@ -13,6 +13,8 @@ use std::result::Result;
 const HIDDEN: &str = "hidden-";
 const OPEN: &str = "open-";
 const NETWORK: &str = "network-";
+const COIN: &str = "coin-";
+const PROGRAM: &str = "program-";
 const CHECK_BYTES: usize = 4;
 
 const MISTAKE: &str = "this isn't a whole address. there is a typing mistake in it, or a part of \
