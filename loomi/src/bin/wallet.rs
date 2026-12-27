@@ -24,6 +24,9 @@
 //! money instead. It doesn't hide some on the way either: everyone sees when that is done and how
 //! much it is, so right before a payment it would give the payment away.
 //!
+//! It remembers how far it has read the ledger, in a file next to the wallet, and takes nothing older from any
+//! machine. See `seen`.
+//!
 //! If the network has rules that this program doesn't know, it says so and doesn't pay, see `versions`.
 //!
 //! It asks for the password each time. The machines are told no key and no address, because
