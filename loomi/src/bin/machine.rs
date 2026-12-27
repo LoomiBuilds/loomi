@@ -24,6 +24,9 @@
 //!
 //!     cargo run --bin machine open <invitation> <wallet> <money> <card> <card> ...
 //!
+//! With the words `fee 2` after the money, everything that is written costs 2 in this network, or more if
+//! it is big. Without that anyone can fill it up for free. See `fee`.
+//!
 //! With the word `aloud` after it, `start` makes a machine that tells everyone at once what its
 //! wallets hand in, so that all of them know where it came from. That is only there to compare.
 //!
