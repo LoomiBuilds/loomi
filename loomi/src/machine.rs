@@ -1051,6 +1051,7 @@ impl Machine {
         }
         messages.extend(self.pledge.clone().map(Message::Pledge));
         messages.extend(self.pass_on_votes(now));
+        messages.extend(self.say_here(now));
         self.asks = 0;
         messages.extend(self.ask(now));
         let is_written = self.last_written.map_or(false, |turn| now <= turn);
