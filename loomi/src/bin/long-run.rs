@@ -210,6 +210,8 @@ struct Machines<'a> {
     running: Vec<Option<Child>>,
     /// The last turn in which each stopped by itself.
     stopped: Vec<Option<u64>>,
+    /// Does it have the new program yet?
+    is_new: Vec<bool>,
     /// At first this one hands out test money.
     has_tap: bool,
     turn: u64,
