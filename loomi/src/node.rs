@@ -23,6 +23,7 @@
 //! computer can read them, some get lost before anyone here can see who they are from.
 
 use bincode::{deserialize, serialize};
+use crowd::random_below;
 use event::Event;
 use inbox::Inbox;
 use machine::{Machine, Message};
