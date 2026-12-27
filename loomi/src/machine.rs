@@ -1707,8 +1707,8 @@ impl Machine {
         }
         self.asks += 1;
         let path = self.branches.path(&self.last_id()).expect("its own history is known");
-        let answered = self.answered.filter(|id| self.branches.contains(id));
-        let mut known: Vec<Hash> = answered.into_iter().collect();
+        self.asked_from = self.branches.ends(MAX_ENDS);
+        let mut known = self.asked_from.clone();
         let mut back = 1;
         while back <= path.len() {
             known.push(path[path.len() - back].0);
