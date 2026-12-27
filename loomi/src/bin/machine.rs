@@ -59,7 +59,6 @@ use solana::home::{Card, Home, Invitation};
 use solana::key_file;
 use solana::machine::Machine;
 use solana::password;
-use solana::road::Sky;
 use solana::spelled;
 use solana::signature::KeyPair;
 use solana::stake_book::stakes_in;
@@ -72,7 +71,6 @@ use std::io::{Error, ErrorKind, Result};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::exit;
-use std::sync::Arc;
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -99,22 +97,15 @@ fn main() {
 
 /// Do what these words say. `spy-demo` uses this too.
 pub fn run(args: &[OsString]) {
-    run_under(args, None);
-}
-
-/// The same with lines that can be bad. Only `long-run` does this, see `weather`.
-pub fn run_under(args: &[OsString], sky: Option<Arc<dyn Sky>>) {
     let words: Vec<&str> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
     let done = match (words.first(), args.len()) {
         (Some(&"new"), 3) => new(Path::new(&args[1]), words[2]),
         (Some(&"join"), 3) => join(Path::new(&args[1]), Path::new(&args[2])),
-        (Some(&"join"), 4) => join_at(Path::new(&args[1]), words[2], words[3], sky),
+        (Some(&"join"), 4) => join_at(Path::new(&args[1]), words[2], words[3]),
         (Some(&"move"), 3) => move_to(Path::new(&args[1]), words[2]),
-        (Some(&"start"), 2) => start_under(Path::new(&args[1]), false, None, sky),
+        (Some(&"start"), 2) => start(Path::new(&args[1]), false, None),
         (Some(&"start"), 3) if words[2] == "aloud" => start(Path::new(&args[1]), true, None),
-        (Some(&"start"), 4) if words[2] == "tap" => {
-            start_tap(Path::new(&args[1]), Path::new(&args[3]), sky)
-        }
+        (Some(&"start"), 4) if words[2] == "tap" => start_tap(Path::new(&args[1]), Path::new(&args[3])),
         (Some(&"open"), n) if n > 4 => {
             let (rules, count) = Rules::read(&words[4..]);
             open(Path::new(&args[1]), Path::new(&args[2]), words[3], &rules, &args[4 + count..])
@@ -287,7 +278,7 @@ fn join(folder: &Path, invitation: &Path) -> Result<()> {
     Ok(())
 }
 
-fn join_at(folder: &Path, door: &str, name: &str, sky: Option<Arc<dyn Sky>>) -> Result<()> {
+fn join_at(folder: &Path, door: &str, name: &str) -> Result<()> {
     let wrong = |problem| Error::new(ErrorKind::InvalidInput, problem);
     let (door, name) = (read_address(door)?, spelled::read_network(name).map_err(wrong)?);
     // If there is a machine already, it has to be a good one. If not, wait until it can join.
@@ -304,36 +295,32 @@ fn join_at(folder: &Path, door: &str, name: &str, sky: Option<Arc<dyn Sky>>) -> 
         }
     };
     home.join_at(&invitation, door)?;
-    start_under(folder, false, None, sky)
+    start(folder, false, None)
 }
 
-fn start_tap(folder: &Path, wallet: &Path, sky: Option<Arc<dyn Sky>>) -> Result<()> {
+fn start_tap(folder: &Path, wallet: &Path) -> Result<()> {
     if !wallet.exists() {
         let problem = format!("there is no wallet called {}", wallet.display());
         return Err(Error::new(ErrorKind::NotFound, problem));
     }
     println!("the password for {}. it can be seen while you type:", wallet.display());
     let key = key_file::open_locked(wallet, &password::ask()?)?;
-    start_under(folder, false, Some(key), sky)
+    start(folder, false, Some(key))
 }
 
 /// `testnet` uses this too. It only comes back if something went wrong.
 pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> {
-    start_under(folder, is_aloud, tap, None)
+    start_knowing(VERSION, folder, is_aloud, tap)
 }
 
-fn start_under(
-    folder: &Path,
-    is_aloud: bool,
-    tap: Option<KeyPair>,
-    sky: Option<Arc<dyn Sky>>,
-) -> Result<()> {
+/// The same like a program that only knows the rules up to `version`. `long-run` uses this to play an old one.
+pub fn start_knowing(version: u32, folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> {
     let home = Home::open(folder)?;
     if is_aloud {
         println!("this machine tells everyone at once what a wallet hands in. so all of them can \
             tell that it came from here. use this only to compare.");
     }
-    let node = home.start_under(is_aloud, tap.as_ref(), sky, |line| println!("{}", line))?;
+    let node = home.start_with(is_aloud, tap.as_ref(), |line| println!("{}", line))?;
     let invitation = home.invitation()?;
     let clock = invitation.clock();
     let opening = invitation.network.opening.len();
