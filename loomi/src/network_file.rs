@@ -8,8 +8,10 @@
 //! such a file too, and call it the genesis.
 
 use accountant::AccountingError;
-use entry::Entry;
-use hash::Hash;
+use commitment::random_bytes;
+use entry::{create_entry, Entry};
+use event::Event;
+use hash::{hash, Hash};
 use machine::Machine;
 use serde_json;
 use signature::{KeyPair, PublicKey};
