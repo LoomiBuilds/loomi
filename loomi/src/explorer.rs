@@ -16,6 +16,7 @@ use hidden_payment::HiddenPayment;
 use page::Chapter;
 use person::Follower;
 use plan::{Condition, Payment, Plan};
+use price::price_in;
 use program::{Op, ProgramError, Value};
 use program_book::{Program, ProgramAction, ProgramBook, ProgramId, Work};
 use program_text;
