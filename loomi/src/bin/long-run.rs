@@ -20,6 +20,7 @@ mod testnet_program;
 #[path = "wallet.rs"]
 mod wallet_program;
 
+use bincode::serialize;
 use solana::dice::Dice;
 use solana::event::Event;
 use solana::hard_day::Plan;
