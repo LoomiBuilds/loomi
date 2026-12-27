@@ -6,6 +6,7 @@ use hash::Hash;
 use plan::{Condition, Payment, Plan};
 use program::{check, Op, SomeCoins, Value};
 use program_book::{cut, ProgramAction, ProgramId};
+use stake_book::StakeAction;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use user_coin::{CoinAction, CoinId};
 
