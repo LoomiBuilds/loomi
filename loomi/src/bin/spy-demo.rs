@@ -28,6 +28,7 @@ use solana::key_file;
 use solana::machine::{Machine, Message};
 use solana::node::Clock;
 use solana::one_time_address::ReceiverKeys;
+use solana::signature::{KeyPair, KeyPairUtil};
 use solana::spelled;
 use solana::visitor::Visitor;
 use solana::wallet::Wallet;
