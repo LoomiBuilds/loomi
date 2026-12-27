@@ -237,7 +237,9 @@ impl Wallet {
     }
 
     fn now(&self) -> u64 {
-        self.turn.max(self.visitor.turns())
+        // So many turns are settled, and the first one has the number zero. The next one may not have
+        // started yet, and a stamp for it is refused if it is in another period.
+        self.turn.max(self.visitor.turns().saturating_sub(1))
     }
 
     fn read_purse(&self, history: &[Entry]) -> Purse {

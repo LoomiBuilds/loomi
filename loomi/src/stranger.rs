@@ -29,6 +29,16 @@ pub struct Stranger {
     hidden_total: u64,
 }
 
+/// One payment on the way of a coin. See `Stranger::trail`.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Step {
+    pub turn: u64,
+    /// The coins on the trail that it used up.
+    pub used: Vec<Commitment>,
+    /// The new ones. One of these can be the change, and nobody can see which.
+    pub made: Vec<Commitment>,
+}
+
 impl Stranger {
     /// Read a whole history. What comes late can give away something from early on.
     pub fn new(history: &[Entry]) -> Self {
@@ -45,6 +55,40 @@ impl Stranger {
     /// The coins that this mark can still stand for.
     pub fn candidates(&self, image: &KeyImage) -> Option<&[Commitment]> {
         self.rings.get(image).map(|coins| &coins[..])
+    }
+
+    /// Follow a coin through the `history` that this stranger has read: the payment that used it up, the ones
+    /// that used the coins from that one, and so on. This only takes what is certain. A coin that could
+    /// have been any of several in a ring isn't on the trail, so that is where it ends.
+    pub fn trail(&self, history: &[Entry], coin: &Commitment) -> Vec<Step> {
+        let mut followed: HashSet<[u8; 32]> = Some(coin.0).into_iter().collect();
+        let mut steps = vec![];
+        for (i, entry) in history.iter().enumerate() {
+            for event in &entry.events {
+                let (spent, payment) = match *event {
+                    Event::RingPayment { ref payment, .. } => {
+                        let rings = payment.images().filter_map(|image| self.candidates(&image));
+                        let known = rings.filter(|coins| coins.len() == 1);
+                        (known.map(|coins| coins[0]).collect(), &payment.hidden.payment)
+                    }
+                    _ => match event.hidden_payment() {
+                        Some(payment) => (payment.inputs.clone(), payment),
+                        None => continue,
+                    },
+                };
+                let used: Vec<Commitment> = spent.into_iter()
+                    .filter(|coin| followed.contains(&coin.0))
+                    .collect();
+                if used.is_empty() {
+                    continue;
+                }
+                let made: Vec<_> = payment.outputs.iter().map(|output| output.amount).collect();
+                followed.extend(made.iter().map(|coin| coin.0));
+                // The first two entries are the opening.
+                steps.push(Step { turn: (i as u64).saturating_sub(2), used, made });
+            }
+        }
+        steps
     }
 
     /// The most that can be in this coin. None if it isn't in the history.
