@@ -14,6 +14,7 @@ use commitment::{Blinding, Commitment};
 use crowd::Crowd;
 use entry::Entry;
 use event::Event;
+use fee::steps_of_coins;
 use hidden_payment::Coin;
 use one_time_address::{Address, ReceiverKeys};
 use ring_signature::KeyImage;
