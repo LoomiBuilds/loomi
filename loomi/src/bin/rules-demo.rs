@@ -32,7 +32,7 @@ use solana::stamp::Stamps;
 use solana::stranger::Stranger;
 use solana::transaction::Transaction;
 use solana::two_views::explain_to_stranger;
-use solana::versions::{explain_change, explain_stop, VERSION};
+use solana::versions::{explain_change, explain_stop, explain_wallet_stop, VERSION};
 use solana::wallet::Wallet;
 use std::env::temp_dir;
 use std::fmt::Debug;
