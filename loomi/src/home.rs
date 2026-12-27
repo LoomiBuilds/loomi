@@ -488,7 +488,13 @@ impl Home {
         let is_rented = Rented::is_needed(&address.ip());
         let socket = if is_rented { Rented::bind(address) } else { UdpSocket::bind(address) };
         let socket = socket.map_err(|err| {
-            Error::new(err.kind(), format!("{} can't be used on this computer: {}", address, err))
+            // The port may have been free when this machine began, and its owner can't do much about it now.
+            let advice = match err.kind() {
+                ErrorKind::AddrInUse => ". something else uses it, or this machine is on already. to give it another \
+                    address, say move <folder> <address>",
+                _ => "",
+            };
+            Error::new(err.kind(), format!("{} can't be used on this computer: {}{}", address, err, advice))
         })?;
         socket.set_read_timeout(Some(PAUSE))?;
         let road: Arc<dyn Road> = if is_rented {
