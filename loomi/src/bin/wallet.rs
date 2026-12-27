@@ -128,6 +128,18 @@ fn forget(wallet: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Which network is it, and which machines may this wallet talk to? With a machine of its own, only
+/// to that one. True if it has one.
+fn find_machines(place: &Path) -> Result<(Invitation, Vec<SocketAddr>, bool)> {
+    if place.is_dir() {
+        let home = Home::open(place)?;
+        return Ok((home.invitation()?, vec![home.card().address], true));
+    }
+    let invitation = Invitation::read(place)?;
+    let addrs = invitation.addrs();
+    Ok((invitation, addrs, false))
+}
+
 /// An open wallet, and what the ledger says about it.
 struct Pocket {
     wallet: Wallet,
