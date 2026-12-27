@@ -122,8 +122,9 @@ fn open(paper: &Path, wallet: &Path, tokens: &str, cards: &[OsString]) -> Result
         println!("this wallet was there already. if it also has money in another network, a \
             payment that you make in one could be used again in the other one.");
     }
-    println!("this network is called {}. somebody who comes later only needs that, and the address \
-        of any machine that is on.", spelled::network(&invitation.name()));
+    println!("somebody who comes later only needs the address of any machine that is on, and the \
+        name of this network:");
+    println!("  {}", spelled::network(&invitation.name()));
     println!("give {} to everyone who has one of these machines. everyone can see in it how much money there \
         is, the public key of whoever has it, and the addresses of the machines.",
         paper.display());
