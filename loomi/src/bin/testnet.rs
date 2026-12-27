@@ -3,6 +3,9 @@
 //!
 //!     cargo run --release --bin testnet <folder> <address>
 //!
+//! On a rented server, that is the address that it has on the internet. Its firewall has to let UDP in at those
+//! four ports. If strangers should only try it on this computer, say 127.0.0.1:4001.
+//!
 //! It makes four machines and a wallet full of test money in this folder, and switches them on. The first
 //! machine gives the money away, see `tap`. It also writes a page for strangers, `how-to-join.txt`. Give that to
 //! whoever should join. After it was stopped, this goes on from where it was:
