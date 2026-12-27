@@ -416,6 +416,7 @@ impl Machine {
             heard: vec![],
             caught: HashMap::new(),
             meter: Meter::default(),
+            said_here: None,
             old_way: false,
             is_aloud: false,
             findings: vec![],
