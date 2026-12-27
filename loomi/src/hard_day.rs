@@ -85,7 +85,7 @@ impl Plan {
             splits.push(Split { side: (0..machines).filter(|i| some >> i & 1 == 1).collect(), from: turn, to });
             turn = to + dice.between(20, 80);
         }
-        Plan { number, turns, crashes, splits, arrivals: vec![0; machines], liar: None, voters, machines }
+        Plan { number, turns, crashes, splits, arrivals: vec![0; machines], liar: None, updates: vec![0; machines], voters, machines }
     }
 
     /// The last of the `voters` lies, once, in the middle third. Everything else stays as it was.
