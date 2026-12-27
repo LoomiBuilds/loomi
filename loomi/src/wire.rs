@@ -734,10 +734,23 @@ impl Wire {
     }
 
     /// Answer somebody who asked something. If they asked in the open, so is the answer.
+    ///
+    /// The line that a question came over can be gone by now, because the other one moved. Then they get no
+    /// answer, and have to ask again. It used to go out in the open here, and somebody else may be at that
+    /// address.
     pub fn answer(&self, bytes: &[u8], to: SocketAddr) -> io::Result<()> {
-        let has_line = self.lines.as_ref().map_or(false, |lines| lines.lock().unwrap().0.has_line(&to));
-        if has_line {
-            return self.send(bytes, to, None);
+        if let Some(ref lines) = self.lines {
+            let mut lines = lines.lock().unwrap();
+            let has_line = lines.0.has_line(&to);
+            let was_open = lines.0.in_the_open.contains(&to);
+            drop(lines);
+            if has_line {
+                return self.send(bytes, to, None);
+            }
+            if !was_open {
+                debug!("the line to {} is over, so there is no answer", to);
+                return Ok(());
+            }
         }
         self.road.send_to(bytes, to).map(|_| ())
     }
