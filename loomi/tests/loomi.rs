@@ -13291,6 +13291,73 @@ fn written_and_read(weather: &Weather) -> Weather {
     read
 }
 
+/// How much each of these machines has to say in this turn.
+fn says_in(changes: &[(u64, BTreeMap<PublicKey, u64>)], turn: u64, machines: &[PublicKey]) -> Vec<u64> {
+    let (_, voters) = changes.iter().rev().find(|(from, _)| *from <= turn).unwrap();
+    machines.iter().map(|key| voters.get(key).cloned().unwrap_or(0)).collect()
+}
+
+#[test]
+fn the_checker_knows_who_has_a_say_after_a_newcomer_joined() {
+    // Two machines come later than the first four, always at the same time for the same number.
+    let plan = HardDay::new(7, 400, 4, 6);
+    assert!((0..4).all(|i| plan.joins[i] == 0 && plan.is_on(i, 0, 0)));
+    for i in 4..6 {
+        let join = plan.joins[i];
+        assert!(join > 0 && join < 200, "machine {} comes in turn {}", i, join);
+        assert!(!plan.is_on(i, join - 1, 999) && plan.is_on(i, join, 0));
+        // Nobody can trip over a cable that isn't there yet.
+        assert!(plan.crashes.iter().all(|crash| crash.machine != i || crash.from > join));
+    }
+
+    // The fifth puts up as much as the others together, and takes half of it back later.
+    let folder = std::env::temp_dir().join(format!("loomi-newcomer-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let bank = KeyPair::new();
+    let mints: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
+    let keys: Vec<PublicKey> = mints.iter().map(|mint| mint.pubkey()).collect();
+    let stakes: HashMap<_, _> = keys[..4].iter().map(|key| (*key, 1_000)).collect();
+    let network = Network::open_with_stakes(&bank, 100_000, &stakes, 2, 10, 0).with_rules(VERSION);
+    let mut machines: Vec<Machine> = mints.iter().enumerate().map(|(i, mint)| {
+        let mut machine = network.machine(mint.keypair()).unwrap();
+        machine.keep_ledger(&folder.join(i.to_string())).unwrap();
+        machine
+    }).collect();
+    let (all, newcomer) = ([0, 1, 2, 3, 4], mints[4].keypair());
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let mut live = |events: Vec<Transaction>, from: u64, to: u64| {
+        for event in events.into_iter().map(Event::Transaction) {
+            all.iter().for_each(|i| drop(machines[*i].receive(Message::Event(event.clone()), from)));
+        }
+        (from..to).for_each(|turn| live_through(&mut machines, &all, turn));
+    };
+    live(vec![Transaction::new(&bank, newcomer.pubkey(), 5_000, stamps.make(0))], 0, 5);
+    live(vec![Transaction::new_stake(&newcomer, 4_000, stamps.make(5))], 5, 45);
+    live(vec![Transaction::new_stake_withdrawal(&newcomer, 2_000, stamps.make(45))], 45, 80);
+    drop(machines);
+
+    // One ledger ends early. The longest one says the most.
+    let ledgers: Vec<_> = (0..5).map(|i| (format!("machine {}", i + 1), folder.join(i.to_string()))).collect();
+    let changes = who_counts(&network, &ledgers);
+    assert_eq!(changes.iter().map(|(from, _)| *from).collect::<Vec<_>>(), vec![0, 30, 70]);
+    let at = |turn| says_in(&changes, turn, &keys);
+    assert_eq!(at(29), vec![1_000, 1_000, 1_000, 1_000, 0]);
+    assert_eq!(at(30), vec![1_000, 1_000, 1_000, 1_000, 4_000]);
+    assert_eq!(at(70), vec![1_000, 1_000, 1_000, 1_000, 2_000]);
+
+    // The newcomer is off all the time. At first that doesn't matter, then nothing goes on without it, and in the
+    // end the four are not more than two thirds either.
+    let mut day = plan;
+    day.splits = vec![];
+    day.crashes = vec![Crash { machine: 4, from: 0, after: 0, to: 80 }];
+    assert_eq!(day.awake(90), vec![(0, 90)]);
+    assert_eq!(day.awake_with(90, at), vec![(0, 29), (80, 90)]);
+    // And with one of the first four off, the others are enough as soon as it is there.
+    day.crashes = vec![Crash { machine: 0, from: 0, after: 0, to: 95 }];
+    assert_eq!(day.awake_with(90, at), vec![(0, 90)]);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn people_without_a_script_live_through_a_hard_day() {
     // The first number with which a machine is killed and the network is cut in two within these turns.
