@@ -142,7 +142,7 @@ impl Show {
             began: SystemTime::now(),
             addrs: sockets.iter().map(|socket| socket.local_addr().unwrap()).collect(),
             keys,
-            nodes: (0..MACHINES).map(|_| None).collect(),
+            nodes: versions.iter().map(|_| None).collect(),
         };
         for (i, socket) in sockets.into_iter().enumerate() {
             show.start(i, if i == OLD { 1 } else { VERSION }, socket);
