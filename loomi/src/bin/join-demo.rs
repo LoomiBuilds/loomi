@@ -165,7 +165,7 @@ impl Liar {
         let (invitation, lies) = (invitation.clone(), make_up(invitation, &key));
         let is_over = Arc::new(AtomicBool::new(false));
         let own_is_over = is_over.clone();
-        let thread = spawn(move || lie(socket, &invitation, lies, &own_is_over));
+        let thread = spawn(move || lie(wire, &invitation, lies, &own_is_over));
         Liar { key, is_over, thread }
     }
 }
