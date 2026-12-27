@@ -183,7 +183,11 @@ impl<'a> Machines<'a> {
     fn start(&mut self, i: usize) {
         let screen = good(OpenOptions::new().create(true).append(true).open(self.screen(i)));
         let mut command = Command::new(good(current_exe()));
-        command.arg(testnet_program::ONE).arg(self.home(i));
+        if self.home(i).join("invitation").exists() {
+            command.arg(testnet_program::ONE).arg(self.home(i));
+        } else {
+            command.arg(LATE).arg(self.home(i)).args(&self.way_in);
+        }
         if i == 0 && self.has_tap {
             command.arg(self.folder.join("tap"));
         }
