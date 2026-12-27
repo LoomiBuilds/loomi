@@ -242,7 +242,7 @@ fn settle(wallet: &Wallet, unsent: &Unsent, events: &[Event]) -> Result<()> {
     unsent.clear()
 }
 
-fn pay(wallet: &str, paper: &str, to: &str, amount: &str) -> Result<()> {
+fn pay(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
     let (to, amount) = (spelled::read_hidden(to).or_else(wrong)?, read_amount(amount)?);
     let pocket = Pocket::open(wallet, paper)?;
     pocket.check_secret(amount)?;
