@@ -367,7 +367,11 @@ impl Visitor {
                 // Only the newest page comes with votes, so this is an earlier one.
                 Message::Page(ref page) if page.votes.is_empty() => Answer::Other,
                 Message::Page(page) => {
-                    match certain(&page.votes, &self.stakes).map(|vote| (vote.slot, vote.id)) {
+                    let voters = match self.voters_for(&page.votes) {
+                        Some(voters) => voters,
+                        None => return Answer::Other,
+                    };
+                    match certain(&page.votes, &voters).map(|vote| (vote.slot, vote.id)) {
                         Some((slot, end)) if self.is_sound(&page, &end, hashes_per_turn) => {
                             Answer::Good(slot, (slot, page))
                         }
