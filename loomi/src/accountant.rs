@@ -392,7 +392,10 @@ impl Accountant {
             Event::HiddenWithdrawal(ref withdrawal) => {
                 self.hidden_coins.backing(&withdrawal.payment.payment)
             }
-            Event::Price(_) | Event::Period(_) => None,
+            Event::Here(ref vote) => {
+                Some(Backing::once("here", &vote.voter, self.stakes.is_news(vote)))
+            }
+            Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => None,
         }
     }
 
