@@ -10,7 +10,7 @@ use entry::Entry;
 use hash::Hash;
 use signature::PublicKey;
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use turn::{Turn, TurnRules};
 
 pub struct Branches {
