@@ -108,7 +108,7 @@ pub(crate) fn lock_text(secret: &[u8], password: &str) -> Result<Vec<u8>> {
     }
     let mut salt = [0; 32];
     random_bytes(&mut salt);
-    Ok(serde_json::to_vec(&Locked::new(pkcs8, password, salt))?)
+    Ok(serde_json::to_vec(&Locked::new(secret, password, salt))?)
 }
 
 /// Whatever happens in between, there is a whole file with the key at `path`.
