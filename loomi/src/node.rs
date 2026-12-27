@@ -254,6 +254,14 @@ fn is_private(message: &Message) -> bool {
     }
 }
 
+/// Is this about who is there?
+fn is_greeting(message: &Message) -> bool {
+    match *message {
+        Message::Knock(..) | Message::Token(_) | Message::Welcome(_) => true,
+        _ => false,
+    }
+}
+
 /// Would a machine do something with this if it came from a stranger?
 fn is_for_anyone(message: &Message) -> bool {
     match *message {
