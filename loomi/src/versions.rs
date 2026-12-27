@@ -1,0 +1,123 @@
+//! The `versions` crate is how a network changes its rules without splitting. If some machines followed a
+//! new rule today and others tomorrow, there would be two histories, and money could be spent in both.
+//!
+//! So every version of the rules has a number, and each machine that votes says in the ledger which one it
+//! knows. When three quarters of the stake know the next one, and more than two thirds confirmed that they
+//! saw it, the new rules start `NOTICE` periods later. Everyone reads the same ledger, so all come to the
+//! same turn. Until then, whoever runs a machine has time to get the new version. After that point nobody
+//! can call it off.
+//!
+//! Bitcoin's miners say in their blocks that they are ready (BIP 9), and Zcash gives each set of rules a
+//! number (ZIP 200). There, people pick the block in which a new one starts, and write it into the program.
+//! Here nobody has to pick.
+//!
+//! It takes more than two thirds to settle a turn, so with less than three quarters the first machine that
+//! is off could stop everything after the change. With three quarters or a little more it is still
+//! close. The machines that aren't ready are as good as gone then.
+//!
+//! What this can't do: a machine can say that it is ready although it isn't. And it only works in a network
+//! that has its stakes in the ledger, because the others have no periods in which something is confirmed.
+//! Everyone sees which machine runs which version. Somebody who knows of a mistake in an old one can
+//! see who still has it.
+
+use bincode::serialize;
+use hash::Hash;
+use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
+use std::collections::{HashMap, HashSet};
+
+/// The newest rules that this program knows. Every network starts with the first.
+pub const VERSION: u32 = 1;
+
+/// For how many periods everyone knows of a change before it starts. With ordinary periods that is an hour.
+pub const NOTICE: u64 = 6;
+
+/// "My machine knows the rules up to this version."
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Ready {
+    pub voter: PublicKey,
+    pub version: u32,
+    /// A `stamp`. So nobody can say this again for somebody, in another network or much later.
+    pub last_id: Hash,
+    pub sig: Signature,
+}
+
+impl Ready {
+    pub fn new(keypair: &KeyPair, version: u32, last_id: Hash) -> Self {
+        let voter = keypair.pubkey();
+        let mut ready = Ready { voter, version, last_id, sig: Signature::default() };
+        ready.sig = Signature::clone_from_slice(keypair.sign(&ready.sign_data()).as_ref());
+        ready
+    }
+
+    fn sign_data(&self) -> Vec<u8> {
+        serialize(&("loomi ready", self.voter, self.version, self.last_id)).unwrap()
+    }
+
+    pub fn verify(&self) -> bool {
+        self.version > 0 && self.sig.verify(&self.voter, &self.sign_data())
+    }
+}
+
+/// Who is ready for what, and from which period on each version counts.
+#[derive(Clone)]
+pub struct Versions {
+    /// What each said last, and in which period.
+    said: HashMap<PublicKey, (u32, u64)>,
+    /// The oldest first. Only the last one can be in the future.
+    starts: Vec<(u64, u32)>,
+}
+
+impl Default for Versions {
+    fn default() -> Self {
+        Versions { said: HashMap::new(), starts: vec![(0, 1)] }
+    }
+}
+
+impl Versions {
+    /// The version whose rules count in this period.
+    pub fn at(&self, period: u64) -> u32 {
+        let found = self.starts.iter().rev().find(|(from, _)| *from <= period);
+        found.expect("the first one counts from the start").1
+    }
+
+    /// The change that is certain, but hasn't started in this period yet.
+    pub fn coming(&self, period: u64) -> Option<(u64, u32)> {
+        self.starts.last().cloned().filter(|(from, _)| *from > period)
+    }
+
+    /// What this machine said last. Whoever said nothing has the first one.
+    pub fn of(&self, voter: &PublicKey) -> u32 {
+        self.said.get(voter).map_or(1, |(version, _)| *version)
+    }
+
+    /// Is this something new? Each can say one thing in a period. Whether it has a stake is checked by the
+    /// `stake_book`.
+    pub fn is_news(&self, ready: &Ready, period: u64) -> bool {
+        let is_first = self.said.get(&ready.voter).map_or(true, |(_, said)| *said != period);
+        is_first && ready.version != self.of(&ready.voter)
+    }
+
+    pub fn note(&mut self, ready: &Ready, period: u64) {
+        self.said.insert(ready.voter, (ready.version, period));
+    }
+
+    /// The period `last` is over, and enough of the voters confirmed all that was written before it. `next`
+    /// are those who count from now on, without the liars. Are enough of them ready?
+    pub fn confirm(&mut self, last: u64, next: &HashMap<PublicKey, i64>) {
+        self.said.retain(|voter, _| next.contains_key(voter));
+        if self.coming(last).is_some() {
+            return;
+        }
+        let version = self.at(last) + 1;
+        let knows: HashSet<&PublicKey> = self.said.iter()
+            .filter(|(_, (known, said))| *known >= version && *said < last)
+            .map(|(voter, _)| voter)
+            .collect();
+        let sum = |all: bool| -> u128 {
+            next.iter().filter(|(voter, _)| all || knows.contains(voter)).map(|(_, stake)| *stake as u128).sum()
+        };
+        if sum(false) * 4 >= sum(true) * 3 && sum(true) > 0 {
+            self.starts.push((last + NOTICE, version));
+        }
+    }
+}
