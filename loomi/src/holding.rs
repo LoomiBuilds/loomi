@@ -28,7 +28,7 @@ use std::iter::empty;
 use user_coin::{CoinBook, CoinId};
 
 /// Something that a wallet can ask about.
-#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Hash, Clone)]
 pub enum Holding {
     /// How much somebody has of a coin that people made.
     Coin { coin: CoinId, owner: PublicKey },
