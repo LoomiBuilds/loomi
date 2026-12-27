@@ -189,7 +189,19 @@ impl Show {
 
     /// Hand these in, and wait until they are certain on every machine that is on.
     fn write(&self, events: &[Event]) {
-        self.on().for_each(|node| drop(node.submit_all(events.to_vec())));
+        for node in self.on() {
+            let count = node.submit_all(events.to_vec());
+            println!("DEBUG turn {} took {} {:?}", self.now(), count, node.look(|m| (m.history().len(), m.certain().map(|v| v.slot), m.too_old())));
+        }
+        let begin = self.now();
+        if begin > 60 {
+            self.wait_until(begin + 12);
+            for node in self.on() {
+                println!("DEBUG turn {} {:?} {:?}", self.now(), node.look(|m| (m.history().len(), m.certain().map(|v| v.slot), m.too_old(),
+                    events.iter().map(|e| has(m.history(), e)).collect::<Vec<_>>(),
+                    (begin - 2..begin + 14).map(|t| self.keys.iter().position(|k| k.pubkey() == m.leader(t))).collect::<Vec<_>>())), node.take_findings());
+            }
+        }
         for node in self.on() {
             wait_for("writing something down", || node.look(|machine| {
                 let history = certain(machine)?;
