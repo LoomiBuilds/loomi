@@ -36,7 +36,7 @@ use noise::{Answer, Call, Line, Me};
 use piece::{cut_plain, join_plain};
 use road::Road;
 use signature::PublicKey;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
