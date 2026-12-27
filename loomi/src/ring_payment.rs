@@ -64,6 +64,17 @@ impl RingPayment {
         payout: Option<Payout>,
         message: &[u8],
     ) -> Option<Self> {
+        Self::with_fee(spent, to, payout, 0, message)
+    }
+
+    /// The same for a network where this costs something. What is spent has to cover the fee too.
+    pub fn with_fee(
+        spent: &[(Coin, Vec<Member>)],
+        to: &[(Address, u64)],
+        payout: Option<Payout>,
+        fee: u64,
+        message: &[u8],
+    ) -> Option<Self> {
         let stand_ins: Vec<Coin> = spent.iter().map(|(coin, _)| Coin::new(coin.tokens)).collect();
         let public = payout.as_ref().map_or(0, |payout| payout.tokens);
         let hidden_message = hidden_message(&payout, message);
