@@ -379,7 +379,7 @@ impl StakeBook {
     /// The caller takes the tokens from the owner. False if this network has no stakes, or if the
     /// owner lied before.
     pub(crate) fn put(&mut self, owner: PublicKey, tokens: u64) -> bool {
-        let may_put = self.is_open && !self.is_liar(&owner);
+        let may_put = self.can_put(&owner);
         if may_put {
             let put = Some(self.now());
             self.parts.push(Part { owner, tokens, put, taken: NEVER, free: NEVER, was: 0 });
