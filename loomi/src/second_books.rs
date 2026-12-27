@@ -226,9 +226,9 @@ impl<'a> SecondBooks<'a> {
         self.voters_in(turn / self.period)
     }
 
-    /// From which turn on whose stake counts.
-    pub fn all_voters(&self) -> Vec<(u64, Voters)> {
-        self.voters.iter().map(|(period, voters)| (period * self.period, voters.clone())).collect()
+    /// Everyone who ever counted, and from which turn on.
+    pub fn changes(&self) -> Vec<(u64, Voters)> {
+        self.voters.iter().map(|(from, voters)| (from * self.period, voters.clone())).collect()
     }
 
     fn voters_in(&self, period: u64) -> &Voters {
