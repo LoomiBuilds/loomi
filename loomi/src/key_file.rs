@@ -13,6 +13,7 @@ use password::Locked;
 use promises::sync_folder;
 use ring::rand::SystemRandom;
 use serde_json;
+use settled::with_end;
 use signature::KeyPair;
 use std::fs::{remove_file, File, OpenOptions};
 use std::io::{Error, ErrorKind, Read, Result, Write};
