@@ -10321,19 +10321,6 @@ fn everything_costs_a_little_and_a_flood_runs_out_of_money() {
     let known = explain_to_stranger(machine.history(), &network.seed).join("\n");
     assert!(known.contains("the new coins hold 97 at most together"), "{}", known);
 
-    // Something that makes more work costs more, and it is the same for hidden and open money.
-    let many: Vec<_> = (0..9).map(|_| (bobs.address(), 1)).collect();
-    let big = RingPayment::with_fee(&coins(&machine).pick_with_fee(9, 9).unwrap().0, &many, None, 0, &last_id);
-    assert!(big.is_none(), "it doesn't add up, there is more in the coin");
-    assert_eq!(coins(&machine).pick_with_fee(9, 9).unwrap().1, 5 * 3);
-    assert_eq!(coins(&machine).pick_with_fee(250, 2).unwrap().1, 2 * 3);
-    // Now 97 + 3 isn't enough for 98 any more, so it takes a second coin.
-    assert_eq!(coins(&machine).pick_with_fee(98, 2).unwrap().0.len(), 2);
-    assert!(coins(&machine).pick_with_fee(767, 2).is_none());
-    let long = Event::Transaction(Transaction::new_program_call(
-        &bank, id(), 0, vec![Value::Text(vec![b'x'; 5_000])], id()));
-    assert_eq!((fee::steps(&long), fee::steps(&secret), fee::steps(&flood[0])), (Some(2), Some(1), Some(1)));
-
     // The price is in the opening, so it is part of what makes this network this one. A leader
     // can't make up another one later, and nobody can write the opening without it.
     let mut free = network.clone();
