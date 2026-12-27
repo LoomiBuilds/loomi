@@ -194,8 +194,11 @@ impl Show {
             println!("DEBUG turn {} took {} {:?}", self.now(), count, node.look(|m| (m.history().len(), m.certain().map(|v| v.slot), m.too_old())));
         }
         let begin = self.now();
-        if begin > 60 {
-            self.wait_until(begin + 12);
+        let start = Instant::now();
+        while begin > 60 && start.elapsed() < Duration::from_secs(25) && !self.on().all(|node| node.look(|m| certain(m).map_or(false, |h| events.iter().all(|e| has(h, e))))) {
+            sleep(Duration::from_millis(50));
+        }
+        if begin > 60 && start.elapsed() >= Duration::from_secs(25) {
             for node in self.on() {
                 println!("DEBUG turn {} {:?} {:?}", self.now(), node.look(|m| (m.history().len(), m.certain().map(|v| v.slot), m.too_old(),
                     events.iter().map(|e| has(m.history(), e)).collect::<Vec<_>>(),
