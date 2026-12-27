@@ -56,6 +56,7 @@ use packed::{self, Packed};
 use page::Page;
 use promises::{PromiseFile, Promises, WAITS};
 use proof::{Proof, Statement};
+use quiet::{Next, Quiet};
 use receipt::{history_root, Receipt, RunningRoot};
 use settled::{with_end, Settled, SettledFile};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
@@ -163,6 +164,9 @@ pub enum Message {
     Caught(TwoStories),
     /// The sender saw enough votes for this, and won't go back on it.
     Pledge(SignedVote),
+    /// Something to write down that not everyone should hear yet. It goes to one machine only,
+    /// see `quiet`. A wallet can hand it to a machine like this too.
+    Quiet(Event),
 }
 
 impl Message {
@@ -262,6 +266,8 @@ pub struct Machine {
     accountant: Accountant,
     tower: Tower,
     waiting: Waiting,
+    /// What it heard of, but not everyone. It never writes these.
+    quiet: Quiet,
     /// The ones of those that nobody else may know of, the longest ago first.
     handed: VecDeque<Handed>,
     /// The newest turn of somebody else that could have had more in it.
@@ -352,6 +358,7 @@ impl Machine {
             accountant,
             tower: Tower::new(*seed, hashes_per_turn),
             waiting: Waiting::default(),
+            quiet: Quiet::default(),
             handed: VecDeque::new(),
             had_room: None,
             now: 0,
@@ -876,8 +883,34 @@ impl Machine {
         messages
     }
 
+    /// Hand in something without everybody hearing where it came from. `is_first` is for what a
+    /// wallet hands in, and not another machine. A `Message::Quiet` that this returns is for one
+    /// other machine, and that should be the same one for a while. Everything else is for all.
+    pub fn hand_on(&mut self, event: Event, is_first: bool, now: u64) -> Vec<Message> {
+        self.now = now;
+        // If everyone has it, or it can't happen any more, there is nothing to do.
+        if self.waiting.contains(&event) || self.accountant.backing(&event).is_none() {
+            return vec![];
+        }
+        let event = match self.keep_good(vec![event]).pop() {
+            Some(event) => event,
+            None => return vec![],
+        };
+        let next = self.quiet.hear(&event, is_first, now);
+        self.do_next(event, next)
+    }
+
+    fn do_next(&mut self, event: Event, next: Next) -> Vec<Message> {
+        match next {
+            Next::PassOn => vec![Message::Quiet(event)],
+            Next::TellEveryone => self.submit(event).into_iter().collect(),
+            Next::Nothing => vec![],
+        }
+    }
+
     /// Put an event in line. False if it was there already.
     fn wait(&mut self, event: Event) -> bool {
+        self.quiet.forget(&event.seal());
         let before = self.waiting.len();
         self.waiting.push(event);
         self.waiting.len() > before
@@ -931,12 +964,16 @@ impl Machine {
         lost.collect()
     }
 
-    /// Call this once in every turn. If it is this machine's own, it writes it.
+    /// Call this once in every turn. If it is this machine's own, it writes it. A `Message::Quiet`
+    /// in here is one that got lost on its way, so give it to another machine than the last time.
     pub fn take_turn(&mut self, now: u64) -> Vec<Message> {
         self.now = now;
         // Something may have come in before its time, by this machine's clock.
         let mut messages = self.add_turns(now);
         messages.extend(self.say_again(now));
+        for (event, next) in self.quiet.overdue(now) {
+            messages.extend(self.do_next(event, next));
+        }
         messages.extend(self.tell_on());
         messages.extend(self.heard.drain(..).map(Message::Piece));
         let me = self.keypair.pubkey();
@@ -993,6 +1030,7 @@ impl Machine {
         match message {
             // Whoever it was handed to sent it to everyone, so there is no need to pass it on.
             Message::Event(event) => self.receive(Message::Events(vec![event]), now),
+            Message::Quiet(event) => self.hand_on(event, false, now),
             Message::Events(events) => {
                 for event in self.keep_good(events) {
                     self.wait(event);
@@ -1475,6 +1513,7 @@ impl Machine {
         }
         for event in turn.entries.iter().flat_map(|entry| &entry.events) {
             self.waiting.remove(&event.seal());
+            self.quiet.forget(&event.seal());
         }
         self.root.add(&turn.entries);
         self.history.extend(turn.entries);

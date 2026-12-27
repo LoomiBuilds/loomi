@@ -50,6 +50,7 @@ pub mod program_text;
 pub mod promises;
 pub mod proof;
 pub mod purse;
+pub mod quiet;
 pub mod range_proof;
 pub mod receipt;
 pub mod recorder;

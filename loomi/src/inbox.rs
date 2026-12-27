@@ -158,7 +158,7 @@ impl Inbox {
     pub fn add(&self, message: Message, from: SocketAddr, bytes: usize) -> bool {
         let mut piles = self.piles.lock().unwrap();
         let is_payment = match message {
-            Message::Event(_) | Message::Events(_) => true,
+            Message::Event(_) | Message::Events(_) | Message::Quiet(_) => true,
             _ => false,
         };
         let has_room = match (self.machines.contains(&from), is_payment) {

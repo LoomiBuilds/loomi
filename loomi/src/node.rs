@@ -10,6 +10,11 @@
 //! Each time it asks the next one, since any of them may be switched off. A payment is sent again
 //! by the machine that it was handed to, when that sees that somebody else doesn't have it.
 //!
+//! A payment that comes in as `Message::Quiet` first goes to one other machine, see `quiet`. For a
+//! while that is the same one for all of them. If each took another way, a spy could wait until
+//! somebody had paid often, and see which machine hands on their payments more than the others
+//! do. Dandelion++ (Fanti and others, 2018) found that out.
+//!
 //! A stranger can send as much as they like, but not take the room or the turn of somebody else.
 //! The `Inbox` sees to that. A stranger who asks for turns gets no answer. Anyone may ask for a
 //! `Proof`, a `Statement` or a `Page`. That is one packet for one packet, but a much bigger one,
@@ -18,6 +23,7 @@
 //! computer can read them, some get lost before anyone here can see who they are from.
 
 use bincode::{deserialize, serialize};
+use crowd::random_below;
 use event::Event;
 use inbox::Inbox;
 use machine::{Machine, Message};
@@ -36,6 +42,9 @@ const PAUSE: Duration = Duration::from_millis(10);
 
 /// How long to step aside when somebody else wants the machine.
 const STEP_ASIDE: Duration = Duration::from_millis(1);
+
+/// For how many turns quiet payments go the same way.
+const SAME_WAY: u64 = 100;
 
 /// Says which turn it is. Every machine needs the same start, and a computer clock that is
 /// close to the others'. In Solana, as far as I know, the hashes themselves are the clock.
@@ -167,10 +176,43 @@ impl Link {
     }
 }
 
+/// Which two machines get quiet payments now, as places among the others. The second is for what
+/// got lost on the first way.
+#[derive(Default)]
+struct Ways {
+    picked_at: Option<u64>,
+    ways: [usize; 2],
+}
+
+impl Ways {
+    fn pick(&mut self, now: u64, others: usize) {
+        let period = Some(now / SAME_WAY);
+        if self.picked_at != period && others > 0 {
+            let first = random_below(others as u64) as usize;
+            // Another one than the first, if there are two.
+            let step = 1 + random_below((others as u64 - 1).max(1)) as usize;
+            self.ways = [first, (first + step) % others];
+            self.picked_at = period;
+        }
+    }
+
+    /// Send off the quiet ones, and return the others.
+    fn send(&self, link: &Link, messages: Vec<Message>, is_lost: bool) -> Vec<Message> {
+        let (quiet, rest): (Vec<_>, Vec<_>) = messages.into_iter().partition(|message| {
+            if let Message::Quiet(_) = *message { true } else { false }
+        });
+        // Without anyone else it stays here, until the machine stops waiting for them.
+        if let Some(next) = link.others.get(self.ways[is_lost as usize]) {
+            quiet.iter().for_each(|message| link.send_to(message, &[*next]));
+        }
+        rest
+    }
+}
+
 /// Is this only between the one who sent it and the one who gets it?
 fn is_private(message: &Message) -> bool {
     match *message {
-        Message::Event(_) | Message::Events(_) => false,
+        Message::Event(_) | Message::Events(_) | Message::Quiet(_) => false,
         Message::Piece(_) | Message::Vote(_) => false,
         Message::Pledge(_) | Message::Caught(_) => false,
         _ => true,
@@ -215,7 +257,7 @@ fn run(
         let (inbox, stop) = (inbox.clone(), stop.clone());
         spawn(move || listen(&link, &inbox, &stop))
     };
-    let mut last_turn = None;
+    let (mut last_turn, mut ways) = (None, Ways::default());
     while Arc::strong_count(&machine) > 1 {
         // In a flood there is always a next message. Without this, nobody else would get in.
         if visitors.load(Ordering::SeqCst) > 0 {
@@ -225,7 +267,9 @@ fn run(
         if let Some(now) = turn {
             if turn != last_turn {
                 last_turn = turn;
+                ways.pick(now, link.others.len());
                 let messages = machine.lock().unwrap().take_turn(now);
+                let messages = ways.send(link, messages, true);
                 let (questions, rest): (Vec<_>, Vec<_>) =
                     messages.into_iter().partition(|message| is_private(message));
                 link.send(rest);
@@ -243,7 +287,15 @@ fn run(
         if let Some((message, from)) = inbox.take(PAUSE) {
             let is_private = is_private(&message);
             let now = clock.turn().unwrap_or(0);
-            let messages = machine.lock().unwrap().receive(message, now);
+            ways.pick(now, link.others.len());
+            let messages = match message {
+                Message::Quiet(event) => {
+                    let is_first = !link.others.contains(&from);
+                    machine.lock().unwrap().hand_on(event, is_first, now)
+                }
+                message => machine.lock().unwrap().receive(message, now),
+            };
+            let messages = ways.send(link, messages, false);
             if is_private {
                 for message in &messages {
                     link.send_to(message, &[from]);
