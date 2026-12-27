@@ -32,7 +32,7 @@
 extern crate solana;
 
 use solana::event::Event;
-use solana::home::{Home, Invitation};
+use solana::home::{Card, Home, Invitation};
 use solana::key_file;
 use solana::one_time_address::ReceiverKeys;
 use solana::owner::Owned;
