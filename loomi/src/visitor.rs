@@ -39,7 +39,7 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
-use wire::Wire;
+use wire::{Sender, Wire};
 
 /// More than the biggest UDP packet there can be.
 const MAX_PACKET: usize = 64 * 1024;
