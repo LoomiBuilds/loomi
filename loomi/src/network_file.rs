@@ -60,7 +60,11 @@ impl Network {
         // The same two entries that a `Mint` makes, but for a key that somebody has already.
         let first = create_entry(&seed, 0, vec![]);
         let gift = Transaction::new(owner, owner.pubkey(), tokens, seed);
-        let second = create_entry(&first.id, 0, vec![Event::Transaction(gift)]);
+        let mut start = vec![Event::Transaction(gift)];
+        if price > 0 {
+            start.push(Event::Price(price));
+        }
+        let second = create_entry(&first.id, 0, start);
         let network = Self::new(seed, vec![first, second], stakes, HASHES_PER_TURN);
         Network { is_stamped: true, ..network }
     }
