@@ -260,7 +260,7 @@ impl Home {
     /// Take part in this network from now on. A machine only ever belongs to one, because its
     /// ledger and its promises are for that one.
     pub fn join(&self, invitation: &Invitation) -> Result<()> {
-        invitation.check(&self.card, false)?;
+        invitation.check(&self.card)?;
         self.keep(invitation)
     }
 
