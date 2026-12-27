@@ -90,7 +90,7 @@ impl<T> Default for Quiet<T> {
 
 impl<T: Secret> Quiet<T> {
     /// Somebody handed this over quietly. It has to be valid, and nobody told everyone yet.
-    pub fn hear(&mut self, event: &Event, is_first: bool, now: u64) -> Next {
+    pub fn hear(&mut self, event: &T, is_first: bool, now: u64) -> Next {
         let seal = event.seal();
         let known = self.held.get(&seal).map(|held| held.is_first);
         match known {
