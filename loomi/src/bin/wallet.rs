@@ -270,10 +270,9 @@ impl Pocket {
 
     /// Say what these cost, if they did.
     fn tell_fee(&self, events: &[Event]) {
-        let price = self.secret.price();
-        let steps: u64 = events.iter().filter_map(fee::steps).sum();
-        if price > 0 {
-            println!("the fee was {}. nobody gets it, and everyone pays the same for this.", price * steps);
+        let fee: u64 = events.iter().map(|event| self.secret.fee_of(event)).sum();
+        if fee > 0 {
+            println!("the fee was {}. nobody gets it, and everyone pays the same for this.", fee);
         }
     }
 
