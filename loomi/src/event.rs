@@ -122,7 +122,7 @@ impl Event {
             Event::Transaction(ref tr) => Some(&tr.last_id),
             Event::Signature { .. } | Event::Timestamp { .. } => None,
             Event::FirstStakes { .. } | Event::Here(_) | Event::Caught { .. } => None,
-            Event::Price(_) | Event::Period(_) => None,
+            Event::Price(_) | Event::Period(_) | Event::Rules(_) => None,
             Event::Ready(ref ready) => Some(&ready.last_id),
             Event::HiddenDeposit(ref deposit) => Some(&deposit.last_id),
             Event::HiddenWithdrawal(ref withdrawal) => Some(&withdrawal.last_id),
