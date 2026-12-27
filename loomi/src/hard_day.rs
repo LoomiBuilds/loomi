@@ -83,7 +83,14 @@ impl Plan {
             splits.push(Split { side: (0..machines).filter(|i| some >> i & 1 == 1).collect(), from: turn, to });
             turn = to + dice.between(20, 80);
         }
-        Plan { number, turns, crashes, splits, arrivals: vec![0; machines], voters, machines }
+        Plan { number, turns, crashes, splits, arrivals: vec![0; machines], liar: None, voters, machines }
+    }
+
+    /// The last of the `voters` lies, once, in the middle third. Everything else stays as it was.
+    pub fn with_liar(mut self) -> Self {
+        let mut dice = Dice::new(self.number, "the liar");
+        self.liar = Some((self.voters - 1, dice.between(self.turns / 3, self.turns * 2 / 3)));
+        self
     }
 
     /// The last `count` machines come later, in the first half, when there is a history that they have to catch up on.
