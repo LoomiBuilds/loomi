@@ -31,6 +31,7 @@ use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use versions::VERSION;
 use wire::{Sender, Wire};
 
 /// How it is in a network from `Invitation::open`.
