@@ -537,6 +537,8 @@ impl Visitor {
                         if slot >= self.newest.get() {
                             self.newest.set(slot);
                             best = Some(answer);
+                        } else {
+                            self.saw_older.set(true);
                         }
                         if self.machines.contains(&from) {
                             answered.insert(from);
