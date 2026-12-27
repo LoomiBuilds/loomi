@@ -1432,10 +1432,20 @@ impl Machine {
             };
             let heap = self.pieces.remove(&key).expect("it was made from these");
             self.finished.insert(key);
-            if let Some(turn) = turn.filter(|turn| self.check_turn(next, turn, now)) {
-                self.keep_turn(turn, heap.pieces);
-                self.load_after(key.2);
-                messages.extend(self.follow());
+            let checked = turn.ok_or(None).and_then(|turn| {
+                self.check_turn(next, &turn, now).map_err(Some)?;
+                Ok(turn)
+            });
+            match checked {
+                Ok(turn) => {
+                    self.keep_turn(turn, heap.pieces);
+                    self.load_after(key.2);
+                    messages.extend(self.follow());
+                }
+                Err(why) => {
+                    let leader = self.leader(key.0);
+                    self.found(Finding::BadTurn { turn: key.0, leader, why });
+                }
             }
         }
     }
