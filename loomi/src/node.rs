@@ -129,7 +129,7 @@ impl Node {
         let addr = socket.local_addr()?;
         let neighbours = machine.neighbours(addr, addrs, clock.turn().unwrap_or(0));
         let link = Link {
-            socket,
+            wire,
             neighbours: Arc::new(RwLock::new(neighbours)),
             findings: Arc::default(),
         };
