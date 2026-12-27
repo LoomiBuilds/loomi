@@ -126,9 +126,13 @@ struct Answering {
 struct Talk {
     line: Line,
     who: Option<PublicKey>,
+    /// Did the other one only call to ask for an invitation?
+    is_asking: bool,
     address: SocketAddr,
     their_id: u64,
     began: Instant,
+    /// When the last letter came in, also an empty one.
+    last: Instant,
     /// The third message and when it was sent, until it is sure that it arrived.
     third: Option<(Vec<u8>, Instant)>,
     /// When something was sent that nothing came back for yet.
