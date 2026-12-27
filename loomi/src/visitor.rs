@@ -497,6 +497,8 @@ impl Visitor {
             if best.is_some() {
                 return best;
             }
+            // Maybe the answers were only too new to check.
+            self.catch_up();
         }
         None
     }
