@@ -51,6 +51,8 @@ pub enum Plan {
     },
     /// Do something with a program that lives in the ledger.
     Program(ProgramAction),
+    /// Put up money as a stake, or ask for it back.
+    Stake(StakeAction),
 }
 
 impl Plan {
@@ -110,15 +112,6 @@ impl Plan {
         match *self {
             Plan::Pay(_) | Plan::Coin(_) | Plan::Program(_) => true,
             _ => false,
-        }
-    }
-
-    /// The tokens that wait in this plan. Whichever way it goes, all of them are paid out.
-    pub fn held(&self) -> i64 {
-        match *self {
-            Plan::Pay(ref payment) | Plan::After(_, ref payment) => payment.tokens,
-            Plan::Race((_, ref payment), _) | Plan::Both { ref payment, .. } => payment.tokens,
-            Plan::Coin(_) | Plan::Program(_) => 0,
         }
     }
 
