@@ -263,6 +263,11 @@ impl Accountant {
         self.stakes.voters(self.prices.turns() / self.prices.period())
     }
 
+    /// The tree of the coins and programs as they are now. See `holding`.
+    pub(crate) fn holdings(&mut self) -> BalanceTree {
+        self.holdings.tree(&mut self.coins, &mut self.programs)
+    }
+
     /// All the money that machines put up and didn't get back yet.
     pub fn staked(&self) -> u64 {
         self.stakes.total()
