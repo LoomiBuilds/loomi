@@ -32,6 +32,9 @@ use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 /// A history starts with two entries that say who has all the money. Turn 0 comes after them.
 const OPENING_ENTRIES: usize = 2;
 
+/// After this many missed turns in a row, the others are silent. See `Entry::new_silent`.
+const LONG_GAP: u64 = 100;
+
 /// Pieces are about this size, so that each fits in one packet on an ordinary network. That has
 /// room for 1,472 bytes, and the signatures and the path to the root need some of it too.
 const PIECE_BYTES: usize = 850;
