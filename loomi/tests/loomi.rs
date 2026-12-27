@@ -12412,6 +12412,58 @@ fn a_wallet_with_old_rules_says_so_and_does_not_pay() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn private_payments_work_when_no_file_can_be_opened() {
+    // This one uses up all the files that a program may have open. So it runs itself again, alone, and
+    // with a limit that is soon reached.
+    if std::env::var("LOOMI_ALONE").is_err() {
+        let alone = Command::new("sh")
+            .args(&["-c", "ulimit -n 64 && exec \"$0\" \"$@\""])
+            .arg(std::env::current_exe().unwrap())
+            .args(&["private_payments_work_when_no_file_can_be_opened", "--exact", "--nocapture"])
+            .env("LOOMI_ALONE", "yes")
+            .output()
+            .unwrap();
+        assert!(alone.status.success(), "{}", String::from_utf8_lossy(&alone.stderr));
+        return;
+    }
+
+    let mint = Mint::new(10);
+    let bank = KeyPair::new();
+    let ann = ReceiverKeys::from_keypair(&bank);
+    let owner = bank.pubkey();
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    // Sockets count as files too, so the wallet gets its own before.
+    let mut wallet = Wallet::new(bank, hash(b"none yet"), stakes.clone(), &[]).unwrap();
+    wallet.only_sign();
+    let mut files = vec![];
+    while let Ok(file) = fs::File::open("/dev/null") {
+        files.push(file);
+    }
+    assert!(!files.is_empty() && fs::File::open("/dev/urandom").is_err());
+
+    // Every step of a private payment needs something random: the secret coins, the addresses, the crowd,
+    // the proofs and the signature. A computer without that file is like one where it can't be opened.
+    let network = Network::new(hash(b"none yet"), mint_opening(owner), &stakes, 2);
+    let mut machine = network.machine(mint.keypair()).unwrap();
+    for _ in 0..9 {
+        assert!(machine.submit(wallet.hide(100)).is_some());
+    }
+    machine.take_turn(0);
+    let bob = ReceiverKeys::new();
+    let purse = Purse::new(machine.history(), &owner, &ann);
+    let paid = wallet.pay_hidden(&purse, &bob.address(), 150).unwrap();
+    assert!(machine.submit(paid).is_some());
+    machine.take_turn(1);
+    assert_eq!(Purse::new(machine.history(), &owner, &bob).total(), 150);
+    assert_eq!(Purse::new(machine.history(), &owner, &ann).total(), 750);
+    // No two are the same.
+    let secrets: HashSet<_> = (0..1_000).map(|_| Coin::new(1).commitment()).collect();
+    assert_eq!(secrets.len(), 1_000);
+    drop(files);
+}
+
 #[test]
 fn a_payment_in_the_last_turn_of_a_period_is_not_too_early() {
     let (bank, mint) = (KeyPair::new(), Mint::new(10));
