@@ -118,6 +118,7 @@ struct Answering {
     from: SocketAddr,
     /// What the caller calls this line.
     their_id: u64,
+    is_asking: bool,
     began: Instant,
 }
 
