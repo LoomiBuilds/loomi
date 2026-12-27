@@ -149,6 +149,23 @@ struct Before {
     notes: Notebook,
 }
 
+impl Before {
+    /// What the call may have changed.
+    fn changed(&self, program: &Program) -> Vec<Holding> {
+        let id = self.id;
+        let slots = (0..).zip(self.memory.iter().zip(&program.memory));
+        let slots = slots.filter(|(_, (old, new))| old != new);
+        let mut changed: Vec<_> =
+            slots.map(|(slot, _)| Holding::Slot { program: id, slot }).collect();
+        changed.push(Holding::Program(id));
+        changed.extend(self.coins.keys().map(|coin| Holding::ProgramCoin { program: id, coin: *coin }));
+        changed.extend(self.notes.keys().map(|&(first, second)| {
+            Holding::Note { program: id, first, second }
+        }));
+        changed
+    }
+}
+
 impl Program {
     /// The note that is filed under these two values, or zero if there is none.
     pub fn recall(&self, first: Value, second: Value) -> Value {
