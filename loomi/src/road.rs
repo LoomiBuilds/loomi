@@ -252,9 +252,16 @@ struct Travelling {
 }
 
 impl Travelling {
-    fn add(&self, packet: &[u8], other: SocketAddr, line: &Line) {
+    fn add(&self, packet: &[u8], other: SocketAddr, line: Option<Line>) {
         let parts = packet.len().max(1).div_ceil(PART_BYTES);
         self.all.fetch_add(1, Ordering::Relaxed);
+        let line = match line {
+            Some(line) => line,
+            None => {
+                self.lost.fetch_add(1, Ordering::Relaxed);
+                return;
+            }
+        };
         if (line.is_narrow && parts > 1) || (0..parts).any(|_| random_below(1_000) < line.lost) {
             self.lost.fetch_add(1, Ordering::Relaxed);
             return;
