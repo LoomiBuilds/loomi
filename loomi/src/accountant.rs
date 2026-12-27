@@ -77,6 +77,9 @@ pub struct Accountant {
     pending: HashMap<Signature, Plan>,
     time_sources: HashSet<PublicKey>,
     last_time: DateTime<Utc>,
+    /// See `price` and `burned`.
+    price: u64,
+    burned: u64,
 }
 
 impl Accountant {
