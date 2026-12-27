@@ -18,7 +18,13 @@
 //!
 //! What a step costs goes up while the turns are full, see `price`.
 //!
-//! What isn't counted yet: how long a program runs.
+//! A call to a program also costs more the longer it runs, and for the notes that it writes. Ethereum
+//! does this too, and calls it gas. There, people say how much they will pay at most. Here nobody
+//! does, so somebody else's call right before yours can make yours cost more. The limits on what one
+//! call may do keep that from getting far.
+//!
+//! What is still free: a call that fails. It isn't written down, so there is nothing to take a fee
+//! for, but the machine that had the turn did the work.
 
 use bincode::serialized_size;
 use event::Event;
