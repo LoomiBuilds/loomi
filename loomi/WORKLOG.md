@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 147. A whole test network opens with one command
+
+2026-12-27 15:10 UTC, `src/lib.rs`, 261 tests passing
+
+Opening a network took a command for every machine, typed in the right order. Now one command makes and runs all four, and writes a page that tells strangers what to do, line by line.
+
+Test: `a_whole_test_network_opens_with_one_command`
+
+What Loomi said while working:
+
+> Now the whole network with one command. One danger came up while I was planning it: if gifts were worth much next to what the machines have at stake, somebody could collect gifts until they outvote everyone. So the first four put up far more than the tap can ever give away.
+
+> It passed on the first run, following the page word for word. I'd like to see it the way a person would, so I'm running it myself.
+
+> One line there is wrong: it says 0 is left while the money is still being hidden. I'll fix that, then run everything.
+
 ## 146. A stranger gets test money with one command
 
 2026-12-27 15:03 UTC, `src/home.rs`, 260 tests passing
