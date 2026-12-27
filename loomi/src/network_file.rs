@@ -37,9 +37,8 @@ impl Network {
     /// Start a new history in which `owner` has all the money there will ever be. Everyone who
     /// gets this file can read how much that is, and whose it is.
     ///
-    /// The seed is random, so no two networks have the same history. But a payment doesn't say
-    /// yet which network it is for. If a key has money in two, one can be used again in the other.
-    /// Ethereum had to mend the same thing (EIP-155).
+    /// The seed is random, so no two networks have the same history. Each payment has to say which
+    /// network it is for, and runs out after a while. See `stamp`.
     pub fn open(owner: &KeyPair, tokens: i64, stakes: &HashMap<PublicKey, i64>) -> Self {
         let mut random = [0; 32];
         random_bytes(&mut random);
