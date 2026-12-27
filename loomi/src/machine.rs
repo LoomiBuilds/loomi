@@ -992,7 +992,7 @@ impl Machine {
             TwoStories::Turns { ref turns, .. } => {
                 !self.is_too_far(turns[0].number + 1) && self.leader(turns[0].number) == liar
             }
-            TwoStories::Votes(ref votes) => has_stake(&self.voters_for(votes[0].slot), &liar),
+            TwoStories::Votes(ref votes) | TwoStories::Pledges(ref votes) => has_stake(&self.voters_for(votes[0].slot), &liar),
         };
         if is_leader && !self.caught.contains_key(&liar) && stories.verify() {
             self.caught.insert(liar, (stories, 0));
