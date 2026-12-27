@@ -10544,7 +10544,7 @@ fn a_program_that_works_longer_costs_more() {
     assert_eq!(cost(&mut machine, &bank, call(&bank, three_id, 100)), Some(4 + 8 * 4));
 
     // Someone who can pay for the call but not for how long it runs doesn't get it, and nothing is
-    // left of it. The second of the three is where the money runs out.
+    // left of it. The money runs out after the last of the three.
     let pay = Transaction::new(&bank, poor.pubkey(), 35, id());
     assert_eq!(cost(&mut machine, &bank, pay), Some(35 + 4));
     assert_eq!(cost(&mut machine, &poor, call(&poor, three_id, 100)), None);
