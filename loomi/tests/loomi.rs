@@ -11981,6 +11981,7 @@ fn a_machine_with_old_rules_stops_even_if_everyone_slept_through_the_change() {
         let make = |mint: &Mint| network.machine(mint.keypair()).unwrap();
         let mut machines: Vec<Machine> = mints.iter().map(make).collect();
         machines[..3].iter_mut().for_each(|machine| machine.know_version(2));
+        machines[3].know_version(1);
         let (all, first) = ([0, 1, 2, 3], (1 + NOTICE) * 10);
         (0..19).for_each(|turn| live_through(&mut machines, &all, turn));
         assert!(machines.iter().all(|machine| machine.settled_change().is_none()));
