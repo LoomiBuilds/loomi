@@ -723,7 +723,13 @@ impl Machine {
         self.follow_settled(old);
 
         let path = self.branches.path(&self.last_id()).expect("its own history is known");
-        let left_out = self.kept.len() - path.len();
+        // One of the turns that it can't check may be among those that it kept.
+        let first = self.stopped.map(|(first, _)| first);
+        let is_known = |number: &u64| first.map_or(true, |first| *number < first);
+        let kept = self.kept.values().flat_map(|pieces| pieces.first()).map(|piece| piece.number);
+        let turns = kept.filter(is_known).count();
+        let newer = numbers.iter().filter(|number| !is_known(number)).count();
+        let left_out = turns - path.len();
         let around = damage.iter().map(|damage| {
             let before = damage.good_before.checked_sub(1).map(|i| numbers[i]);
             (before, numbers.get(damage.good_before).cloned())
