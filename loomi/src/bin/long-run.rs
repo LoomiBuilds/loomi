@@ -344,7 +344,7 @@ impl<'a> Person<'a> {
             let wait = self.dice.between(1, 8_000);
             let (choice, other) = (self.dice.below(100), self.dice.below(NAMES.len() as u64 - 1) as usize);
             let amount = self.dice.between(1, 60).to_string();
-            let (is_hasty, haste) = (self.dice.below(5) == 0, self.dice.between(100, 8_000));
+            let (is_hasty, haste) = (self.dice.below(4) == 0, self.dice.between(100, 8_000));
             sleep(Duration::from_millis(wait));
             let (friend, hidden, open) = &self.town.people[(self.i + 1 + other) % NAMES.len()];
             let (what, more, words) = match choice {
