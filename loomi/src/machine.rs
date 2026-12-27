@@ -734,6 +734,7 @@ impl Machine {
         self.keep_balances();
         // That is about turns from before, and says nothing about what gets lost now.
         self.had_room = None;
+        self.left_out = false;
     }
 
     /// Say how a saved ledger is doing, and change nothing. See `check_up`. This is for a machine
