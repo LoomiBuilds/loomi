@@ -156,6 +156,16 @@ pub struct Verdict {
     pub private: usize,
     /// Everyone who ever had something at stake, and how much that is at the end.
     pub stakes: BTreeMap<PublicKey, i128>,
+    /// Who was punished for two stories.
+    pub caught: Vec<Punished>,
+}
+
+/// In this turn it was written down that this machine told two stories, and who showed it.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub struct Punished {
+    pub turn: u64,
+    pub liar: PublicKey,
+    pub by: PublicKey,
 }
 
 impl Verdict {
