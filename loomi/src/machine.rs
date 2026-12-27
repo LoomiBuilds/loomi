@@ -174,6 +174,10 @@ pub enum Message {
     Token(Hash),
     /// Where the machines with a stake are.
     Welcome(Vec<SignedCard>),
+    /// What network is this? With the token, because the answer is longer than the question.
+    Invite(Option<Hash>),
+    /// An `Invitation`, see `home`.
+    Paper(Vec<u8>),
 }
 
 impl Message {
