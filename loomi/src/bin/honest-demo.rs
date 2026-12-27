@@ -520,6 +520,5 @@ fn main() {
         makes others wait, because the line is first come, first served. somebody with much more money can \
         flood for longer, and everyone pays the higher price then. and if a third of the machines lied \
         together, they could stop the others.");
-    for work in &solana::meter::ALL_WORK { println!("{:?} {:?}", work, show.look(0, |m| m.meter().time(*work))); }
     show.nodes.into_iter().flatten().for_each(|node| drop(node.stop()));
 }
