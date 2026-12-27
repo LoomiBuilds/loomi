@@ -417,7 +417,7 @@ fn main() {
     // Only alice pays in secret here, and this was her second one.
     let line = lines.iter().filter(|line| line.contains("someone pays someone in secret")).nth(1);
     println!("\nthis is what a stranger reads about the first payment that alice made in the flood:");
-    println!("  {}", line.unwrap_or_else(|| give_up("reading the ledger")));
+    println!("  {}", line.unwrap_or_else(|| give_up("reading the ledger")).trim());
     let purse = Purse::new(&history, &bob.pubkey(), &bob_keys);
     println!("bob's wallet reads the same ledger, and finds {} payments with {} in them.", paid.len(),
         purse.total());
