@@ -9366,8 +9366,9 @@ fn anyone_can_open_a_network() {
     let (is_done, text) = open_a_network(&second, &wallet, "1000", &cards, "otter");
     assert!(!is_done && text.contains("isn't the right password"), "{}", text);
     assert!(!second.exists());
-    // With the right one the same person opens another network. A payment can't be used in both.
-    assert!(open_a_network(&second, &wallet, "1000", &cards, "seven quiet otters").0);
+    // With the right one the same person can open another network, and hears what can go wrong.
+    let (is_done, text) = open_a_network(&second, &wallet, "1000", &cards, "seven quiet otters");
+    assert!(is_done && text.contains("could be used again in the other one"), "{}", text);
     assert!(Invitation::read(&second).unwrap().network.seed != invitation.network.seed);
 
     // From here on it takes one command for each machine, and the money is really there.
