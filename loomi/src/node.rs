@@ -10,6 +10,10 @@
 //! Each time it asks the next one, since any of them may be switched off. A payment is sent again
 //! by the machine that it was handed to, when that sees that somebody else doesn't have it.
 //!
+//! It has to be given the address of one other machine at least, and finds the rest by itself, see
+//! `neighbours`. So a machine can come in later, also one without a stake. That one can't vote or
+//! write, but it has everything that the others have, and wallets can use it.
+//!
 //! A payment that comes in as `Message::Quiet` first goes to one other machine, see `quiet`. For a
 //! while that is the same one for all of them. If each took another way, a spy could wait until
 //! somebody had paid often, and see which machine hands on their payments more than the others
