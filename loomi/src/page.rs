@@ -41,8 +41,9 @@ impl Page {
     where
         F: FnMut(&Event) -> bool,
     {
+        let before = Some(&self.after).into_iter().chain(self.entries.iter().map(|entry| &entry.id));
         self.entries.last().map(|entry| entry.id) == Some(*end)
-            && self.entries.iter().all(|entry| entry.num_hashes == hashes_per_turn)
+            && self.entries.iter().zip(before).all(|(entry, id)| entry.is_a_turn(id, hashes_per_turn))
             && verify_hashes(&self.entries, &self.after)
             && self.entries.iter().flat_map(|entry| &entry.events).all(is_good)
     }
