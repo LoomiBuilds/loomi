@@ -75,6 +75,9 @@ const MAX_ANSWERS_A_SECOND: usize = 50;
 /// How many lines there can be with those that have no stake.
 pub const MAX_STRANGERS: usize = 256;
 
+/// If there are too many, one that was silent for this long has to make room. Most wallets are done sooner.
+const SILENT: Duration = Duration::from_secs(30);
+
 /// Letters are filled up to a multiple of this, as long as they fit into a packet.
 const FILLED_TO: usize = 256;
 const MAX_LETTER: usize = 65_400;
