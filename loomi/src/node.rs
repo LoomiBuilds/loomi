@@ -31,6 +31,7 @@ use crowd::random_below;
 use event::Event;
 use inbox::Inbox;
 use machine::{Machine, Message};
+use neighbours::{Letters, Neighbours};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
