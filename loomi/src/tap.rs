@@ -13,9 +13,10 @@
 //! It keeps no list and writes no file. All that it needs after a restart is in the ledger: which payments
 //! it made, and when the last one was. Wishes that it didn't get to are forgotten, and people ask again.
 //!
-//! What it does know: which coins were gifts. When such a coin turns up in the ring of a payment, it is
-//! one of eight there, as for everybody else. If nearly all coins of a network are gifts, that is no secret
-//! anyway. And somebody with much faster computers than all others can take every gift for as long as they
+//! What it does know: which coins were gifts. When such a coin turns up in the ring of a payment, it is one of
+//! eight for a stranger. Whoever has the money here knows more, because they can leave out all coins of their
+//! own. In a small network they often see for certain which gift was spent. They still can't see who had it. The
+//! `giver` crate counts how much that is. And somebody with much faster computers than all others can take every gift for as long as they
 //! go on. Then the others wait.
 
 use coin_note::CoinNote;

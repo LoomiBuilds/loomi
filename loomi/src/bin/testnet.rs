@@ -40,10 +40,15 @@ use std::time::{Duration, Instant};
 const PAUSE: Duration = Duration::from_secs(3);
 
 /// The first word when this starts itself as one of the machines.
-const ONE: &str = "one-machine";
+pub const ONE: &str = "one-machine";
 
+#[allow(dead_code)]
 fn main() {
-    let args: Vec<OsString> = args_os().skip(1).collect();
+    run_with(&args_os().skip(1).collect::<Vec<_>>());
+}
+
+/// Do what these words say. `testnet-demo` uses this too.
+pub fn run_with(args: &[OsString]) {
     let words: Vec<&str> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
     let done = match (words.first(), args.len()) {
         (Some(&ONE), 2) => be_one(Path::new(&args[1]), None),

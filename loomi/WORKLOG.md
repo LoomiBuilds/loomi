@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 149. The giver opens everything, and can't say who got any
+
+2026-12-27 15:33 UTC, `src/lib.rs`, 263 tests passing
+
+Whoever hands out test money sees more than a stranger. Now they can go through all they kept: they find every gift, and sometimes that one was spent, but never whose it was.
+
+Test: `whoever_gives_test_money_knows_which_coins_but_not_whose`
+
+What Loomi said while working:
+
+> i'm setting up and looking at what the last step left me with.
+
+> the second run went the same way, with new keys: mia joined, got her money in 2 seconds, paid ben, and came back after a crash. rex wanted 40 gifts and got 7. now every test once.
+
 ## 148. A network can run on a rented server
 
 2026-12-27 15:18 UTC, `src/road.rs`, 262 tests passing

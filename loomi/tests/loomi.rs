@@ -31,6 +31,7 @@ use solana::event::Event;
 use solana::fee;
 use solana::crowd::Crowd;
 use solana::finding::{self, Finding};
+use solana::giver::{self, Giver};
 use solana::explorer::{explain, explain_person, explain_turns};
 use solana::hash::{hash, Hash};
 use solana::hidden_deposit::HiddenDeposit;
@@ -12652,6 +12653,109 @@ fn test_money_is_given_to_somebody_who_never_says_who_they_are() {
     assert!(old.is_good(&stamps, now));
     turned_down(&mut tap, &old, now);
     assert!(tap.give(now).is_none());
+}
+
+#[test]
+fn whoever_gives_test_money_knows_which_coins_but_not_whose() {
+    let (bank, mint) = (Mint::new(1), Mint::new(1));
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 1_000)].into_iter().collect();
+    let network = Network::open_with_price(&bank.keypair(), 10_000, &stakes, 2);
+    let stamps = Stamps::new(&network.seed, &stakes);
+    let mut machine = network.machine(mint.keypair()).unwrap();
+    let open = |key: KeyPair| {
+        let mut wallet = Wallet::new(key, network.seed, stakes.clone(), &[]).unwrap();
+        wallet.only_sign();
+        wallet
+    };
+    let banks = open(bank.keypair());
+    (0..8).for_each(|_| drop(machine.submit(banks.hide(500)).unwrap()));
+    machine.take_turn(0);
+    let mut tap = Tap::new(&bank.keypair(), machine.history(), stamps.clone(), 100, 1).unwrap();
+
+    // Ann, bob and cat get a gift each.
+    let people: Vec<Mint> = (0..3).map(|_| Mint::new(1)).collect();
+    let keys: Vec<ReceiverKeys> = people.iter().map(|one| ReceiverKeys::from_keypair(&one.keypair())).collect();
+    let mut coins = vec![];
+    for (i, keys) in keys.iter().enumerate() {
+        let turn = i as u64 + 1;
+        let mut wish = Wish::new(&keys.address(), 100, stamps.make(turn)).unwrap();
+        wish.dig_until(LEAST_WORK);
+        coins.push(wish.commitment().unwrap());
+        assert!(tap.hear(wish, turn));
+        assert!(machine.submit(tap.give(turn).unwrap()).is_some());
+        machine.take_turn(turn);
+        tap.read(machine.history());
+    }
+    // Then ann pays bob, and the bank takes some of its money out in the open. That isn't a gift.
+    let mut anns = open(people[0].keypair());
+    anns.it_is(4);
+    let purse = Purse::new(machine.history(), &anns.pubkey(), &keys[0]);
+    let paid = anns.pay_hidden(&purse, &keys[1].address(), 35).unwrap();
+    assert!(machine.submit(paid.clone()).is_some());
+    let purse = Purse::new(machine.history(), &bank.pubkey(), &ReceiverKeys::from_keypair(&bank.keypair()));
+    assert!(machine.submit(banks.unhide(&purse, bank.pubkey(), 50).unwrap()).is_some());
+    machine.take_turn(4);
+    let history = machine.history();
+
+    // The giver finds every gift, when it was and how much, also after a restart with nothing but the key.
+    let giver = Giver::new(history, &bank.keypair());
+    let gifts: Vec<_> = giver.gifts.iter().map(|gift| (gift.turn, gift.coin, gift.tokens)).collect();
+    assert_eq!(gifts, vec![(1, coins[0], 100), (2, coins[1], 100), (3, coins[2], 100)]);
+
+    // A stranger sees eight coins that ann may have used. The giver knows that none of the bank's were it, so
+    // there are at most three left. That is a lot to know, and it has to be said.
+    let ring = match paid {
+        Event::RingPayment { ref payment, .. } => (payment.images().next().unwrap(), payment.rings[0].clone()),
+        _ => panic!("this isn't a private payment"),
+    };
+    assert_eq!(Stranger::new(history).candidates(&ring.0).unwrap().len(), 8);
+    assert_eq!(giver.others.len(), 1);
+    let left = &giver.others[0].from[0];
+    let possible: Vec<_> = ring.1.iter().filter(|coin| coins.contains(coin)).cloned().collect();
+    assert!(*left == possible && left.contains(&coins[0]), "{:?}", left);
+    let says = giver.explain(&giver.others[0]);
+    let expected = if left.len() == 1 { "the gift from turn 1, for certain" } else { "coins that aren't mine" };
+    assert!(says.contains(expected), "{}", says);
+
+    // But whose are they? Only each of the three can open their own. The bank's key opens none.
+    let opens = |keys: &ReceiverKeys| -> Vec<Commitment> {
+        let events = history.iter().flat_map(|entry| &entry.events);
+        let coins_of = |event: &Event| match *event {
+            Event::RingPayment { ref payment, .. } => payment.hidden.coins_for(keys),
+            _ => vec![],
+        };
+        events.flat_map(coins_of).map(|(coin, _)| coin.commitment()).filter(|coin| coins.contains(coin)).collect()
+    };
+    for (keys, coin) in keys.iter().zip(&coins) {
+        assert_eq!(opens(keys), vec![*coin]);
+    }
+    assert!(opens(&ReceiverKeys::from_keypair(&bank.keypair())).is_empty());
+
+    // So nobody's address is in anything that the giver has. To be sure that the search would find it, look for
+    // what is there, in each way in which it can be written.
+    let folder = std::env::temp_dir().join(format!("loomi-giver-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let write = |name: &str, bytes: &[u8]| {
+        fs::write(folder.join(name), bytes).unwrap();
+        folder.join(name)
+    };
+    let coin = &serialize(&coins[0]).unwrap();
+    let files = vec![
+        write("ledger", &serialize(history).unwrap()),
+        write("numbers", format!("{{\"coin\":{:?}}}", coin).replace(' ', "").as_bytes()),
+        write("letters", format!("coin {}", spelled::open(&bank.pubkey())).as_bytes()),
+        write("short", explain(history, &network.seed).join("\n").as_bytes()),
+        write("empty", b""),
+    ];
+    let found = |what: &[u8]| giver::find(&files, what).unwrap();
+    assert_eq!(found(coin), vec![files[0].clone(), files[1].clone(), files[3].clone()]);
+    assert_eq!(found(&bank.pubkey()), vec![files[0].clone(), files[2].clone(), files[3].clone()]);
+    for (one, keys) in people.iter().zip(&keys) {
+        assert!(found(&one.pubkey()).is_empty());
+        let address = serialize(&keys.address()).unwrap();
+        assert!(address.chunks(32).all(|half| found(half).is_empty()));
+    }
+    fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]
