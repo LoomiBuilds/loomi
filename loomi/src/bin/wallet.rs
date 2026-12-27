@@ -279,7 +279,9 @@ impl Pocket {
     /// Write it down, send it, and wait for proof.
     fn send(&self, events: &[Event]) -> Result<()> {
         self.unsent.write(&self.invitation.network.seed, events, &self.password)?;
-        settle(&self.wallet, &self.unsent, events, self.invitation.network.is_stamped)
+        settle(&self.wallet, &self.unsent, events, self.invitation.network.is_stamped)?;
+        self.tell_fee(events);
+        Ok(())
     }
 }
 
