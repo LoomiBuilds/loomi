@@ -561,7 +561,7 @@ impl Wire {
 
     /// For somebody who only wants to ask for an invitation.
     pub fn asking(socket: UdpSocket) -> Self {
-        Self::with_lines(socket, Lines::asking())
+        Self::with_lines(Arc::new(socket), Lines::asking())
     }
 
     fn with_lines(socket: UdpSocket, lines: Lines) -> Self {
