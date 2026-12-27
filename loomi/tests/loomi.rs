@@ -8741,7 +8741,7 @@ fn whoever_listens_to_a_wallet_only_hears_noise() {
 
     // If somebody else is where the machine should be, the wallet doesn't say a word to them.
     let mut fooled = open_wallet();
-    fooled.lock(&id, &[card(KeyPair::new().pubkey())]).unwrap();
+    fooled.lock(&id, &[card(KeyPair::new().pubkey())]);
     assert_eq!(fooled.hand_to_one(Duration::from_secs(3)), None);
     let said = take();
     // Only the first message of a call, a token and the answer to it. The third one would be a 4.
