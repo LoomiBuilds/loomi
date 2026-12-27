@@ -8319,6 +8319,151 @@ fn have_a_bad_day(day: u64) -> Result<(), String> {
 }
 
 #[test]
+fn two_machines_agree_on_a_secret_and_know_who_they_are() {
+    let bytes = |text: &str| -> Vec<u8> {
+        (0..text.len() / 2).map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap()).collect()
+    };
+    let key = |text: &str| {
+        let mut key = [0; 32];
+        key.copy_from_slice(&bytes(text));
+        key
+    };
+    // The seal, against the answers in RFC 8439. The short ones are where adding up goes wrong easily.
+    let sum_key = "85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b";
+    let sum = sealed::poly1305(&key(sum_key), b"Cryptographic Forum Research Group");
+    assert_eq!(sum[..], bytes("a8061dc1305136c6c22b8baf0c0127a9")[..]);
+    let zeros = "00".repeat(15);
+    for (first, last, message, expected) in vec![
+        ("02", "00".repeat(16), "ff".repeat(16), "03"),
+        ("02", "ff".repeat(16), "02".to_string() + &zeros, "03"),
+        ("01", "00".repeat(16), "ff".repeat(16) + "fb" + &"fe".repeat(15) + &"01".repeat(16), "00"),
+    ] {
+        let sum = sealed::poly1305(&key(&(first.to_string() + &zeros + &last)), &bytes(&message));
+        assert_eq!(sum[..], bytes(&(expected.to_string() + &zeros))[..]);
+    }
+    let seal_key = key("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f");
+    let mut nonce = [0; 12];
+    nonce.copy_from_slice(&bytes("070000004041424344454647"));
+    let (beside, text) = (bytes("50515253c0c1c2c3c4c5c6c7"), "Ladies and Gentlemen of the class of \
+        '99: If I could offer you only one tip for the future, sunscreen would be it.");
+    let closed = sealed::seal(&seal_key, &nonce, &beside, text.as_bytes());
+    assert_eq!(closed, bytes("d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e\
+        8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab32\
+        4e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b61161ae10b594f09e26a7e902ecbd0600691"
+        .replace(' ', "").as_str()));
+    assert_eq!(sealed::open(&seal_key, &nonce, &beside, &closed).unwrap(), text.as_bytes());
+    for i in 0..closed.len() {
+        let mut other = closed.clone();
+        other[i] ^= 1;
+        assert_eq!(sealed::open(&seal_key, &nonce, &beside, &other), None);
+    }
+
+    // The handshake, against a program in another language that uses another library.
+    let john = b"John Galt";
+    let mut caller = Handshake::new(true, john,
+        key("e61ef9919cde45dd5f82166404bd08e38bceb5dfdfded0a34c8df7ed542214d1"),
+        key("893e28b9dc6ca8d611ab664754b8ceb7bac5117349a4439a6b0569da977c464a"));
+    let mut other = Handshake::new(false, john,
+        key("4a3acbfdb163dec651dfa3194dece676d437029c62a408b4c5ea9114246e4893"),
+        key("bbdb4cdbd309f1a1f2e1456967fe288cadd6f712d65dc7b7793d5e63da6b375b"));
+    let first = caller.write(b"Ludwig von Mises").unwrap();
+    assert_eq!(first, bytes("ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c7944\
+        4c756477696720766f6e204d69736573"));
+    assert_eq!(other.read(&first).unwrap(), b"Ludwig von Mises");
+    let second = other.write(b"Murray Rothbard").unwrap();
+    assert_eq!(second, bytes("95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f14480884381cbad1f\
+        276e038c48378ffce2b65285e08d6b68aaa3629a5a8639392490e5b9bd5269c2f1e4f488ed8831161f19b7815528f\
+        8982ffe09be9b5c412f8a0db50f8814c7194e83f23dbd8d162c9326ad"));
+    assert_eq!(caller.read(&second).unwrap(), b"Murray Rothbard");
+    let third = caller.write(b"F. A. Hayek").unwrap();
+    assert_eq!(third, bytes("c7195ffacac1307ff99046f219750fc47693e23c3cb08b89c2af808b444850a80ae475b9df0\
+        f169ae80a89be0865b57f58c9fea0d4ec82a286427402f113e4b6ae769a1d95941d49b25030"));
+    assert_eq!(other.read(&third).unwrap(), b"F. A. Hayek");
+    let (to_other, to_caller) = caller.keys().unwrap();
+    assert_eq!(other.keys().unwrap(), (to_other, to_caller));
+    assert_eq!(sealed::seal(&to_caller, &[0; 12], &[], b"Carl Menger"),
+        bytes("96763ed773f8e47bb3712f0e29b3060ffc956ffc146cee53d5e1df"));
+    assert_eq!(sealed::seal(&to_other, &[0; 12], &[], b"Jean-Baptiste Say"),
+        bytes("3e40f15f6f3a46ae446b253bf8b1d9ffb6ed9b174d272328ff91a7e2e5c79c07f5"));
+
+    // Now two machines. Three messages, and each knows for sure who the other one is.
+    let network = hash(b"a network");
+    let (ann, ben) = (KeyPair::new(), KeyPair::new());
+    let (ann_me, ben_me) = (Me::new(&ann, &network), Me::new(&ben, &network));
+    let (call, first) = Call::new(&ann_me);
+    let (waiting, second) = ben_me.answer(&first).unwrap();
+    // Nobody can use ben to send a lot to an address that they made up.
+    assert!(second.len() <= first.len());
+    let (mut anns, who, third) = call.finish(&second).unwrap();
+    assert_eq!(who, Some(ben.pubkey()));
+    let (mut bens, who) = waiting.finish(&third).unwrap();
+    assert_eq!(who, Some(ann.pubkey()));
+
+    // Whoever listens finds neither of the two keys in there, nor what they say.
+    let said = b"bob gets 25 from alice";
+    let letter = anns.lock(said);
+    let wire = [&first[..], &second, &third, &letter].concat();
+    let has = |what: &[u8]| wire.windows(what.len()).any(|part| part == what);
+    assert!(!has(&ann.pubkey()) && !has(&ben.pubkey()) && !has(said) && !has(b"alice"));
+    assert_eq!(bens.unlock(&letter).unwrap(), said);
+    // The same letter doesn't count twice, and the same words look different the next time.
+    assert_eq!(bens.unlock(&letter), None);
+    assert!(anns.lock(said)[8..] != letter[8..]);
+    // A changed one, one that is cut off, or one that he sent himself is nothing.
+    let mut changed = anns.lock(b"yes");
+    changed[8] ^= 1;
+    assert_eq!(bens.unlock(&changed), None);
+    assert_eq!(bens.unlock(&letter[..10]), None);
+    let own = bens.lock(b"no");
+    assert_eq!(bens.unlock(&own), None);
+    assert_eq!(anns.unlock(&own).unwrap(), b"no");
+
+    // Letters may get lost or come in any order. One that is very late is left out.
+    let mut letters: Vec<_> = (0..3_000u32).map(|i| anns.lock(&serialize(&i).unwrap())).collect();
+    let late = letters.remove(0);
+    letters.chunks_mut(100).for_each(|some| some.reverse());
+    for (i, letter) in letters.iter().enumerate().filter(|(i, _)| i % 7 != 0) {
+        assert!(bens.unlock(letter).is_some(), "{}", i);
+        assert_eq!(bens.unlock(letter), None);
+    }
+    assert_eq!(bens.unlock(&late), None);
+    assert!(bens.unlock(&letters[2_100]).is_some());
+
+    // A wallet doesn't say who it is. From the outside that looks the same.
+    let (call, first) = Call::new(&Me::nobody(&network));
+    let (waiting, second) = ben_me.answer(&first).unwrap();
+    let (_, who, from_nobody) = call.finish(&second).unwrap();
+    assert_eq!(who, Some(ben.pubkey()));
+    assert_eq!(waiting.finish(&from_nobody).unwrap().1, None);
+    assert_eq!(from_nobody.len(), third.len());
+
+    // Somebody in the middle can talk to both, but only as somebody else. And a machine of another
+    // network gets no answer that it could use.
+    let eve = KeyPair::new();
+    let (call, first) = Call::new(&ann_me);
+    let (_, second) = Me::new(&eve, &network).answer(&first).unwrap();
+    assert_eq!(call.finish(&second).unwrap().1, Some(eve.pubkey()));
+    let abroad = Me::new(&ben, &hash(b"another network"));
+    assert!(call.finish(&abroad.answer(&first).unwrap().1).is_none());
+    // Changing any byte on the way ends it, and the real answer still works after that.
+    let (waiting, second) = ben_me.answer(&first).unwrap();
+    for i in 0..second.len() {
+        let mut other = second.clone();
+        other[i] ^= 1;
+        assert!(call.finish(&other).is_none(), "{}", i);
+    }
+    let third = call.finish(&second).unwrap().2;
+    for i in 0..third.len() {
+        let mut other = third.clone();
+        other[i] ^= 1;
+        assert!(waiting.finish(&other).is_none(), "{}", i);
+    }
+    assert!(waiting.finish(&third[1..]).is_none() && waiting.finish(&third).is_some());
+    // An answer to an old call doesn't fit a new one.
+    assert!(Call::new(&ann_me).0.finish(&second).is_none());
+}
+
+#[test]
 fn programs_that_nobody_uses_cost_no_time() {
     let mint = Mint::new(1_000);
     let (seed, opening, bank) = (mint.seed(), mint.create_entries(), mint.keypair());
