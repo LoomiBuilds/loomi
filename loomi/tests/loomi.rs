@@ -9207,7 +9207,7 @@ fn a_network_comes_back_after_all_of_it_was_killed() {
         "wrong password: ",
         "all five are started again",
         "machine 2: the last 200 bytes were a turn that never got finished",
-        "dave's wallet still finds 35",
+        "dave's wallet finds his hidden money again",
         "now all 19 have proof",
         "somebody changes one byte",
         "bob pays carol 20 in secret, and the other four settle it",
