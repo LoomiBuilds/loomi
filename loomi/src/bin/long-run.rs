@@ -185,6 +185,8 @@ struct Machines<'a> {
     clock: Clock,
     /// What a machine that comes later is told: the name of the network, and the addresses of the first ones.
     way_in: Vec<String>,
+    /// What the liar is told: from when on it may lie, and whom to pay.
+    lie: Vec<String>,
     running: Vec<Option<Child>>,
     /// The last turn in which each stopped by itself.
     stopped: Vec<Option<u64>>,
