@@ -10,11 +10,13 @@
 use commitment::Commitment;
 use entry::Entry;
 use event::Event;
+use fee::{self, steps_of_work};
 use hash::Hash;
 use hidden_payment::HiddenPayment;
 use page::Chapter;
 use person::Follower;
 use plan::{Condition, Payment, Plan};
+use price::price_in;
 use program::{Op, ProgramError, Value};
 use program_book::{Program, ProgramAction, ProgramBook, ProgramId, Work};
 use program_text;
@@ -127,6 +129,8 @@ pub fn explain_person(entries: &[Entry], start: &Hash, person: &PublicKey) -> Ve
 struct Story {
     programs: ProgramBook,
     clock: Clock,
+    /// Does anything cost a fee here?
+    has_fees: bool,
 }
 
 impl Story {
@@ -134,6 +138,7 @@ impl Story {
         Story {
             programs: ProgramBook::default(),
             clock: Clock::new(entries),
+            has_fees: entries.get(1).map_or(0, price_in) > 0,
         }
     }
 
@@ -143,7 +148,7 @@ impl Story {
         let mut paid = vec![];
         match *event {
             Event::Transaction(ref tr) => {
-                let (details, receivers) = explain_program(tr, &mut self.programs, &self.clock);
+                let (details, receivers) = explain_program(tr, &mut self.programs, &self.clock, self.has_fees);
                 lines.extend(details.iter().map(|line| format!("    {}", line)));
                 paid = receivers;
             }
@@ -220,6 +225,7 @@ fn explain_program(
     tr: &Transaction,
     programs: &mut ProgramBook,
     clock: &Clock,
+    has_fees: bool,
 ) -> (Vec<String>, Vec<PublicKey>) {
     match tr.plan {
         Plan::Program(ref action) => {
@@ -274,6 +280,9 @@ fn explain_program(
                 let called = programs.get(&work.program);
                 lines.extend(called.and_then(|program| retell_spending(program, &call.input)));
                 lines.extend(explain_work(work, &name, vec![], programs));
+            }
+            if has_fees && steps_of_work(&done) > 0 {
+                lines.push(explain_cost(tr, &done));
             }
             let receivers = done.iter().flat_map(|work| {
                 let payments = work.payments.iter().map(|payment| payment.to);
@@ -330,6 +339,19 @@ fn explain_work(
         lines.push(format!("{} holds {} of the coin {} now", name, held, coin));
     }
     lines
+}
+
+/// Why this call cost more than a payment.
+fn explain_cost(tr: &Transaction, done: &[Work]) -> String {
+    let steps: usize = done.iter().map(|work| work.steps).sum();
+    let notes = match done.iter().map(|work| work.notes).sum::<usize>() {
+        0 => String::new(),
+        1 => " and a note".to_string(),
+        count => format!(" and {} notes", count),
+    };
+    let call = fee::steps(&Event::Transaction(tr.clone())).unwrap_or(0);
+    let payments = call + steps_of_work(done);
+    format!("this took {} steps{}, so it costs as much as {} payments", steps, notes, payments)
 }
 
 fn explain_input(input: &[Value]) -> String {

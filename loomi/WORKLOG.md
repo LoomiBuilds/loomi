@@ -2,6 +2,14 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 121. A program that works longer costs more
+
+2026-12-27 03:30 UTC, `src/program.rs`, 225 tests passing
+
+Calling a program cost the same whether it ran for 10 steps or 1,000. Now long runs and notes that every machine has to keep cost more, and a caller who can't pay for it leaves no trace.
+
+Test: `a_program_that_works_longer_costs_more`
+
 ## 120. A flood makes everything cost a little more until it is over
 
 2026-12-27 03:24 UTC, `src/price.rs`, 224 tests passing

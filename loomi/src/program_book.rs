@@ -133,6 +133,10 @@ pub struct Work {
     pub calls: Vec<NextCall>,
     /// How much money it held afterwards.
     pub held: i64,
+    /// How many steps it took.
+    pub steps: usize,
+    /// How many notes it wrote.
+    pub notes: usize,
 }
 
 /// How a program was before a call, as far as the call changed it.
@@ -305,8 +309,25 @@ impl ProgramBook {
         time: i64,
         input: &[Value],
     ) -> Result<Vec<Work>> {
+        self.call_if(id, caller, paid, brought, time, input, &|_| true)
+    }
+
+    /// The same for someone who has to pay for the work. `can_pay` is asked after each program
+    /// that ran, with everything that was done so far. If it says no, nothing happened. So a program
+    /// can't make the machines go on working for a caller who has no money.
+    pub fn call_if(
+        &mut self,
+        id: &ProgramId,
+        caller: PublicKey,
+        paid: i64,
+        brought: Option<SomeCoins>,
+        time: i64,
+        input: &[Value],
+        can_pay: &dyn Fn(&[Work]) -> bool,
+    ) -> Result<Vec<Work>> {
         let (mut done, mut changed) = (vec![], vec![]);
-        let result = self.call_all(id, caller, paid, brought, time, input, &mut done, &mut changed);
+        let result =
+            self.call_all(id, caller, paid, brought, time, input, can_pay, &mut done, &mut changed);
         if result.is_err() {
             for before in changed.into_iter().rev() {
                 let program = self.programs.get_mut(&before.id).expect("it was just called");
@@ -324,6 +345,7 @@ impl ProgramBook {
         mut brought: Option<SomeCoins>,
         time: i64,
         input: &[Value],
+        can_pay: &dyn Fn(&[Work]) -> bool,
         done: &mut Vec<Work>,
         changed: &mut Vec<Before>,
     ) -> Result<()> {
@@ -367,8 +389,13 @@ impl ProgramBook {
                 coin_payments: mem::replace(&mut outcome.coin_payments, vec![]),
                 calls,
                 held,
+                steps: outcome.steps,
+                notes: outcome.written.len(),
             });
             changed.push(program.update(next.program, held, outcome));
+            if !can_pay(done) {
+                return Err(ProgramError::TooExpensive);
+            }
         }
         Ok(())
     }

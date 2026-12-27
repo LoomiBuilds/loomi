@@ -19,7 +19,7 @@ use mint::Mint;
 use plan::{Plan, Witness};
 use price::Prices;
 use program::ProgramError;
-use program_book::{ProgramAction, ProgramBook};
+use program_book::{ProgramAction, ProgramBook, Work};
 use recorder::Signal;
 use ring_payment::RingPayment;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
@@ -193,7 +193,7 @@ impl Accountant {
         // transfer to oneself.
         let entry1 = &entries[1];
         // That itself is free.
-        acc.carry_out(&entry1.events[0], true).unwrap();
+        acc.carry_out(&entry1.events[0], true, 0).unwrap();
 
         // Whoever signed that also gets to tell the time. Believing the first person to state
         // one would let anybody release the payments that wait for a date.
@@ -361,6 +361,7 @@ impl Accountant {
         self: &mut Self,
         tr: &Transaction,
         allow_deposits: bool,
+        fee: u64,
     ) -> Result<()> {
         if !self.historian.reserve_signature(&tr.sig) {
             return Err(AccountingError::InvalidTransferSignature);
@@ -370,7 +371,7 @@ impl Accountant {
         // anything to wait for.
         let result = match tr.plan {
             Plan::Coin(ref action) => Some(self.process_coin_action(tr, action)),
-            Plan::Program(ref action) => Some(self.process_program_action(tr, action)),
+            Plan::Program(ref action) => Some(self.process_program_action(tr, action, fee)),
             _ => None,
         };
         if let Some(result) = result {
@@ -420,8 +421,14 @@ impl Accountant {
         }
     }
 
-    /// That whoever signed has enough was checked before.
-    fn process_program_action(&mut self, tr: &Transaction, action: &ProgramAction) -> Result<()> {
+    /// That whoever signed has enough was checked before, also for the `fee`. How long a program runs
+    /// comes out now, so that is checked and taken here.
+    fn process_program_action(
+        &mut self,
+        tr: &Transaction,
+        action: &ProgramAction,
+        fee: u64,
+    ) -> Result<()> {
         let (program, brought, input) = match action.as_call() {
             Some(call) => call,
             None => {
@@ -436,11 +443,19 @@ impl Accountant {
             }
         }
         let time = self.last_time.timestamp();
+        let price = self.prices.with_stamp(&tr.last_id);
+        let cost = |done: &[Work]| price.saturating_mul(fee::steps_of_work(done));
+        // What the program pays back doesn't count, because it may be somebody else's to give.
+        let left = self.get_balance(&tr.from).unwrap_or(0).saturating_sub(tr.tokens);
+        let left = (left.max(0) as u64).saturating_sub(fee);
+        let can_pay = |done: &[Work]| cost(done) <= left;
         let done = self.programs
-            .call_with(program, tr.from, tr.tokens, brought, time, input)
+            .call_if(program, tr.from, tr.tokens, brought, time, input, &can_pay)
             .map_err(AccountingError::Program)?;
         // The program can't fail any more, so now the money and the coins move.
         self.balances.take(tr.from, tr.tokens);
+        self.balances.take(tr.from, cost(&done) as i64);
+        self.burned += cost(&done);
         if let Some((coin, amount)) = brought {
             self.coins.take(coin, &tr.from, amount as u64);
         }
@@ -651,7 +666,7 @@ impl Accountant {
                 return Err(AccountingError::InsufficientFunds);
             }
         }
-        self.carry_out(event, allow_deposits)?;
+        self.carry_out(event, allow_deposits, fee)?;
         if let Some(from) = payer {
             self.balances.take(from, fee as i64);
         }
@@ -659,9 +674,12 @@ impl Accountant {
         Ok(())
     }
 
-    fn carry_out(&mut self, event: &Event, allow_deposits: bool) -> Result<()> {
+    /// `fee` is what will be taken afterwards.
+    fn carry_out(&mut self, event: &Event, allow_deposits: bool, fee: u64) -> Result<()> {
         match *event {
-            Event::Transaction(ref tr) => self.process_verified_transaction(tr, allow_deposits),
+            Event::Transaction(ref tr) => {
+                self.process_verified_transaction(tr, allow_deposits, fee)
+            }
             Event::Signature { from, tx_sig, .. } => self.process_verified_sig(from, tx_sig),
             Event::Timestamp { from, dt, .. } => self.process_verified_timestamp(from, dt),
             Event::HiddenDeposit(ref deposit) => self.process_verified_hidden_deposit(deposit),

@@ -131,6 +131,7 @@ impl Purse {
     }
 
     /// What this has to pay. That goes by its stamp, so it doesn't matter when anyone asks.
+    /// If it calls a program, this is the least. It can cost more, depending on how long that runs.
     pub fn fee_of(&self, event: &Event) -> u64 {
         let price = self.prices.as_ref().map_or(0, |prices| prices.of(event));
         price.saturating_mul(steps(event).unwrap_or(0))

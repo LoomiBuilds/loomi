@@ -18,15 +18,33 @@
 //!
 //! What a step costs goes up while the turns are full, see `price`.
 //!
-//! What isn't counted yet: how long a program runs.
+//! A call to a program also costs more the longer it runs, and for the notes that it writes. Ethereum
+//! does this too, and calls it gas. There, people say how much they will pay at most. Here nobody
+//! does, so somebody else's call right before yours can make yours cost more. The limits on what one
+//! call may do keep that from getting far.
+//!
+//! What is still free: a call that fails. It isn't written down, so there is nothing to take a fee
+//! for, but the machine that had the turn did the work.
 
 use bincode::serialized_size;
 use event::Event;
+use program_book::Work;
 use signature::PublicKey;
 
 /// So many bytes, or so many coins that are used up or made, are one step.
 const BYTES: u64 = 4_096;
 const COINS: u64 = 2;
+
+/// So many steps of a program are one more step here. A note counts as some of those, because every
+/// machine has to keep it. These numbers are a guess, and not measured.
+const RUN: u64 = 250;
+const NOTE: u64 = 50;
+
+/// How many steps to pay for what programs did, besides the ones for the call. The first `RUN` are
+/// part of the call, so short ones cost no more than a payment.
+pub fn steps_of_work(done: &[Work]) -> u64 {
+    done.iter().map(|work| work.steps as u64 + work.notes as u64 * NOTE).sum::<u64>() / RUN
+}
 
 fn round_up(count: u64, size: u64) -> u64 {
     count / size + (count % size > 0) as u64
@@ -39,7 +57,7 @@ pub(crate) fn steps_of_coins(used: usize, made: usize) -> u64 {
 
 /// How many steps is this? None if there is no way to pay for it. The first kinds of hidden payments
 /// have no place for a fee, so they only work where everything is free. The same goes for a
-/// price that isn't in the opening.
+/// price that isn't in the opening. What programs do comes on top, see `steps_of_work`.
 pub fn steps(event: &Event) -> Option<u64> {
     match *event {
         Event::RingPayment { ref payment, .. } => {

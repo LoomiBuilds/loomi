@@ -27,7 +27,8 @@ pub const MAX_LONG_CODE_BYTES: usize = 2_000;
 pub const MAX_INPUTS: usize = 5;
 
 /// How many notes one call may write. Every machine has to keep them. Nothing limits how many a
-/// program collects over time, and nobody pays for them. On Solana, storage costs a deposit.
+/// program collects over time. Whoever calls it pays once for each, see `fee`. On Solana, storage costs
+/// a deposit, and whoever clears it up gets that back.
 pub const MAX_NOTES: usize = 16;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Hash, Clone, Copy)]
@@ -144,6 +145,8 @@ pub enum ProgramError {
     NotEnoughCoins,
     /// More programs would have to run than one transaction may start.
     TooManyCalls,
+    /// Whoever called can't pay for how long this ran, see `fee`.
+    TooExpensive,
 }
 
 pub type Result<T> = result::Result<T, ProgramError>;
@@ -171,6 +174,8 @@ pub struct Outcome {
     pub coins: HashMap<CoinId, u64>,
     /// The notes that it wrote. The others stay as they are.
     pub written: Notebook,
+    /// How many steps it took.
+    pub steps: usize,
 }
 
 fn pop(stack: &mut Vec<Value>) -> Result<Value> {
@@ -253,9 +258,9 @@ pub fn run_with(
     let mut stack = vec![];
     let mut next = 0;
 
-    for _ in 0..MAX_STEPS {
+    for steps in 0..MAX_STEPS {
         if next == code.len() {
-            return Ok(Outcome { memory, payments, coin_payments, calls, coins, written });
+            return Ok(Outcome { memory, payments, coin_payments, calls, coins, written, steps });
         }
         let op = *code.get(next).ok_or(ProgramError::NothingThere)?;
         next += 1;
