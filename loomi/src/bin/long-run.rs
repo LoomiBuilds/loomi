@@ -609,7 +609,11 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     machines.has_tap = false;
     machines.kill(0);
     let quiet = town.turn() + QUIET;
-    machines.step_until(|machines| machines.turn != u64::max_value() && machines.turn >= quiet);
+    // At the end of a period machines earn something, or lose a little. Nobody should count just then.
+    let is_calm = |turn: u64| !is_long || (turn % PERIOD >= 5 && turn % PERIOD <= PERIOD / 2);
+    machines.step_until(|machines| {
+        machines.turn != u64::max_value() && machines.turn >= quiet && is_calm(machines.turn)
+    });
     all_at_once(&mut people, &mut machines, |person| person.count_money());
     let end = town.turn();
     (0..MACHINES).for_each(|i| machines.kill(i));
