@@ -363,7 +363,7 @@ fn in_the_open(demo: &Demo) -> (Vec<Machine>, Event, Vec<SocketAddr>) {
     let history = nodes[ANN].look(|machine| machine.history().to_vec());
     let lines = explain_to_stranger(&history, &demo.bank.seed());
     println!("\none of them is a private payment. in the ledger it says:");
-    println!("  {}", found(lines.iter().rev().find(|line| line.contains("secret"))));
+    println!("  {}", found(lines.iter().rev().find(|line| line.contains("secret"))).trim());
     println!("so the ledger doesn't tell who paid. but the listener heard it leave cat's house, and it had \
         never come in. now they know that the private payment in turn {} is hers.", turn);
     drop((bank, cat));
