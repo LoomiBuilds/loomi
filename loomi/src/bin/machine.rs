@@ -63,8 +63,8 @@ pub fn run(args: &[OsString]) {
             open(Path::new(&args[1]), Path::new(&args[2]), words[3], &args[4..])
         }
         _ => {
-            eprintln!("say one of these: new <folder> <address>, join <folder> <invitation>, \
-                start <folder>, or open <invitation> <wallet> <money> <card> <card> ...");
+            eprintln!("say one of these: join <folder> <address> <name>, new <folder> <address>, \
+                join <folder> <invitation>, start <folder>, or open <invitation> <wallet> <money> <card> <card> ...");
             exit(2);
         }
     };
