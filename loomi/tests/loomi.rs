@@ -10643,9 +10643,9 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
     };
     assert_eq!(voters(&machines[0]), (1_000, 0));
     // Cat came back and has all of it, and the three agree.
-    (21..29).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+    (21..39).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
     assert_eq!(voters(&machines[0]), (1_000, 0));
-    (29..31).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+    (39..41).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
     assert_eq!(voters(&machines[0]), (600, 300));
     for machine in &machines {
         assert_eq!(machine.history().len(), 33);
