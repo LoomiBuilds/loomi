@@ -280,6 +280,24 @@ fn gift(bank: &KeyPair, to: &ReceiverKeys, stamps: &Stamps) -> (Commitment, Even
     (coin.commitment(), Event::HiddenDeposit(deposit))
 }
 
+fn open_gift(gift: &Event, owner: &Person) -> Coin {
+    let opened = match *gift {
+        Event::HiddenDeposit(ref deposit) => {
+            deposit.note.as_ref().and_then(|note| note.open(&owner.hidden, &deposit.coin))
+        }
+        _ => None,
+    };
+    found("opening a gift", opened).0
+}
+
+/// An old wallet tries to pay with what is in this purse. It has to refuse, and to know since which turn.
+fn refuse_to_pay(wallet: &Wallet, purse: &Purse, to: &Person, tokens: u64, since: u64) {
+    let paid = wallet.pay_hidden(purse, &to.hidden.address(), tokens);
+    let stopped = found("stopping an old wallet", wallet.too_old());
+    check("not paying with an old wallet", paid.is_none() && stopped == (since, VERSION));
+    println!("    {}", explain_wallet_stop(stopped, 1));
+}
+
 /// Pay in the old way. It hides how much it is and for whom, but names the coin that it uses. Returns the
 /// payment, and the coin that `to` gets.
 fn pay_the_old_way(show: &Show, coin: &Coin, from: &Person, to: &Person, tokens: u64) -> (Event, Coin) {
