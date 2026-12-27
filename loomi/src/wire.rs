@@ -604,7 +604,7 @@ impl Wire {
         if has_line {
             return self.send(bytes, to, None);
         }
-        self.socket.send_to(bytes, to).map(|_| ())
+        self.road.send_to(bytes, to).map(|_| ())
     }
 
     /// Wait for a packet, as long as the socket does. The `buffer` has to have room for any packet. An
