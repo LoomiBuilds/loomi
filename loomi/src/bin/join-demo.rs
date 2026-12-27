@@ -23,6 +23,7 @@ use solana::hash::hash;
 use solana::home::{Home, Invitation};
 use solana::key_file;
 use solana::machine::Message;
+use solana::noise::Me;
 use solana::one_time_address::ReceiverKeys;
 use solana::signature::{KeyPair, KeyPairUtil};
 use solana::spelled;
