@@ -201,6 +201,10 @@ pub enum Message {
     /// "Your knock came from here, and your card doesn't fit." A machine behind a router can't know
     /// where others see it.
     Seen(SocketAddr),
+    /// Somebody would like some test money. This one is for everyone, and whoever has a `tap` may grant it.
+    Wish(Wish),
+    /// The same for one machine only, as with `Quiet`. This is how a wallet asks.
+    QuietWish(Wish),
 }
 
 impl Message {
