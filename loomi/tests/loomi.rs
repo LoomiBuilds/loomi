@@ -10564,7 +10564,6 @@ fn a_machine_can_move_to_another_address() {
     // Whoever has the old address now gets nothing from any of them.
     sleep(Duration::from_millis(500));
     while stranger.recv_from(&mut [0; 2_048]).is_ok() {}
-    let t0=Instant::now(); while t0.elapsed()<Duration::from_secs(12) { let mut b=[0;2048]; if let Ok((n,f))=stranger.recv_from(&mut b) { println!("{:?} {} {} {:?}", t0.elapsed(), b[0], n, addrs.iter().position(|a| *a==f)); } }
     sleep(Duration::from_millis(2_500));
     assert_eq!(heard_from_strangers(&stranger, &[]), vec![]);
 
