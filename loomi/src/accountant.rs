@@ -500,11 +500,7 @@ impl Accountant {
         payment: AddressedPayment,
         last_id: Hash,
     ) -> Result<()> {
-        self.record_addressed_payment(&payment, &last_id)?;
-        self.historian
-            .sender
-            .send(Signal::Event(Event::AddressedPayment { payment, last_id }))
-            .map_err(|_| AccountingError::SendError)
+        self.accept_and_record(Event::AddressedPayment { payment, last_id })
     }
 
     fn record_addressed_payment(
