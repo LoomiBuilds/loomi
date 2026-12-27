@@ -257,6 +257,7 @@ fn is_private(message: &Message) -> bool {
 fn is_greeting(message: &Message) -> bool {
     match *message {
         Message::Knock(..) | Message::Token(_) | Message::Welcome(_) => true,
+        Message::Invite(_) => true,
         _ => false,
     }
 }
