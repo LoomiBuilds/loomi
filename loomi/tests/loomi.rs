@@ -13963,7 +13963,7 @@ fn a_ledger_that_was_broken_on_purpose_is_always_caught() {
     bytes[place] ^= 1;
     let damaged = folder.join("damaged");
     fs::write(&damaged, &bytes).unwrap();
-    fs::copy(SettledFile::new(&good).path(), SettledFile::new(&damaged).path()).unwrap();
+    fs::copy(folder.join("good.votes"), folder.join("damaged.votes")).unwrap();
     only(&look(&[&good, &damaged]), Question::Whole, "bytes are damaged from byte");
     says(&look(&[&good, &damaged]), Question::Whole, "is missing");
     let gap = save("gap", &history, votes_for(&history, &mints), Some(5));
