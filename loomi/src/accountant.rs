@@ -674,7 +674,8 @@ impl Accountant {
         Ok(())
     }
 
-    fn carry_out(&mut self, event: &Event, allow_deposits: bool) -> Result<()> {
+    /// `fee` is what will be taken afterwards.
+    fn carry_out(&mut self, event: &Event, allow_deposits: bool, fee: u64) -> Result<()> {
         match *event {
             Event::Transaction(ref tr) => self.process_verified_transaction(tr, allow_deposits),
             Event::Signature { from, tx_sig, .. } => self.process_verified_sig(from, tx_sig),
