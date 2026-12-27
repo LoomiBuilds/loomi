@@ -39,6 +39,11 @@ impl Backing {
         Backing { purse, has, cost: cost.max(1) }
     }
 
+    /// Can this be paid, if nothing else is paid before?
+    pub fn is_enough(&self) -> bool {
+        self.has >= self.cost
+    }
+
     /// For what can be done once or not at all.
     pub fn once<T: Serialize>(kind: &str, owner: &T, is_possible: bool) -> Self {
         Self::new(kind, owner, is_possible as i64, 1)
@@ -85,14 +90,6 @@ impl Waiting {
             let place = self.events.keys().next().map_or(0, |first| first - 1);
             self.insert(place, event.clone());
         }
-    }
-
-    /// Everything in line that can be paid with what is there now, the first ones first.
-    pub(crate) fn payable<'a, F>(&'a self, backing: F) -> impl Iterator<Item = &'a Event>
-    where
-        F: Fn(&Event) -> Option<Backing> + 'a,
-    {
-        self.events.values().filter(move |event| backing(event).map_or(false, |paid| paid.has >= paid.cost))
     }
 
     pub fn first(&self) -> Option<&Event> {
