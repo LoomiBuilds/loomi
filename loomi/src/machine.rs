@@ -145,6 +145,9 @@ const MAX_ANSWER_PIECES: usize = 64;
 /// How often a machine may ask for more in one turn.
 const MAX_ASKS: usize = 16;
 
+/// How many ends of branches to name when it asks, the newest first.
+const MAX_ENDS: usize = 8;
+
 /// A vote from this many turns ago no longer keeps a machine from writing.
 const RECENT_TURNS: u64 = 8;
 
