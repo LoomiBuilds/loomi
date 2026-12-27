@@ -329,7 +329,10 @@ impl Accountant {
             | Event::AddressedPayment { .. }
             | Event::HiddenWithdrawal(_)
             | Event::RingPayment { .. } => {}
-            Event::Price(_) | Event::Period(_) => return Err(AccountingError::BadHistory),
+            Event::Here(_) => {}
+            Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => {
+                return Err(AccountingError::BadHistory);
+            }
         }
         self.process_verified_event(event, false)
     }
