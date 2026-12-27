@@ -174,7 +174,7 @@ impl Page {
         Page(lines.map(String::from).collect())
     }
 
-    /// The first one that starts like this.
+    /// The first line that starts like this.
     fn line(&self, start: &str) -> &str {
         found(self.0.iter().map(|line| &line[..]).find(|line| line.starts_with(start)))
     }
