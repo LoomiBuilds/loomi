@@ -762,6 +762,7 @@ impl Wire {
                     let nothing = || io::Error::new(io::ErrorKind::WouldBlock, "no letter");
                     return letter.map(|(letter, who)| (letter, from, who)).ok_or_else(nothing);
                 }
+                lines.0.hear_in_the_open(from);
             }
         }
         received.map(|(len, from)| (buffer[..len].to_vec(), from, Sender::Open))
