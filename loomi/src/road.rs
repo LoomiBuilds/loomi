@@ -294,9 +294,23 @@ pub struct Line {
     pub is_narrow: bool,
 }
 
+/// Says how good the way between two addresses is at this moment.
+pub trait Sky: Send + Sync {
+    /// None if nothing gets through at all.
+    fn between(&self, one: &SocketAddr, other: &SocketAddr) -> Option<Line>;
+}
+
+/// The same line to everybody, all the time.
+impl Sky for Line {
+    fn between(&self, _: &SocketAddr, _: &SocketAddr) -> Option<Line> {
+        Some(*self)
+    }
+}
+
 /// A road that is as bad as this `Line`, in both directions.
 pub struct BadLine {
-    line: Line,
+    here: SocketAddr,
+    sky: Arc<dyn Sky>,
     road: Arc<dyn Road>,
     going: Arc<Travelling>,
     coming: Arc<Travelling>,
