@@ -46,6 +46,7 @@ impl Follower {
             Event::HiddenDeposit(ref deposit) => deposit.from == self.person,
             Event::HiddenWithdrawal(ref withdrawal) => withdrawal.to == self.person,
             Event::HiddenPayment { .. } | Event::AddressedPayment { .. } => false,
+            Event::Price(_) => false,
             Event::RingPayment { ref payment, .. } => {
                 payment.payout.as_ref().map_or(false, |payout| payout.to == self.person)
             }
