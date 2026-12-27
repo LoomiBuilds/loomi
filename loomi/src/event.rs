@@ -108,6 +108,7 @@ impl Event {
         match *self {
             Event::Transaction(ref tr) => Some(&tr.last_id),
             Event::Signature { .. } | Event::Timestamp { .. } => None,
+            Event::FirstStakes { .. } | Event::Here(_) => None,
             Event::Price(_) | Event::Period(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(&deposit.last_id),
             Event::HiddenWithdrawal(ref withdrawal) => Some(&withdrawal.last_id),
