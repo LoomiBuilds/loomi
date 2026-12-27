@@ -157,8 +157,8 @@ fn find_machines(place: &Path) -> Result<(Invitation, Vec<Card>, Option<KeyPair>
         return Ok((home.invitation()?, vec![home.card().clone()], Some(home.key()?)));
     }
     let invitation = Invitation::read(place)?;
-    let addrs = invitation.addrs();
-    Ok((invitation, addrs, None))
+    let machines = invitation.machines.clone();
+    Ok((invitation, machines, None))
 }
 
 /// An open wallet, and what the ledger says about it.
