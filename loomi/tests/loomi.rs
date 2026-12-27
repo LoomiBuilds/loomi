@@ -8697,7 +8697,8 @@ fn tap_one(machine: SocketAddr) -> (SocketAddr, Arc<Mutex<Vec<Vec<u8>>>>, Arc<At
 
 #[test]
 fn whoever_listens_to_a_wallet_only_hears_noise() {
-    let (owner, key) = (KeyPair::new(), KeyPair::new());
+    // These can give the same key twice.
+    let (owner, key) = (Mint::new(1), Mint::new(1));
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     let address = socket.local_addr().unwrap();
     let card = Card { key: key.pubkey(), address };
