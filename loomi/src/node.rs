@@ -34,6 +34,7 @@ use finding::{Finding, Findings};
 use inbox::Inbox;
 use machine::{Machine, Message};
 use neighbours::{Letters, Neighbours, News};
+use signature::PublicKey;
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
