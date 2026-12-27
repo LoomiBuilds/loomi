@@ -158,7 +158,7 @@ impl Liar {
         let key = KeyPair::new();
         let socket = good(UdpSocket::bind(address));
         good(socket.set_read_timeout(Some(Duration::from_millis(20))));
-        let (paper, lies) = (invitation.to_bytes(), make_up(invitation, &key));
+        let (invitation, lies) = (invitation.clone(), make_up(invitation, &key));
         let is_over = Arc::new(AtomicBool::new(false));
         let own_is_over = is_over.clone();
         let thread = spawn(move || lie(socket, paper, lies, &own_is_over));
