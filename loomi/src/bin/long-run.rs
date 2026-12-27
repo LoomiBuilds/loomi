@@ -354,7 +354,8 @@ impl<'a> Person<'a> {
         let mut gone = 0;
         let start = Instant::now();
         let mut command = Command::new(good(current_exe()));
-        command.args(&["wallet", what]).arg(self.wallet()).arg(&self.place).args(more);
+        let place = self.machine().unwrap_or_else(|| self.town.folder.join("invitation"));
+        command.args(&["wallet", what]).arg(self.wallet()).arg(place).args(more);
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut wallet = good(command.spawn());
         if let Some(mut way) = wallet.stdin.take() {
