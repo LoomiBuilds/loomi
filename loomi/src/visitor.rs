@@ -436,11 +436,18 @@ impl Visitor {
 
     /// Ask one machine for the page that ends with this entry.
     fn page_before(&self, end: &Hash, hashes_per_turn: u64, machine: &SocketAddr) -> Option<Page> {
+        self.page_with(end, machine, |page| self.is_sound(page, end, hashes_per_turn))
+    }
+
+    fn page_with<F>(&self, end: &Hash, machine: &SocketAddr, is_good: F) -> Option<Page>
+    where
+        F: Fn(&Page) -> bool,
+    {
         self.send(&Message::Read(Some(*end)), machine);
         let start = Instant::now();
         while let Some((message, _)) = self.receive(start) {
             if let Message::Page(page) = message {
-                if self.is_sound(&page, end, hashes_per_turn) {
+                if is_good(&page) {
                     return Some(page);
                 }
             }
