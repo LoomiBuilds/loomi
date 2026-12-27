@@ -279,6 +279,9 @@ fn explain_program(
                 lines.extend(called.and_then(|program| retell_spending(program, &call.input)));
                 lines.extend(explain_work(work, &name, vec![], programs));
             }
+            if has_fees && steps_of_work(&done) > 0 {
+                lines.push(explain_cost(tr, &done));
+            }
             let receivers = done.iter().flat_map(|work| {
                 let payments = work.payments.iter().map(|payment| payment.to);
                 payments.chain(work.coin_payments.iter().map(|payment| payment.to))
