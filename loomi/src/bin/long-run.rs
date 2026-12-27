@@ -660,7 +660,7 @@ impl Run {
         person.unit = Some(self.units.len());
         let name = format!("{}'s machine", person.name);
         self.units.push(Unit {
-            name: name.clone(), folder, line, address: None, process: None, back_at: None, is_in: false,
+            name: name.clone(), folder, doors, address: None, process: None, back_at: None, is_in: false,
         });
         self.switch_on(self.units.len() - 1);
         self.say(&format!("{} joins, and knows only the address {}", name, door));
