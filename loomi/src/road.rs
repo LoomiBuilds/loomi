@@ -336,7 +336,7 @@ impl BadLine {
                     let _ = end.send_to(&packet, to);
                 }
                 match end.recv_from(&mut buffer) {
-                    Ok((len, from)) => back.add(&buffer[..len], from, &line),
+                    Ok((len, from)) => back.add(&buffer[..len], from, above.between(&here, &from)),
                     Err(_) => sleep(PAUSE),
                 }
             }
