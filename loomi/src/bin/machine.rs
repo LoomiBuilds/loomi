@@ -136,6 +136,26 @@ fn join(folder: &Path, invitation: &Path) -> Result<()> {
     Ok(())
 }
 
+fn join_at(folder: &Path, door: &str, name: &str) -> Result<()> {
+    let wrong = |problem| Error::new(ErrorKind::InvalidInput, problem);
+    let (door, name) = (read_address(door)?, spelled::read_network(name).map_err(wrong)?);
+    // If there is a machine already, it has to be a good one. If not, wait until it can join.
+    let old = if folder.exists() { Some(Home::open(folder)?) } else { None };
+    let invitation = Invitation::ask(door, &name, PATIENCE)?;
+    println!("the machine at {} is in the network with this name.", door);
+    let home = match old {
+        Some(home) => home,
+        None => {
+            let home = Home::create_near(folder, door)?;
+            println!("your machine lives in {} now, and others can reach it at {}. the next time, \
+                say start {}.", folder.display(), home.card().address, folder.display());
+            home
+        }
+    };
+    home.join_at(&invitation, door)?;
+    start(folder, false)
+}
+
 fn start(folder: &Path, is_aloud: bool) -> Result<()> {
     let home = Home::open(folder)?;
     if is_aloud {
