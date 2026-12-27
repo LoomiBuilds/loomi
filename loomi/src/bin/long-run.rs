@@ -234,8 +234,6 @@ struct Town<'a> {
     folder: &'a Path,
     /// The name of each, their hidden address and their open one.
     people: Vec<(&'static str, String, String)>,
-    /// Somebody gave up on all of it.
-    is_over: AtomicBool,
     counts: Mutex<BTreeMap<String, usize>>,
 }
 
