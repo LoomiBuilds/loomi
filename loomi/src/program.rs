@@ -258,7 +258,7 @@ pub fn run_with(
     let mut stack = vec![];
     let mut next = 0;
 
-    for _ in 0..MAX_STEPS {
+    for steps in 0..MAX_STEPS {
         if next == code.len() {
             return Ok(Outcome { memory, payments, coin_payments, calls, coins, written });
         }
