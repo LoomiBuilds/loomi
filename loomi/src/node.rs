@@ -256,7 +256,38 @@ impl Link {
     }
 
     fn deliver(&self, letters: Letters) {
-        letters.iter().for_each(|(message, to)| self.send_to(message, &[*to]));
+        for (message, to) in &letters {
+            match *message {
+                Message::Knock(..) => self.send_to(message, &[*to]),
+                _ => self.answer(message, to),
+            }
+        }
+    }
+
+    /// Answer whoever asked, in the way that they asked.
+    fn answer(&self, message: &Message, to: &SocketAddr) {
+        if let Err(err) = self.wire.answer(&serialize(message).unwrap(), *to) {
+            debug!("could not answer {}: {}", to, err);
+        }
+    }
+
+    /// May this one say this? What comes over a line is only from whoever has it, and whoever isn't
+    /// where they should be has to knock first.
+    fn is_welcome(&self, message: &Message, from: &SocketAddr, sender: Sender) -> bool {
+        if !self.wire.is_locked() {
+            return is_for_anyone(message) || self.knows(from);
+        }
+        let key = match sender {
+            Sender::Machine(key) => key,
+            Sender::Nameless => return is_from_wallet(message),
+            Sender::Open => return is_from_wallet(message) && !self.knows(from),
+        };
+        if let Message::Knock(ref card, _) = *message {
+            return card.key == key;
+        }
+        let neighbours = self.neighbours.read().unwrap();
+        neighbours.key_of(from).map_or(true, |known| known == key)
+            && (is_for_anyone(message) || neighbours.contains(from))
     }
 
     /// Tell everyone.
