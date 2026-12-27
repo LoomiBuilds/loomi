@@ -328,19 +328,25 @@ impl Visitor {
         })
     }
 
-    /// Ask everyone about a holding. `read` checks the answer, and says how old it is.
-    fn ask_about<T, F>(&self, holding: &Holding, patience: Duration, read: F) -> Option<T>
+    /// Ask everyone what somebody has. `read` checks the answer, and says how old it is.
+    fn ask_for_statement<T, F>(&self, question: &Message, patience: Duration, read: F) -> Option<T>
     where
-        F: Fn(&Statement) -> Option<(u64, T)>,
+        F: Fn(&Statement, &Stakes) -> Option<(u64, T)>,
     {
-        let question = Message::Holding(holding.clone());
-        self.ask_everyone(&question, patience, |message| match message {
-            Message::Statement(statement) => match read(&statement) {
+        self.ask_everyone(question, patience, |message| {
+            let statement = match message {
+                Message::Statement(statement) => statement,
+                _ => return Answer::Other,
+            };
+            let voters = match self.voters_for(&statement.votes) {
+                Some(voters) => voters,
+                None => return Answer::Other,
+            };
+            match read(&statement, &voters) {
                 Some((slot, answer)) => Answer::Good(slot, answer),
-                None if statement.is_sound(&self.stakes) => Answer::Other,
+                None if statement.is_sound(&voters) => Answer::Other,
                 None => Answer::Lie,
-            },
-            _ => Answer::Other,
+            }
         })
     }
 
