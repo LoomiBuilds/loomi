@@ -92,6 +92,8 @@ impl Visitor {
             newest: Cell::new(0),
             lies: RefCell::new(HashMap::new()),
             checked: RefCell::new(Checked::default()),
+            followed: RefCell::new(None),
+            is_behind: Cell::new(false),
         })
     }
 
