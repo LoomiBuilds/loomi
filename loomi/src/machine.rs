@@ -1522,7 +1522,10 @@ impl Machine {
             self.signatures.forget();
         }
         if !piece.verify_with(&leader, &mut self.signatures) {
-            self.found(Finding::NotSigned { turn: piece.number });
+            // On a branch that isn't here it could be somebody else's turn.
+            if is_known || !self.accountant.stakes.is_open() {
+                self.found(Finding::NotSigned { turn: piece.number });
+            }
             return false;
         }
         let signed = piece.signed();
