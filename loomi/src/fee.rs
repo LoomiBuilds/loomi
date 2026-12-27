@@ -29,14 +29,6 @@ use signature::PublicKey;
 const BYTES: u64 = 4_096;
 const COINS: u64 = 2;
 
-/// What the opening of a history asks for one step. Zero if it says nothing about it.
-pub fn price_in(opening: &Entry) -> u64 {
-    match opening.events.get(1) {
-        Some(&Event::Price(price)) => price,
-        _ => 0,
-    }
-}
-
 fn round_up(count: u64, size: u64) -> u64 {
     count / size + (count % size > 0) as u64
 }
