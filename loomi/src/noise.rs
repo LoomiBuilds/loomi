@@ -280,8 +280,7 @@ impl Me {
 
     /// For somebody who doesn't say who they are.
     pub fn nobody(network: &Hash) -> Self {
-        let context = serialize(&("loomi wire", network)).unwrap();
-        Me { secret: new_secret(), paper: vec![0; PAPER_BYTES], context }
+        Me { secret: new_secret(), paper: vec![0; PAPER_BYTES], network: *network }
     }
 
     fn start(&self, is_caller: bool) -> Handshake {
