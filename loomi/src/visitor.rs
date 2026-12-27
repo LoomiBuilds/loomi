@@ -41,6 +41,19 @@ const MAX_PACKET: usize = 64 * 1024;
 /// How long to wait for one machine before asking the next.
 const WAIT: Duration = Duration::from_millis(200);
 
+/// How long to read what one machine shows about the voters.
+const CATCH_UP: Duration = Duration::from_secs(60);
+
+type Stakes = HashMap<PublicKey, i64>;
+
+/// How far it followed the voters.
+struct Followed {
+    book: StakeBook,
+    /// The last entry of the last turn that is in the book. It was certain, so it stays.
+    end: Hash,
+    hashes_per_turn: u64,
+}
+
 /// What a message turns out to be when it is checked.
 enum Answer<T> {
     /// It answers the question, and was true at this slot.
