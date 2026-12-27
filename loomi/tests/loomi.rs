@@ -10888,7 +10888,7 @@ fn a_wallet_follows_the_voters_as_they_change() {
 
     // Time goes on, and it only has to read what is new.
     for turn in 45..75 {
-        live_through(&mut [&mut *honest.lock().unwrap()], turn);
+        honest.lock().unwrap().take_turn(turn);
     }
     assert_eq!(wallet.balance_of(&bob, patience), Some(70));
     // Somebody who starts with everything at once comes to the same history.
