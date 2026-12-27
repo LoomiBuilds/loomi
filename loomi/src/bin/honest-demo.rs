@@ -409,16 +409,12 @@ fn main() {
     let paid = flood(&show, &mallory, wallet, &bob_keys.address());
 
     let history = show.look(0, |machine| machine.history().to_vec());
-    let place = |event: &Event| history.iter().position(|entry| entry.events.contains(event));
-    let place = place(&paid[1].event).unwrap_or_else(|| give_up("alice's payment"));
-    let seed = &show.network.seed;
-    let (short_one, longer) = (&history[..place], &history[..place + 1]);
-    let known = explain_to_stranger(short_one, seed);
-    let lines = explain_to_stranger(longer, seed);
-    println!("\nthis is all that a stranger can read about the payment that alice made in the flood:");
-    let new_ones = lines.iter().filter(|line| !known.contains(*line));
-    new_ones.filter(|line| line.contains("hidden")).for_each(|line| println!("  {}", line));
-    let purse = solana::purse::Purse::new(&history, &bob.pubkey(), &bob_keys);
+    let lines = explain_to_stranger(&history, &show.network.seed);
+    // Only alice pays in secret here, and this was her second one.
+    let line = lines.iter().filter(|line| line.contains("someone pays someone in secret")).nth(1);
+    println!("\nthis is what a stranger reads about the first payment that alice made in the flood:");
+    println!("  {}", line.unwrap_or_else(|| give_up("reading the ledger")));
+    let purse = Purse::new(&history, &bob.pubkey(), &bob_keys);
     println!("bob's wallet reads the same ledger, and finds {} payments with {} in them.", paid.len(),
         purse.total());
     assert_eq!(purse.total(), PAID * paid.len() as u64);
