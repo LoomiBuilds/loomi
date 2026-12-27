@@ -38,7 +38,7 @@ use solana::signature::{KeyPair, KeyPairUtil};
 use solana::spelled;
 use solana::unsent::Unsent;
 use solana::versions::VERSION;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env::{args, args_os, current_exe, temp_dir};
 use std::ffi::OsString;
 use std::fmt::Display;
