@@ -9283,6 +9283,112 @@ impl Drop for OnItsOwn {
     }
 }
 
+/// Open a network from the command line, and type a password when it asks for one.
+fn open_a_network(
+    paper: &std::path::Path,
+    wallet: &std::path::Path,
+    tokens: &str,
+    cards: &[std::path::PathBuf],
+    password: &str,
+) -> (bool, String) {
+    let mut open = Command::new(env!("CARGO_BIN_EXE_machine"));
+    open.arg("open").arg(paper).arg(wallet).arg(tokens).args(cards);
+    open.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+    let mut open = open.stderr(std::process::Stdio::piped()).spawn().unwrap();
+    // It may have stopped before it asked for anything.
+    let _ = std::io::Write::write_all(
+        &mut open.stdin.take().unwrap(),
+        format!("{}\n", password).as_bytes(),
+    );
+    let done = open.wait_with_output().unwrap();
+    let text = [done.stdout, done.stderr].concat();
+    (done.status.success(), String::from_utf8(text).unwrap())
+}
+
+#[test]
+fn anyone_can_open_a_network() {
+    let folder = std::env::temp_dir().join(format!("loomi-open-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = |i: usize| folder.join(format!("home-{}", i));
+    // Another part of the ports than the other tests that need some for longer.
+    let first_port = 1_100 + (std::process::id() % 8_000) as u16;
+    let addrs = (first_port..10_000).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+    let addrs: Vec<_> = addrs.filter(|addr| UdpSocket::bind(addr).is_ok()).take(4).collect();
+    for i in 0..4 {
+        let (place, address) = (home(i), addrs[i].to_string());
+        assert!(machine_says(&["new".as_ref(), place.as_os_str(), address.as_ref()]).0);
+    }
+    let cards: Vec<_> = (0..4).map(|i| home(i).join("card")).collect();
+    let (paper, wallet) = (folder.join("invitation"), folder.join("wallet"));
+
+    // What makes no sense leaves nothing behind, no wallet and no invitation.
+    let refused = |tokens: &str, cards: &[std::path::PathBuf], password: &str, why: &str| {
+        let (is_done, text) = open_a_network(&paper, &wallet, tokens, cards, password);
+        assert!(!is_done && text.contains(why), "{:?} is missing in\n{}", why, text);
+        assert!(!paper.exists() && !wallet.exists());
+    };
+    let twice = [cards[0].clone(), cards[1].clone(), cards[0].clone()];
+    refused("1000", &twice, "otter", "the same machine is in there twice");
+    let copy = folder.join("same-address");
+    let same_address = format!(
+        "{{\"key\":{},\"address\":\"{}\"}}",
+        String::from_utf8(fs::read(&cards[1]).unwrap()).unwrap()
+            .split("\"key\":").nth(1).unwrap().split("]").next().unwrap().to_string() + "]",
+        addrs[0]
+    );
+    fs::write(&copy, same_address).unwrap();
+    refused("1000", &[cards[0].clone(), copy], "otter", "two machines have the same address");
+    refused("1000", &[home(0).join("key")], "otter", "isn't the card of a machine");
+    refused("0", &cards, "otter", "how much money");
+    refused("-5", &cards, "otter", "how much money");
+    refused("lots", &cards, "otter", "how much money");
+    refused("1000", &cards, "", "an empty password locks nothing");
+
+    // It asks for a password, and says what everyone will be able to see.
+    let (is_done, text) = open_a_network(&paper, &wallet, "1000", &cards, "seven quiet otters");
+    assert!(is_done, "{}", text);
+    for line in &["choose a password", "4 machines", "as long as 3 of them are on", "everyone can see"] {
+        assert!(text.contains(line), "{:?} is missing in\n{}", line, text);
+    }
+    let invitation = Invitation::read(&paper).unwrap();
+    assert_eq!(invitation.addrs(), addrs);
+    assert_eq!(invitation.network.stakes().values().collect::<Vec<_>>(), vec![&10; 4]);
+
+    // The invitation goes to everybody, so nothing secret may be in there. The wallet is locked.
+    let bank = key_file::open_locked(&wallet, "seven quiet otters").unwrap();
+    assert!(key_file::open(&wallet).is_err() && key_file::open_locked(&wallet, "otter").is_err());
+
+    // It never writes over an invitation, and an old wallet needs its own password.
+    let before = fs::read(&paper).unwrap();
+    assert!(!open_a_network(&paper, &wallet, "1000", &cards, "seven quiet otters").0);
+    assert!(fs::read(&paper).unwrap() == before);
+    let second = folder.join("second-invitation");
+    let (is_done, text) = open_a_network(&second, &wallet, "1000", &cards, "otter");
+    assert!(!is_done && text.contains("isn't the right password"), "{}", text);
+    assert!(!second.exists());
+    // With the right one the same person opens another network. A payment can't be used in both.
+    assert!(open_a_network(&second, &wallet, "1000", &cards, "seven quiet otters").0);
+    assert!(Invitation::read(&second).unwrap().network.seed != invitation.network.seed);
+
+    // From here on it takes one command for each machine, and the money is really there.
+    let machines: Vec<_> = (0..4).map(|i| {
+        let place = home(i);
+        let (is_done, text) =
+            machine_says(&["join".as_ref(), place.as_os_str(), paper.as_os_str()]);
+        assert!(is_done, "{}", text);
+        OnItsOwn::start(&place, folder.join(format!("said-{}", i)))
+    }).collect();
+    let network = &invitation.network;
+    let owner = bank.pubkey();
+    let bank = Wallet::new(bank, network.seed, network.stakes(), &addrs).unwrap();
+    let (bob, patience) = (KeyPair::new().pubkey(), Duration::from_secs(60));
+    assert!(bank.prove(&bank.pay(bob, 400), patience).is_some());
+    assert_eq!(bank.balance_of(&bob, patience), Some(400));
+    assert_eq!(bank.balance_of(&owner, patience), Some(600));
+    drop(machines);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn a_machine_can_be_started_on_its_own() {
     let folder = std::env::temp_dir().join(format!("loomi-home-{}", std::process::id()));
