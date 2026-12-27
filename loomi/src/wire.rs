@@ -394,7 +394,8 @@ impl Lines {
         if !self.may_answer(&from, now) {
             return None;
         }
-        let (answer, said) = self.me.answer(first)?;
+        let me = if is_asking { &self.host } else { &self.me };
+        let (answer, said) = me.answer(first)?;
         let id = new_id();
         let second = packet(SECOND, &[&their_id.to_le_bytes(), &id.to_le_bytes(), &said]);
         let packets = vec![(second.clone(), from)];
