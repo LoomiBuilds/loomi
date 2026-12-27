@@ -735,7 +735,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     match (plan.liar, lie) {
         (Some(_), None) => println!("the liar never got a chance to lie"),
         // Somebody has to be there to write it down.
-        (Some(_), Some((turn, _))) if verdict.caught.is_empty() && turn + PATIENCE < end => {
+        (Some(_), Some((turn, _, true))) if verdict.caught.is_empty() && turn + PATIENCE < end => {
             problems.push(format!("machine {} wrote turn {} twice, and got away with it", voters, turn));
         }
         _ => {}
