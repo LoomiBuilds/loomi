@@ -208,6 +208,13 @@ impl Neighbours {
                 }
                 vec![(Message::Welcome(self.cards()), from)]
             }
+            Message::Invite(token) => {
+                let right = self.token_for(&from);
+                if token != Some(right) {
+                    return vec![(Message::Token(right), from)];
+                }
+                self.paper.iter().map(|paper| (Message::Paper(paper.clone()), from)).collect()
+            }
             Message::Token(token) => match self.at(&from) {
                 Some(i) if !self.list[i].is_guest() && self.list[i].got_token != Some(now) => {
                     let other = &mut self.list[i];
