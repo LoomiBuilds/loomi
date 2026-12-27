@@ -80,6 +80,7 @@ pub mod streamer;
 pub mod tap;
 pub mod test_network;
 pub mod transaction;
+pub mod weather;
 pub mod turn;
 pub mod two_stories;
 pub mod two_views;
