@@ -38,7 +38,7 @@ use solana::liar::{lie_once, Lie};
 use solana::network_file::Network;
 use solana::node::Clock;
 use solana::one_time_address::ReceiverKeys;
-use solana::signature::{KeyPair, KeyPairUtil};
+use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::spelled;
 use solana::unsent::Unsent;
 use solana::versions::VERSION;
