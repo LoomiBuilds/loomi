@@ -10116,6 +10116,42 @@ fn a_machine_notices_who_is_gone_and_who_moved() {
 }
 
 #[test]
+fn a_stranger_gets_past_a_liar_and_pays_in_private() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_join-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+
+    // These have to come in this order. What the machine says about the liar can come in any order.
+    let mut rest = &text[..];
+    for line in &[
+        "ann, ben, cat and dan have a network",
+        "machine join eve 127.0.0.1:",
+        "this is what her machine says",
+        "is in the network with this name",
+        "it has no stake",
+        "her machine checked everything from the first turn on. it has the same ",
+        "in those the liar has 0",
+        "in secret: 50",
+        "wallet pay eve-wallet eve hidden-",
+        "12 is paid in secret",
+        "eve has 38 left. the baker looks through ann's machine, and finds 12",
+        "neither eve nor the baker is anywhere in the ledger",
+        "says that it is good. one of this network says that it is worth nothing",
+        "nobody has written it down. the liar still has 0",
+        "what this doesn't do",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
+    let door = text.split("machine join eve ").nth(1).unwrap().split(' ').next().unwrap();
+    for lie in &["something that should be turn", "a vote in the name of"] {
+        assert!(text.contains(&format!("the machine at {} sent {}", door, lie)), "{}", text);
+    }
+}
+
+#[test]
 fn a_payment_is_for_one_network_and_runs_out() {
     // The same person has all the money in two networks, and the same machine has the stake in both.
     let (bank, bob) = (KeyPair::new(), KeyPair::new().pubkey());

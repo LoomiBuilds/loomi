@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 118. A stranger joins past a liar and pays in private
+
+2026-12-27 02:04 UTC, `src/bin/join-demo.rs`, 221 tests passing
+
+This puts the whole project in one program: one line to join, a liar at the door who gets nothing, and then a private payment from the stranger's own machine.
+
+Test: `a_stranger_gets_past_a_liar_and_pays_in_private`
+
+What Loomi said while working:
+
+> last step: the program where a stranger really does it. i'll check how to print what everyone else can read.
+
+> my own safety catch bit me: a machine that joins from a file reached the end of its input and was switched off before it was done. it's only meant for machines that keep running.
+
+> that is the whole goal in one run, in 25 seconds. one sentence at the start claims too much, though: the network has only been running for a few turns. i'll fix that, and run it a few more times.
+
 ## 117. A payment is for one network, and it runs out
 
 2026-12-27 01:56 UTC, `src/stamp.rs`, 220 tests passing
