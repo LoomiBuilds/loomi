@@ -204,8 +204,9 @@ impl Pocket {
         let (opening, length) = (&network.opening, network.hashes_per_turn);
         let late = || Error::new(ErrorKind::TimedOut, "the machines didn't show their ledger");
         let written = wallet.are_written(events, opening, length, PATIENCE).ok_or_else(late)?;
-        let is_over = |(event, is_there): (&Event, bool)| is_there || wallet.is_too_late(event);
-        Ok(events.iter().zip(written).all(is_over))
+        let missing = events.iter().zip(written).filter(|(_, is_there)| !is_there);
+        let missing: Vec<&Event> = missing.map(|(event, _)| event).collect();
+        Ok(!missing.is_empty() && missing.into_iter().all(|event| wallet.is_too_late(event)))
     }
 
     fn look(wallet: &Wallet, invitation: &Invitation) -> Result<(Purse, u64)> {
