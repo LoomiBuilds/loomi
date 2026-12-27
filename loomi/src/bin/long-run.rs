@@ -389,8 +389,19 @@ impl<'a> Person<'a> {
                 0..=34 => ("pay", vec![&hidden[..], &amount[..]], format!("pays {} {} in secret", friend, amount)),
                 35..=46 => ("pay-openly", vec![&open[..], &amount[..]], format!("pays {} {} openly", friend, amount)),
                 47..=57 => ("unhide", vec![&amount[..]], format!("takes {} out of hiding", amount)),
-                72..=81 => ("hide", vec![&amount[..]], format!("hides {}", amount)),
-                82..=91 => ("ask", vec![], "asks for test money".to_string()),
+                58..=64 => ("hide", vec![&amount[..]], format!("hides {}", amount)),
+                65..=74 => match coin {
+                    Some(ref coin) => ("send-coin", vec![&coin[..], &open[..], &amount[..]], coin_words),
+                    None => ("make-coin", vec!["1000"], "makes a coin".to_string()),
+                },
+                75..=84 => match jar {
+                    None => ("publish", vec![&jar_text[..]], "publishes a jar".to_string()),
+                    Some(ref jar) if is_even => {
+                        ("call", vec![&jar[..], &amount[..], "0"], format!("puts {} into a jar", amount))
+                    }
+                    Some(ref jar) => ("call", vec![&jar[..], "0", &amount[..]], format!("takes {} out of a jar", amount)),
+                },
+                85..=92 => ("ask", vec![], "asks for test money".to_string()),
                 _ => ("show", vec![], "looks at the wallet".to_string()),
             };
             let left = Duration::from_secs(self.town.turns.saturating_sub(self.town.turn()) + 20);
