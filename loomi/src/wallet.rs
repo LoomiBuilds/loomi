@@ -124,6 +124,21 @@ impl Wallet {
         self.visitor.lock(network, machines);
     }
 
+    /// How many turns were settled, as far as this wallet has seen proof. Keep that for the next time, see `seen`.
+    pub fn turns_seen(&self) -> u64 {
+        self.visitor.turns()
+    }
+
+    /// It saw so many the last time, and takes nothing older from now on.
+    pub fn has_seen(&self, turns: u64) {
+        self.visitor.has_seen(turns);
+    }
+
+    /// Did a machine only show it something older than that?
+    pub fn saw_older(&self) -> bool {
+        self.visitor.saw_older()
+    }
+
     /// Say which turn it is, by the clock of the network. Otherwise this goes by the newest turn that it
     /// saw proof of. That is too old if everyone was off for a while.
     pub fn it_is(&mut self, turn: u64) {
