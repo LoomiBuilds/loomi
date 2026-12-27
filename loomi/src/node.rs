@@ -105,6 +105,7 @@ impl Node {
         addrs: &[SocketAddr],
         clock: Clock,
     ) -> io::Result<Self> {
+        socket.set_read_timeout(Some(PAUSE))?;
         Self::start_with(machine, Wire::open(socket), addrs, clock)
     }
 
