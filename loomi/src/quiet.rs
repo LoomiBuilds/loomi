@@ -18,8 +18,8 @@
 //! to run your own. The very next machine on the way is right if it guesses that the one before
 //! was the first, and it can't know when it is. With few machines, that happens often. And whoever
 //! tells everyone is hardly ever the first, so a clever spy leaves that one out. Several
-//! spies who work together see more, and so does somebody who can watch all the wires, because
-//! the messages aren't encrypted.
+//! spies who work together see more. What the machines say to each other can be locked, see `wire`.
+//! Somebody who can watch all the wires still sees who sends something when, and can guess from that.
 
 use crowd::random_below;
 use event::Event;

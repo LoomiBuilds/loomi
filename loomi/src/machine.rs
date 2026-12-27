@@ -60,6 +60,7 @@ use ledger_file::{Damage, LedgerFile, SavedTurn};
 use meter::{Meter, Work};
 use packed::{self, Packed, MAX_SILENT};
 use neighbours::{Neighbours, SignedCard};
+use noise::Me;
 use page::Page;
 use price::period_in;
 use promises::{PromiseFile, Promises, WAITS};
@@ -846,6 +847,11 @@ impl Machine {
         let card = SignedCard::new(&self.keypair, &network, address, now);
         let staked = self.stakes.iter().filter(|(_, stake)| **stake > 0).map(|(key, _)| *key);
         Neighbours::new(network, card, staked.collect(), given)
+    }
+
+    /// What the others hear about who this is, see `wire`.
+    pub fn me(&self) -> Me {
+        Me::new(&self.keypair, &self.branches.root())
     }
 
     pub fn history(&self) -> &[Entry] {

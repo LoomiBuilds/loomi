@@ -270,6 +270,11 @@ impl Neighbours {
         self.at(address).map_or(false, |i| self.list[i].is_met || self.list[i].is_given)
     }
 
+    /// Who should be at this address, if that is known.
+    pub fn key_of(&self, address: &SocketAddr) -> Option<PublicKey> {
+        self.at(address).and_then(|i| self.list[i].key)
+    }
+
     fn at(&self, address: &SocketAddr) -> Option<usize> {
         self.list.iter().position(|other| other.address == *address)
     }

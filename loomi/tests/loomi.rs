@@ -88,6 +88,7 @@ use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::waiting::Waiting;
 use solana::wallet::Wallet;
+use solana::wire::{Lines, Packets, Sender, MAX_STRANGERS, RENEW};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{sink, ErrorKind};
@@ -8463,6 +8464,250 @@ fn two_machines_agree_on_a_secret_and_know_who_they_are() {
     assert!(noise::Call::new(&ann_me).0.finish(&second).is_none());
 }
 
+/// Everything that goes over these lines, until nobody has anything to say. The first of the two is at
+/// `addrs[0]`. `is_lost` says which packets don't arrive. Returns the letters that each of them got.
+fn carry_all(
+    ends: [&mut Lines; 2],
+    addrs: [SocketAddr; 2],
+    packets: Vec<(usize, Packets)>,
+    now: Instant,
+    mut is_lost: impl FnMut(&[u8]) -> bool,
+) -> [Vec<(Vec<u8>, Sender)>; 2] {
+    let (mut letters, [one, other]) = ([vec![], vec![]], ends);
+    let mut ends = [one, other];
+    let mut waiting: std::collections::VecDeque<_> = packets.into_iter()
+        .flat_map(|(from, packets)| packets.into_iter().map(move |packet| (from, packet)))
+        .collect();
+    while let Some((from, (packet, to))) = waiting.pop_front() {
+        assert_eq!(to, addrs[1 - from]);
+        if is_lost(&packet) {
+            continue;
+        }
+        let (answers, letter) = ends[1 - from].receive(&packet, addrs[from], now);
+        waiting.extend(answers.into_iter().map(|packet| (1 - from, packet)));
+        letters[1 - from].extend(letter);
+    }
+    letters
+}
+
+#[test]
+fn a_line_survives_losses_and_only_the_right_one_hears_it() {
+    let network = hash(b"a network");
+    let at = |port: u16| SocketAddr::from(([127, 0, 0, 1], port));
+    let addrs = [at(1), at(2)];
+    let (ann, ben) = (KeyPair::new(), KeyPair::new());
+    let new = |key: &KeyPair| Lines::new(Me::new(key, &network));
+    let (mut anns, mut bens) = (new(&ann), new(&ben));
+    let start = Instant::now();
+    let after = |millis| start + Duration::from_millis(millis);
+    let (to_ben, to_ann) = (Some(ben.pubkey()), Some(ann.pubkey()));
+
+    // The first letter waits until there is a line. Everything that can get lost gets lost once.
+    let mut kinds = HashSet::new();
+    let mut got = [vec![], vec![]];
+    for i in 0..60 {
+        let now = after(i * 100);
+        let mut packets = vec![(0, anns.look_after(now)), (1, bens.look_after(now))];
+        if i == 0 {
+            packets.push((0, anns.send(b"one", at(2), to_ben, now)));
+        }
+        if i == 40 {
+            packets.push((0, anns.send(b"two", at(2), to_ben, now)));
+        }
+        let some = carry_all([&mut anns, &mut bens], addrs, packets, now, |packet| {
+            kinds.insert(packet[0])
+        });
+        got.iter_mut().zip(some).for_each(|(got, some)| got.extend(some));
+    }
+    assert_eq!(kinds.len(), 5);
+    // The one letter that was lost is lost. Saying things again is up to the machine.
+    assert_eq!(got, [vec![], vec![(b"two".to_vec(), Sender::Machine(ann.pubkey()))]]);
+    let deliver = |anns: &mut Lines, bens: &mut Lines, packets, now| {
+        carry_all([anns, bens], addrs, packets, now, |_| false)
+    };
+    let now = after(6_000);
+    let packets = vec![(1, bens.send(b"three", at(1), to_ann, now))];
+    assert_eq!(deliver(&mut anns, &mut bens, packets, now)[0][0].0, b"three");
+
+    // Nothing in a letter can be read. A vote looks like a small payment, because both are filled up.
+    let letters: Vec<_> = [&[7; 20][..], &[7; 200]].iter().map(|letter| {
+        let packets = anns.send(letter, at(2), to_ben, now);
+        assert!(packets.len() == 1 && !packets[0].0.windows(8).any(|part| part == [7; 8]));
+        packets[0].0.len()
+    }).collect();
+    assert_eq!(letters[0], letters[1]);
+    // The biggest thing that a machine ever sends still fits into a packet.
+    assert!(anns.send(&[7; 65_400], at(2), to_ben, now)[0].0.len() <= 65_507);
+
+    // Ben starts again and has forgotten everything. Ann notices that he is silent, and calls again.
+    bens = new(&ben);
+    let mut heard = vec![];
+    for i in 0..80 {
+        let now = after(7_000 + i * 100);
+        let packets = vec![(0, anns.look_after(now)), (0, anns.send(b"ben?", at(2), to_ben, now))];
+        heard.push(!deliver(&mut anns, &mut bens, packets, now)[1].is_empty());
+    }
+    assert!(!heard[40] && heard[52..].iter().all(|heard| *heard), "{:?}", heard);
+
+    // Without a word from anyone but ann, she still knows that he is there, and calls no more. After two
+    // minutes they get a new secret, and no letter is lost by that.
+    let mut calls = 0;
+    for i in 0..400 {
+        let now = after(20_000 + i * 500);
+        let packets = vec![
+            (0, anns.look_after(now)), (1, bens.look_after(now)),
+            (0, anns.send(b"still here", at(2), to_ben, now)),
+        ];
+        let got = carry_all([&mut anns, &mut bens], addrs, packets, now, |packet| {
+            calls += (packet[0] == 4) as usize;
+            false
+        });
+        assert_eq!(got[1].len(), 1, "{}", i);
+    }
+    assert!(calls >= 1 && calls <= 3, "{}", calls);
+
+    // Somebody else at ben's address, or in between, can answer. But ann wants to talk to ben, so they
+    // don't hear a word of it, and not who called.
+    let later = start + RENEW * 5;
+    let mut eves = new(&KeyPair::new());
+    let mut fresh = new(&ann);
+    let mut kinds = HashSet::new();
+    let packets = vec![(0, fresh.send(b"for ben", at(2), to_ben, later))];
+    let got = carry_all([&mut fresh, &mut eves], addrs, packets, later, |packet| {
+        kinds.insert(packet[0]);
+        false
+    });
+    assert_eq!((got, kinds), ([vec![], vec![]], vec![1, 2, 3].into_iter().collect()));
+
+    // Somebody who made up their address gets a short answer, at that address, and it costs nothing.
+    let mut stranger = new(&KeyPair::new());
+    let first = stranger.send(b"hello", at(2), None, later).remove(0).0;
+    let (answers, _) = bens.receive(&first, at(99), later);
+    assert!(answers.len() == 1 && answers[0].1 == at(99) && answers[0].0.len() * 4 < first.len());
+    // One address can't make it answer as often as it likes.
+    let mut answered = 0;
+    for _ in 0..20 {
+        let mut stranger = new(&KeyPair::new());
+        let first = stranger.send(b"hello", at(2), None, later).remove(0).0;
+        let token = bens.receive(&first, at(99), later).0.remove(0).0;
+        let again = stranger.receive(&token, at(2), later).0.remove(0).0;
+        answered += bens.receive(&again, at(99), later).0.len();
+    }
+    assert_eq!(answered, 4);
+    // Strangers only get so many lines. Somebody with a stake still gets one.
+    bens.set_members(vec![ann.pubkey()].into_iter().collect());
+    let mut line_from = |key: &KeyPair, port: u16, now| {
+        let mut lines = new(key);
+        let packets = vec![(0, lines.send(b"hi", at(2), to_ben, now))];
+        !carry_all([&mut lines, &mut bens], [at(port), at(2)], packets, now, |_| false)[1].is_empty()
+    };
+    let later = later + RENEW * 2;
+    let count = (0..MAX_STRANGERS as u64 + 20).filter(|i| {
+        line_from(&KeyPair::new(), 1_000 + *i as u16, later + Duration::from_millis(100 * i))
+    }).count();
+    assert_eq!(count, MAX_STRANGERS);
+    assert!(line_from(&ann, 5_000, later + Duration::from_secs(40)));
+}
+
+/// Carries what machines say to each other, and writes down all of it. Each machine knows the others
+/// only by a mailbox here.
+fn tap(
+    mailboxes: Vec<Vec<UdpSocket>>,
+    machines: Vec<SocketAddr>,
+    is_over: Arc<AtomicBool>,
+) -> std::thread::JoinHandle<Vec<Vec<u8>>> {
+    spawn(move || {
+        let (mut heard, mut buffer) = (vec![], vec![0; 65_536]);
+        while !is_over.load(Ordering::Relaxed) {
+            let mut is_quiet = true;
+            for (from, boxes) in mailboxes.iter().enumerate() {
+                for (to, mailbox) in boxes.iter().enumerate() {
+                    if let Ok((len, _)) = mailbox.recv_from(&mut buffer) {
+                        is_quiet = false;
+                        heard.push(buffer[..len].to_vec());
+                        let _ = mailboxes[to][from].send_to(&buffer[..len], machines[to]);
+                    }
+                }
+            }
+            if is_quiet {
+                sleep(Duration::from_millis(1));
+            }
+        }
+        heard
+    })
+}
+
+#[test]
+fn whoever_listens_between_the_machines_only_hears_noise() {
+    let bank = Mint::new(1_000);
+    let (seed, opening) = (bank.seed(), bank.create_entries());
+    let bob = KeyPair::new().pubkey();
+    // Four machines, and a spy on every wire between them. Returns all that it heard.
+    let listen = |is_locked: bool, payment: &Event| -> Vec<Vec<u8>> {
+        let keys: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+        let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+        let bind = || UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mailbox = || {
+            let socket = bind();
+            socket.set_nonblocking(true).unwrap();
+            socket
+        };
+        let mut sockets: Vec<_> = (0..4).map(|_| Some(bind())).collect();
+        let addrs: Vec<_> =
+            sockets.iter().map(|socket| socket.as_ref().unwrap().local_addr().unwrap()).collect();
+        let mailboxes: Vec<Vec<_>> = (0..4).map(|_| (0..4).map(|_| mailbox()).collect()).collect();
+        let clock = Clock::new(SystemTime::now(), Duration::from_millis(200));
+        let known: Vec<Vec<SocketAddr>> = (0..4).map(|i| {
+            let others = (0..4).filter(|j| *j != i);
+            others.map(|j| mailboxes[i][j].local_addr().unwrap()).collect()
+        }).collect();
+        let run = |i: usize, socket: UdpSocket| {
+            let machine = Machine::new(keys[i].keypair(), &opening, &seed, &stakes, 50).unwrap();
+            let start = if is_locked { Node::start_locked } else { Node::start };
+            start(machine, socket, &known[i], clock).unwrap()
+        };
+        let mut nodes: Vec<Option<Node>> =
+            (0..4).map(|i| Some(run(i, sockets[i].take().unwrap()))).collect();
+        let is_over = Arc::new(AtomicBool::new(false));
+        let spy = tap(mailboxes, addrs.clone(), is_over.clone());
+        let wait = |nodes: &[Option<Node>], what: &str, is_done: &dyn Fn(&Machine) -> bool| {
+            let start = Instant::now();
+            while !nodes.iter().flatten().all(|node| node.look(is_done)) {
+                assert!(start.elapsed() < Duration::from_secs(60), "{}", what);
+                sleep(Duration::from_millis(20));
+            }
+        };
+        // It is handed to one machine only, so it has to go over the wire to get to the others.
+        assert!(nodes[0].as_ref().unwrap().submit(payment.clone()));
+        wait(&nodes, "the payment", &|machine| {
+            let is_here = |slot: u64| machine.history().iter().take(2 + slot as usize)
+                .any(|entry| entry.events.contains(payment));
+            machine.certain().map_or(false, |vote| is_here(vote.slot))
+        });
+        // One machine starts again without anything that it knew, and gets it all from the others.
+        drop(nodes[3].take().unwrap().stop());
+        nodes[3] = Some(run(3, UdpSocket::bind(addrs[3]).unwrap()));
+        wait(&nodes[3..], "the way back", &|machine| machine.balance(&bob) == 7);
+        is_over.store(true, Ordering::Relaxed);
+        let heard = spy.join().unwrap();
+        nodes.into_iter().flatten().for_each(|node| drop(node.stop()));
+        assert!(heard.len() > 100);
+        // Their names are in what they say all the time.
+        let names: Vec<Vec<u8>> = keys.iter().map(|key| key.pubkey().to_vec()).collect();
+        let has = |what: &[u8]| {
+            heard.iter().any(|packet| packet.windows(what.len()).any(|part| part == what))
+        };
+        assert!(names.iter().all(|name| has(name) != is_locked), "{}", is_locked);
+        assert_eq!(has(&payment.seal()), !is_locked);
+        assert_eq!(has(&bob), !is_locked);
+        heard
+    };
+    let payment = Event::Transaction(Transaction::new(&bank.keypair(), bob, 7, seed));
+    let makes_sense = |packet: &Vec<u8>| deserialize::<Message>(packet).is_ok();
+    assert!(listen(false, &payment).iter().all(makes_sense));
+    assert!(!listen(true, &payment).iter().any(makes_sense));
+}
+
 #[test]
 fn programs_that_nobody_uses_cost_no_time() {
     let mint = Mint::new(1_000);
@@ -10318,7 +10563,7 @@ fn a_machine_can_move_to_another_address() {
     machines["ben"].wait_until_it_says(&moved);
     // Whoever has the old address now gets nothing from any of them.
     sleep(Duration::from_millis(500));
-    heard_from_strangers(&stranger, &[]);
+    while stranger.recv_from(&mut [0; 2_048]).is_ok() {}
     sleep(Duration::from_millis(2_500));
     assert_eq!(heard_from_strangers(&stranger, &[]), vec![]);
 

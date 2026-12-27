@@ -26,6 +26,11 @@
 //! and a `Proof` takes a pass through the whole ledger. The address on a packet can be made up,
 //! so the answer may go to someone who never asked. And if packets come in faster than this
 //! computer can read them, some get lost before anyone here can see who they are from.
+//!
+//! A machine that is started with `Node::start_locked` sends nothing to another machine that others
+//! could read, see `wire`. It only listens to machines that say who they are. Wallets still talk to it
+//! in the open. The program `machine` always does this. With `Node::start` everything is open, as it was at
+//! first.
 
 use bincode::{deserialize, serialize};
 use crowd::random_below;
@@ -41,6 +46,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::thread::{sleep, spawn, JoinHandle};
 use std::time::{Duration, SystemTime};
+use wire::{Sender, Wire};
 
 /// More than the biggest UDP packet there can be.
 const MAX_PACKET: usize = 64 * 1024;
@@ -97,11 +103,33 @@ impl Node {
         addrs: &[SocketAddr],
         clock: Clock,
     ) -> io::Result<Self> {
+        Self::start_with(machine, Wire::open(socket), addrs, clock)
+    }
+
+    /// The same, but nobody in between can read what the machines say to each other. All of them have
+    /// to be started like this.
+    pub fn start_locked(
+        machine: Machine,
+        socket: UdpSocket,
+        addrs: &[SocketAddr],
+        clock: Clock,
+    ) -> io::Result<Self> {
+        let wire = Wire::locked(socket, machine.me());
+        Self::start_with(machine, wire, addrs, clock)
+    }
+
+    fn start_with(
+        machine: Machine,
+        wire: Wire,
+        addrs: &[SocketAddr],
+        clock: Clock,
+    ) -> io::Result<Self> {
+        let socket = wire.socket();
         socket.set_read_timeout(Some(PAUSE))?;
         let addr = socket.local_addr()?;
         let neighbours = machine.neighbours(addr, addrs, clock.turn().unwrap_or(0));
         let link = Link {
-            socket,
+            wire,
             neighbours: Arc::new(RwLock::new(neighbours)),
             findings: Arc::default(),
         };
@@ -184,9 +212,9 @@ impl Node {
     }
 }
 
-/// A socket, and everyone to tell.
+/// The way to the others, and everyone to tell.
 struct Link {
-    socket: UdpSocket,
+    wire: Wire,
     neighbours: Arc<RwLock<Neighbours>>,
     findings: Arc<Mutex<Findings>>,
 }
@@ -194,7 +222,7 @@ struct Link {
 impl Link {
     fn try_clone(&self) -> io::Result<Self> {
         Ok(Link {
-            socket: self.socket.try_clone()?,
+            wire: self.wire.try_clone()?,
             neighbours: self.neighbours.clone(),
             findings: self.findings.clone(),
         })
@@ -228,7 +256,38 @@ impl Link {
     }
 
     fn deliver(&self, letters: Letters) {
-        letters.iter().for_each(|(message, to)| self.send_to(message, &[*to]));
+        for (message, to) in &letters {
+            match *message {
+                Message::Knock(..) => self.send_to(message, &[*to]),
+                _ => self.answer(message, to),
+            }
+        }
+    }
+
+    /// Answer whoever asked, in the way that they asked.
+    fn answer(&self, message: &Message, to: &SocketAddr) {
+        if let Err(err) = self.wire.answer(&serialize(message).unwrap(), *to) {
+            debug!("could not answer {}: {}", to, err);
+        }
+    }
+
+    /// May this one say this? What comes over a line is only from whoever has it, and whoever isn't
+    /// where they should be has to knock first.
+    fn is_welcome(&self, message: &Message, from: &SocketAddr, sender: Sender) -> bool {
+        if !self.wire.is_locked() {
+            return is_for_anyone(message) || self.knows(from);
+        }
+        let key = match sender {
+            Sender::Machine(key) => key,
+            Sender::Nameless => return is_from_wallet(message),
+            Sender::Open => return is_from_wallet(message) && !self.knows(from),
+        };
+        if let Message::Knock(ref card, _) = *message {
+            return card.key == key;
+        }
+        let neighbours = self.neighbours.read().unwrap();
+        neighbours.key_of(from).map_or(true, |known| known == key)
+            && (is_for_anyone(message) || neighbours.contains(from))
     }
 
     /// Tell everyone.
@@ -242,8 +301,9 @@ impl Link {
     fn send_to(&self, message: &Message, receivers: &[SocketAddr]) {
         let bytes = serialize(message).unwrap();
         for receiver in receivers {
+            let who = self.neighbours.read().unwrap().key_of(receiver);
             // The other one may be switched off. That is no reason to stop.
-            if let Err(err) = self.socket.send_to(&bytes, receiver) {
+            if let Err(err) = self.wire.send(&bytes, *receiver, who) {
                 debug!("could not send to {}: {}", receiver, err);
             }
         }
@@ -317,16 +377,26 @@ fn is_for_anyone(message: &Message) -> bool {
     }
 }
 
+/// Is this something that a wallet says, or somebody who wants to join?
+fn is_from_wallet(message: &Message) -> bool {
+    match *message {
+        Message::Event(_) | Message::Events(_) | Message::Quiet(_) => true,
+        Message::Find(_) | Message::Balance(_) => true,
+        Message::Holding(_) | Message::Read(_) | Message::Invite(_) => true,
+        _ => false,
+    }
+}
+
 /// Take in everything that comes, until told to stop.
 fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
     let mut buffer = vec![0; MAX_PACKET];
     while !stop.load(Ordering::Relaxed) {
         // An error is nearly always that nothing came in.
-        if let Ok((len, from)) = link.socket.recv_from(&mut buffer) {
+        if let Ok((bytes, from, sender)) = link.wire.receive(&mut buffer) {
             // Anyone can send anything here. What doesn't make sense is skipped.
-            if let Ok(message) = deserialize(&buffer[..len]) {
-                let is_welcome = is_for_anyone(&message) || link.knows(&from);
-                if is_welcome && !inbox.add(message, from, len) {
+            if let Ok(message) = deserialize(&bytes) {
+                let is_welcome = link.is_welcome(&message, &from, sender);
+                if is_welcome && !inbox.add(message, from, bytes.len()) {
                     debug!("no room for a message from {}", from);
                 }
             }
@@ -365,6 +435,7 @@ fn run(
                     let mut machine = machine.lock().unwrap();
                     (machine.take_turn(now), machine.take_findings(), machine.staked())
                 };
+                link.wire.set_members(staked.clone());
                 link.neighbours.write().unwrap().set_staked(staked);
                 link.report(findings, None, now);
                 let messages = ways.send(link, messages, true);
@@ -409,9 +480,7 @@ fn run(
             };
             let messages = ways.send(link, messages, false);
             if is_private {
-                for message in &messages {
-                    link.send_to(message, &[from]);
-                }
+                messages.iter().for_each(|message| link.answer(message, &from));
             } else {
                 link.send(messages);
             }

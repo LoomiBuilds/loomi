@@ -32,6 +32,7 @@ use solana::signature::{KeyPair, KeyPairUtil};
 use solana::spelled;
 use solana::visitor::Visitor;
 use solana::wallet::Wallet;
+use solana::wire::Wire;
 use std::collections::{HashMap, HashSet};
 use std::env::{args, args_os, current_exe, temp_dir};
 use std::ffi::OsString;
@@ -96,7 +97,7 @@ type Notes = Arc<Mutex<HashMap<Vec<u8>, Heard>>>;
 
 struct Spy {
     machine: Machine,
-    socket: UdpSocket,
+    wire: Wire,
     /// The machines of the others, in the same order as `NAMES`.
     others: Vec<SocketAddr>,
     clock: Clock,
@@ -121,7 +122,7 @@ impl Spy {
         let bytes = serialize(message).unwrap();
         for receiver in receivers {
             // The other one may be switched off.
-            let _ = self.socket.send_to(&bytes, receiver);
+            let _ = self.wire.send(&bytes, *receiver, None);
         }
     }
 
@@ -147,12 +148,13 @@ impl Spy {
                 let someone = self.others[now as usize % PEOPLE];
                 self.say(said, someone);
             }
-            let (len, sender) = match self.socket.recv_from(&mut buffer) {
+            // It is one of the machines, so what they say to it is locked for it, and not against it.
+            let (bytes, sender, _) = match self.wire.receive(&mut buffer) {
                 Ok(received) => received,
                 Err(_) => continue,
             };
             let from = self.others.iter().position(|other| *other == sender);
-            let (from, message) = match (from, deserialize(&buffer[..len])) {
+            let (from, message) = match (from, deserialize(&bytes)) {
                 (Some(from), Ok(message)) => (from, message),
                 _ => continue,
             };
@@ -378,14 +380,16 @@ fn start_spy(folder: &Path, invitation: &Invitation, notes: &Notes)
     let addrs = invitation.addrs();
     let key = good(key_file::open(&folder.join("spy").join("key")));
     let machine = invitation.network.machine(key);
+    let machine = machine.unwrap_or_else(|_| give_up("the opening isn't valid"));
+    let socket = good(UdpSocket::bind(addrs[PEOPLE]));
+    good(socket.set_read_timeout(Some(Duration::from_millis(10))));
     let spy = Spy {
-        machine: machine.unwrap_or_else(|_| give_up("the opening isn't valid")),
-        socket: good(UdpSocket::bind(addrs[PEOPLE])),
+        wire: Wire::locked(socket, machine.me()),
+        machine,
         others: addrs[..PEOPLE].to_vec(),
         clock: invitation.clock(),
         notes: notes.clone(),
     };
-    good(spy.socket.set_read_timeout(Some(Duration::from_millis(10))));
     let is_over = Arc::new(AtomicBool::new(false));
     let own_is_over = is_over.clone();
     (is_over, spawn(move || spy.run(&own_is_over)))
@@ -487,6 +491,6 @@ fn show(folder: &Path) {
     println!("\nwhat a spy can still do: if your machine happens to hand its payments to the spy, it \
         is right about you until that changes. it can't be sure of it, but it is a good guess. \
         with only seven people that happens often. several spies together see more, and so \
-        does somebody who can watch all the wires, because the messages aren't encrypted. your own \
-        machine always knows. and all of this ran on one computer.");
+        does somebody who can watch all the wires: what the machines say is locked, but not when they \
+        say it, and what a wallet tells its machine is still open. your own machine always knows. and all of this ran on one computer.");
 }

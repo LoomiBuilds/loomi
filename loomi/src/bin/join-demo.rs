@@ -23,6 +23,7 @@ use solana::hash::hash;
 use solana::home::{Home, Invitation};
 use solana::key_file;
 use solana::machine::Message;
+use solana::noise::Me;
 use solana::one_time_address::ReceiverKeys;
 use solana::signature::{KeyPair, KeyPairUtil};
 use solana::spelled;
@@ -32,6 +33,7 @@ use solana::turn::Turn;
 use solana::two_views::explain_to_stranger;
 use solana::visitor::Visitor;
 use solana::vote_tower::Tower;
+use solana::wire::Wire;
 use std::env::{args, args_os, current_exe, temp_dir};
 use std::ffi::OsString;
 use std::fmt::Display;
@@ -117,11 +119,11 @@ fn make_up(invitation: &Invitation, key: &KeyPair) -> Vec<Message> {
 
 /// Answer like a machine should. Whoever comes in gets the lies. The votes are always for the turn it is
 /// now, because nobody looks at one for a turn that was settled long ago.
-fn lie(socket: UdpSocket, invitation: &Invitation, mut lies: Vec<Message>, is_over: &AtomicBool) {
+fn lie(wire: Wire, invitation: &Invitation, mut lies: Vec<Message>, is_over: &AtomicBool) {
     let (paper, clock) = (invitation.to_bytes(), invitation.clock());
     let (mut buffer, token) = (vec![0; 65_536], hash(b"come in"));
     while !is_over.load(Ordering::Relaxed) {
-        let (len, from) = match socket.recv_from(&mut buffer) {
+        let (bytes, from, _) = match wire.receive(&mut buffer) {
             Ok(received) => received,
             Err(_) => continue,
         };
@@ -131,9 +133,9 @@ fn lie(socket: UdpSocket, invitation: &Invitation, mut lies: Vec<Message>, is_ov
             }
         }
         let say = |message: &Message| {
-            let _ = socket.send_to(&serialize(message).unwrap(), from);
+            let _ = wire.answer(&serialize(message).unwrap(), from);
         };
-        match deserialize(&buffer[..len]) {
+        match deserialize(&bytes) {
             Ok(Message::Invite(None)) | Ok(Message::Knock(_, None)) => say(&Message::Token(token)),
             // The name wouldn't fit any other one, so this has to be the real one.
             Ok(Message::Invite(_)) => say(&Message::Paper(paper.clone())),
@@ -158,10 +160,12 @@ impl Liar {
         let key = KeyPair::new();
         let socket = good(UdpSocket::bind(address));
         good(socket.set_read_timeout(Some(Duration::from_millis(20))));
+        // It can say its own name truthfully. A lock is no help against somebody who lies.
+        let wire = Wire::locked(socket, Me::new(&key, &invitation.network.opening[1].id));
         let (invitation, lies) = (invitation.clone(), make_up(invitation, &key));
         let is_over = Arc::new(AtomicBool::new(false));
         let own_is_over = is_over.clone();
-        let thread = spawn(move || lie(socket, &invitation, lies, &own_is_over));
+        let thread = spawn(move || lie(wire, &invitation, lies, &own_is_over));
         Liar { key, is_over, thread }
     }
 }

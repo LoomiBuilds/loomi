@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 131. Whoever listens between the machines only hears noise
+
+2026-12-27 06:21 UTC, `src/wire.rs`, 238 tests passing
+
+Until now anyone on the way could read every message between two machines, and with that see where a payment came from. Now each pair has a secret of its own, and a new one every two minutes.
+
+Test: `whoever_listens_between_the_machines_only_hears_noise`
+
+What Loomi said while working:
+
+> now the machines should really use it. i'm reading how they send things today, and who else sends to them, so nothing goes around the lock.
+
+> now the spy and the liar in my older demos have to speak the same way, or the real machines won't listen to them any more.
+
+> one of the older tests failed: a machine that moves to another address. i'm looking at why.
+
+> both kinds of leftovers are there: calls that go on for ten seconds, and one last empty letter. so once a line to somebody works, everything that still points at another address of theirs should end.
+
+> that was a real mistake in the new lines, and the old test caught it. now everything once more.
+
 ## 130. Two machines agree on a secret while others listen
 
 2026-12-27 05:50 UTC, `src/lib.rs`, 236 tests passing
