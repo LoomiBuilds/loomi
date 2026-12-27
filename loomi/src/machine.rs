@@ -990,7 +990,9 @@ impl Machine {
 
     /// The events that are valid. Only those get in line, or anyone could sign for somebody else
     /// and use up their room. So a full line is no reason to skip the check.
-    fn keep_good(&mut self, events: Vec<Event>) -> Vec<Event> {
+    fn keep_good(&mut self, mut events: Vec<Event>) -> Vec<Event> {
+        // Nobody could write these down now, and this costs nothing to see.
+        events.retain(|event| self.rules.allows(event, self.now));
         let before = self.meter.switch(Some(Work::Checking));
         let all: Vec<&Event> = events.iter().collect();
         let answers = Self::are_good(self.old_way, &mut self.checked, &all);
