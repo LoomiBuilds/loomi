@@ -18,6 +18,7 @@ use fee::{steps, steps_of_coins};
 use hash::Hash;
 use hidden_payment::Coin;
 use one_time_address::{Address, ReceiverKeys};
+use price::Prices;
 use ring_signature::KeyImage;
 use signature::PublicKey;
 use std::collections::HashSet;
