@@ -1094,13 +1094,19 @@ impl Machine {
             return Some(self.leader(turn));
         }
         // Not far enough, so work it out from that branch. It is the same for all turns of a period.
-        let mut last = *after;
-        while self.branches.next_turn(&last)? > needed {
-            last = self.branches.turn(&last)?.after;
+        let (mut before, mut rest): (Hash, &[Entry]) = (*after, &[]);
+        while self.branches.next_turn(&before)? > needed {
+            let turn = self.branches.turn(&before)?;
+            before = turn.after;
+            rest = &turn.entries;
         }
-        let key = (last, needed);
+        // The turns that nobody took come first in the next one, so the period can end in there.
+        let missing = (needed - self.branches.next_turn(&before)?) as usize;
+        let rest = &rest[..missing.min(rest.len())];
+        let key = (rest.last().map_or(before, |entry| entry.id), needed);
         if !self.elsewhere.contains_key(&key) {
-            let history = self.branches.history(&last)?;
+            let mut history = self.branches.history(&before)?;
+            history.extend_from_slice(rest);
             let stakes = self.accountant.stakes_after(&history);
             self.elsewhere.insert(key, stakes.map(|stakes| stakes.voters_at(turn).clone()));
         }
