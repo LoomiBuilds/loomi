@@ -571,6 +571,8 @@ impl Lines {
             third: None,
             unheard: None,
             heard: None,
+            long: 0,
+            unfinished: vec![],
         };
         let packets = vec![talk.lock(&[])];
         self.talks.insert(id, talk);
