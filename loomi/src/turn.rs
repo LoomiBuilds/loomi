@@ -323,6 +323,9 @@ impl TurnRules {
             return Err(TurnError::NotTaken);
         }
         let events: Vec<&Event> = turn.entries.iter().flat_map(|entry| &entry.events).collect();
+        if !events.iter().all(|event| self.allows(event, turn.number)) {
+            return Err(TurnError::NotNow);
+        }
         if !verify_hashes(&turn.entries, &turn.after) || !are_good(&events) {
             return Err(TurnError::BadHistory);
         }
