@@ -126,8 +126,10 @@ struct Show {
 }
 
 impl Show {
-    fn new(bank: &KeyPair) -> Self {
-        let keys: Vec<Mint> = (0..MACHINES).map(|_| Mint::new(1)).collect();
+    /// Open a network with the rules of version `first`. There is a machine for each of the `versions`, and
+    /// that is what it knows.
+    fn new(name: &'static str, bank: &KeyPair, first: u32, versions: &[u32]) -> Self {
+        let keys: Vec<Mint> = versions.iter().map(|_| Mint::new(1)).collect();
         let stakes = keys.iter().map(|key| (key.pubkey(), STAKE)).collect();
         // Everything is free here, because the first ways to pay in secret had no place for a fee.
         let network = Network::open_with_stakes(bank, BANK, &stakes, 0, PERIOD, 0);
