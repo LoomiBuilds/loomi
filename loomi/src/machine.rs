@@ -1362,6 +1362,10 @@ impl Machine {
 
     pub fn receive(&mut self, message: Message, now: u64) -> Vec<Message> {
         self.now = now;
+        // Whoever asks it something would get an old history as if it was the newest.
+        if self.too_old().is_some() {
+            return vec![];
+        }
         match message {
             // Whoever it was handed to sent it to everyone, so there is no need to pass it on.
             Message::Event(event) => self.receive(Message::Events(vec![event]), now),
