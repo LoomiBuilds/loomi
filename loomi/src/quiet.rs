@@ -77,13 +77,18 @@ struct Held<T> {
     is_second_way: bool,
 }
 
-/// The payments that this machine heard of quietly, by their `Event::seal`.
-#[derive(Default)]
-pub struct Quiet {
-    held: HashMap<Vec<u8>, Held>,
+/// The payments that this machine heard of quietly, by their `Event::seal`. Or the wishes.
+pub struct Quiet<T> {
+    held: HashMap<Vec<u8>, Held<T>>,
 }
 
-impl Quiet {
+impl<T> Default for Quiet<T> {
+    fn default() -> Self {
+        Quiet { held: HashMap::new() }
+    }
+}
+
+impl<T: Secret> Quiet<T> {
     /// Somebody handed this over quietly. It has to be valid, and nobody told everyone yet.
     pub fn hear(&mut self, event: &Event, is_first: bool, now: u64) -> Next {
         let seal = event.seal();
