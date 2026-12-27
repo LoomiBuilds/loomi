@@ -152,12 +152,23 @@ struct Pocket {
 }
 
 impl Pocket {
-    fn open(wallet: &str, paper: &str) -> Result<Self> {
-        let (path, invitation) = (Path::new(wallet), Invitation::read(Path::new(paper))?);
+    fn open(wallet: &str, place: &str) -> Result<Self> {
+        let path = Path::new(wallet);
+        let (invitation, machines, is_own) = find_machines(Path::new(place))?;
         let (key, password) = open_key(path)?;
         let (seed, stakes) = (invitation.network.seed, invitation.network.stakes());
-        let mut wallet = Wallet::new(key, seed, stakes, &invitation.addrs())?;
+        let mut wallet = Wallet::new(key, seed, stakes, &machines)?;
         wallet.only_sign();
+        match wallet.hand_to_one(HELLO) {
+            Some(_) if is_own => {}
+            Some(picked) => println!("you gave no machine of your own. so all of them see that \
+                this computer reads the ledger, and if you pay, the one at {} sees that it comes \
+                from here.", picked),
+            // Going to somebody else's instead would tell them what this is meant to hide.
+            None if is_own => return wrong("your own machine doesn't answer. is it on? nothing \
+                was sent to any other one"),
+            None => return wrong("none of the machines answers"),
+        }
         let unsent = Unsent::next_to(path);
         // What is left from the last time comes first, or this would count money that is gone.
         if let Some(events) = unsent.read(&seed, &password)? {
