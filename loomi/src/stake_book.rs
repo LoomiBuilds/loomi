@@ -70,6 +70,7 @@ impl StakeAction {
 }
 
 /// Some money that was put in at once. If only some of it is taken out, it becomes two parts.
+#[derive(Clone)]
 struct Part {
     owner: PublicKey,
     tokens: u64,
