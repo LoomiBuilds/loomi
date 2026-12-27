@@ -101,6 +101,16 @@ pub struct Claim {
     pub secret: u64,
 }
 
+/// Somebody paid somebody who is among the claims, and nobody ever paid that one the same amount in another payment.
+#[derive(Clone)]
+pub struct Told {
+    pub from: String,
+    pub to: String,
+    pub tokens: u64,
+    /// Did the wallet say that it is paid? If not, it may still have happened, but not more than once.
+    pub is_sure: bool,
+}
+
 /// All that there is to go by.
 pub struct Evidence<'a> {
     pub network: &'a Network,
