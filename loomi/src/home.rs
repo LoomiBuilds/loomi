@@ -423,7 +423,7 @@ impl Home {
     }
 
     fn new_machine(&self, invitation: &Invitation) -> Result<Machine> {
-        let machine = invitation.network.machine(key_file::open(&self.folder.join("key"))?);
+        let machine = invitation.network.machine(self.key()?);
         machine.map_err(|_| wrong("the opening of this network isn't valid"))
     }
 }
