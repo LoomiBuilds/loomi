@@ -1429,7 +1429,8 @@ impl Machine {
         for (wish, next) in self.quiet_wishes.overdue(now) {
             messages.extend(self.do_next_wish(wish, next));
         }
-        self.wishes.retain(|_, (last, _)| *last >= now);
+        self.wishes.retain(|_, (last, ..)| *last >= now);
+        messages.extend(self.wish_again(now));
         messages.extend(self.give(now));
         messages.extend(self.tell_on());
         messages.extend(self.heard.drain(..).map(Message::Piece));
