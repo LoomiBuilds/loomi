@@ -12992,15 +12992,12 @@ fn a_machine_that_missed_a_lot_catches_up_on_a_bad_line() {
     // It is there for a while. Some turns are heard by nobody but the guest, so the others go on without
     // them. Those are roads that lead nowhere, and the guest knows them.
     for turn in 0..60 {
-        let mut said = vec![];
-        for machine in &mut machines {
-            said.extend(machine.take_turn(turn));
-        }
-        for message in said {
-            if turn % 9 != 4 {
-                machines.iter_mut().for_each(|machine| drop(machine.receive(message.clone(), turn)));
+        if turn % 9 == 4 {
+            for machine in &mut machines {
+                machine.take_turn(turn).into_iter().for_each(|message| drop(guest.receive(message, turn)));
             }
-            guest.receive(message, turn);
+        } else {
+            live_and_be_heard(&mut machines, turn).into_iter().for_each(|message| drop(guest.receive(message, turn)));
         }
     }
     let before = guest.certain().unwrap().slot;
