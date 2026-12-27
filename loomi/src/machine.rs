@@ -913,7 +913,7 @@ impl Machine {
     /// nobody writes anything until then.
     fn voters_at(&self, turn: u64) -> Cow<Stakes> {
         if self.accountant.stakes.is_open() {
-            self.accountant.stakes.voters_at(turn)
+            Cow::Borrowed(self.accountant.stakes.voters_at(turn))
         } else {
             Cow::Borrowed(&self.stakes)
         }
