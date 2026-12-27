@@ -376,6 +376,7 @@ impl Neighbours {
 
     /// Call this in every turn. It says who has to be asked, and forgets those who are gone.
     pub fn take_turn(&mut self, now: u64) -> Letters {
+        self.now = now;
         self.list.retain(|other| !other.is_guest() || other.heard + GONE >= now);
         for i in 0..self.list.len() {
             let other = &mut self.list[i];
