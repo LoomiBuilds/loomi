@@ -657,7 +657,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
                 NAMES[person.i], there, person.stake));
         }
     }
-    for (from, _) in &counts {
+    for (from, _) in counts.iter().filter(|(from, _)| *from <= end) {
         let stakes = stakes_at(*from);
         let say: Vec<String> = stakes.iter().enumerate().filter(|(_, stake)| **stake > 0)
             .map(|(i, stake)| format!("machine {} with {}", i + 1, stake)).collect();
