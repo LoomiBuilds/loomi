@@ -61,6 +61,8 @@ impl Wallet {
             hidden_keys: ReceiverKeys::from_keypair(&keypair),
             keypair,
             seed,
+            stamps: Stamps::new(&seed, &stakes),
+            turn: 0,
             visitor: Visitor::new(stakes, machines)?,
             only_signs: false,
             helper: None,
