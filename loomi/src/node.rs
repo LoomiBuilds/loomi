@@ -33,7 +33,7 @@ use event::Event;
 use finding::{Finding, Findings};
 use inbox::Inbox;
 use machine::{Machine, Message};
-use neighbours::{Letters, Neighbours};
+use neighbours::{Letters, Neighbours, News};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
