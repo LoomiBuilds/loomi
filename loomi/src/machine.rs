@@ -197,6 +197,9 @@ pub enum Message {
     Invite(Option<Hash>),
     /// An `Invitation`, see `home`.
     Paper(Vec<u8>),
+    /// "Your knock came from here, and your card doesn't fit." A machine behind a router can't know
+    /// where others see it.
+    Seen(SocketAddr),
 }
 
 impl Message {
