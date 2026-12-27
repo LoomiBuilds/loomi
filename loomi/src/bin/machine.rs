@@ -132,6 +132,9 @@ fn open(
     let tokens = tokens.parse().ok().filter(|tokens| *tokens > 0).ok_or_else(|| {
         Error::new(ErrorKind::InvalidInput, "how much money there is has to be a number above 0")
     })?;
+    let price = price.parse().map_err(|_| {
+        Error::new(ErrorKind::InvalidInput, "the fee has to be a number, or 0 for none")
+    })?;
     let cards: Result<Vec<Card>> = cards.iter().map(|card| Card::read(Path::new(card))).collect();
     let cards = cards?;
     Invitation::check_machines(&cards)?;
