@@ -157,6 +157,7 @@ pub struct Neighbours {
     list: Vec<Neighbour>,
     /// What it tells somebody who wants to join.
     paper: Option<Vec<u8>>,
+    news: Vec<News>,
 }
 
 impl Neighbours {
