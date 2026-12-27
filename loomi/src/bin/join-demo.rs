@@ -123,7 +123,7 @@ fn lie(wire: Wire, invitation: &Invitation, mut lies: Vec<Message>, is_over: &At
     let (paper, clock) = (invitation.to_bytes(), invitation.clock());
     let (mut buffer, token) = (vec![0; 65_536], hash(b"come in"));
     while !is_over.load(Ordering::Relaxed) {
-        let (len, from) = match socket.recv_from(&mut buffer) {
+        let (bytes, from, _) = match wire.receive(&mut buffer) {
             Ok(received) => received,
             Err(_) => continue,
         };
