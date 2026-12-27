@@ -422,8 +422,12 @@ fn show(folder: &Path) {
     let restart = Instant::now();
     demo.start_all();
     let wallets = demo.wallets();
-    println!("  the wallets are opened again too. dave's wallet still finds {}.",
-        demo.purse(&wallets[3]).total());
+    let why = match demo.purse(&wallets[3]).total() {
+        35 => "all 35, because what he paid bob isn't settled yet",
+        23 => "23 of the 35, because the 12 for bob were settled in time",
+        _ => give_up("dave has the wrong amount"),
+    };
+    println!("  the wallets are opened again too. dave's wallet finds his hidden money again: {}.", why);
     println!("  what had no proof is handed in once more. if it was written down after all, it still \
         counts only once.");
     open.iter().for_each(|event| bank.hand_in(event));
