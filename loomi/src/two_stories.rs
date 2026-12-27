@@ -50,6 +50,11 @@ impl TwoStories {
         Some(TwoStories::Votes([one.clone(), other.clone()])).filter(|stories| stories.verify())
     }
 
+    /// The same for two pledges.
+    pub fn from_pledges(one: &SignedVote, other: &SignedVote) -> Option<Self> {
+        Some(TwoStories::Pledges([one.clone(), other.clone()])).filter(|stories| stories.verify())
+    }
+
     /// The machine that this is about.
     pub fn liar(&self) -> PublicKey {
         match *self {
