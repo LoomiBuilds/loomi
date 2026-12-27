@@ -340,7 +340,23 @@ fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> {
     // What is settled stays like that, so it never has to be counted again.
     let (mut turns, mut count, mut told) = (0, 0, None);
     let mut told_change = None;
+    let (mut filled, mut told_left) = (None, None);
     loop {
+        if let (Some(key), Some(now)) = (tap.as_ref(), clock.turn()) {
+            if filled.map_or(true, |turn| now >= turn + FILL_AGAIN) {
+                let coins = node.look(|machine| machine.fill_tap(key, now));
+                if !coins.is_empty() {
+                    println!("it hides its open money in {} coins, to give from.", coins.len());
+                    node.submit_all(coins);
+                    filled = Some(now);
+                }
+            }
+            let left = node.look(|machine| machine.tap().map(|tap| tap.total()));
+            if left != told_left && filled.is_some() | (left > Some(0)) {
+                println!("there is {} of test money left to give.", left.unwrap_or(0));
+                told_left = left;
+            }
+        }
         let (known, change, stopped) = node.look(|machine| {
             (machine.knows_version(), machine.settled_change(), machine.too_old())
         });
