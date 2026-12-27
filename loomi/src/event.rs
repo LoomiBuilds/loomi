@@ -104,7 +104,7 @@ impl Event {
             Event::Price(_) | Event::Period(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(deposit.sig),
             Event::Here(ref vote) => Some(vote.sig),
-            Event::FirstStakes { .. } => None,
+            Event::FirstStakes { .. } | Event::Caught { .. } => None,
         }
     }
 
