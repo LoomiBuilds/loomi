@@ -28,6 +28,7 @@ use page::{Chapter, Page};
 use program::Value;
 use proof::{Proof, Statement};
 use signature::PublicKey;
+use stake_book::{is_about_stakes, stakes_in, StakeBook};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::io;
