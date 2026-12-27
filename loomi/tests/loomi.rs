@@ -10820,8 +10820,8 @@ fn two_halves_with_other_voters_come_back_together() {
     let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
     (0..3).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
 
-    // From here on ann and ben hear nothing of cat and dan. In their half ben puts up more, so after
-    // two periods the halves don't agree any more on whose turn it is.
+    // From here on ann and ben hear nothing of cat and dan. In their half ben puts up so
+    // much that these two would be enough, if it counted. But two of four can't confirm that.
     let ben = mints[1].keypair();
     hand_to_all(&mut machines, &[0, 1], Transaction::new(&bank, ben.pubkey(), 4_000, stamps.make(3)));
     hand_to_all(&mut machines, &[0, 1], Transaction::new_stake(&ben, 4_000, stamps.make(3)));
