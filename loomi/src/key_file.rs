@@ -30,11 +30,92 @@ pub fn open_or_create(path: &Path) -> Result<KeyPair> {
 }
 
 pub fn open(path: &Path) -> Result<KeyPair> {
+    keypair(&read_plain(path)?)
+}
+
+/// The same for a file that is locked with a password. A new one is locked from the start, so the
+/// key never touches the disk without it.
+pub fn open_or_create_locked(path: &Path, password: &str) -> Result<KeyPair> {
+    match open_locked(path, password) {
+        Err(ref err) if err.kind() == ErrorKind::NotFound => {
+            let pkcs8 = new_pkcs8()?;
+            write_new(path, &locked_text(&pkcs8, password)?)?;
+            keypair(&pkcs8)
+        }
+        result => result,
+    }
+}
+
+pub fn open_locked(path: &Path, password: &str) -> Result<KeyPair> {
+    keypair(&read_locked(path, password)?)
+}
+
+/// Put a password on a file that has none. The bytes from before may still be somewhere on the
+/// disk, and in backups. If somebody could have seen those, a new wallet is better.
+pub fn lock(path: &Path, password: &str) -> Result<()> {
+    let pkcs8 = read_plain(path)?;
+    // Don't lock something that is broken, because after that it is harder to repair.
+    keypair(&pkcs8)?;
+    replace(path, &locked_text(&pkcs8, password)?)
+}
+
+/// An old copy of the file still opens with the old password.
+pub fn change_password(path: &Path, old: &str, new: &str) -> Result<()> {
+    let pkcs8 = read_locked(path, old)?;
+    replace(path, &locked_text(&pkcs8, new)?)
+}
+
+fn read_text(path: &Path) -> Result<Vec<u8>> {
     let mut file = File::open(path)?;
     check_private(&file)?;
     let mut text = vec![];
     file.read_to_end(&mut text)?;
-    keypair(&read(&text)?)
+    Ok(text)
+}
+
+fn read_plain(path: &Path) -> Result<Vec<u8>> {
+    let text = read_text(path)?;
+    if serde_json::from_slice::<Locked>(&text).is_ok() {
+        return Err(Error::new(ErrorKind::PermissionDenied, "this key is locked with a password"));
+    }
+    read(&text)
+}
+
+fn read_locked(path: &Path, password: &str) -> Result<Vec<u8>> {
+    let text = read_text(path)?;
+    if read(&text).is_ok() {
+        // Going on would let somebody believe that their key is locked.
+        let problem = "this key isn't locked with a password yet";
+        return Err(Error::new(ErrorKind::InvalidInput, problem));
+    }
+    let locked: Locked = serde_json::from_slice(&text).map_err(|_| damaged())?;
+    if !locked.is_intact() {
+        return Err(damaged());
+    }
+    let wrong = || Error::new(ErrorKind::PermissionDenied, "this isn't the right password");
+    locked.open(password).ok_or_else(wrong)
+}
+
+fn locked_text(pkcs8: &[u8], password: &str) -> Result<Vec<u8>> {
+    if password.is_empty() {
+        return Err(Error::new(ErrorKind::InvalidInput, "an empty password locks nothing"));
+    }
+    let mut salt = [0; 32];
+    random_bytes(&mut salt);
+    Ok(serde_json::to_vec(&Locked::new(pkcs8, password, salt))?)
+}
+
+/// Whatever happens in between, there is a whole file with the key at `path`.
+fn replace(path: &Path, text: &[u8]) -> Result<()> {
+    let new = with_end(path, ".new");
+    match remove_file(&new) {
+        // This is from an earlier try that never got as far as taking the place of the real one.
+        Err(ref err) if err.kind() == ErrorKind::NotFound => {}
+        result => result?,
+    }
+    write_new(&new, text)?;
+    rename(&new, path)?;
+    sync_folder(path)
 }
 
 /// Make a new key and write it down. If there is a file already, this leaves it alone and fails.
