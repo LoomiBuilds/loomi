@@ -214,11 +214,11 @@ impl<'a> Machines<'a> {
         self.folder.join(format!("screen-{}", i + 1))
     }
 
-    /// The turn that the liar wrote twice, and how much it paid in both.
-    fn read_lie(&self) -> Option<(u64, u64)> {
+    /// The turn that the liar wrote twice, how much it paid in both, and if it is done with that.
+    fn read_lie(&self) -> Option<(u64, u64, bool)> {
         let text = read_to_string(self.home(self.plan.liar?.0).join(LIED)).ok()?;
-        let (turn, tokens) = text.split_once(' ')?;
-        Some((turn.parse().ok()?, tokens.parse().ok()?))
+        let mut words = text.split(' ');
+        Some((words.next()?.parse().ok()?, words.next()?.parse().ok()?, words.next() == Some(TOLD)))
     }
 
     fn start(&mut self, i: usize) {
