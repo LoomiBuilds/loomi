@@ -109,6 +109,20 @@ impl Plan {
         self
     }
 
+    /// All start with an old program, except for the liar and those who come later. In the first sixth they get the new
+    /// one, each on its own day, and one of them is forgotten. Everything else stays as it was.
+    pub fn with_updates(mut self) -> Self {
+        let mut dice = Dice::new(self.number, "updates");
+        let liar = self.liar.map(|(liar, _)| liar);
+        let old: Vec<usize> = (0..self.machines).filter(|i| self.arrivals[*i] == 0 && Some(*i) != liar).collect();
+        let first = CALM.min(self.turns / 6);
+        for i in &old {
+            self.updates[*i] = dice.between(first, self.turns / 6);
+        }
+        self.updates[old[dice.below(old.len() as u64) as usize]] = NEVER;
+        self
+    }
+
     /// Should this machine be on, `after` thousandths into this turn?
     pub fn is_on(&self, machine: usize, turn: u64, after: u64) -> bool {
         turn >= self.arrivals[machine] && !self.crashes.iter().any(|crash| {
