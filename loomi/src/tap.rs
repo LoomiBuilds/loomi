@@ -142,6 +142,12 @@ impl Tap {
         }
     }
 
+    /// No machine takes a payment that makes a coin which is there already.
+    fn can_be_made(&self, wish: &Wish) -> bool {
+        let coin = wish.commitment();
+        coin.map_or(false, |coin| !self.given.contains_key(&coin.0) && !self.purse.has_seen(&coin))
+    }
+
     /// Somebody wants something. False if this isn't a good wish, or if it was granted already. Asking again with
     /// more work is fine, and only the better one stays.
     pub fn hear(&mut self, wish: Wish, now: u64) -> bool {
