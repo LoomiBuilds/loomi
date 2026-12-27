@@ -18,6 +18,7 @@
 
 use entry::Entry;
 use event::Event;
+use hash::Hash;
 use machine::MAX_TURN_BYTES;
 use packed;
 use stamp::{number, PERIOD};
