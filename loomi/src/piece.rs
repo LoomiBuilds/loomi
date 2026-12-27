@@ -140,6 +140,7 @@ fn cut(mut data: Vec<u8>, needed: u8, extra: u8) -> Option<(Hash, Vec<Piece>)> {
     data.resize(size * needed as usize, 0);
 
     let real: Vec<(u8, &[u8])> = (0..needed).zip(data.chunks(size)).collect();
+    let shares = shares_of(&real);
     let mut pieces: Vec<Piece> = (0..total)
         .map(|index| Piece {
             batch,
