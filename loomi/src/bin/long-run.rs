@@ -408,6 +408,8 @@ impl<'a> Person<'a> {
                     "that worked".to_string()
                 }
                 Ending::Closed(last) => {
+                    // The next time, the wallet goes on with it.
+                    self.has_staked |= what == "stake";
                     self.town.count(format!("{} was closed halfway", what));
                     let last: String = last.chars().take(60).collect();
                     format!("the wallet is closed halfway. it said last: {}", last)
