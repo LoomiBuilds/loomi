@@ -395,8 +395,6 @@ fn main() {
     println!("    {}", explain_stop(stopped, 1));
     drop(found("switching off machine 4", show.nodes[OLD].take()).stop());
 
-    show.wait_until(first + 8);
-    sleep(Duration::from_millis(600));
     println!("\nthe other three go on. ann wants to pay bob with all that she has from before the change.");
     let mut wallet = show.wallet(ann.key.keypair());
     let purse = show.read(&mut wallet);
