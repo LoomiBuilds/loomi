@@ -117,9 +117,15 @@ impl Tap {
         self.under_way.retain(|gift| {
             let is_late = gift.last_id().map_or(true, |id| stamps.last_turn(id) < now);
             match *gift {
-                Event::RingPayment { ref payment, .. } if is_late || purse.has_spent(payment) => {
-                    purse.let_go(payment);
-                    false
+                Event::RingPayment { ref payment, .. } => {
+                    // Somebody else can have made the same coin in the meantime. Then nobody takes this one.
+                    let mut made = payment.hidden.payment.outputs.iter();
+                    let is_over = is_late || purse.has_spent(payment)
+                        || made.any(|output| purse.has_seen(&output.amount));
+                    if is_over {
+                        purse.let_go(payment);
+                    }
+                    !is_over
                 }
                 _ => true,
             }
