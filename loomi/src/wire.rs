@@ -485,7 +485,7 @@ impl Lines {
 
 impl Calling {
     fn packet(&self, to: SocketAddr) -> (Vec<u8>, SocketAddr) {
-        (packet(FIRST, &[&self.id.to_le_bytes(), &self.token, &self.first]), to)
+        (packet(self.kind, &[&self.id.to_le_bytes(), &self.token, &self.first]), to)
     }
 }
 
