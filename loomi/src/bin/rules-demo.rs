@@ -368,7 +368,9 @@ fn main() {
     }
     show.wait_until(now + 5);
     check("refusing the old way", (0..OLD).all(|i| !has(&show.history(i), &refused)));
-    show.say("five turns later nobody has written it down. bob still has his money.");
+    let left = bob.total(&show.history(0));
+    check("keeping bob's money", left == 35);
+    show.say(&format!("five turns later nobody has written it down. bob still has his {}.", left));
 
     let (stopped, turns) = wait_for("machine 4 to stop", || show.look(OLD, |machine| {
         machine.too_old().map(|stopped| (stopped, machine.history().len() - 2))
