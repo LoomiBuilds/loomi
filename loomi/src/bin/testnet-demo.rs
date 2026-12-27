@@ -426,7 +426,7 @@ fn show(folder: &Path) {
     let claims = [(&mia, 63), (&ben, 135)].iter().map(|(one, secret)| {
         let key = one.keypair();
         let (owner, keys) = (key.pubkey(), ReceiverKeys::from_keypair(&key));
-        Claim { who: one.name.to_string(), owner, keys, open: 0, secret: *secret }
+        Claim { who: one.name.to_string(), owner, keys, open: 0, secret: *secret, coins: vec![] }
     }).collect();
     check_all(&invitation.network, ledgers, claims);
     let key = good(network.open_tap(password));
@@ -450,7 +450,7 @@ fn check_all(network: &Network, ledgers: Vec<(String, PathBuf)>, claims: Vec<Cla
     println!("\neverything is switched off. first a checker reads the ledgers of all {} machines. it does the hashes \
         and counts the money again by itself:\n", ledgers.len());
     let (sightings, proven, awake) = (vec![], vec![], vec![]);
-    let verdict = judge(&Evidence { network, ledgers, sightings, proven, claims, told: vec![], awake, patience: 0 });
+    let verdict = judge(&Evidence { network, ledgers, sightings, proven, claims, awake, patience: 0 });
     // Nobody watched the network while it ran, so it can't say anything about what was there before.
     let is_about_now = |line: &&String| !line.contains("ever went away") && !line.contains("the network went on");
     verdict.explain().iter().filter(is_about_now).for_each(|line| println!("  {}", line));
