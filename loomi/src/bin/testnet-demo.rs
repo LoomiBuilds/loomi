@@ -386,7 +386,7 @@ fn show(folder: &Path) {
     println!("\nit works, he gets one after the other. ben has never asked before. he does it right now, while \
         all of those wishes wait:\n");
     let seconds = ben.ask();
-    println!("\nthat took ben {} seconds. his wallet works a little longer for its one wish, and the one with \
+    println!("\nthat took ben {}. his wallet works a little longer for its one wish, and the one with \
         the most work in it comes first.", seconds);
     let now = greedy.turn();
     sleep(Duration::from_secs((first + RUSH).saturating_sub(now)));
