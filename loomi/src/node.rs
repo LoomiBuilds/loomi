@@ -161,6 +161,7 @@ impl Node {
         machine: Machine,
         wire: Wire,
         addrs: &[SocketAddr],
+        cards: &[Card],
         clock: Clock,
     ) -> io::Result<Self> {
         let addr = wire.road().local_addr()?;
