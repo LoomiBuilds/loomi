@@ -260,7 +260,7 @@ impl Travelling {
         let mut below = chance.lock().unwrap();
         let parts = packet.len().max(1).div_ceil(PART_BYTES);
         self.all.fetch_add(1, Ordering::Relaxed);
-        if (line.is_narrow && parts > 1) || (0..parts).any(|_| random_below(1_000) < line.lost) {
+        if (line.is_narrow && parts > 1) || (0..parts).any(|_| below(1_000) < line.lost) {
             self.lost.fetch_add(1, Ordering::Relaxed);
             return;
         }
