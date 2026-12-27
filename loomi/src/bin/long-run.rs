@@ -67,6 +67,10 @@ const GUESTS: usize = 2;
 /// more of the first machines then, and that one is the liar. More than two thirds are left without it.
 const NEWCOMERS: usize = 2;
 const LIARS: usize = 1;
+
+/// The rules change if it takes at least this many periods. The new ones begin six periods after enough are ready.
+const VERY_LONG: u64 = 12;
+const OLD: u32 = VERSION - 1;
 const LONG: u64 = 4;
 
 /// No run has more machines than this.
