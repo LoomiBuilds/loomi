@@ -251,6 +251,8 @@ struct Handed {
     repeats: usize,
 }
 
+type Stakes = HashMap<PublicKey, i64>;
+
 /// All amounts at the end of the history whose last entry is `id`.
 struct Trees {
     id: Hash,
