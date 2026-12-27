@@ -1166,7 +1166,7 @@ impl Machine {
     pub fn hand_on(&mut self, event: Event, is_first: bool, now: u64) -> Vec<Message> {
         self.now = now;
         // If everyone has it, or it can't happen any more, there is nothing to do.
-        if self.waiting.contains(&event) || self.accountant.backing(&event).is_none() {
+        if self.too_old().is_some() || self.waiting.contains(&event) || self.accountant.backing(&event).is_none() {
             return vec![];
         }
         let event = match self.keep_good(vec![event]).pop() {
