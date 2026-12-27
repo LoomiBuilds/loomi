@@ -154,6 +154,11 @@ impl RingPayment {
 
 /// The label keeps the inner payment from being used without its rings, and nobody can send what
 /// comes out to someone else.
-fn hidden_message(payout: &Option<Payout>, message: &[u8]) -> Vec<u8> {
-    serialize(&("loomi payment with rings", payout, message)).unwrap()
+fn hidden_message(payout: &Option<Payout>, fee: u64, message: &[u8]) -> Vec<u8> {
+    serialize(&("loomi payment with rings", payout, fee, message)).unwrap()
+}
+
+/// None if it is more than anybody could count.
+fn add_up(payout: &Option<Payout>, fee: u64) -> Option<u64> {
+    payout.as_ref().map_or(0, |payout| payout.tokens).checked_add(fee)
 }
