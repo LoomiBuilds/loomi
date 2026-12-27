@@ -334,10 +334,7 @@ impl Neighbours {
             Message::Welcome(cards) => {
                 // Only from somebody that this machine knocked at.
                 match self.at(&from) {
-                    Some(i) if self.list[i].token.is_some() => {
-                        self.list[i].is_met = true;
-                        self.list[i].heard = now;
-                    }
+                    Some(i) if self.list[i].token.is_some() => self.meet(i, now),
                     _ => return vec![],
                 }
                 for card in cards.into_iter().take(MAX_CARDS) {
