@@ -98,7 +98,11 @@ impl Node {
         socket.set_read_timeout(Some(PAUSE))?;
         let addr = socket.local_addr()?;
         let neighbours = machine.neighbours(addr, addrs, clock.turn().unwrap_or(0));
-        let link = Link { socket, neighbours: Arc::new(RwLock::new(neighbours)) };
+        let link = Link {
+            socket,
+            neighbours: Arc::new(RwLock::new(neighbours)),
+            findings: Arc::default(),
+        };
         let machine = Arc::new(Mutex::new(machine));
         let visitors = Arc::new(AtomicUsize::new(0));
         let (own_link, own_machine) = (link.try_clone()?, machine.clone());
