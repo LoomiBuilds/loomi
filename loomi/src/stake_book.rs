@@ -492,6 +492,13 @@ impl StakeBook {
         coming.map(|(period, version)| (period * self.period, version))
     }
 
+    /// The first turn with rules that somebody who knows them up to `version` doesn't know. None if no
+    /// change like that is written down.
+    pub(crate) fn first_beyond(&self, version: u32) -> Option<(u64, u32)> {
+        let found = self.versions.first_beyond(version);
+        found.map(|(period, version)| (period * self.period, version))
+    }
+
     /// Count a turn after its events. Returns who gets how much. That is something only at the end
     /// of a period: what they earned in it, and the stake that isn't locked any more.
     pub(crate) fn end_turn(&mut self, entry: &Entry) -> Vec<(PublicKey, u64)> {
