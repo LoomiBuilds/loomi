@@ -38,6 +38,7 @@ pub mod key_file;
 pub mod leader_schedule;
 pub mod ledger;
 pub mod ledger_file;
+pub mod liar;
 pub mod machine;
 pub mod members;
 pub mod neighbours;

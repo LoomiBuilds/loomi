@@ -156,6 +156,16 @@ pub struct Verdict {
     pub private: usize,
     /// Everyone who ever had something at stake, and how much that is at the end.
     pub stakes: BTreeMap<PublicKey, i128>,
+    /// Who was punished for two stories.
+    pub caught: Vec<Punished>,
+}
+
+/// In this turn it was written down that this machine told two stories, and who showed it.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub struct Punished {
+    pub turn: u64,
+    pub liar: PublicKey,
+    pub by: PublicKey,
 }
 
 impl Verdict {
@@ -215,7 +225,7 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         None => {
             problems.push((Question::Whole, "there is no ledger to go by".to_string()));
             return Verdict { problems, money: Money::default(), settled: None, written: 0, private: 0,
-                stakes: BTreeMap::new() };
+                stakes: BTreeMap::new(), caught: vec![] };
         }
     };
     for copy in &copies {
@@ -250,6 +260,12 @@ pub fn judge(evidence: &Evidence) -> Verdict {
     }
     problems.extend(check_pace(evidence).into_iter().map(|line| (Question::KeptGoing, line)));
 
+    let caught = best.history[2..].iter().zip(0..).flat_map(|(entry, turn)| {
+        entry.events.iter().filter_map(move |event| match *event {
+            Event::Caught { ref stories, by } => Some(Punished { turn, liar: stories.liar(), by }),
+            _ => None,
+        })
+    }).collect();
     let events = || best.history[2..].iter().flat_map(|entry| &entry.events);
     let is_private = |event: &&Event| match **event {
         Event::RingPayment { .. } => true,
@@ -272,6 +288,7 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         written: events().count(),
         private: events().filter(is_private).count(),
         stakes: books.owners().into_iter().map(|owner| (owner, books.staked_by(&owner))).collect(),
+        caught,
     }
 }
 

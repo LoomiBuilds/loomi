@@ -42,6 +42,7 @@ use solana::holding::{self, Holding};
 use solana::home::{Card, Home, Invitation};
 use solana::inbox::{Inbox, MAX_PILE_BYTES};
 use solana::jar;
+use solana::liar::lie_once;
 use solana::judge::{judge, who_counts, Claim, Evidence, Question, Sighting, Verdict};
 use solana::key_file;
 use solana::leader_schedule::LeaderSchedule;
@@ -14426,6 +14427,87 @@ fn a_newcomer_with_a_stake_is_needed_like_the_first_ones() {
         assert!(arrival >= 20 && arrival <= 200 && !late.is_on(i, arrival - 1, 999));
         assert!((arrival..400).any(|turn| late.is_on(i, turn, 0)));
     }
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_machine_that_lies_once_among_real_ones_is_caught() {
+    let folder = std::env::temp_dir().join(format!("loomi-liar-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let first_port = 1_100 + (std::process::id() % 8_000) as u16;
+    let addrs = (first_port..10_000).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+    let addrs: Vec<_> = addrs.filter(|addr| UdpSocket::bind(addr).is_ok()).take(5).collect();
+    let place = |i: usize| folder.join(format!("home-{}", i));
+    let homes: Vec<Home> = addrs.iter().enumerate().map(|(i, addr)| Home::create(&place(i), *addr).unwrap()).collect();
+    let (bank, ann, bob) = (KeyPair::new(), KeyPair::new().pubkey(), KeyPair::new().pubkey());
+    let cards: Vec<_> = homes.iter().map(|home| home.card().clone()).collect();
+    let stakes: HashMap<_, _> = cards.iter().map(|card| (card.key, 1_000)).collect();
+    let network = Network::open_with_stakes(&bank, 10_000, &stakes, 2, 10, 0).with_rules(VERSION);
+    let invitation = Invitation::new(network.clone(), Duration::from_secs(1), cards.clone());
+    homes.iter().for_each(|home| home.join(&invitation).unwrap());
+
+    // Mallory's line is a bad one. Then something still has her socket for a moment after her machine stops.
+    // A day this short has no time for a cut.
+    fs::write(place(4).join("weather"), HardDay::new(7, 20, 5, 5).weather(4, &addrs).to_bytes()).unwrap();
+
+    // Four real programs, and mallory's. She has 600, and pays that to ann and also to bob.
+    let start = |i: usize| OnItsOwn::start(&place(i), folder.join(format!("said-{}", i)));
+    let honest: Vec<_> = (0..4).map(start).collect();
+    let mallory = cards[4].key;
+    let wallet = {
+        let mut wallet = Wallet::new(bank, network.seed, stakes, &addrs[..4]).unwrap();
+        wallet.lock(&network.opening[1].id, &cards[..4]);
+        wallet.learn(&network);
+        wallet.it_is(0);
+        wallet
+    };
+    let patience = Duration::from_secs(60);
+    let gift = wallet.pay(mallory, 604);
+    assert!(wallet.prove(&gift, patience).is_some());
+    let mut heard = None;
+    let lie = lie_once(&homes[4], 12, [ann, bob], |lie| Ok(heard = Some(*lie)), |_| {}).unwrap();
+    assert!(lie.turn >= 12 && lie.tokens == 600 && heard == Some(lie), "{:?}", lie);
+    // Then it goes on with the real program, as if nothing had happened.
+    let again = start(4);
+    let end = lie.turn + 30;
+    let settled = |i: usize| Sighting::read("somebody", &place(i).join("ledger"), 0).map_or(0, |seen| seen.turn);
+    let since = Instant::now();
+    while (0..4).any(|i| settled(i) < end) {
+        assert!(since.elapsed() < Duration::from_secs(150), "they don't go on after the lie");
+        sleep(Duration::from_millis(100));
+    }
+    // Only one of the two could be paid, or none if the others went on without that turn.
+    let has = |who: &PublicKey| wallet.balance_of(who, patience).unwrap();
+    let paid = (has(&ann), has(&bob));
+    assert!([(600, 0), (0, 600), (0, 0)].contains(&paid), "{:?}", paid);
+    drop((honest, again));
+
+    // The checker reads what is left. Only the liar was punished, and has nothing to say any more.
+    let ledgers: Vec<_> = (0..4).map(|i| place(i).join("ledger")).collect();
+    let ledgers: Vec<(&str, &std::path::Path)> = ledgers.iter().map(|path| ("somebody", path.as_path())).collect();
+    let verdict = judge(&evidence(&network, &ledgers));
+    assert!(verdict.is_good(), "{:?}", verdict.explain());
+    assert_eq!(verdict.caught.len(), 1);
+    let caught = verdict.caught[0];
+    assert!(caught.liar == mallory && caught.by != mallory && caught.turn > lie.turn, "{:?} {:?}", lie, caught);
+    assert_eq!((verdict.stakes[&mallory], verdict.money.destroyed), (500, 500 - 1_000 / 32));
+    let ledgers: Vec<_> = (0..4).map(|i| ("somebody".to_string(), place(i).join("ledger"))).collect();
+    let counts = who_counts(&network, &ledgers);
+    assert_eq!(counts.iter().map(|(_, voters)| voters.len()).collect::<Vec<_>>(), vec![5, 4]);
+
+    // From the turn on in which it may lie, the plan doesn't count on it. With all of the others on that is no
+    // problem. While its stake still counts, one more that is off is too many, and later it isn't.
+    let mut day = HardDay::new(7, 90, 5, 5).with_liar();
+    assert_eq!(day.liar, HardDay::new(7, 90, 5, 5).with_liar().liar);
+    let (liar, from) = day.liar.unwrap();
+    assert!(liar == 4 && from >= 30 && from <= 60);
+    day.liar = Some((4, 30));
+    day.splits = vec![];
+    day.crashes = vec![];
+    assert_eq!(day.awake(90), vec![(0, 90)]);
+    day.crashes = vec![Crash { machine: 0, from: 20, after: 0, to: 70 }];
+    let stakes_at = |turn: u64| if turn < 50 { vec![1_000; 5] } else { vec![1_000, 1_000, 1_000, 1_000, 0] };
+    assert_eq!(day.awake_with(90, stakes_at), vec![(0, 29), (50, 90)]);
     fs::remove_dir_all(&folder).unwrap();
 }
 

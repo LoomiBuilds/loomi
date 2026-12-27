@@ -13,7 +13,8 @@
 //! People pay in secret and openly, make coins of their own, and keep money in a jar, which is a program in the
 //! ledger. Whoever has a machine can put up money for it, and then it gets a say. If a run is long enough for that to
 //! count, two more machines come while it goes on. They know one address and the name of the network, like any
-//! stranger. What nobody does in here yet: lie, or change the rules.
+//! stranger. There is also a fifth first machine then, and it belongs to somebody who lies: once, it signs its turn
+//! twice, and pays Ann and Bob with the same money. See `liar`. What nobody does in here yet: change the rules.
 //!
 //! If the checker finds something, or if a payment ran out before it was settled, the folder stays where it is, and this ends with an error.
 
@@ -33,10 +34,11 @@ use solana::home::{Home, Invitation};
 use solana::jar;
 use solana::judge::{judge, who_counts, Claim, Evidence, Sighting};
 use solana::key_file;
+use solana::liar::{lie_once, Lie};
 use solana::network_file::Network;
 use solana::node::Clock;
 use solana::one_time_address::ReceiverKeys;
-use solana::signature::{KeyPair, KeyPairUtil};
+use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::spelled;
 use solana::unsent::Unsent;
 use solana::versions::VERSION;
@@ -45,20 +47,22 @@ use std::env::{args, args_os, current_exe, temp_dir};
 use std::ffi::OsString;
 use std::fmt::Display;
 use std::fs::{create_dir, read_to_string, remove_dir_all, write, OpenOptions};
-use std::io::Write;
+use std::io::{stdin, Read, Write};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{exit, id, Child, Command, Stdio};
 use std::sync::Mutex;
-use std::thread::{scope, sleep};
+use std::thread::{scope, sleep, spawn};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The first machines have a say. The others belong to people, and are guests until those put up money for them.
 const VOTERS: usize = 4;
 const GUESTS: usize = 2;
 
-/// So many more come later, if the run takes at least this many periods. Before that no stake could count.
+/// So many more come later, if the run takes at least this many periods. Before that no stake could count. There is one
+/// more of the first machines then, and that one is the liar. More than two thirds are left without it.
 const NEWCOMERS: usize = 2;
+const LIARS: usize = 1;
 const LONG: u64 = 4;
 
 /// No run has more machines than this.
@@ -75,7 +79,7 @@ const TOKENS: i64 = 1_000_000;
 const STAKE: i64 = 1_000;
 const PRICE: u64 = 2;
 const GIFT: u64 = 500;
-const REWARD: u64 = 40;
+const REWARD: u64 = 100;
 
 /// A price holds for so many turns, and a payment runs out after two times that.
 const PERIOD: u64 = 60;
@@ -100,11 +104,19 @@ const LATE: &str = "late-machine";
 const KNOCKS: usize = 30;
 const KNOCK: Duration = Duration::from_secs(3);
 
+/// The first word for the machine that still has to lie, and the file in its folder that says when it did.
+const LIAR: &str = "lying-machine";
+const LIED: &str = "lied";
+
+/// This is in there too if nobody killed it before all others heard that.
+const TOLD: &str = "told";
+
 fn main() {
     match args().nth(1).as_ref().map(|word| &word[..]) {
         // Every process that this starts is this same program, with one of these words in front.
         Some(testnet_program::ONE) => testnet_program::run_with(&args_os().skip(1).collect::<Vec<OsString>>()),
         Some(LATE) => join_late(&args().skip(2).collect::<Vec<_>>()),
+        Some(LIAR) => lie(&args().skip(2).collect::<Vec<_>>()),
         Some("wallet") => wallet_program::run(&args().skip(2).collect::<Vec<_>>()),
         word => {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
@@ -142,6 +154,25 @@ fn join_late(words: &[String]) {
     testnet_program::run_with(&[testnet_program::ONE.into(), folder.into()]);
 }
 
+/// Be a machine that lies once, see `liar`, and then go on as an ordinary one.
+fn lie(words: &[String]) {
+    let folder = PathBuf::from(&words[0]);
+    let to = |word: &String| good(spelled::read_open(word));
+    let from = good(words[1].parse::<u64>());
+    spawn(|| {
+        // Like the ordinary ones, it ends when the program that started it is gone.
+        let _ = stdin().read_to_end(&mut vec![]);
+        exit(0);
+    });
+    // If it is killed while it lies, it doesn't do that again.
+    let note = |lie: &Lie| write(folder.join(LIED), format!("{} {}", lie.turn, lie.tokens));
+    let home = good(Home::open(&folder));
+    let lie = good(lie_once(&home, from, [to(&words[2]), to(&words[3])], note, |line| println!("{}", line)));
+    println!("it wrote turn {} twice, and paid two people with the same {}.", lie.turn, lie.tokens);
+    good(write(folder.join(LIED), format!("{} {} {}", lie.turn, lie.tokens, TOLD)));
+    good(testnet_program::start_one(&folder));
+}
+
 /// Ports in a row that nobody uses. Runs that start at the same moment look in different places, or they would
 /// find the same ones.
 fn free_addresses(count: usize) -> Vec<SocketAddr> {
@@ -159,6 +190,8 @@ struct Machines<'a> {
     clock: Clock,
     /// What a machine that comes later is told: the name of the network, and the addresses of the first ones.
     way_in: Vec<String>,
+    /// What the liar is told: from when on it may lie, and whom to pay.
+    lie: Vec<String>,
     running: Vec<Option<Child>>,
     /// The last turn in which each stopped by itself.
     stopped: Vec<Option<u64>>,
@@ -168,6 +201,7 @@ struct Machines<'a> {
     since: Instant,
     sightings: Vec<Sighting>,
     kills: usize,
+    has_lied: bool,
     problems: Vec<String>,
 }
 
@@ -180,10 +214,20 @@ impl<'a> Machines<'a> {
         self.folder.join(format!("screen-{}", i + 1))
     }
 
+    /// The turn that the liar wrote twice, how much it paid in both, and if it is done with that.
+    fn read_lie(&self) -> Option<(u64, u64, bool)> {
+        let text = read_to_string(self.home(self.plan.liar?.0).join(LIED)).ok()?;
+        let mut words = text.split(' ');
+        Some((words.next()?.parse().ok()?, words.next()?.parse().ok()?, words.next() == Some(TOLD)))
+    }
+
     fn start(&mut self, i: usize) {
         let screen = good(OpenOptions::new().create(true).append(true).open(self.screen(i)));
         let mut command = Command::new(good(current_exe()));
-        if self.home(i).join("invitation").exists() {
+        let is_liar = self.plan.liar.map_or(false, |(liar, _)| liar == i);
+        if is_liar && self.read_lie().is_none() {
+            command.arg(LIAR).arg(self.home(i)).args(&self.lie);
+        } else if self.home(i).join("invitation").exists() {
             command.arg(testnet_program::ONE).arg(self.home(i));
         } else {
             command.arg(LATE).arg(self.home(i)).args(&self.way_in);
@@ -214,6 +258,11 @@ impl<'a> Machines<'a> {
         if is_new {
             self.turn = turn;
             self.since = Instant::now();
+            if let (false, Some((lie, tokens, _))) = (self.has_lied, self.read_lie()) {
+                self.has_lied = true;
+                println!("turn {}: the liar has turn {}, and signs it twice. it tells some that ann got {}, and the \
+                    others that bob did", turn, lie, tokens);
+            }
             for split in &self.plan.splits {
                 if split.from == turn {
                     let side: Vec<String> = split.side.iter().map(|i| (i + 1).to_string()).collect();
@@ -274,7 +323,8 @@ struct Town<'a> {
     clock: Clock,
     turns: u64,
     folder: &'a Path,
-    /// How many machines belong to people. Some of those may come later.
+    /// How many machines are there first, and how many belong to people. Some of those may come later.
+    voters: usize,
     owners: usize,
     /// The name of each, their hidden address and their open one.
     people: Vec<(&'static str, String, String)>,
@@ -334,7 +384,7 @@ impl<'a> Person<'a> {
 
     /// The folder of their own machine, once that is in the network.
     fn machine(&self) -> Option<PathBuf> {
-        let folder = self.town.folder.join(format!("machine-{}", VOTERS + self.i + 1));
+        let folder = self.town.folder.join(format!("machine-{}", self.town.voters + self.i + 1));
         Some(folder).filter(|folder| self.i < self.town.owners && folder.join("invitation").exists())
     }
 
@@ -543,28 +593,30 @@ fn all_at_once<F: Fn(&mut Person) + Sync>(people: &mut Vec<Person>, machines: &m
 fn run(folder: &Path, number: u64, turns: u64) -> bool {
     println!("the number of this run is {}. to play it again: long-run {} {}", number, number, turns);
     let is_long = turns >= LONG * PERIOD;
-    let newcomers = if is_long { NEWCOMERS } else { 0 };
-    let count = VOTERS + GUESTS + newcomers;
-    let plan = Plan::new(number, turns, VOTERS, count).with_newcomers(newcomers);
+    let (newcomers, liars) = if is_long { (NEWCOMERS, LIARS) } else { (0, 0) };
+    let voters = VOTERS + liars;
+    let count = voters + GUESTS + newcomers;
+    let plan = Plan::new(number, turns, voters, count).with_newcomers(newcomers);
+    let plan = if is_long { plan.with_liar() } else { plan };
     let addrs = free_addresses(count);
     let homes: Vec<Home> = addrs.iter().enumerate()
         .map(|(i, addr)| good(Home::create(&folder.join(format!("machine-{}", i + 1)), *addr)))
         .collect();
     let bank = good(key_file::open_or_create_locked(&folder.join("tap"), PASSWORD));
-    let people = NAMES.iter().map(|name| {
+    let people: Vec<(&'static str, String, String)> = NAMES.iter().map(|name| {
         let key = good(key_file::open_or_create_locked(&folder.join(name), PASSWORD));
         let hidden = spelled::hidden(&ReceiverKeys::from_keypair(&key).address());
         (*name, hidden, spelled::open(&key.pubkey()))
     }).collect();
-    let cards: Vec<_> = homes[..VOTERS].iter().map(|home| home.card().clone()).collect();
+    let cards: Vec<_> = homes[..voters].iter().map(|home| home.card().clone()).collect();
     let stakes = cards.iter().map(|card| (card.key, STAKE)).collect();
     let network = Network::open_with_stakes(&bank, TOKENS, &stakes, PRICE, PERIOD, REWARD).with_rules(VERSION);
     let invitation = good(Invitation::new(network, TURN, cards).with_gift(GIFT));
     good(invitation.write(&folder.join("invitation")));
     for (i, home) in homes.iter().enumerate() {
-        if i < VOTERS {
+        if i < voters {
             good(home.join(&invitation));
-        } else if i < VOTERS + GUESTS {
+        } else if i < voters + GUESTS {
             good(home.join_at(&invitation, addrs[i % VOTERS]));
         }
         let weather = plan.weather(i, &addrs);
@@ -583,6 +635,9 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         way_in: Some(spelled::network(&invitation.name())).into_iter()
             .chain(addrs[..VOTERS].iter().map(|addr| addr.to_string()))
             .collect(),
+        lie: plan.liar.iter().map(|(_, from)| from.to_string())
+            .chain(people[..2].iter().map(|(_, _, open)| open.clone()))
+            .collect(),
         running: (0..count).map(|_| None).collect(),
         stopped: vec![None; count],
         has_tap: true,
@@ -590,6 +645,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         since: Instant::now(),
         sightings: vec![],
         kills: 0,
+        has_lied: false,
         problems: vec![],
     };
     let town = Town {
@@ -597,6 +653,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         clock,
         turns,
         folder,
+        voters,
         owners: GUESTS + newcomers,
         people,
         jar: Mutex::default(),
@@ -651,7 +708,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     println!("people have {} kinds of coins that they made themselves\n", coins.len());
     let verdict = judge(&Evidence { network, ledgers, sightings, proven, claims, awake, patience: PATIENCE });
     for person in people.iter().filter(|person| person.i < town.owners && person.says.is_some()) {
-        let there = verdict.stakes.get(&homes[VOTERS + person.i].card().key).cloned().unwrap_or(0);
+        let there = verdict.stakes.get(&homes[voters + person.i].card().key).cloned().unwrap_or(0);
         if there != i128::from(person.stake) {
             problems.push(format!("the machine of {} has {} at stake in the ledger, and the wallet says {}",
                 NAMES[person.i], there, person.stake));
@@ -664,6 +721,25 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         println!("from turn {} on, these have a say: {}", from, say.join(", "));
     }
     println!();
+    let number_of = |key: &PublicKey| homes.iter().position(|home| home.card().key == *key).map_or(0, |i| i + 1);
+    let lie = machines.read_lie();
+    let liar = plan.liar.filter(|_| lie.is_some()).map(|(liar, _)| homes[liar].card().key);
+    for one in &verdict.caught {
+        println!("machine {} was caught. machine {} had the proof written down in turn {}. of the {} that it put up, \
+            {} are still there in the end, and locked", number_of(&one.liar), number_of(&one.by), one.turn, STAKE,
+            verdict.stakes.get(&one.liar).cloned().unwrap_or(0));
+        if Some(one.liar) != liar {
+            problems.push(format!("machine {} was punished, and it told no lie", number_of(&one.liar)));
+        }
+    }
+    match (plan.liar, lie) {
+        (Some(_), None) => println!("the liar never got a chance to lie"),
+        // Somebody has to be there to write it down.
+        (Some(_), Some((turn, _, true))) if verdict.caught.is_empty() && turn + PATIENCE < end => {
+            problems.push(format!("machine {} wrote turn {} twice, and got away with it", voters, turn));
+        }
+        _ => {}
+    }
 
     println!("this is what people did:");
     for (what, count) in town.counts.lock().unwrap().iter() {

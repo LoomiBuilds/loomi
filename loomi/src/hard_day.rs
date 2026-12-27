@@ -39,6 +39,8 @@ pub struct Plan {
     pub splits: Vec<Split>,
     /// The turn in which each machine is switched on for the first time.
     pub arrivals: Vec<u64>,
+    /// If there is a liar, which machine that is, and from which turn on it waits for its chance.
+    pub liar: Option<(usize, u64)>,
     voters: usize,
     machines: usize,
 }
@@ -81,7 +83,14 @@ impl Plan {
             splits.push(Split { side: (0..machines).filter(|i| some >> i & 1 == 1).collect(), from: turn, to });
             turn = to + dice.between(20, 80);
         }
-        Plan { number, turns, crashes, splits, arrivals: vec![0; machines], voters, machines }
+        Plan { number, turns, crashes, splits, arrivals: vec![0; machines], liar: None, voters, machines }
+    }
+
+    /// The last of the `voters` lies, once, in the middle third. Everything else stays as it was.
+    pub fn with_liar(mut self) -> Self {
+        let mut dice = Dice::new(self.number, "the liar");
+        self.liar = Some((self.voters - 1, dice.between(self.turns / 3, self.turns * 2 / 3)));
+        self
     }
 
     /// The last `count` machines come later, in the first half, when there is a history that they have to catch up on.
@@ -130,14 +139,17 @@ impl Plan {
         (0..self.machines).map(|machine| (machine < self.voters) as u64).collect()
     }
 
-    /// The same if each machine has this much at stake. One that is killed in this turn doesn't count any more.
+    /// The same if each machine has this much at stake. One that is killed in this turn doesn't count any more, and
+    /// nobody should need one that waits for its chance to lie. As long as it has a say, the others need more than two
+    /// thirds in spite of it.
     pub fn is_enough_of(&self, stakes: &[u64], turn: u64) -> bool {
         let split = self.splits.iter().find(|split| split.from <= turn && turn < split.to);
         let (mut here, mut there, mut all) = (0, 0, 0);
         for (machine, stake) in stakes.iter().enumerate() {
             let stake = u128::from(*stake);
             all += stake;
-            if self.is_on(machine, turn, 999) {
+            let is_liar = self.liar.map_or(false, |(liar, from)| liar == machine && turn >= from);
+            if self.is_on(machine, turn, 999) && !is_liar {
                 let is_here = split.map_or(false, |split| split.side.contains(&machine));
                 *(if is_here { &mut here } else { &mut there }) += stake;
             }
