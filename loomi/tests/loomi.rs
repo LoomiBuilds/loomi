@@ -11621,7 +11621,9 @@ fn live_and_listen(machines: &mut [Machine], on: &[usize], turn: u64) -> Vec<(us
             let answers = machines[i].receive(message.clone(), turn);
             said.extend(answers.into_iter().map(|message| (i, message)));
         }
+        heard.push((from, message));
     }
+    heard
 }
 
 #[test]
