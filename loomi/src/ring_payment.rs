@@ -93,7 +93,7 @@ impl RingPayment {
         let stand_ins: Vec<Coin> = spent.iter().map(|(coin, _)| Coin::new(coin.tokens)).collect();
         let public = add_up(&payout, fee)?;
         let hidden_message = hidden_message(&payout, fee, message);
-        let hidden = AddressedPayment::new_with_public(&stand_ins, to, public, &hidden_message)?;
+        let hidden = AddressedPayment::build(&stand_ins, created, notes, public, &hidden_message)?;
         // Sorted, so that the place in the ring doesn't tell which one was put in first.
         let mut members: Vec<Vec<Member>> = spent.iter().map(|(_, ring)| ring.clone()).collect();
         members.iter_mut().for_each(|ring| ring.sort_by_key(|member| (member.1).0));
