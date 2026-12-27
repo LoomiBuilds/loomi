@@ -406,7 +406,7 @@ fn locked(demo: &Demo, machines: Vec<Machine>, first: &Event, addrs: Vec<SocketA
     let coins = demo.wait_for(&cats, GIFT - PRICE);
     demo.wait_for(&bens, PRICE);
     println!("\ncat pays ben {} again.", PRICE);
-    let start = Instant::now();
+    let (start, first_note) = (Instant::now(), notes.lock().unwrap().len());
     let paid = found(cats.pay_hidden(&coins, &bens.hidden_address(), PRICE));
     let old = found(router.outside().first().cloned());
     router.restart();
