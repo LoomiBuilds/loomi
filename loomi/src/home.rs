@@ -25,6 +25,10 @@ use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// How it is in a network from `Invitation::open`.
+const STAKE: i64 = 10;
+const TURN_LENGTH: Duration = Duration::from_secs(1);
+
 /// How others know a machine.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Card {
