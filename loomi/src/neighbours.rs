@@ -364,8 +364,7 @@ impl Neighbours {
         if card.key == self.own.key || card.address == self.own.address {
             return false;
         }
-        let has_key = |other: &Neighbour| other.card.as_ref().map_or(false, |old| old.key == card.key);
-        let known = self.list.iter().position(has_key);
+        let known = self.list.iter().position(|other| other.key == Some(card.key));
         if let Some(old) = known.and_then(|i| self.list[i].card.as_ref()) {
             let is_same = old.number == card.number && old.address == card.address;
             if old.number >= card.number && !is_same {
