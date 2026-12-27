@@ -40,6 +40,8 @@ pub struct Plan {
     pub turns: u64,
     pub crashes: Vec<Crash>,
     pub splits: Vec<Split>,
+    /// In this turn each machine is started for the first time.
+    pub joins: Vec<u64>,
     voters: usize,
     machines: usize,
 }
