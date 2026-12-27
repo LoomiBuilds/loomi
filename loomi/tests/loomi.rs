@@ -11801,6 +11801,8 @@ fn everyone_comes_to_the_same_turn_for_new_rules() {
     let known = |machines: &[Machine]| -> Vec<Option<(u64, u32)>> {
         machines.iter().map(Machine::next_version).collect()
     };
+    // This program knows more than that by now.
+    machines.iter_mut().for_each(|machine| machine.know_version(1));
 
     // As long as all have the version that the network started with, nobody says a word about it.
     (0..12).for_each(|turn| live_through(&mut machines, &all, turn));
