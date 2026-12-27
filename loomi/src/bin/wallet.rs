@@ -53,11 +53,11 @@ fn main() {
     let args: Vec<&str> = args.iter().map(|arg| &arg[..]).collect();
     let done = match args[..] {
         ["new", wallet] => new(Path::new(wallet)),
-        ["show", wallet, paper] => Pocket::open(wallet, paper).and_then(|pocket| pocket.show()),
-        ["pay", wallet, paper, to, amount] => pay(wallet, paper, to, amount),
-        ["hide", wallet, paper, amount] => hide(wallet, paper, amount),
-        ["unhide", wallet, paper, amount] => unhide(wallet, paper, amount),
-        ["pay-openly", wallet, paper, to, amount] => pay_openly(wallet, paper, to, amount),
+        ["show", wallet, place] => Pocket::open(wallet, place).and_then(|pocket| pocket.show()),
+        ["pay", wallet, place, to, amount] => pay(wallet, place, to, amount),
+        ["hide", wallet, place, amount] => hide(wallet, place, amount),
+        ["unhide", wallet, place, amount] => unhide(wallet, place, amount),
+        ["pay-openly", wallet, place, to, amount] => pay_openly(wallet, place, to, amount),
         ["forget", wallet] => forget(Path::new(wallet)),
         _ => {
             eprintln!("say one of these: new <wallet>, show <wallet> <invitation>, \
