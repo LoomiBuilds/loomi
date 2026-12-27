@@ -271,7 +271,7 @@ fn flood(show: &Show, mallory: &KeyPair, mut alice: Wallet, bob: &Address) -> Ve
 
     // Follow the ledger as it gets longer. What is certain stays.
     let mut prices = Prices::new(&show.network.opening[1]);
-    let (mut read, mut bytes, mut sent, mut told, mut last_turn) = (2, 0, 0, None, 0);
+    let (mut read, mut bytes, mut sent, mut last_turn) = (2, 0, 0, 0);
     let start = Instant::now();
     loop {
         if start.elapsed() > PATIENCE {
