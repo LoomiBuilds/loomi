@@ -112,7 +112,9 @@ pub fn run_under(args: &[OsString], sky: Option<Arc<dyn Sky>>) {
         (Some(&"move"), 3) => move_to(Path::new(&args[1]), words[2]),
         (Some(&"start"), 2) => start_under(Path::new(&args[1]), false, None, sky),
         (Some(&"start"), 3) if words[2] == "aloud" => start(Path::new(&args[1]), true, None),
-        (Some(&"start"), 4) if words[2] == "tap" => start_tap(Path::new(&args[1]), Path::new(&args[3])),
+        (Some(&"start"), 4) if words[2] == "tap" => {
+            start_tap(Path::new(&args[1]), Path::new(&args[3]), sky)
+        }
         (Some(&"open"), n) if n > 4 => {
             let (rules, count) = Rules::read(&words[4..]);
             open(Path::new(&args[1]), Path::new(&args[2]), words[3], &rules, &args[4 + count..])
