@@ -30,6 +30,7 @@ use solana::entry::{create_entry, next_hash, next_tick, Entry};
 use solana::event::Event;
 use solana::fee;
 use solana::crowd::Crowd;
+use solana::dice::Dice;
 use solana::finding::{self, Finding};
 use solana::giver::{self, Giver};
 use solana::explorer::{explain, explain_person, explain_turns};
