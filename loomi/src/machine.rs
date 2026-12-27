@@ -1639,7 +1639,7 @@ impl Machine {
     fn complete_turn(&mut self, now: u64) -> Option<(TurnKey, PublicKey, u64, Option<Turn>)> {
         let key = {
             let mut enough = self.pieces.iter().filter(|(key, heap)| {
-            key.0 <= now && self.branches.contains(&key.1)
+                key.0 <= now && self.branches.contains(&key.1)
                 && heap.pieces.len() >= heap.pieces[0].piece.needed as usize
             });
             *enough.next()?.0
