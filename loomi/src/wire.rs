@@ -530,8 +530,9 @@ impl Calling {
 
 /// A road, and all the lines that go over it. Without lines everything is sent as it is, like the
 /// machines did at first.
+#[derive(Clone)]
 pub struct Wire {
-    socket: UdpSocket,
+    road: Arc<dyn Road>,
     lines: Option<Arc<Mutex<(Lines, Instant)>>>,
 }
 
