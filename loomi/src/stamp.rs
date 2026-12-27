@@ -27,7 +27,7 @@ use signature::PublicKey;
 use std::collections::HashMap;
 
 /// How many turns a period has. With a turn in each second that is ten minutes. So everyone has time
-/// for a slow way through the network, and a lost payment is over soon.
+/// for a slow way through the network, and a lost payment is over soon. An opening can say another number.
 pub const PERIOD: u64 = 600;
 
 const PERIOD_BYTES: usize = 4;
