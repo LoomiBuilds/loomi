@@ -85,7 +85,7 @@ pub fn run(args: &[String]) {
         ["forget", wallet] => forget(Path::new(wallet)),
         _ => {
             eprintln!("say one of these: new <wallet>, show <wallet> <machine>, \
-                pay <wallet> <machine> <address> <amount>, hide <wallet> <machine> <amount>, \
+                pay <wallet> <machine> <address> <amount>, ask <wallet> <machine>, hide <wallet> <machine> <amount>, \
                 unhide <wallet> <machine> <amount>, \
                 pay-openly <wallet> <machine> <address> <amount>, or forget <wallet>. with a \
                 machine of your own: stake <wallet> <machine> <amount>, unstake <wallet> <machine> \
