@@ -270,6 +270,7 @@ impl StakeBook {
         let here = voters.into_iter().filter(|(voter, _)| self.here.contains(voter));
         let mut paid: Vec<_> = here.map(|(voter, tokens)| (voter, share(tokens))).collect();
         self.earned += paid.iter().map(|(_, tokens)| tokens).sum::<u64>();
+        self.confirm(period);
         self.ids.clear();
         self.here.clear();
         let now = self.now();
