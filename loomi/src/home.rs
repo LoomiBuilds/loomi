@@ -439,7 +439,7 @@ impl Home {
     ) -> Result<Node> {
         let invitation = self.invitation()?;
         let ledger = self.folder.join("ledger");
-        let mut machine = self.new_machine(&invitation)?;
+        let mut machine = self.new_machine(&invitation, version)?;
         let reopened = match machine.keep_ledger(&ledger) {
             Err(ref err) if err.kind() == ErrorKind::InvalidData => {
                 tell(err.to_string());
