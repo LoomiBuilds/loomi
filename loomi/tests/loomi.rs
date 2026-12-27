@@ -13714,6 +13714,7 @@ fn evidence<'a>(network: &'a Network, ledgers: &[(&str, &std::path::Path)]) -> E
         sightings: vec![],
         proven: vec![],
         claims: vec![],
+        told: vec![],
         awake: vec![],
         patience: 5,
     }
