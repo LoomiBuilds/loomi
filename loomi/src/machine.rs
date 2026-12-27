@@ -461,7 +461,7 @@ impl Machine {
             finished: HashSet::new(),
             kept: HashMap::new(),
             asks: 0,
-            answered: None,
+            asked_from: vec![],
             last_written: None,
             promises: None,
             disk_waits: 0,
