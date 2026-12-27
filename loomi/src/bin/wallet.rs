@@ -9,6 +9,14 @@
 //!     cargo run --bin wallet pay-openly <wallet> <machine> <address> <amount>
 //!     cargo run --bin wallet forget <wallet>
 //!
+//! Anyone can make a coin of their own, and use a program that lives in the ledger. All of this is paid with open
+//! money, and everyone sees who does it. There are no hidden ones of these coins yet:
+//!
+//!     cargo run --bin wallet make-coin <wallet> <machine> <how many>
+//!     cargo run --bin wallet send-coin <wallet> <machine> <coin> <open address> <how many>
+//!     cargo run --bin wallet publish <wallet> <machine> <file>              a program in plain words
+//!     cargo run --bin wallet call <wallet> <machine> <program> <money> <what to say to it> ...
+//!
 //! These are for somebody who has a machine too, in a network that has stakes. See `owner`:
 //!
 //!     cargo run --bin wallet stake <wallet> <machine> <amount>              put up money for it
@@ -453,6 +461,11 @@ fn ask(wallet: &str, place: &str) -> Result<()> {
             println!("{} came in, and this wallet has {} in secret now. whoever gave it doesn't know who you \
                 are. they do know which coin in the ledger it is.", gift, purse.total());
             return Ok(());
+        }
+        // A wish holds for two periods at most. Whoever hands out the money can be off for longer than that.
+        if wallet.is_wish_over(&wish) {
+            println!("that wish ran out before anybody granted it. so this wallet makes a new one.");
+            wish = wallet.wish(gift, LEAST_WORK);
         }
     }
     let problem = "nothing came yet. maybe many people ask, or there is nothing left to give. it can still \
