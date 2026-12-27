@@ -6,6 +6,7 @@
 
 use plan::Payment;
 use bincode::serialize;
+use holding::Holding;
 use program::{check, check_up_to, run_with, Belongings, Call, CoinPayment, NextCall, Notebook, Op,
               Outcome, ProgramError, Result, SomeCoins, Value, MAX_CALLS, MAX_INPUTS,
               MAX_LONG_CODE_BYTES, MEMORY_SLOTS};
