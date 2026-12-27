@@ -1724,6 +1724,7 @@ impl Machine {
         }
         // The vote of someone who is enough alone was checked before it got here.
         if !pledge.is_pledge() && !(is_enough_alone(&pledge.voter, &self.stakes) && pledge.verify()) {
+            self.found(Finding::NotVoted { voter: pledge.voter });
             return;
         }
         Self::make_room_for(&mut self.pledges, &pledge.voter);
