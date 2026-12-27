@@ -71,6 +71,7 @@ use solana::wallet::Wallet;
 use solana::wish::LEAST_WORK;
 use std::cell::RefCell;
 use std::env::args;
+use std::fs::read_to_string;
 use std::io::{Error, ErrorKind, Result};
 use std::net::SocketAddr;
 use std::path::Path;
