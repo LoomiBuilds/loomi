@@ -53,12 +53,19 @@ use std::sync::Mutex;
 use std::thread::{scope, sleep};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// The first machines have a say. The others belong to people, and are guests.
+/// The first machines have a say. The others belong to people, and are guests until those put up money for them.
 const VOTERS: usize = 4;
 const GUESTS: usize = 2;
-const MACHINES: usize = VOTERS + GUESTS;
 
-/// The first of these have a machine of their own. The rest use the ones of the network.
+/// So many more come later, if the run takes at least this many periods. Before that no stake could count.
+const NEWCOMERS: usize = 2;
+const LONG: u64 = 4;
+
+/// No run has more machines than this.
+const MOST_MACHINES: usize = 10;
+
+/// The first of these have a machine of their own, in the order in which those come. The rest use the ones of the
+/// network, and so does everyone whose machine isn't there yet.
 const NAMES: [&str; 5] = ["ann", "bob", "cat", "dan", "eve"];
 
 const TURN: Duration = Duration::from_secs(1);
