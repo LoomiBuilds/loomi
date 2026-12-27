@@ -54,7 +54,14 @@ impl Wallet {
             keypair,
             seed,
             visitor: Visitor::new(stakes, machines)?,
+            only_signs: false,
         })
+    }
+
+    /// From now on, whatever makes a payment only signs it. Then it can be written down before it
+    /// goes out with `hand_in` or `prove`. See `unsent` for why.
+    pub fn only_sign(&mut self) {
+        self.only_signs = true;
     }
 
     /// Open the wallet whose key is in this file. The first time, make the key and the file.
