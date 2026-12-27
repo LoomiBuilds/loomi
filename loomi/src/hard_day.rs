@@ -12,6 +12,9 @@ use weather::{Cut, Weather};
 /// Nothing breaks before this turn, so everyone can start.
 const CALM: u64 = 20;
 
+/// Newcomers don't come before this turn.
+const FIRST_JOIN: u64 = 5;
+
 /// This machine is killed in the turn `from`, and started again in the turn `to`.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Crash {
