@@ -10803,7 +10803,7 @@ fn newcomers_vote_and_those_who_left_do_not() {
     assert_eq!(again.certain().unwrap().id, certain);
     assert_eq!(again.leader(73), keys[3]);
     let mut alone = vec![again];
-    live_through(&mut alone, &[0], 53);
+    live_through(&mut alone, &[0], 73);
     assert_eq!(alone[0].history().len(), history.len() + 1);
     // And everyone may be off for a long time.
     live_through(&mut alone, &[0], 500);
