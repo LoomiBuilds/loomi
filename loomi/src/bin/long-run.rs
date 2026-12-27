@@ -416,6 +416,11 @@ impl<'a> Person<'a> {
                     let (coin, amount) = line.split_once(": ")?;
                     Some((coin.to_string(), amount.parse().ok()?))
                 }).collect();
+                let after = |start: &str| -> Option<u64> {
+                    let rest = text.lines().filter_map(|line| line.strip_prefix(start)).next()?;
+                    rest.split('.').next()?.parse().ok()
+                };
+                self.stake = after("your machine has a stake of ").unwrap_or(0) + after("on its way back: ").unwrap_or(0);
             }
             // How many there are doesn't matter here. The next look at the wallet says it.
             ("make-coin", Some(coin)) => self.coins.push((coin, 1)),
