@@ -883,8 +883,34 @@ impl Machine {
         messages
     }
 
+    /// Hand in something without everybody hearing where it came from. `is_first` is for what a
+    /// wallet hands in, and not another machine. A `Message::Quiet` that this returns is for one
+    /// other machine, and that should be the same one for a while. Everything else is for all.
+    pub fn hand_on(&mut self, event: Event, is_first: bool, now: u64) -> Vec<Message> {
+        self.now = now;
+        // If everyone has it, or it can't happen any more, there is nothing to do.
+        if self.waiting.contains(&event) || self.accountant.backing(&event).is_none() {
+            return vec![];
+        }
+        let event = match self.keep_good(vec![event]).pop() {
+            Some(event) => event,
+            None => return vec![],
+        };
+        let next = self.quiet.hear(&event, is_first, now);
+        self.do_next(event, next)
+    }
+
+    fn do_next(&mut self, event: Event, next: Next) -> Vec<Message> {
+        match next {
+            Next::PassOn => vec![Message::Quiet(event)],
+            Next::TellEveryone => self.submit(event).into_iter().collect(),
+            Next::Nothing => vec![],
+        }
+    }
+
     /// Put an event in line. False if it was there already.
     fn wait(&mut self, event: Event) -> bool {
+        self.quiet.forget(&event.seal());
         let before = self.waiting.len();
         self.waiting.push(event);
         self.waiting.len() > before
