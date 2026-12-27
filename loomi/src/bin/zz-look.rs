@@ -30,7 +30,7 @@ fn main() {
         let start = std::time::Instant::now();
         let r = m.keep_ledger(&home.join("ledger")).map(|r| r.turns);
         let p = m.keep_promises(&home.join("promises"));
-        println!("m{} {:?} {:?}", i, r, p);
+        println!("m{} {:?} {:?} {:?} rings {} checks {} moving {:?} checking {:?} hashing {:?}", i, r, p, start.elapsed(), m.ring_checks(), m.checks(), m.meter().time(solana::meter::Work::Moving), m.meter().time(solana::meter::Work::Checking), m.meter().time(solana::meter::Work::Hashing));
         machines.push(m);
     }
     let show = |machines: &Vec<Machine>, t: u64| {
