@@ -99,6 +99,11 @@ fn main() {
 
 /// Do what these words say. `spy-demo` uses this too.
 pub fn run(args: &[OsString]) {
+    run_under(args, None);
+}
+
+/// The same with lines that can be bad. Only `long-run` does this, see `weather`.
+pub fn run_under(args: &[OsString], sky: Option<Arc<dyn Sky>>) {
     let words: Vec<&str> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
     let done = match (words.first(), args.len()) {
         (Some(&"new"), 3) => new(Path::new(&args[1]), words[2]),
