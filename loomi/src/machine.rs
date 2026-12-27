@@ -34,6 +34,12 @@
 //! it voted for before. And it keeps every turn it ever checked, also from branches that nobody
 //! follows any more.
 //!
+//! If the opening says so, the stakes come from the ledger and change with it, see `stake_book`. Then who
+//! has a turn, and whose votes count, depends on what was written two periods before. A machine that
+//! is on another branch than somebody else may see that differently, so for each turn it looks at the
+//! history that the turn follows. This relies on it that things get settled within a period. If the
+//! network was split in halves for longer than that, stakes that moved meanwhile moved in one half only.
+//!
 //! `keep_ledger` makes it write all of those to a file as well, before it votes for them. So what
 //! more than two thirds voted for is also on that many disks, and a network that was switched off
 //! as a whole can go on where it was. See `ledger_file` for what is in there.
