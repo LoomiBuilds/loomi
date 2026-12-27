@@ -303,7 +303,7 @@ impl Lines {
             TOKEN => self.hear_token(rest, from, now),
             SECOND => self.hear_answer(rest, from, now),
             THIRD => self.hear_third(rest, from, now),
-            LETTER => return self.hear_letter(rest, from),
+            LETTER => return (vec![], self.hear_letter(rest, from, now)),
             _ => None,
         };
         (packets.unwrap_or_default(), None)
