@@ -541,6 +541,8 @@ impl Lines {
             third: Some((third, now)),
             unheard: Some(now),
             heard: None,
+            long: 0,
+            unfinished: vec![],
         };
         packets.extend(queue.iter().map(|(_, letter)| talk.lock(letter)));
         self.talks.insert(id, talk);
