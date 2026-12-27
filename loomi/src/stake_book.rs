@@ -267,6 +267,9 @@ impl StakeBook {
         if !next.is_empty() && *self.voters_in(from) != next {
             self.fixed.push((from, next));
         }
+        let honest = self.voters_in(from).iter().filter(|(voter, _)| !self.is_liar(voter));
+        let honest: HashMap<_, _> = honest.map(|(voter, stake)| (*voter, *stake)).collect();
+        self.versions.confirm(last, &honest);
         true
     }
 
