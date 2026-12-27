@@ -11,6 +11,7 @@ use hidden_withdrawal::HiddenWithdrawal;
 use ring_payment::RingPayment;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use transaction::Transaction;
+use two_stories::TwoStories;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum Event {
