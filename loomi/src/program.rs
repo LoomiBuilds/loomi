@@ -27,7 +27,8 @@ pub const MAX_LONG_CODE_BYTES: usize = 2_000;
 pub const MAX_INPUTS: usize = 5;
 
 /// How many notes one call may write. Every machine has to keep them. Nothing limits how many a
-/// program collects over time, and nobody pays for them. On Solana, storage costs a deposit.
+/// program collects over time. Whoever calls it pays once for each, see `fee`. On Solana, storage costs
+/// a deposit, and whoever clears it up gets that back.
 pub const MAX_NOTES: usize = 16;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Hash, Clone, Copy)]
