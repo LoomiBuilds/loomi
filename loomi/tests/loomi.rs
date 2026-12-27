@@ -8938,6 +8938,66 @@ fn a_router_starts_again_and_the_others_go_on_with_the_machine_behind_it() {
 }
 
 #[test]
+fn a_private_payment_gets_through_a_bad_line() {
+    let (bank, ann_key) = (Mint::new(1_000), Mint::new(1));
+    let (seed, opening) = (bank.seed(), bank.create_entries());
+    let keys: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 10)).collect();
+    let clock = Clock::new(SystemTime::now(), Duration::from_secs(1));
+    let (length, wait) = (50, Duration::from_secs(90));
+    let bind = || {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+        socket
+    };
+    // Everything takes a quarter of a second, comes in any order, and one part in twenty is lost.
+    let line = Line {
+        delay: Duration::from_millis(200),
+        shuffle: Duration::from_millis(100),
+        lost: 50,
+    };
+    let new = |i: usize| Machine::new(keys[i].keypair(), &opening, &seed, &stakes, length).unwrap();
+    let ben = Node::start_locked(new(0), bind(), &[], clock).unwrap();
+    let fay = Node::start_locked(new(1), bind(), &[ben.addr()], clock).unwrap();
+    // The third one is at home, behind a router and that line. It takes all three to settle anything.
+    let home = Arc::new(Router::new(SocketAddr::from(([192, 168, 1, 2], 4_001)), false));
+    let road = Arc::new(BadLine::new(home.clone(), line));
+    let cat = Node::start_on(new(2), road, &[ben.addr()], clock).unwrap();
+
+    // The bank and ann have a machine that they can reach well, and bob hasn't.
+    let open = |key: &Mint, i: usize, at: SocketAddr, is_bad: bool| {
+        let mut wallet = Wallet::new(key.keypair(), seed, stakes.clone(), &[at]).unwrap();
+        if is_bad {
+            wallet.use_road(Arc::new(BadLine::new(Arc::new(bind()), line)));
+        }
+        wallet.lock(&opening[1].id, &[Card { key: keys[i].pubkey(), address: at }]);
+        wallet
+    };
+    let banks = open(&bank, 0, ben.addr(), false);
+    let start = Instant::now();
+    let purse = |wallet: &Wallet| wallet.purse(&opening, length, wait).expect("the ledger");
+    let hidden = banks.hide_in_parts(&purse(&banks), 800);
+    assert!(hidden.iter().all(|event| banks.prove(event, wait).is_some()), "not hidden");
+    println!("hidden after {:?}", start.elapsed());
+    let mut anns = open(&ann_key, 1, fay.addr(), true);
+    assert!(anns.hand_to_one(wait).is_some());
+    println!("ann is in after {:?}", start.elapsed());
+    let gift = banks.pay_hidden(&purse(&banks), &anns.hidden_address(), 50).unwrap();
+    assert!(banks.prove(&gift, wait).is_some());
+    println!("gift after {:?}", start.elapsed());
+    let before = purse(&anns);
+    assert_eq!(before.total(), 50);
+    println!("ann read the ledger after {:?}", start.elapsed());
+    let paid = anns.pay_hidden(&before, &banks.hidden_address(), 20).unwrap();
+    assert!(anns.prove(&paid, wait).is_some());
+    println!("ann has proof after {:?}", start.elapsed());
+    assert_eq!(purse(&anns).total(), 30);
+    println!("done after {:?}", start.elapsed());
+    for node in vec![&ben, &fay, &cat] { node.look(|m| println!("{:?} of {:?}", m.certain().map(|v| v.slot), clock.turn())); }
+    vec![ben, fay, cat].into_iter().for_each(|node| drop(node.stop()));
+}
+
+#[test]
 fn whoever_listens_between_the_machines_only_hears_noise() {
     let bank = Mint::new(1_000);
     let (seed, opening) = (bank.seed(), bank.create_entries());
