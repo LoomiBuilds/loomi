@@ -1422,7 +1422,7 @@ impl Machine {
     fn waiting_again(&mut self, now: u64) -> Vec<Message> {
         // Each has another turn for it.
         let own = self.keypair.pubkey()[0] as u64;
-        if (now + own) % WAITING_AGAIN != 0 || !replace(&mut self.left_out, false) {
+        if (now + own) % WAITING_AGAIN != 0 || !mem::replace(&mut self.left_out, false) {
             return vec![];
         }
         let accountant = &self.accountant;
