@@ -36,7 +36,7 @@ use noise::{Answer, Call, Line, Me};
 use piece::{cut_plain, join_plain};
 use road::Road;
 use signature::PublicKey;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
@@ -296,7 +296,13 @@ pub struct Lines {
     members: HashSet<PublicKey>,
     /// How many calls were answered in the second that began then.
     answered: Option<(Instant, usize)>,
+    /// The last addresses from which something came that wasn't locked.
+    in_the_open: VecDeque<SocketAddr>,
 }
+
+/// How many addresses to remember of those who asked without a lock. If somebody is forgotten, they have to
+/// ask again.
+const MAX_IN_THE_OPEN: usize = 1_024;
 
 /// Everyone knows this. It stands in for the network when somebody doesn't know that yet.
 fn any_network() -> Hash {
@@ -322,6 +328,17 @@ impl Lines {
             talks: HashMap::new(),
             members: HashSet::new(),
             answered: None,
+            in_the_open: VecDeque::new(),
+        }
+    }
+
+    /// Something that wasn't locked came from here.
+    fn hear_in_the_open(&mut self, from: SocketAddr) {
+        if !self.in_the_open.contains(&from) {
+            self.in_the_open.push_back(from);
+            if self.in_the_open.len() > MAX_IN_THE_OPEN {
+                self.in_the_open.pop_front();
+            }
         }
     }
 
@@ -621,6 +638,7 @@ impl Lines {
         talk.last = now;
         // Nobody else can write this, so if it comes from another address, that is where they are.
         talk.address = from;
+        self.in_the_open.retain(|address| *address != from);
         if read_u32(&filled)? == IS_PART {
             talk.heard = talk.heard.or(Some(now));
             filled = talk.collect(&filled[4..], now)?;
@@ -716,10 +734,23 @@ impl Wire {
     }
 
     /// Answer somebody who asked something. If they asked in the open, so is the answer.
+    ///
+    /// The line that a question came over can be gone by now, because the other one moved. Then they get no
+    /// answer, and have to ask again. It used to go out in the open here, and somebody else may be at that
+    /// address.
     pub fn answer(&self, bytes: &[u8], to: SocketAddr) -> io::Result<()> {
-        let has_line = self.lines.as_ref().map_or(false, |lines| lines.lock().unwrap().0.has_line(&to));
-        if has_line {
-            return self.send(bytes, to, None);
+        if let Some(ref lines) = self.lines {
+            let mut lines = lines.lock().unwrap();
+            let has_line = lines.0.has_line(&to);
+            let was_open = lines.0.in_the_open.contains(&to);
+            drop(lines);
+            if has_line {
+                return self.send(bytes, to, None);
+            }
+            if !was_open {
+                debug!("the line to {} is over, so there is no answer", to);
+                return Ok(());
+            }
         }
         self.road.send_to(bytes, to).map(|_| ())
     }
@@ -744,6 +775,7 @@ impl Wire {
                     let nothing = || io::Error::new(io::ErrorKind::WouldBlock, "no letter");
                     return letter.map(|(letter, who)| (letter, from, who)).ok_or_else(nothing);
                 }
+                lines.0.hear_in_the_open(from);
             }
         }
         received.map(|(len, from)| (buffer[..len].to_vec(), from, Sender::Open))

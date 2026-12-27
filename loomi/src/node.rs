@@ -37,6 +37,7 @@ use bincode::{deserialize, serialize};
 use crowd::random_below;
 use event::Event;
 use finding::{Finding, Findings};
+use home::Card;
 use inbox::Inbox;
 use machine::{Machine, Message};
 use neighbours::{Letters, Neighbours, News};
@@ -106,7 +107,7 @@ impl Node {
         clock: Clock,
     ) -> io::Result<Self> {
         socket.set_read_timeout(Some(PAUSE))?;
-        Self::start_with(machine, Wire::open(socket), addrs, clock)
+        Self::start_with(machine, Wire::open(socket), addrs, &[], clock)
     }
 
     /// The same, but nobody in between can read what the machines say to each other. All of them have
@@ -117,8 +118,22 @@ impl Node {
         addrs: &[SocketAddr],
         clock: Clock,
     ) -> io::Result<Self> {
+        Self::start_among(machine, socket, addrs, &[], clock)
+    }
+
+    /// The same, but it knows whose machine should be at some of these addresses, before it calls the first
+    /// one. With `expect` after the start it can be too late: a call for anyone at all is out already, and
+    /// goes on for a while although that machine moved long ago.
+    pub fn start_among(
+        machine: Machine,
+        socket: UdpSocket,
+        addrs: &[SocketAddr],
+        cards: &[Card],
+        clock: Clock,
+    ) -> io::Result<Self> {
         socket.set_read_timeout(Some(PAUSE))?;
-        Self::start_on(machine, Arc::new(socket), addrs, clock)
+        let wire = Wire::locked_on(Arc::new(socket), machine.me());
+        Self::start_with(machine, wire, addrs, cards, clock)
     }
 
     /// The same on any `road`. It shouldn't wait for long when nothing comes in, because the clock can't be
@@ -130,7 +145,7 @@ impl Node {
         clock: Clock,
     ) -> io::Result<Self> {
         let wire = Wire::locked_on(road, machine.me());
-        Self::start_with(machine, wire, addrs, clock)
+        Self::start_with(machine, wire, addrs, &[], clock)
     }
 
     /// The same without a lock. That is only there to compare.
@@ -140,17 +155,19 @@ impl Node {
         addrs: &[SocketAddr],
         clock: Clock,
     ) -> io::Result<Self> {
-        Self::start_with(machine, Wire::open_on(road), addrs, clock)
+        Self::start_with(machine, Wire::open_on(road), addrs, &[], clock)
     }
 
     fn start_with(
         machine: Machine,
         wire: Wire,
         addrs: &[SocketAddr],
+        cards: &[Card],
         clock: Clock,
     ) -> io::Result<Self> {
         let addr = wire.road().local_addr()?;
-        let neighbours = machine.neighbours(addr, addrs, clock.turn().unwrap_or(0));
+        let mut neighbours = machine.neighbours(addr, addrs, clock.turn().unwrap_or(0));
+        cards.iter().for_each(|card| neighbours.expect(card.key, &card.address));
         let link = Link {
             wire,
             neighbours: Arc::new(RwLock::new(neighbours)),

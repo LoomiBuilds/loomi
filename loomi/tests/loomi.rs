@@ -8640,6 +8640,56 @@ fn tap(
 }
 
 #[test]
+fn a_locked_question_is_never_answered_in_the_open() {
+    let network = hash(b"a network");
+    let bind = || {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+        socket
+    };
+    let (ann, ben) = (KeyPair::new(), KeyPair::new());
+    let (anns, bens, new_place) = (bind(), bind(), bind());
+    let (at_ann, at_ben) = (anns.local_addr().unwrap(), bens.local_addr().unwrap());
+    let raw = bens.try_clone().unwrap();
+    let (anns, bens) =
+        (Wire::locked(anns, Me::new(&ann, &network)), Wire::locked(bens, Me::new(&ben, &network)));
+    let mut buffer = vec![0; 65_536];
+    let start = Instant::now();
+    let mut asked = None;
+    bens.send(b"what is new?", at_ann, None).unwrap();
+    while asked.is_none() && start.elapsed() < Duration::from_secs(20) {
+        asked = anns.receive(&mut buffer).ok();
+        let _ = bens.receive(&mut buffer);
+    }
+    let asked = asked.unwrap();
+    assert_eq!((&asked.0[..], asked.1, asked.2), (&b"what is new?"[..], at_ben, Sender::Machine(ben.pubkey())));
+
+    // Before ann gets to the answer, she hears that ben has another address, and has a line to him there.
+    // The old one is over.
+    let moved = Wire::locked(new_place.try_clone().unwrap(), Me::new(&ben, &network));
+    let place = new_place.local_addr().unwrap();
+    let mut heard = None;
+    anns.send(b"hello there", place, Some(ben.pubkey())).unwrap();
+    while heard.is_none() && start.elapsed() < Duration::from_secs(20) {
+        heard = moved.receive(&mut buffer).ok();
+        let _ = anns.receive(&mut buffer);
+    }
+    assert_eq!(heard.unwrap().0, b"hello there".to_vec());
+    anns.send(b"and more", place, Some(ben.pubkey())).unwrap();
+    while raw.recv_from(&mut buffer).is_ok() {}
+    // Whoever is at the old address now, or listens on the way, gets nothing.
+    anns.answer(b"a secret", at_ben).unwrap();
+    assert!(raw.recv_from(&mut buffer).is_err());
+
+    // Somebody without a lock who asks from there still gets an answer, in the way that they asked.
+    raw.send_to(b"what is new?", at_ann).unwrap();
+    assert_eq!(anns.receive(&mut buffer).unwrap().2, Sender::Open);
+    anns.answer(b"a page", at_ben).unwrap();
+    let len = raw.recv_from(&mut buffer).unwrap().0;
+    assert_eq!(&buffer[..len], b"a page");
+}
+
+#[test]
 fn one_computer_cannot_take_every_line_of_a_machine() {
     let network = hash(b"a network");
     let mut machine = Lines::new(Me::new(&KeyPair::new(), &network));
@@ -12410,6 +12460,57 @@ fn a_wallet_with_old_rules_says_so_and_does_not_pay() {
         assert_eq!(wallet.too_old(), Some((0, VERSION)));
     }
     fs::remove_dir_all(&folder).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn private_payments_work_when_no_file_can_be_opened() {
+    // This one uses up all the files that a program may have open. So it runs itself again, alone, and
+    // with a limit that is soon reached.
+    if std::env::var("LOOMI_ALONE").is_err() {
+        let alone = Command::new("sh")
+            .args(&["-c", "ulimit -n 64 && exec \"$0\" \"$@\""])
+            .arg(std::env::current_exe().unwrap())
+            .args(&["private_payments_work_when_no_file_can_be_opened", "--exact", "--nocapture"])
+            .env("LOOMI_ALONE", "yes")
+            .output()
+            .unwrap();
+        assert!(alone.status.success(), "{}", String::from_utf8_lossy(&alone.stderr));
+        return;
+    }
+
+    let bank = Mint::new(10_000);
+    let ann = ReceiverKeys::from_keypair(&bank.keypair());
+    let (owner, seed) = (bank.pubkey(), bank.seed());
+    let stakes: HashMap<_, _> = vec![(owner, 10)].into_iter().collect();
+    // Sockets count as files too, so the wallet gets its own before.
+    let mut wallet = Wallet::new(bank.keypair(), seed, stakes.clone(), &[]).unwrap();
+    wallet.only_sign();
+    let mut files = vec![];
+    while let Ok(file) = fs::File::open("/dev/null") {
+        files.push(file);
+    }
+    assert!(!files.is_empty() && fs::File::open("/dev/urandom").is_err());
+
+    // Every step of a private payment needs something random: the secret coins, the addresses, the crowd,
+    // the proofs and the signature. A computer without that file is like one where it can't be opened.
+    let network = Network::new(seed, bank.create_entries(), &stakes, 2);
+    let mut machine = network.machine(bank.keypair()).unwrap();
+    for _ in 0..9 {
+        assert!(machine.submit(wallet.hide(100)).is_some());
+    }
+    machine.take_turn(0);
+    let bob = ReceiverKeys::new();
+    let purse = Purse::new(machine.history(), &owner, &ann);
+    let paid = wallet.pay_hidden(&purse, &bob.address(), 150).unwrap();
+    assert!(machine.submit(paid).is_some());
+    machine.take_turn(1);
+    assert_eq!(Purse::new(machine.history(), &owner, &bob).total(), 150);
+    assert_eq!(Purse::new(machine.history(), &owner, &ann).total(), 750);
+    // No two are the same.
+    let secrets: HashSet<_> = (0..1_000).map(|_| serialize(&Coin::new(1).commitment()).unwrap()).collect();
+    assert_eq!(secrets.len(), 1_000);
+    drop(files);
 }
 
 #[test]

@@ -9,24 +9,35 @@
 use curve25519_dalek::constants::{RISTRETTO_BASEPOINT_COMPRESSED, RISTRETTO_BASEPOINT_POINT};
 use curve25519_dalek::ristretto::{CompressedRistretto, RistrettoPoint};
 use curve25519_dalek::scalar::Scalar;
+use ring::rand::SystemRandom;
 use sha2::{Digest, Sha512};
-use std::fs::File;
-use std::io::Read;
+use signature::KeyPair;
 
 /// The secret that hides an amount. It has no Debug or Serialize, so it can't be
 /// printed or put in the ledger by accident.
 #[derive(Clone)]
 pub struct Blinding(pub(crate) Scalar);
 
-/// Fill this from the operating system's random source (unix only). Panics if there is none.
+/// Fill this with random bytes. Panics if the operating system has none.
+///
+/// It used to read them from the file /dev/urandom. Windows has no such file, and a busy machine that can't
+/// open one more had none either. The library that makes the keys asks the system itself, on every kind that
+/// it knows. It only hands out whole new keys, so that is where this starts: 32 bytes of each are fresh from
+/// the system, and nothing else is ever done with that key. The hash spreads them over the whole block. No
+/// two blocks share a key, so whoever learned one block would know nothing about the others.
 pub(crate) fn random_bytes(bytes: &mut [u8]) {
-    File::open("/dev/urandom")
-        .and_then(|mut source| source.read_exact(bytes))
-        .expect("read random bytes");
+    for block in bytes.chunks_mut(64) {
+        let fresh = KeyPair::generate_pkcs8(&SystemRandom::new());
+        let fresh = fresh.unwrap_or_else(|_| panic!("this computer has no random bytes to give"));
+        let mut hasher = Sha512::default();
+        hasher.input(b"loomi random bytes");
+        hasher.input(&fresh[..]);
+        block.copy_from_slice(&hasher.result()[..block.len()]);
+    }
 }
 
 impl Blinding {
-    /// Return a new secret from the operating system's random source (unix only).
+    /// Return a new secret from the operating system's random source.
     /// Use each one for a single commitment. Panics rather than go on without randomness.
     pub fn random() -> Self {
         let mut bytes = [0u8; 64];

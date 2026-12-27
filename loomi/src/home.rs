@@ -430,12 +430,12 @@ impl Home {
         })?;
         // If it moved, somebody else may be at the address that it had in the invitation.
         let others = invitation.machines.iter().filter(|card| card.key != self.card.key);
-        let mut known: Vec<SocketAddr> = others.clone().map(|card| card.address).collect();
+        let others: Vec<Card> = others.cloned().collect();
+        let mut known: Vec<SocketAddr> = others.iter().map(|card| card.address).collect();
         if let Some(door) = self.door()?.filter(|door| !known.contains(door)) {
             known.push(door);
         }
-        let node = Node::start_locked(machine, socket, &known, invitation.clock())?;
-        others.for_each(|card| node.expect(card.key, &card.address));
+        let node = Node::start_among(machine, socket, &known, &others, invitation.clock())?;
         node.show(invitation.to_bytes());
         Ok(node)
     }
