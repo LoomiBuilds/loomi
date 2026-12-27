@@ -1629,7 +1629,7 @@ impl Machine {
             meter.switch(before);
             answers.iter().all(|is_good| *is_good)
         };
-        let result = self.rules.check_with(next, &turn.after, turn, now, are_good);
+        let result = self.rules.check_from(leader, next, &turn.after, turn, now, are_good);
         self.meter.switch(before);
         result
     }
