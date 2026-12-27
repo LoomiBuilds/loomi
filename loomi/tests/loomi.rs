@@ -13026,10 +13026,11 @@ fn a_machine_that_missed_a_lot_catches_up_on_a_bad_line() {
     let mut arrives = || dice.below(20) > 0;
     let mut caught_up = None;
     for turn in 300..340 {
+        // It asks at the start of a turn, before the others say anything new.
+        let mut asks = guest.take_turn(turn);
         let said = live_and_be_heard(&mut machines, turn).into_iter().filter(|_| arrives()).collect::<Vec<_>>();
         said.into_iter().for_each(|message| drop(guest.receive(message, turn)));
         // A question and its answer take a while, so there are only a few in one turn.
-        let mut asks = guest.take_turn(turn);
         for _ in 0..5 {
             asks.retain(|message| if let Message::Ask(_) = *message { arrives() } else { false });
             let mut next = vec![];
