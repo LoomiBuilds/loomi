@@ -361,8 +361,7 @@ fn give_coins(demo: &Demo) {
     let (key, wallet) = (bank(), good(Wallet::new(bank(), network.seed, network.stakes(), addrs)));
     let gifts = demo.people.iter().chain(&demo.people).map(|person| {
         let (coin, note) = found(CoinNote::new(&person.address(), 50));
-        let last_id: Hash = hash(&Blinding::random().0.to_bytes());
-        Event::HiddenDeposit(HiddenDeposit::with_note(&key, &coin, Some(note), last_id))
+        Event::HiddenDeposit(HiddenDeposit::with_note(&key, &coin, Some(note), random_hash()))
     });
     let gifts: Vec<Event> = gifts.collect();
     gifts.iter().for_each(|gift| wallet.hand_in(gift));
