@@ -415,9 +415,10 @@ impl Neighbours {
         }
     }
 
-    /// The cards of those with a stake, and its own if it has one.
-    fn cards(&self) -> Vec<SignedCard> {
-        let own = Some(&self.own).into_iter().filter(|own| self.staked.contains(&own.key));
+    /// The cards of those with a stake, and its own if it has one, for whoever is at this address.
+    fn cards(&self, to: &SocketAddr) -> Vec<SignedCard> {
+        let own = self.at(to).map_or(&self.own, |i| self.list[i].own_card(&self.own));
+        let own = Some(own).into_iter().filter(|own| self.staked.contains(&own.key));
         let others = self.list.iter().filter(|other| other.has_stake);
         own.chain(others.filter_map(|other| other.card.as_ref())).take(MAX_CARDS).cloned().collect()
     }
