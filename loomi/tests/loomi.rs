@@ -46,7 +46,7 @@ use solana::machine::{Machine, Message};
 use solana::members;
 use solana::meter::{Meter, Work, ALL_WORK};
 use solana::mint::Mint;
-use solana::neighbours::{Letters, SignedCard, GONE, MAX_GUESTS};
+use solana::neighbours::{Letters, News, SignedCard, GONE, MAX_GUESTS};
 use solana::network_file::Network;
 use solana::node::{Clock, Node};
 use solana::one_time_address::{Address, OneTimeAddress, OneTimeSignature, ReceiverKeys};
