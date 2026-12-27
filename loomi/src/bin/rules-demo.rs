@@ -437,6 +437,24 @@ fn main() {
     println!("    there it ends. ann spent what was left of it, and he can't tell.");
     println!("  bob's wallet reads the same ledger, and finds {}.", bob.total(&history));
 
+    println!("\nbob has a wallet that nobody updated either. he tries to pay carol 10 in secret with it, and it \
+        says:");
+    let mut old_wallet = show.wallet(bob.key.keypair());
+    old_wallet.know_version(1);
+    let purse = show.read(&mut old_wallet);
+    check("reading with an old wallet", purse.total() == 35 + all);
+    refuse_to_pay(&old_wallet, &purse, &carol, 10, first);
+    drop(old_wallet);
+    let mut wallet = show.wallet(bob.key.keypair());
+    let purse = show.read(&mut wallet);
+    let bobs = wallet.pay_hidden(&purse, &carol.hidden.address(), 10);
+    show.write(&[found("bob's payment", bobs)]);
+    let history = show.history(0);
+    let (bobs, carols) = (bob.total(&history), carol.total(&history));
+    check("bob's payment", (bobs, carols) == (35 + all - 10, 25 + 10));
+    show.say(&format!("with the new version it works, with the same key. bob has {} now, and carol {}.",
+        bobs, carols));
+
     println!("\nsomebody gives machine 4 the new version, and starts it again.");
     let socket = good("its old address", UdpSocket::bind(show.addrs[OLD]));
     let had = show.start(OLD, VERSION, socket);
