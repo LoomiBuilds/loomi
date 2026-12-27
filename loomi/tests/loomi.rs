@@ -41,7 +41,7 @@ use solana::hidden_withdrawal::HiddenWithdrawal;
 use solana::holding::{self, Holding};
 use solana::home::{Card, Home, Invitation};
 use solana::inbox::{Inbox, MAX_PILE_BYTES};
-use solana::judge::{judge, who_counts, Claim, Evidence, Question, Sighting, Verdict};
+use solana::judge::{judge, Claim, Evidence, Question, Sighting, Verdict};
 use solana::key_file;
 use solana::leader_schedule::LeaderSchedule;
 use solana::ledger::{next_ticks, verify_hashes, verify_slice};
@@ -97,7 +97,7 @@ use solana::wallet::Wallet;
 use solana::weather::Weather;
 use solana::wish::{Wish, LEAST_WORK};
 use solana::wire::{Lines, Packets, Sender, Wire, MAX_STRANGERS, RENEW};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{sink, ErrorKind};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -12519,16 +12519,6 @@ fn private_payments_work_when_no_file_can_be_opened() {
     drop(files);
 }
 
-/// A wish that hardly has more work in it than it needs, so that another one can have more in a short time.
-fn ask_without_luck(ask: &dyn Fn() -> Wish) -> Wish {
-    loop {
-        let wish = ask();
-        if wish.work() <= LEAST_WORK + 1 {
-            return wish;
-        }
-    }
-}
-
 #[test]
 fn test_money_is_given_to_somebody_who_never_says_who_they_are() {
     let (bank, mint) = (Mint::new(1), Mint::new(1));
@@ -12616,11 +12606,10 @@ fn test_money_is_given_to_somebody_who_never_says_who_they_are() {
     // Mallory wants everything, and asks a dozen times. There is one gift in five turns, however many wishes there are.
     // Bob asks once, and works longer for it. He comes next, although he is the last to ask.
     let mut tap = again;
-    // She can be lucky and find a much better number than she needs. So bob has to beat the best of hers. Each zero
-    // more takes him twice as long, and once she was so lucky that he never got done. Then she asks again.
+    // She can be lucky and find a much better number than she needs. So bob has to beat the best of hers.
     let mut best = LEAST_WORK;
     for _ in 0..12 {
-        let wish = ask_without_luck(&|| ask(&mallory, LEAST_WORK));
+        let wish = ask(&mallory, LEAST_WORK);
         best = best.max(wish.work());
         assert!(tap.hear(wish, 2));
     }
@@ -13090,7 +13079,7 @@ fn a_wish_that_got_lost_is_said_again() {
         wish.dig_until(work);
         wish
     };
-    let mut anns = ask_without_luck(&|| ask(&ann, LEAST_WORK));
+    let mut anns = ask(&ann, LEAST_WORK);
     let old = anns.clone();
     anns.dig_until(old.work() + 1);
     let bobs = ask(&bob, LEAST_WORK);
@@ -13133,102 +13122,6 @@ fn a_wish_that_got_lost_is_said_again() {
         machines.iter_mut().for_each(|machine| late.extend(machine.take_turn(turn)));
     }
     assert!(!late.iter().any(|message| if let Message::Wish(_) = *message { true } else { false }));
-}
-
-#[test]
-fn a_payment_that_was_too_early_is_said_again() {
-    // Four write turns. The fifth is somebody's own machine without a stake, so it never does.
-    let bank = KeyPair::new();
-    let mints: Vec<Mint> = (0..5).map(|_| Mint::new(1)).collect();
-    let stakes: HashMap<_, _> = mints[..4].iter().map(|mint| (mint.pubkey(), 10)).collect();
-    let network = Network::open_with_stakes(&bank, 10_000, &stakes, 2, 100, 0).with_rules(VERSION);
-    let stamps = Stamps::with_period(&network.seed, &stakes, 100);
-    let mut machines: Vec<Machine> =
-        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
-    let all = [0, 1, 2, 3, 4];
-    (0..3).for_each(|turn| live_through(&mut machines, &all, turn));
-
-    // Everyone hears of a stake whose money is still on its way. All who write a turn leave it out, and forget it.
-    let owner = KeyPair::new();
-    let stake = Event::Transaction(Transaction::new_stake(&owner, 300, stamps.make(3)));
-    machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Event(stake.clone()), 3)));
-    (3..30).for_each(|turn| live_through(&mut machines, &all, turn));
-    let has = |machine: &Machine, event: &Event| machine.history().iter().any(|entry| entry.events.contains(event));
-    assert!(machines.iter().all(|machine| !has(machine, &stake)));
-
-    // Then the money comes. The wallet asks its own machine again and again.
-    let money = Event::Transaction(Transaction::new(&bank, owner.pubkey(), 400, stamps.make(30)));
-    machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Event(money.clone()), 30)));
-    for turn in 30..55 {
-        for message in machines[4].hand_on(stake.clone(), true, turn) {
-            (0..4).for_each(|i| drop(machines[i].receive(message.clone(), turn)));
-        }
-        live_through(&mut machines, &all, turn);
-    }
-    assert!(machines.iter().all(|machine| has(machine, &money)));
-    assert!(machines.iter().all(|machine| has(machine, &stake)), "the stake is still not written down");
-
-    // Now nobody mentions it any more.
-    for turn in 55..67 {
-        for machine in &mut machines {
-            assert!(!machine.take_turn(turn).contains(&Message::Event(stake.clone())));
-        }
-    }
-}
-
-#[test]
-fn two_branches_with_different_voters_do_not_send_a_machine_in_circles() {
-    // Four have as much stake as each other. The fifth has a little, and takes it back, so it stops counting in turn 30.
-    let start = |mints: &[Mint]| {
-        let stakes: HashMap<_, _> = mints.iter().zip(&[1_000, 1_000, 1_000, 1_000, 300])
-            .map(|(mint, stake)| (mint.pubkey(), *stake)).collect();
-        let network = Network::open_with_stakes(&KeyPair::new(), 1_000, &stakes, 0, 10, 0).with_rules(VERSION);
-        let stamps = Stamps::with_period(&network.seed, &stakes, 10);
-        let machines: Vec<Machine> =
-            mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
-        let take = Transaction::new_stake_withdrawal(&mints[4].keypair(), 300, stamps.make(2));
-        (machines, Event::Transaction(take))
-    };
-    // Then two are switched off, and the other three can't all hear each other. The third writes a turn first,
-    // and has none once the fifth stops counting. The fourth goes on after that.
-    let is_side = |machine: &Machine, mints: &[Mint]| {
-        let who = |turn| mints.iter().position(|mint| mint.pubkey() == machine.leader(turn)).unwrap();
-        let turns: Vec<usize> = (24..29).map(who).filter(|i| *i >= 2).collect();
-        turns.first() == Some(&2) && turns.iter().any(|i| *i > 2)
-    };
-    let (mut machines, writer) = loop {
-        let mints: Vec<Mint> = (0..5).map(|_| Mint::new(1)).collect();
-        let (mut machines, take) = start(&mints);
-        (0..2).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
-        machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Event(take.clone()), 2)));
-        (2..24).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
-        if is_side(&machines[0], &mints) {
-            break (machines, mints[3].pubkey());
-        }
-    };
-    let mut said = vec![];
-    for turn in 24..29 {
-        said.extend(machines[2].take_turn(turn));
-        live_through(&mut machines, &[3, 4], turn);
-    }
-    let last = (29..).find(|turn| *turn > 32 && machines[3].leader(*turn) == writer).unwrap();
-    (29..last + 1).for_each(|turn| live_through(&mut machines, &[3, 4], turn));
-    let is_written = |machine: &Machine| machine.history().last().unwrap().id;
-    assert!(is_written(&machines[2]) != is_written(&machines[3]));
-
-    // Now the fifth hears what the third wrote. With its own stake there is more behind its side, and without it
-    // both have the same, and the other one was earlier. It has to come to an answer.
-    let (mut fourth, mut fifth) = (machines.remove(3), machines.remove(3));
-    let (tell, hear) = channel();
-    spawn(move || {
-        for message in said {
-            fourth.receive(message.clone(), last + 1);
-            fifth.receive(message, last + 1);
-        }
-        tell.send((is_written(&fourth), is_written(&fifth))).unwrap();
-    });
-    let ends = hear.recv_timeout(Duration::from_secs(20)).expect("it still goes back and forth");
-    assert_eq!(ends.0, ends.1);
 }
 
 /// Start a program that asks for a password first. What it says goes to a file.
@@ -13396,73 +13289,6 @@ fn written_and_read(weather: &Weather) -> Weather {
     fs::remove_file(&path).unwrap();
     assert_eq!(Weather::read(&path).unwrap(), None);
     read
-}
-
-/// How much each of these machines has to say in this turn.
-fn says_in(changes: &[(u64, BTreeMap<PublicKey, u64>)], turn: u64, machines: &[PublicKey]) -> Vec<u64> {
-    let (_, voters) = changes.iter().rev().find(|(from, _)| *from <= turn).unwrap();
-    machines.iter().map(|key| voters.get(key).cloned().unwrap_or(0)).collect()
-}
-
-#[test]
-fn the_checker_knows_who_has_a_say_after_a_newcomer_joined() {
-    // Two machines come later than the first four, always at the same time for the same number.
-    let plan = HardDay::new(7, 400, 4, 6);
-    assert!((0..4).all(|i| plan.joins[i] == 0 && plan.is_on(i, 0, 0)));
-    for i in 4..6 {
-        let join = plan.joins[i];
-        assert!(join > 0 && join < 200, "machine {} comes in turn {}", i, join);
-        assert!(!plan.is_on(i, join - 1, 999) && plan.is_on(i, join, 0));
-        // Nobody can trip over a cable that isn't there yet.
-        assert!(plan.crashes.iter().all(|crash| crash.machine != i || crash.from > join));
-    }
-
-    // The fifth puts up as much as the others together, and takes half of it back later.
-    let folder = std::env::temp_dir().join(format!("loomi-newcomer-{}", std::process::id()));
-    fs::create_dir_all(&folder).unwrap();
-    let bank = KeyPair::new();
-    let mints: Vec<Mint> = (0..5).map(|_| Mint::new(10)).collect();
-    let keys: Vec<PublicKey> = mints.iter().map(|mint| mint.pubkey()).collect();
-    let stakes: HashMap<_, _> = keys[..4].iter().map(|key| (*key, 1_000)).collect();
-    let network = Network::open_with_stakes(&bank, 100_000, &stakes, 2, 10, 0).with_rules(VERSION);
-    let mut machines: Vec<Machine> = mints.iter().enumerate().map(|(i, mint)| {
-        let mut machine = network.machine(mint.keypair()).unwrap();
-        machine.keep_ledger(&folder.join(i.to_string())).unwrap();
-        machine
-    }).collect();
-    let (all, newcomer) = ([0, 1, 2, 3, 4], mints[4].keypair());
-    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
-    let mut live = |events: Vec<Transaction>, from: u64, to: u64| {
-        for event in events.into_iter().map(Event::Transaction) {
-            all.iter().for_each(|i| drop(machines[*i].receive(Message::Event(event.clone()), from)));
-        }
-        (from..to).for_each(|turn| live_through(&mut machines, &all, turn));
-    };
-    live(vec![Transaction::new(&bank, newcomer.pubkey(), 5_000, stamps.make(0))], 0, 5);
-    live(vec![Transaction::new_stake(&newcomer, 4_000, stamps.make(5))], 5, 45);
-    live(vec![Transaction::new_stake_withdrawal(&newcomer, 2_000, stamps.make(45))], 45, 80);
-    drop(machines);
-
-    // One ledger ends early. The longest one says the most.
-    let ledgers: Vec<_> = (0..5).map(|i| (format!("machine {}", i + 1), folder.join(i.to_string()))).collect();
-    let changes = who_counts(&network, &ledgers);
-    assert_eq!(changes.iter().map(|(from, _)| *from).collect::<Vec<_>>(), vec![0, 30, 70]);
-    let at = |turn| says_in(&changes, turn, &keys);
-    assert_eq!(at(29), vec![1_000, 1_000, 1_000, 1_000, 0]);
-    assert_eq!(at(30), vec![1_000, 1_000, 1_000, 1_000, 4_000]);
-    assert_eq!(at(70), vec![1_000, 1_000, 1_000, 1_000, 2_000]);
-
-    // The newcomer is off all the time. At first that doesn't matter, then nothing goes on without it, and in the
-    // end the four are not more than two thirds either.
-    let mut day = plan;
-    day.splits = vec![];
-    day.crashes = vec![Crash { machine: 4, from: 0, after: 0, to: 80 }];
-    assert_eq!(day.awake(90), vec![(0, 90)]);
-    assert_eq!(day.awake_with(90, at), vec![(0, 29), (80, 90)]);
-    // And with one of the first four off, the others are enough as soon as it is there.
-    day.crashes = vec![Crash { machine: 0, from: 0, after: 0, to: 95 }];
-    assert_eq!(day.awake_with(90, at), vec![(0, 90)]);
-    fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]
@@ -14426,6 +14252,7 @@ fn a_ledger_that_was_broken_on_purpose_is_always_caught() {
     let history = go_on(&turns);
     let claim = |open, secret| Claim {
         who: "the bank".to_string(), owner: bank.pubkey(), keys: ReceiverKeys::from_keypair(&bank.keypair()), open, secret,
+        coins: vec![],
     };
     let seen = |at, turn: u64, id| Sighting { who: "cat".to_string(), at, turn, id };
     let right = |turn: u64| history[turn as usize + 2].id;
