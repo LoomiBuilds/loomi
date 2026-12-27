@@ -358,6 +358,7 @@ impl Machine {
             accountant,
             tower: Tower::new(*seed, hashes_per_turn),
             waiting: Waiting::default(),
+            quiet: Quiet::default(),
             handed: VecDeque::new(),
             had_room: None,
             now: 0,
