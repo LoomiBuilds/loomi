@@ -437,7 +437,7 @@ fn is_invite(message: &Message) -> bool {
 /// Is this something that a wallet says, or somebody who wants to join?
 fn is_from_wallet(message: &Message) -> bool {
     match *message {
-        Message::Event(_) | Message::Events(_) | Message::Quiet(_) => true,
+        Message::Event(_) | Message::Events(_) | Message::Quiet(_) | Message::QuietWish(_) => true,
         Message::Find(_) | Message::Balance(_) => true,
         Message::Holding(_) | Message::Read(_) | Message::Invite(_) => true,
         _ => false,
