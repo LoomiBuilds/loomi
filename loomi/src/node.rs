@@ -377,6 +377,16 @@ fn is_for_anyone(message: &Message) -> bool {
     }
 }
 
+/// Is this something that a wallet says, or somebody who wants to join?
+fn is_from_wallet(message: &Message) -> bool {
+    match *message {
+        Message::Event(_) | Message::Events(_) | Message::Quiet(_) => true,
+        Message::Find(_) | Message::Balance(_) => true,
+        Message::Holding(_) | Message::Read(_) | Message::Invite(_) => true,
+        _ => false,
+    }
+}
+
 /// Take in everything that comes, until told to stop.
 fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
     let mut buffer = vec![0; MAX_PACKET];
