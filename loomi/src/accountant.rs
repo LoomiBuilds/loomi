@@ -229,7 +229,7 @@ impl Accountant {
     /// What this event has to pay. A private payment has it written down already, so that one is
     /// refused if it says anything else.
     fn fee(&self, event: &Event) -> Result<u64> {
-        let fee = match (self.price, fee::steps(event)) {
+        let fee = match (self.prices.of(event), fee::steps(event)) {
             (0, _) => 0,
             (price, Some(steps)) => price.saturating_mul(steps),
             _ => return Err(AccountingError::WrongFee),
