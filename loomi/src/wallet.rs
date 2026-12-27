@@ -64,7 +64,8 @@ impl Wallet {
             seed,
             stamps: Stamps::new(&seed, &stakes),
             turn: 0,
-            visitor: Visitor::new(stakes, machines)?,
+            visitor: Visitor::new(stakes.clone(), machines)?,
+            stakes,
             only_signs: false,
             helper: None,
         })
