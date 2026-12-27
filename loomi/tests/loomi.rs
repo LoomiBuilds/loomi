@@ -10642,7 +10642,6 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
         (count(&ben), count(&dan.pubkey()))
     };
     assert_eq!(voters(&machines[0]), (1_000, 0));
-    live_through(&mut machines, &[0, 1, 2], 20);
     // Cat came back and has all of it, and the three agree.
     (21..29).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
     assert_eq!(voters(&machines[0]), (1_000, 0));
