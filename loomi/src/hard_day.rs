@@ -139,7 +139,9 @@ impl Plan {
         (0..self.machines).map(|machine| (machine < self.voters) as u64).collect()
     }
 
-    /// The same if each machine has this much at stake. One that is killed in this turn doesn't count any more.
+    /// The same if each machine has this much at stake. One that is killed in this turn doesn't count any more, and
+    /// nobody should need one that waits for its chance to lie. As long as it has a say, the others need more than two
+    /// thirds in spite of it.
     pub fn is_enough_of(&self, stakes: &[u64], turn: u64) -> bool {
         let split = self.splits.iter().find(|split| split.from <= turn && turn < split.to);
         let (mut here, mut there, mut all) = (0, 0, 0);
