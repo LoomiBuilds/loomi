@@ -193,6 +193,20 @@ impl Wallet {
         Some(Purse::new(&history, &self.pubkey(), &self.hidden_keys))
     }
 
+    /// The same, and how much open money you have. That is worked out from the history too. Asking
+    /// for a balance would be faster, but it tells every machine which key is yours.
+    pub fn everything(
+        &self,
+        opening: &[Entry],
+        hashes_per_turn: u64,
+        patience: Duration,
+    ) -> Option<(Purse, i64)> {
+        let history = self.visitor.whole_history(opening, hashes_per_turn, patience)?;
+        let accountant = Accountant::replay(&history, &self.seed, None).ok()?;
+        let open = accountant.get_balance(&self.pubkey()).unwrap_or(0);
+        Some((Purse::new(&history, &self.pubkey(), &self.hidden_keys), open))
+    }
+
     /// Read the whole history and tell what happened to your hidden money, in plain words. Compare
     /// it with `explain_to_stranger`, which is what everyone else gets out of the same history.
     pub fn hidden_story(
