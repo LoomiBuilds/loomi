@@ -830,7 +830,7 @@ impl Accountant {
             } else {
                 Err(AccountingError::NoNews)
             },
-            Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => {
+            Event::Price(_) | Event::Period(_) | Event::Rules(_) | Event::FirstStakes { .. } => {
                 Err(AccountingError::BadHistory)
             }
         }
