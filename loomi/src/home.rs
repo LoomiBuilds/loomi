@@ -25,6 +25,7 @@ use settled::with_end;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use spelled;
 use stamp::PERIOD;
+use tap::EVERY;
 use std::fs::{create_dir, read, rename, File, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::net::{SocketAddr, UdpSocket};
@@ -67,6 +68,9 @@ pub struct Invitation {
     /// Also in milliseconds.
     turn_length: u64,
     pub machines: Vec<Card>,
+    /// How much test money somebody gets who asks for it, if anyone hands out some here. See `tap`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gift: Option<u64>,
 }
 
 impl Invitation {
@@ -146,7 +150,16 @@ impl Invitation {
     /// The first turn starts now, whether anybody is on or not. A later one makes up for it.
     pub fn new(network: Network, turn_length: Duration, machines: Vec<Card>) -> Self {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-        Invitation { network, start: millis(now), turn_length: millis(turn_length), machines }
+        Invitation { network, start: millis(now), turn_length: millis(turn_length), machines, gift: None }
+    }
+
+    /// The same for a network in which somebody hands out test money, so much to each who asks. That is part
+    /// of its name, so say it before anybody has that. Fails if a gift is worth no more than it costs to pay.
+    pub fn with_gift(self, tokens: u64) -> Result<Self> {
+        if tokens <= self.network.price() || tokens > i64::max_value() as u64 {
+            return Err(wrong("a gift has to be more than what a payment costs"));
+        }
+        Ok(Invitation { gift: Some(tokens), ..self })
     }
 
     pub fn read(path: &Path) -> Result<Self> {
@@ -176,13 +189,17 @@ impl Invitation {
 
     /// How machines send it. It is shorter than the file.
     pub fn to_bytes(&self) -> Vec<u8> {
-        serialize(&(&self.network, self.start, self.turn_length, &self.machines)).unwrap()
+        let all = (&self.network, self.start, self.turn_length, &self.machines);
+        // Networks from before there were gifts keep the name that they have.
+        self.gift.map_or_else(|| serialize(&all), |gift| serialize(&(all, gift))).unwrap()
     }
 
     fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let (network, start, turn_length, machines) =
-            deserialize(bytes).map_err(|_| wrong("what it sent isn't an invitation"))?;
-        let invitation = Invitation { network, start, turn_length, machines };
+        let ((network, start, turn_length, machines), gift) = deserialize(bytes)
+            .map(|(all, gift)| (all, Some(gift)))
+            .or_else(|_| deserialize(bytes).map(|all| (all, None)))
+            .map_err(|_| wrong("what it sent isn't an invitation"))?;
+        let invitation = Invitation { network, start, turn_length, machines, gift };
         invitation.check_turns()?;
         Ok(invitation)
     }
@@ -386,7 +403,17 @@ impl Home {
     /// Switch the machine on, with everything it had when it stopped. If its ledger is damaged,
     /// it keeps the good turns and asks the others for the rest. `tell` hears what it finds. For
     /// `is_aloud` see `Machine::say_aloud`.
-    pub fn start<F: FnMut(String)>(&self, is_aloud: bool, mut tell: F) -> Result<Node> {
+    pub fn start<F: FnMut(String)>(&self, is_aloud: bool, tell: F) -> Result<Node> {
+        self.start_with(is_aloud, None, tell)
+    }
+
+    /// The same, and it hands out the money that belongs to the key `tap`.
+    pub fn start_with<F: FnMut(String)>(
+        &self,
+        is_aloud: bool,
+        tap: Option<&KeyPair>,
+        mut tell: F,
+    ) -> Result<Node> {
         let invitation = self.invitation()?;
         let ledger = self.folder.join("ledger");
         let mut machine = self.new_machine(&invitation)?;
@@ -422,6 +449,14 @@ impl Home {
         machine.keep_promises(&self.folder.join("promises"))?;
         if is_aloud {
             machine.say_aloud();
+        }
+        if let Some(key) = tap {
+            let problem = "nobody can hand out test money here. whoever opens a network has to say how much a \
+                gift is";
+            let is_open = invitation.gift.map_or(false, |gift| machine.open_tap(key, gift, EVERY));
+            if !is_open {
+                return Err(Error::new(ErrorKind::InvalidInput, problem));
+            }
         }
 
         let address = self.card.address;

@@ -12769,6 +12769,108 @@ fn a_wish_gets_to_the_tap_and_nobody_knows_who_asked() {
 }
 
 #[test]
+fn a_stranger_asks_for_test_money_with_one_command() {
+    let folder = std::env::temp_dir().join(format!("loomi-gift-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = |name: &str| folder.join(name);
+    let names = ["ann", "ben", "cat"];
+    let first_port = 20_100 + ((std::process::id() + 2_000) % 9_000) as u16;
+    let addrs = (first_port..30_000).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+    let addrs: Vec<_> = addrs.filter(|addr| UdpSocket::bind(addr).is_ok()).take(3).collect();
+    let homes: Vec<Home> =
+        names.iter().zip(&addrs).map(|(name, addr)| Home::create(&home(name), *addr).unwrap()).collect();
+    let open = |paper: &str, words: &[&str]| {
+        let mut words: Vec<_> = words.iter().map(std::path::PathBuf::from).collect();
+        words.extend(names.iter().map(|name| home(name).join("card")));
+        open_a_network(&home(paper), &home("bank"), "10000", &words, "otter")
+    };
+    let (is_done, text) = open("paper", &["fee", "2", "gift", "2"]);
+    assert!(!is_done && text.contains("more than what a payment costs") && !home("paper").exists(), "{}", text);
+    let (is_done, text) = open("paper", &["fee", "2", "gift", "100"]);
+    assert!(is_done && text.contains("100 to each who asks"), "{}", text);
+    let paper = Invitation::read(&home("paper")).unwrap();
+    assert_eq!(paper.gift, Some(100));
+    // How much it is belongs to the name, and a network without gifts keeps the one it had.
+    let mut without = paper.clone();
+    without.gift = None;
+    let other = without.clone().with_gift(101).unwrap();
+    assert!(paper.name() != other.name() && paper.name() != without.name());
+    assert!(!String::from_utf8(serde_json::to_vec(&without).unwrap()).unwrap().contains("gift"));
+    assert!(without.with_gift(2).is_err());
+    homes.iter().for_each(|home| home.join(&paper).unwrap());
+
+    // Ann's machine gives away what is in the bank's wallet. Nobody hid any of it before.
+    let start_tap = |said: &str, password: &str| {
+        let said = home(said);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_machine"));
+        command.arg("start").arg(home("ann")).arg("tap").arg(home("bank"));
+        command.stdin(std::process::Stdio::piped()).stdout(fs::File::create(&said).unwrap());
+        let mut child = command.stderr(std::process::Stdio::piped()).spawn().unwrap();
+        let line = format!("{}\n", password);
+        std::io::Write::write_all(&mut child.stdin.take().unwrap(), line.as_bytes()).unwrap();
+        OnItsOwn(child, said)
+    };
+    assert!(!start_tap("said-wrong", "teapot").0.wait().unwrap().success());
+    let tap = start_tap("said-ann", "otter");
+    let others: Vec<_> = names[1..].iter()
+        .map(|name| OnItsOwn::start(&home(name), home(&format!("said-{}", name)))).collect();
+    tap.wait_until_it_says("it hands out test money, 100 at a time");
+    tap.wait_until_it_says("there is 9968 of test money left to give");
+
+    // Dan is a stranger. All he has is an address and the name of the network, and that is how his machine
+    // learns how much to ask for.
+    let (dan, said) = (home("dan"), home("said-dan"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_machine"));
+    command.arg("join").arg(&dan).arg(addrs[1].to_string()).arg(spelled::network(&paper.name()));
+    command.stdin(std::process::Stdio::null()).stdout(fs::File::create(&said).unwrap());
+    let dans = OnItsOwn(command.spawn().unwrap(), said);
+    dans.wait_until_it_says("settled up to turn");
+    assert_eq!(Home::open(&dan).unwrap().invitation().unwrap().gift, Some(100));
+    let (file, dan) = (home("wallet").to_str().unwrap().to_string(), dan.to_str().unwrap().to_string());
+    let says = |words: &[&str]| {
+        let (is_done, text) = wallet_says("kettle", words);
+        assert!(is_done, "{:?}\n{}", words, text);
+        text
+    };
+    says(&["new", &file]);
+    let text = says(&["ask", &file, &dan]);
+    assert!(text.contains("100 came in, and this wallet has 100 in secret"), "{}", text);
+
+    // It is money like any other, so he pays eve with it in secret.
+    let eve = ReceiverKeys::new();
+    says(&["pay", &file, &dan, &spelled::hidden(&eve.address()), "35"]);
+    assert!(says(&["show", &file, &dan]).contains("in secret: 63"));
+
+    // The machine with the tap is killed and started again, and it goes on from the ledger. Nothing that it
+    // left on the disk or said has anything of dan in it.
+    drop(tap);
+    let tap = start_tap("said-again", "otter");
+    tap.wait_until_it_says("there is 9866 of test money left to give");
+    let text = says(&["ask", &file, &dan]);
+    assert!(text.contains("this wallet has 163 in secret"), "{}", text);
+    let key = key_file::open_locked(std::path::Path::new(&file), "kettle").unwrap();
+    let address = serialize(&ReceiverKeys::from_keypair(&key).address()).unwrap();
+    let mut secrets: Vec<Vec<u8>> = address.chunks(32).map(|half| half.to_vec()).collect();
+    secrets.push(key.pubkey().to_vec());
+    let mut files: Vec<_> = fs::read_dir(home("ann")).unwrap().map(|file| file.unwrap().path()).collect();
+    files.extend(vec![home("said-ann"), home("said-again")]);
+    assert!(files.len() > 6);
+    for file in files {
+        let bytes = fs::read(&file).unwrap();
+        let has = |what: &Vec<u8>| bytes.windows(what.len()).any(|part| part == &what[..]);
+        assert!(!secrets.iter().any(has), "{}", file.display());
+    }
+
+    // Where nobody said how much a gift is, there are none.
+    let plain = Invitation::open(&key, 1_000, vec![homes[0].card().clone()]).unwrap();
+    let alone = Home::create(&home("alone"), SocketAddr::from(([127, 0, 0, 1], 9))).unwrap();
+    alone.join_at(&plain, addrs[0]).unwrap();
+    assert!(alone.start_with(false, Some(&key), |_| ()).is_err());
+    drop((tap, others, dans));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_payment_in_the_last_turn_of_a_period_is_not_too_early() {
     let (bank, mint) = (KeyPair::new(), Mint::new(10));
     let stakes: HashMap<_, _> = vec![(mint.pubkey(), 1_000)].into_iter().collect();

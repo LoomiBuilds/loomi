@@ -1226,6 +1226,14 @@ impl Machine {
         self.tap.is_some()
     }
 
+    /// What hides the open money of the tap, see `Tap::fill`. Nothing if there is none, or if this machine
+    /// doesn't have the newest turns. It has to be handed in, and it can get lost, so ask again after a while.
+    pub fn fill_tap(&self, keypair: &KeyPair, now: u64) -> Vec<Event> {
+        let open = self.balance(&keypair.pubkey()).max(0) as u64;
+        let tap = self.tap.as_ref().filter(|_| !self.is_behind(now));
+        tap.map_or(vec![], |tap| tap.fill(keypair, open, now))
+    }
+
     pub fn tap(&self) -> Option<&Tap> {
         self.tap.as_ref()
     }

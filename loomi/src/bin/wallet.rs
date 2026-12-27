@@ -3,6 +3,7 @@
 //!     cargo run --bin wallet new <wallet>                                   make a new one
 //!     cargo run --bin wallet show <wallet> <machine>                        what is in it
 //!     cargo run --bin wallet pay <wallet> <machine> <address> <amount>      pay in secret
+//!     cargo run --bin wallet ask <wallet> <machine>                         get some test money
 //!     cargo run --bin wallet hide <wallet> <machine> <amount>
 //!     cargo run --bin wallet unhide <wallet> <machine> <amount>
 //!     cargo run --bin wallet pay-openly <wallet> <machine> <address> <amount>
@@ -49,15 +50,21 @@ use solana::stamp::PERIOD;
 use solana::unsent::Unsent;
 use solana::versions::{explain_wallet_change, explain_wallet_stop, VERSION};
 use solana::wallet::Wallet;
+use solana::wish::LEAST_WORK;
 use std::env::args;
 use std::io::{Error, ErrorKind, Result};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::exit;
-use std::time::Duration;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 /// How long to wait for the machines.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// How long to wait for test money, and how many numbers to try between two looks.
+const WAIT_FOR_GIFT: Duration = Duration::from_secs(300);
+const TRIES: u64 = 500_000;
 
 /// How long to look for one that is on.
 const HELLO: Duration = Duration::from_secs(15);
@@ -74,6 +81,7 @@ pub fn run(args: &[String]) {
         ["new", wallet] => new(Path::new(wallet)),
         ["show", wallet, place] => Pocket::open(wallet, place).and_then(|pocket| pocket.show()),
         ["pay", wallet, place, to, amount] => pay(wallet, place, to, amount),
+        ["ask", wallet, place] => ask(wallet, place),
         ["hide", wallet, place, amount] => hide(wallet, place, amount),
         ["unhide", wallet, place, amount] => unhide(wallet, place, amount),
         ["pay-openly", wallet, place, to, amount] => pay_openly(wallet, place, to, amount),
@@ -83,7 +91,7 @@ pub fn run(args: &[String]) {
         ["forget", wallet] => forget(Path::new(wallet)),
         _ => {
             eprintln!("say one of these: new <wallet>, show <wallet> <machine>, \
-                pay <wallet> <machine> <address> <amount>, hide <wallet> <machine> <amount>, \
+                pay <wallet> <machine> <address> <amount>, ask <wallet> <machine>, hide <wallet> <machine> <amount>, \
                 unhide <wallet> <machine> <amount>, \
                 pay-openly <wallet> <machine> <address> <amount>, or forget <wallet>. with a \
                 machine of your own: stake <wallet> <machine> <amount>, unstake <wallet> <machine> \
@@ -382,6 +390,41 @@ fn pay(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
         whom or how much. it can be any of {} coins, so when few people have hidden money, \
         a stranger can still make a good guess at who paid.", amount, RING_SIZE);
     Ok(())
+}
+
+/// Ask for test money, and wait until it is there.
+fn ask(wallet: &str, place: &str) -> Result<()> {
+    let pocket = Pocket::open(wallet, place)?;
+    let (wallet, network) = (&pocket.wallet, &pocket.invitation.network);
+    let gift = match pocket.invitation.gift {
+        Some(gift) => gift,
+        None => return wrong("nobody hands out test money in this network"),
+    };
+    println!("your computer has to work for it a little, so that nobody can take all of it at once.");
+    let mut wish = wallet.wish(gift, LEAST_WORK);
+    println!("it asks for {} now. the wish says which new coin to pay into, but not whose it is.", gift);
+    let start = Instant::now();
+    while start.elapsed() < WAIT_FOR_GIFT {
+        // The machine passes the same one on only once.
+        wallet.ask(&wish);
+        // Others may ask too, and whoever worked most comes first. Every new wish has to travel through the
+        // network again, and whoever listens there could learn from it. So only a much better one is sent.
+        let mut better = wish.clone();
+        better.dig(TRIES);
+        if better.work() >= wish.work() + 2 {
+            wish = better;
+        }
+        sleep(Duration::from_secs(1));
+        let purse = wallet.purse(&network.opening, network.hashes_per_turn, PATIENCE);
+        if let Some(purse) = purse.filter(|purse| wallet.is_granted(&wish, purse)) {
+            println!("{} came in, and this wallet has {} in secret now. whoever gave it doesn't know who you \
+                are. they do know which coin in the ledger it is.", gift, purse.total());
+            return Ok(());
+        }
+    }
+    let problem = "nothing came yet. maybe many people ask, or there is nothing left to give. it can still \
+        come later, and then this wallet finds it. you can ask again too";
+    Err(Error::new(ErrorKind::TimedOut, problem))
 }
 
 fn hide(wallet: &str, place: &str, amount: &str) -> Result<()> {

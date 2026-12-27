@@ -453,6 +453,11 @@ impl Wallet {
         }
     }
 
+    /// Is the coin from this wish in the ledger that `purse` was made from?
+    pub fn is_granted(&self, wish: &Wish, purse: &Purse) -> bool {
+        wish.commitment().map_or(false, |coin| purse.has_seen(&coin))
+    }
+
     /// Ask one machine after another until there is proof that `event` was written down. It
     /// may have been lost, so hand it in again each time that all of them were asked. After
     /// `hand_to_one` this only asks that one.

@@ -22,6 +22,7 @@ use coin_note::CoinNote;
 use crowd::random_below;
 use entry::Entry;
 use event::Event;
+use hidden_deposit::HiddenDeposit;
 use one_time_address::ReceiverKeys;
 use purse::Purse;
 use ring_payment::RingPayment;
@@ -32,6 +33,14 @@ use wish::Wish;
 
 /// How many wishes can wait. If there are more, the ones with the least work are dropped.
 const MAX_WAITING: usize = 1_000;
+
+/// How many turns there are from one gift to the next in a network from `machine open`. With a turn in each
+/// second that is 17,280 gifts in a day at most.
+pub const EVERY: u64 = 5;
+
+/// So many hidden coins to give from. Eight are needed to hide among, and a coin that is in a gift can't be
+/// used for the next one until that is written down.
+const PARTS: u64 = 16;
 
 pub struct Tap {
     owner: PublicKey,
@@ -78,6 +87,23 @@ impl Tap {
         };
         tap.read(history);
         Some(tap)
+    }
+
+    /// Hide the open money of this key, if it is enough for a gift. `open` is how much there is. Everyone sees who
+    /// does this and how much it is. But that is what whoever opened the network was given anyway.
+    pub fn fill(&self, keypair: &KeyPair, open: u64, now: u64) -> Vec<Event> {
+        let last_id = self.stamps.make(now);
+        let for_fees = self.purse.price_with(&last_id).saturating_mul(PARTS);
+        let left = open.saturating_sub(for_fees);
+        if left < self.tokens.max(PARTS) || keypair.pubkey() != self.owner {
+            return vec![];
+        }
+        (0..PARTS).filter_map(|i| {
+            let tokens = left / PARTS + (i < left % PARTS) as u64;
+            let (coin, note) = CoinNote::new(&self.keys.address(), tokens)?;
+            let id = self.stamps.make(now);
+            Some(Event::HiddenDeposit(HiddenDeposit::with_note(keypair, &coin, Some(note), id)))
+        }).collect()
     }
 
     /// How much there is left to give away.

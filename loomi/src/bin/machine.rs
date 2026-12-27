@@ -32,6 +32,15 @@
 //! say then, with `wallet stake`, and one that lies loses what it put up. See `stake_book`. Without
 //! those words, only the first machines ever have a say.
 //!
+//! With the words `gift 100` there, somebody can hand out test money in this network, 100 to each who asks:
+//!
+//!     cargo run --bin machine start <folder> tap <wallet>
+//!
+//! This machine gives away all the money in that wallet, until nothing is left. It hides it first, and gives
+//! one gift every five turns at most, see `tap`. The key of the wallet is in the memory of this program for as
+//! long as it runs. So it should be a wallet with nothing else in it. Use a machine that has a stake, because
+//! all others know those.
+//!
 //! With the word `aloud` after it, `start` makes a machine that tells everyone at once what its
 //! wallets hand in, so that all of them know where it came from. That is only there to compare.
 //!
@@ -50,8 +59,10 @@ use solana::key_file;
 use solana::machine::Machine;
 use solana::password;
 use solana::spelled;
+use solana::signature::KeyPair;
 use solana::stake_book::stakes_in;
 use solana::stamp::PERIOD;
+use solana::tap::EVERY;
 use solana::versions::{explain_change, explain_stop, VERSION};
 use std::env::args_os;
 use std::ffi::OsString;
@@ -71,6 +82,9 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// If nothing is written, it still shows that it is alive after this many turns.
 const QUIET_TURNS: usize = 30;
 
+/// If the open money of the tap is still there after this many turns, hide it again.
+const FILL_AGAIN: u64 = 30;
+
 /// What this ends with when the program doesn't know the rules any more. Whatever started it can tell that
 /// it is no use to try again.
 const TOO_OLD: i32 = 3;
@@ -88,8 +102,9 @@ pub fn run(args: &[OsString]) {
         (Some(&"join"), 3) => join(Path::new(&args[1]), Path::new(&args[2])),
         (Some(&"join"), 4) => join_at(Path::new(&args[1]), words[2], words[3]),
         (Some(&"move"), 3) => move_to(Path::new(&args[1]), words[2]),
-        (Some(&"start"), 2) => start(Path::new(&args[1]), false),
-        (Some(&"start"), 3) if words[2] == "aloud" => start(Path::new(&args[1]), true),
+        (Some(&"start"), 2) => start(Path::new(&args[1]), false, None),
+        (Some(&"start"), 3) if words[2] == "aloud" => start(Path::new(&args[1]), true, None),
+        (Some(&"start"), 4) if words[2] == "tap" => start_tap(Path::new(&args[1]), Path::new(&args[3])),
         (Some(&"open"), n) if n > 4 => {
             let (rules, count) = Rules::read(&words[4..]);
             open(Path::new(&args[1]), Path::new(&args[2]), words[3], &rules, &args[4 + count..])
@@ -99,7 +114,8 @@ pub fn run(args: &[OsString]) {
                 join <folder> <invitation>, start <folder>, move <folder> <address>, or open \
                 <invitation> <wallet> <money> <card> <card> ... to make everything cost a little there, \
                 say fee <number> after the money. to let others get a say later, say stake <number> \
-                reward <number> there.");
+                reward <number> there. to let somebody hand out test money, say gift <number> there, and \
+                then start <folder> tap <wallet>.");
             exit(2);
         }
     };
@@ -115,6 +131,7 @@ struct Rules<'a> {
     price: Option<&'a str>,
     stake: Option<&'a str>,
     reward: Option<&'a str>,
+    gift: Option<&'a str>,
 }
 
 impl<'a> Rules<'a> {
@@ -127,6 +144,7 @@ impl<'a> Rules<'a> {
                 "fee" => rules.price = Some(pair[1]),
                 "stake" => rules.stake = Some(pair[1]),
                 "reward" => rules.reward = Some(pair[1]),
+                "gift" => rules.gift = Some(pair[1]),
                 _ => break,
             }
             count += 2;
@@ -186,6 +204,11 @@ fn open(
     let price = read_number(rules.price, "the fee has to be a number, or 0 for none")?.unwrap_or(0);
     let stake = read_number(rules.stake, "what each machine puts up has to be a number")?;
     let reward = read_number(rules.reward, "the reward has to be a number, or 0 for none")?;
+    let gift = read_number(rules.gift, "how much a gift is has to be a number")?;
+    if gift.map_or(false, |gift| gift <= price) {
+        let problem = "a gift has to be more than what a payment costs";
+        return Err(Error::new(ErrorKind::InvalidInput, problem));
+    }
     if stake.is_none() && reward.is_some() {
         let problem = "with nothing at stake there is no reward. say how much each machine puts up";
         return Err(Error::new(ErrorKind::InvalidInput, problem));
@@ -205,6 +228,10 @@ fn open(
         }
         None => Invitation::open_with_price(&owner, tokens, cards, price)?,
     };
+    let invitation = match gift {
+        Some(gift) => invitation.with_gift(gift)?,
+        None => invitation,
+    };
     invitation.write(paper)?;
 
     println!("this network has {} machines. it can go on as long as {} of them are on.",
@@ -222,6 +249,10 @@ fn open(
     if price > 0 {
         println!("a payment costs {} here, open or in secret, and more if it is big or while the network \
             is full. nobody gets that money, it is gone. so nobody can fill this network up for free.", price);
+    }
+    if let Some(gift) = gift {
+        println!("somebody can hand out test money here, {} to each who asks. to give away what is in {}, say \
+            start <folder> tap {}. the money is worth nothing.", gift, wallet.display(), wallet.display());
     }
     println!("version {} of the rules counts here from the first turn on, so no payment in secret can show \
         which coin it uses.", VERSION);
@@ -263,17 +294,28 @@ fn join_at(folder: &Path, door: &str, name: &str) -> Result<()> {
         }
     };
     home.join_at(&invitation, door)?;
-    start(folder, false)
+    start(folder, false, None)
 }
 
-fn start(folder: &Path, is_aloud: bool) -> Result<()> {
+fn start_tap(folder: &Path, wallet: &Path) -> Result<()> {
+    if !wallet.exists() {
+        let problem = format!("there is no wallet called {}", wallet.display());
+        return Err(Error::new(ErrorKind::NotFound, problem));
+    }
+    println!("the password for {}. it can be seen while you type:", wallet.display());
+    let key = key_file::open_locked(wallet, &password::ask()?)?;
+    start(folder, false, Some(key))
+}
+
+fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> {
     let home = Home::open(folder)?;
     if is_aloud {
         println!("this machine tells everyone at once what a wallet hands in. so all of them can \
             tell that it came from here. use this only to compare.");
     }
-    let node = home.start(is_aloud, |line| println!("{}", line))?;
+    let node = home.start_with(is_aloud, tap.as_ref(), |line| println!("{}", line))?;
     let invitation = home.invitation()?;
+    let clock = invitation.clock();
     let opening = invitation.network.opening.len();
     println!("it is on, at {}.", node.addr());
     // Where stakes are in the ledger, this can change.
@@ -294,12 +336,32 @@ fn start(folder: &Path, is_aloud: bool) -> Result<()> {
         println!("to give it a say, put up some money: wallet stake <wallet> {} <amount>",
             folder.display());
     }
+    if tap.is_some() {
+        println!("it hands out test money, {} at a time, and one gift every {} turns at most. it isn't told \
+            who gets one, and keeps no list.", invitation.gift.unwrap_or(0), EVERY);
+    }
     println!("anyone who should join can say: join <folder> {} {}",
         node.addr(), spelled::network(&invitation.name()));
     // What is settled stays like that, so it never has to be counted again.
     let (mut turns, mut count, mut told) = (0, 0, None);
     let mut told_change = None;
+    let (mut filled, mut told_left) = (None, None);
     loop {
+        if let (Some(key), Some(now)) = (tap.as_ref(), clock.turn()) {
+            if filled.map_or(true, |turn| now >= turn + FILL_AGAIN) {
+                let coins = node.look(|machine| machine.fill_tap(key, now));
+                if !coins.is_empty() {
+                    println!("it hides its open money in {} coins, to give from.", coins.len());
+                    node.submit_all(coins);
+                    filled = Some(now);
+                }
+            }
+            let left = node.look(|machine| machine.tap().map(|tap| tap.total()));
+            if left != told_left && filled.is_some() | (left > Some(0)) {
+                println!("there is {} of test money left to give.", left.unwrap_or(0));
+                told_left = left;
+            }
+        }
         let (known, change, stopped) = node.look(|machine| {
             (machine.knows_version(), machine.settled_change(), machine.too_old())
         });
