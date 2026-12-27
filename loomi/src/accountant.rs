@@ -163,6 +163,8 @@ impl Accountant {
             Event::Price(price) if price > 0 => Some(1),
             Event::Period(period) if period > 0 => Some(2),
             Event::FirstStakes { ref stakes, .. } if stake_book::are_good(stakes) => Some(3),
+            // The first version goes without saying, so that there is only one way to write it.
+            Event::Rules(version) if version > 1 => Some(4),
             _ => None,
         });
         let places: Option<Vec<i32>> = places.collect();
@@ -365,7 +367,7 @@ impl Accountant {
             | Event::HiddenWithdrawal(_)
             | Event::RingPayment { .. } => {}
             Event::Here(_) | Event::Ready(_) | Event::Caught { .. } => {}
-            Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => {
+            Event::Price(_) | Event::Period(_) | Event::Rules(_) | Event::FirstStakes { .. } => {
                 return Err(AccountingError::BadHistory);
             }
         }
@@ -456,7 +458,7 @@ impl Accountant {
             Event::Ready(ref ready) => {
                 Some(Backing::once("ready", &ready.voter, self.stakes.can_say(ready)))
             }
-            Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => None,
+            Event::Price(_) | Event::Period(_) | Event::Rules(_) | Event::FirstStakes { .. } => None,
         }
     }
 
@@ -828,7 +830,7 @@ impl Accountant {
             } else {
                 Err(AccountingError::NoNews)
             },
-            Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => {
+            Event::Price(_) | Event::Period(_) | Event::Rules(_) | Event::FirstStakes { .. } => {
                 Err(AccountingError::BadHistory)
             }
         }

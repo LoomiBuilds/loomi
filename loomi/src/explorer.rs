@@ -224,6 +224,9 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
                 reward
             )
         }
+        Event::Rules(version) => {
+            format!("version {} of the rules counts here from the first turn on", version)
+        }
         Event::Here(ref vote) => format!("{} is there, and voted", short(&vote.voter)),
         Event::Ready(ref ready) => {
             format!("{} knows version {} of the rules now", short(&ready.voter), ready.version)

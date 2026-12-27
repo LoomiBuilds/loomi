@@ -31,6 +31,7 @@ use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use versions::VERSION;
 use wire::{Sender, Wire};
 
 /// How it is in a network from `Invitation::open`.
@@ -70,7 +71,8 @@ pub struct Invitation {
 
 impl Invitation {
     /// Open a new network for these machines, in which `owner` has all the money. They all get
-    /// the same stake, so each has as many turns and as much to say as the next.
+    /// the same stake, so each has as many turns and as much to say as the next. The newest rules count
+    /// from the first turn on, see `versions`.
     pub fn open(owner: &KeyPair, tokens: i64, machines: Vec<Card>) -> Result<Self> {
         Self::open_with_price(owner, tokens, machines, 0)
     }
@@ -87,7 +89,8 @@ impl Invitation {
             return Err(wrong("a network needs some money"));
         }
         let stakes = machines.iter().map(|card| (card.key, STAKE)).collect();
-        Ok(Self::new(Network::open_with_price(owner, tokens, &stakes, price), TURN_LENGTH, machines))
+        let network = Network::open_with_price(owner, tokens, &stakes, price);
+        Ok(Self::new(network.with_rules(VERSION), TURN_LENGTH, machines))
     }
 
     /// The same, but each machine puts up `stake`, and that is money in the ledger. It comes on top of the
@@ -114,7 +117,7 @@ impl Invitation {
         }
         let stakes = machines.iter().map(|card| (card.key, stake)).collect();
         let network = Network::open_with_stakes(owner, tokens, &stakes, price, PERIOD, reward);
-        Ok(Self::new(network, TURN_LENGTH, machines))
+        Ok(Self::new(network.with_rules(VERSION), TURN_LENGTH, machines))
     }
 
     /// Can these be a network together?

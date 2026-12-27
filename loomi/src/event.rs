@@ -68,6 +68,9 @@ pub enum Event {
     },
     /// Which version of the rules a machine knows. See `versions`.
     Ready(Ready),
+    /// The version of the rules that this network opens with. Only the opening can say that, after
+    /// everything else. Without it, that is the first one.
+    Rules(u32),
 }
 
 impl Event {
@@ -104,7 +107,7 @@ impl Event {
             Event::Signature { sig, .. } | Event::Timestamp { sig, .. } => Some(sig),
             Event::HiddenPayment { .. } | Event::AddressedPayment { .. } => None,
             Event::HiddenWithdrawal(_) | Event::RingPayment { .. } => None,
-            Event::Price(_) | Event::Period(_) => None,
+            Event::Price(_) | Event::Period(_) | Event::Rules(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(deposit.sig),
             Event::Here(ref vote) => Some(vote.sig),
             Event::Ready(ref ready) => Some(ready.sig),
@@ -119,7 +122,7 @@ impl Event {
             Event::Transaction(ref tr) => Some(&tr.last_id),
             Event::Signature { .. } | Event::Timestamp { .. } => None,
             Event::FirstStakes { .. } | Event::Here(_) | Event::Caught { .. } => None,
-            Event::Price(_) | Event::Period(_) => None,
+            Event::Price(_) | Event::Period(_) | Event::Rules(_) => None,
             Event::Ready(ref ready) => Some(&ready.last_id),
             Event::HiddenDeposit(ref deposit) => Some(&deposit.last_id),
             Event::HiddenWithdrawal(ref withdrawal) => Some(&withdrawal.last_id),
@@ -163,7 +166,7 @@ impl Event {
             } => payment.verify(last_id),
             Event::HiddenDeposit(ref deposit) => deposit.verify(),
             // Whether it is in the right place is up to the accountant.
-            Event::Price(_) | Event::Period(_) | Event::FirstStakes { .. } => true,
+            Event::Price(_) | Event::Period(_) | Event::Rules(_) | Event::FirstStakes { .. } => true,
             Event::Here(ref vote) => vote.verify(),
             Event::Ready(ref ready) => ready.verify(),
             Event::Caught { ref stories, .. } => stories.verify(),

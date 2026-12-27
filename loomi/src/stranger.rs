@@ -117,7 +117,7 @@ impl Stranger {
                 self.make(payment, self.most_named(payment), 0);
             }
             Event::Transaction(_) | Event::Signature { .. } | Event::Timestamp { .. } => {}
-            Event::Price(_) | Event::Period(_) | Event::Ready(_) => {}
+            Event::Price(_) | Event::Period(_) | Event::Rules(_) | Event::Ready(_) => {}
             Event::FirstStakes { .. } | Event::Here(_) | Event::Caught { .. } => {}
         }
     }

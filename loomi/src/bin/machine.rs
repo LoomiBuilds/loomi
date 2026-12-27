@@ -35,7 +35,7 @@
 //! With the word `aloud` after it, `start` makes a machine that tells everyone at once what its
 //! wallets hand in, so that all of them know where it came from. That is only there to compare.
 //!
-//! When a network gets new rules, every machine says so an hour or so before. One whose program doesn't know
+//! A new network opens with the newest rules that this program knows. When it gets new ones later, every machine says so an hour or so before. One whose program doesn't know
 //! them stops when they start, and says why. With the new program, `start` goes on from there. See
 //! `versions`.
 //!
@@ -52,7 +52,7 @@ use solana::password;
 use solana::spelled;
 use solana::stake_book::stakes_in;
 use solana::stamp::PERIOD;
-use solana::versions::{explain_change, explain_stop};
+use solana::versions::{explain_change, explain_stop, VERSION};
 use std::env::args_os;
 use std::ffi::OsString;
 use std::io::{Error, ErrorKind, Result};
@@ -223,6 +223,8 @@ fn open(
         println!("a payment costs {} here, open or in secret, and more if it is big or while the network \
             is full. nobody gets that money, it is gone. so nobody can fill this network up for free.", price);
     }
+    println!("version {} of the rules counts here from the first turn on, so no payment in secret can show \
+        which coin it uses.", VERSION);
     if is_old {
         println!("this wallet was there already. every payment says which network it is for, so \
             nothing that you pay in one could be used again in the other one.");

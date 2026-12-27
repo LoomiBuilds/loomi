@@ -46,7 +46,7 @@ impl Follower {
             Event::HiddenDeposit(ref deposit) => deposit.from == self.person,
             Event::HiddenWithdrawal(ref withdrawal) => withdrawal.to == self.person,
             Event::HiddenPayment { .. } | Event::AddressedPayment { .. } => false,
-            Event::Price(_) | Event::Period(_) => false,
+            Event::Price(_) | Event::Period(_) | Event::Rules(_) => false,
             Event::FirstStakes { ref stakes, .. } => {
                 stakes.iter().any(|(owner, _)| *owner == self.person)
             }

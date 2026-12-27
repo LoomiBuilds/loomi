@@ -21,17 +21,23 @@
 //! was off. Its folder stays as it is, and the new version goes on from there. Zcash's programs do
 //! something like this too, as far as I know, but they stop at a date that is built into them.
 //!
+//! A new network has nothing old to look after, so it can open with the newest rules, see `rules_in`. Then
+//! they count from its first turn on.
+//!
 //! What this can't do: a machine can say that it is ready although it isn't. And it only works in a network
 //! that has its stakes in the ledger, because the others have no periods in which something is confirmed.
+//! Those keep the rules that they opened with.
 //! Everyone sees which machine runs which version. Somebody who knows of a mistake in an old one can
 //! see who still has it.
 
 use bincode::serialize;
+use entry::Entry;
+use event::Event;
 use hash::Hash;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::{HashMap, HashSet};
 
-/// The newest rules that this program knows. Every network starts with the first.
+/// The newest rules that this program knows.
 pub const VERSION: u32 = 2;
 
 /// From this version on, no payment may show which coin it uses, if that coin could hide in a ring. The
@@ -47,6 +53,22 @@ pub const HIDDEN_SENDERS: u32 = 2;
 /// The new rules start this many periods after the one in which enough confirmed that they are ready. With
 /// ordinary periods, everyone knows of it for fifty minutes before.
 pub const NOTICE: u64 = 6;
+
+/// The rules that a network opens with. If its opening doesn't say, those are the first ones, because all
+/// networks were like that before there were others.
+pub fn rules_in(opening: &Entry) -> u32 {
+    let mut found = opening.events.iter().filter_map(|event| match *event {
+        Event::Rules(version) => Some(version),
+        _ => None,
+    });
+    found.next().unwrap_or(1)
+}
+
+/// For whoever wants to use a network that opened with rules that this program doesn't know.
+pub fn explain_too_new(version: u32, known: u32) -> String {
+    format!("this network opened with version {} of the rules, and this program only knows them up to \
+        version {}. get the new version of the program", version, known)
+}
 
 /// For the owner of a machine that knows the rules up to `known`: there is a change to come. It has the first
 /// turn with the new rules, and their version.
@@ -102,13 +124,12 @@ pub struct Versions {
     starts: Vec<(u64, u32)>,
 }
 
-impl Default for Versions {
-    fn default() -> Self {
-        Versions { said: HashMap::new(), starts: vec![(0, 1)] }
-    }
-}
-
 impl Versions {
+    /// The network opens with the rules of this version.
+    pub fn new(first: u32) -> Self {
+        Versions { said: HashMap::new(), starts: vec![(0, first)] }
+    }
+
     /// The version whose rules count in this period.
     pub fn at(&self, period: u64) -> u32 {
         let found = self.starts.iter().rev().find(|(from, _)| *from <= period);
@@ -125,9 +146,9 @@ impl Versions {
         self.starts.iter().find(|(_, new)| *new > version).cloned()
     }
 
-    /// What this machine said last. Whoever said nothing has the first one.
+    /// What this machine said last. Whoever said nothing knows the ones that the network opened with.
     pub fn of(&self, voter: &PublicKey) -> u32 {
-        self.said.get(voter).map_or(1, |(version, _)| *version)
+        self.said.get(voter).map_or(self.starts[0].1, |(version, _)| *version)
     }
 
     /// Is this something new? Each can say one thing in a period. Whether it has a stake is checked by the

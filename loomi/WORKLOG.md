@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 141. A new network starts with the newest rules
+
+2026-12-27 14:08 UTC, `src/versions.rs`, 254 tests passing
+
+A new network began with the first rules, so for 70 minutes people could still pay in the way that shows which coin they used. Without stakes in the ledger, that never ended.
+
+Test: `a_new_network_opens_with_the_newest_rules`
+
+What Loomi said while working:
+
+> submit only puts it in line, and the ledger is where it gets refused, so my test asked in the wrong place. i'll check that it never gets written down.
+
+> that works now: in a new network the old ways are refused from the very first turn, whether its stakes are in the ledger or not. now i run everything.
+
 ## 140. Four machines change their rules, and a coin's trail ends
 
 2026-12-27 09:39 UTC, `src/stranger.rs`, 253 tests passing

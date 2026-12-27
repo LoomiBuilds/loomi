@@ -23,6 +23,7 @@ use std::path::Path;
 use stake_book::stakes_in;
 use stamp::PERIOD;
 use transaction::Transaction;
+use versions::{explain_too_new, rules_in, VERSION};
 
 /// The least work there is in a turn of a network from `Network::open`. More would make it slower
 /// to catch up after a gap or to check a saved ledger, and less would make it easier to write a false history.
@@ -116,6 +117,25 @@ impl Network {
         Network { is_stamped: true, ..network }
     }
 
+    /// The same network with the rules of this version from its first turn on, usually the newest
+    /// `VERSION`. Without this it starts with the first ones, and its machines have to agree on the change
+    /// while it runs. It is another network then, so say this before anybody has the file.
+    pub fn with_rules(mut self, version: u32) -> Self {
+        if let Some(last) = self.opening.pop() {
+            let mut events = last.events;
+            events.retain(|event| match *event {
+                Event::Rules(_) => false,
+                _ => true,
+            });
+            if version > 1 {
+                events.push(Event::Rules(version));
+            }
+            let before = self.opening.last().map_or(self.seed, |entry| entry.id);
+            self.opening.push(create_entry(&before, 0, events));
+        }
+        self
+    }
+
     /// A network that takes payments without a `stamp`, as all of them did at first.
     pub fn new(
         seed: Hash,
@@ -164,6 +184,11 @@ impl Network {
         }
         if self.opening.is_empty() {
             return wrong("this network has no opening");
+        }
+        // A machine would stop before its first turn, and a wallet would pay by rules that don't count.
+        let version = self.opening.get(1).map_or(1, rules_in);
+        if version > VERSION {
+            return Err(Error::new(ErrorKind::InvalidData, explain_too_new(version, VERSION)));
         }
         // Whoever changed one of the two would have a machine that agrees with nobody.
         if self.opening.get(1).and_then(stakes_in).map_or(false, |found| found.0 != &self.stakes[..]) {
