@@ -189,8 +189,8 @@ struct Unit {
     name: String,
     /// Its folder, inside the one of the run.
     folder: String,
-    /// What to say to start it.
-    line: String,
+    /// Which machine it asks first when it is new.
+    doors: usize,
     address: Option<SocketAddr>,
     process: Option<Running>,
     /// When to switch it on again.
