@@ -110,6 +110,11 @@ impl Purse {
         payment.images().any(|image| self.seen.contains(&image))
     }
 
+    /// Is this coin in the ledger, whoever has it? One that a payment named isn't found any more.
+    pub(crate) fn has_seen(&self, coin: &Commitment) -> bool {
+        self.crowd.contains(coin)
+    }
+
     /// Are the coins that paid for this gone?
     pub(crate) fn has_spent(&self, payment: &RingPayment) -> bool {
         let is_here = |image| self.coins.iter().any(|(known, _)| *known == Some(image));
