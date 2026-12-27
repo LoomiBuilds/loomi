@@ -54,6 +54,8 @@ pub enum TurnError {
     WrongLength,
     /// Something was written into a turn that nobody took.
     NotTaken,
+    /// Something in it is for another network, or it is too early or too late for it. See `stamp`.
+    NotNow,
     /// The hashes were not really done, or an event in it isn't valid.
     BadHistory,
 }
