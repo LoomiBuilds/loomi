@@ -186,17 +186,77 @@ struct Talk {
 }
 
 impl Talk {
-    fn lock(&mut self, letter: &[u8]) -> (Vec<u8>, SocketAddr) {
+    fn lock(&mut self, letter: &[u8]) -> Packets {
         self.heard = None;
         let len = (letter.len() + 4 + FILLED_TO - 1) / FILLED_TO * FILLED_TO;
         let mut filled = (letter.len() as u32).to_le_bytes().to_vec();
         filled.extend_from_slice(letter);
-        if len <= MAX_LETTER {
-            filled.resize(len, 0);
+        if filled.len() <= MAX_LOCKED {
+            filled.resize(len.min(MAX_LOCKED), 0);
+            return vec![self.lock_part(&filled)];
         }
-        let locked = self.line.lock(&filled);
+        filled.resize(len, 0);
+        let needed = len.div_ceil(MAX_LOCKED - PART_HEAD);
+        // One that is much longer than any message can be isn't sent.
+        let parts = cut_plain(filled, needed.min(255) as u8, spare(needed).min(255) as u8);
+        self.long = self.long.wrapping_add(1);
+        let mut head = IS_PART.to_le_bytes().to_vec();
+        head.extend_from_slice(&self.long.to_le_bytes());
+        head.extend_from_slice(&(len as u32).to_le_bytes());
+        let parts = parts.filter(|_| len <= MAX_LETTER).unwrap_or_default();
+        parts.iter().enumerate().map(|(index, part)| {
+            self.lock_part(&[&head[..], &[needed as u8, index as u8], part].concat())
+        }).collect()
+    }
+
+    fn lock_part(&mut self, bytes: &[u8]) -> (Vec<u8>, SocketAddr) {
+        let locked = self.line.lock(bytes);
         (packet(LETTER, &[&self.their_id.to_le_bytes(), &locked]), self.address)
     }
+
+    /// Keep this part, without `IS_PART` in front. Returns the letter if that was the last one it took.
+    fn collect(&mut self, part: &[u8], now: Instant) -> Option<Vec<u8>> {
+        let (head, bytes) = (part.get(..10)?, &part[10..]);
+        let number = read_u32(&head[..4])?;
+        let len = read_u32(&head[4..8])? as usize;
+        let (needed, index) = (head[8] as usize, head[9]);
+        let is_right = needed > 1
+            && len <= MAX_LETTER
+            && bytes.len() == len.div_ceil(needed)
+            && (index as usize) < needed + spare(needed);
+        if !is_right {
+            return None;
+        }
+        let known = self.unfinished.iter().position(|letter| letter.number == number);
+        let i = known.unwrap_or_else(|| {
+            let parts = vec![];
+            let is_done = false;
+            self.unfinished.push(Unfinished { number, since: now, len, needed, parts, is_done });
+            self.unfinished.len() - 1
+        });
+        let letter = &mut self.unfinished[i];
+        let is_new = letter.parts.iter().all(|(known, _)| *known != index);
+        if letter.is_done || !is_new || (letter.len, letter.needed) != (len, needed) {
+            return None;
+        }
+        letter.parts.push((index, bytes.to_vec()));
+        if letter.parts.len() == needed {
+            letter.is_done = true;
+            return Some(join_plain(&mem::replace(&mut letter.parts, vec![]), len));
+        }
+        // The oldest is the least likely to be finished.
+        let mut all: usize = self.unfinished.iter().map(Unfinished::bytes).sum();
+        while all > MAX_UNFINISHED {
+            all -= self.unfinished.remove(0).bytes();
+        }
+        None
+    }
+}
+
+fn read_u32(bytes: &[u8]) -> Option<u32> {
+    let mut number = [0; 4];
+    number.copy_from_slice(bytes.get(..4)?);
+    Some(u32::from_le_bytes(number))
 }
 
 fn packet(kind: [u8; 4], parts: &[&[u8]]) -> Vec<u8> {
