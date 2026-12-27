@@ -13192,7 +13192,7 @@ fn two_branches_with_different_voters_do_not_send_a_machine_in_circles() {
         machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Event(take.clone()), 2)));
         (2..24).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
         if is_side(&machines[0], &mints) {
-            break (machines, take);
+            break (machines, mints[3].pubkey());
         }
     };
     let mut said = vec![];
