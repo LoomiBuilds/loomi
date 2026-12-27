@@ -482,6 +482,7 @@ impl Machine {
             pledge: None,
             left: 0,
             pledges: vec![],
+            proven_here: vec![],
             certain: None,
             proving: vec![],
             trees: vec![],
