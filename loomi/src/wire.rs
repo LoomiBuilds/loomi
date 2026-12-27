@@ -469,6 +469,10 @@ impl Wire {
         Wire { socket, lines: Some(lines) }
     }
 
+    pub fn socket(&self) -> &UdpSocket {
+        &self.socket
+    }
+
     pub fn is_locked(&self) -> bool {
         self.lines.is_some()
     }
