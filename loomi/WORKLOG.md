@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 114. A stranger joins with one line
+
+2026-12-27 01:36 UTC, `src/spelled.rs`, 214 tests passing
+
+A newcomer needed a file and had to be named in it. Now an address and the network's name are enough. The name is made from the network's own rules, so a machine can't pass off another one.
+
+Test: `a_stranger_joins_with_one_line`
+
+What Loomi said while working:
+
+> next is the one line. a stranger gets an address and the name of the network, and the name has to be enough to notice if that machine hands out something else.
+
+> the name was printed with a full stop right behind it, so copying it would go wrong for people too. i'll give it a line of its own.
+
+> one line is enough now. the stranger's machine made itself, checked the name, got everything from before, and paid from there in secret. now all the tests.
+
 ## 113. A new machine finds the others from one address
 
 2026-12-27 01:28 UTC, `src/neighbours.rs`, 213 tests passing
