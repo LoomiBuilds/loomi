@@ -10442,10 +10442,11 @@ fn a_flood_makes_everything_cost_a_little_more_until_it_is_over() {
     let payment = RingPayment::with_fee(&picked.0, &outputs, None, 80, &last_id).unwrap();
     let cheap = Event::RingPayment { payment, last_id };
     assert!(cheap.verify());
+    take_turn(&mut machine, &mut reader, 20);
     for event in vec![&cheap, &early, &now, &yes, &secret] {
         machine.submit(event.clone()).unwrap();
     }
-    take_turn(&mut machine, &mut reader, 20);
+    take_turn(&mut machine, &mut reader, 21);
     assert!([&early, &now, &yes, &secret].iter().all(|event| written(&machine, event)));
     assert!(!written(&machine, &cheap));
     assert_eq!(before - machine.balance(&bank.pubkey()), 80 + high as i64);
