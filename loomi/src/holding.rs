@@ -24,6 +24,7 @@ use hash::{hash, Hash};
 use program::Value;
 use program_book::{ProgramBook, ProgramId};
 use signature::PublicKey;
+use std::iter::empty;
 use user_coin::{CoinBook, CoinId};
 
 /// Something that a wallet can ask about.
