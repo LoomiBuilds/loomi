@@ -1956,7 +1956,14 @@ impl Machine {
             self.catch(stories);
         }
         let is_old = self.decided.as_ref().map_or(false, |decided| vote.slot <= decided.slot);
-        let has_stake = self.stakes.get(&vote.voter).map_or(false, |stake| *stake > 0);
+        let (has_stake, is_enough) = {
+            let voters = self.voters_for(vote.slot);
+            (has_stake(&voters, &vote.voter), is_enough_alone(&vote.voter, &voters))
+        };
+        // This may be somebody who got a stake after what is here. It costs nothing to ask.
+        if !has_stake && self.is_too_far(vote.slot) && vote.verify() {
+            self.heard_ahead = self.heard_ahead.max(Some(vote.slot));
+        }
         // A tower only votes for something later than before, so the highest slot is the newest.
         let newest = self.newest_votes.get(&vote.voter);
         let is_newest = newest.map_or(true, |other| vote.slot > other.slot);
