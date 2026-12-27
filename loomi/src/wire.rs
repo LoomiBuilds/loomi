@@ -577,10 +577,6 @@ impl Wire {
         self.lines.is_some()
     }
 
-    pub fn try_clone(&self) -> io::Result<Self> {
-        Ok(Wire { socket: self.socket.try_clone()?, lines: self.lines.clone() })
-    }
-
     pub fn set_members(&self, members: HashSet<PublicKey>) {
         if let Some(ref lines) = self.lines {
             lines.lock().unwrap().0.set_members(members);
