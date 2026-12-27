@@ -544,7 +544,16 @@ impl Wire {
 
     /// Lock everything that goes through here. `me` is what the others hear about who this is.
     pub fn locked(socket: UdpSocket, me: Me) -> Self {
-        let lines = Arc::new(Mutex::new((Lines::new(me), Instant::now())));
+        Self::with_lines(socket, Lines::new(me))
+    }
+
+    /// For somebody who only wants to ask for an invitation.
+    pub fn asking(socket: UdpSocket) -> Self {
+        Self::with_lines(socket, Lines::asking())
+    }
+
+    fn with_lines(socket: UdpSocket, lines: Lines) -> Self {
+        let lines = Arc::new(Mutex::new((lines, Instant::now())));
         Wire { socket, lines: Some(lines) }
     }
 
