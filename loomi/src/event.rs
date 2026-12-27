@@ -97,6 +97,8 @@ impl Event {
             Event::HiddenWithdrawal(_) | Event::RingPayment { .. } => None,
             Event::Price(_) | Event::Period(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(deposit.sig),
+            Event::Here(ref vote) => Some(vote.sig),
+            Event::FirstStakes { .. } => None,
         }
     }
 
