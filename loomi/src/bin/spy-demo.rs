@@ -311,7 +311,7 @@ impl Demo {
         let heard: Vec<_> = payments.iter().map(|(_, seal)| notes.get(seal).cloned()).collect();
         let quiet = heard.iter().flat_map(|heard| heard).filter(|heard| heard.is_quiet);
         let hands_to_spy: HashSet<usize> = quiet.map(|heard| heard.from).collect();
-        let mut right = 0;
+        let (mut right, mut simple) = (0, 0);
         for ((payer, seal), heard) in payments.iter().zip(heard) {
             let guessed = heard.map(|heard| guess(seal, heard, &hands_to_spy, is_quiet_way));
             right += (guessed == Some(*payer)) as usize;
