@@ -12,7 +12,7 @@
 use bincode::{deserialize, serialize};
 use event::Event;
 use hash::Hash;
-use key_file::{lock_text, open_text, write_new};
+use key_file::{lock_text, open_text, replace};
 use promises::sync_folder;
 use settled::with_end;
 use std::fs::{read, remove_file};
