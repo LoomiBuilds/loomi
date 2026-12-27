@@ -4,8 +4,9 @@
 //! its keys like that too, but the numbers here are in another format (PKCS#8), the one that a
 //! `Mint` uses. It has the public key next to the secret one, so damage to either shows.
 //!
-//! The key is not encrypted. Whoever can read the file can spend the money, and if the file is
-//! gone, so is the money. There is no other copy.
+//! Without a password the key is not encrypted, and whoever can read the file can spend the money.
+//! With one, see `password`, they have to guess it first. A locked file also doesn't say whose it
+//! is. If the file is gone or the password forgotten, so is the money. There is no other copy.
 
 use ring::rand::SystemRandom;
 use serde_json;
