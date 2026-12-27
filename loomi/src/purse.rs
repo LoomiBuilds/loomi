@@ -14,6 +14,7 @@ use commitment::{Blinding, Commitment};
 use crowd::Crowd;
 use entry::Entry;
 use event::Event;
+use fee::steps_of_coins;
 use hidden_payment::Coin;
 use one_time_address::{Address, ReceiverKeys};
 use ring_signature::KeyImage;
@@ -29,6 +30,8 @@ pub struct Purse {
     seen: HashSet<KeyImage>,
     /// Everybody's coins, to hide among.
     crowd: Crowd,
+    /// See `price`.
+    price: u64,
 }
 
 impl Purse {
@@ -46,6 +49,7 @@ impl Purse {
             coins: vec![],
             seen: HashSet::new(),
             crowd: Crowd::default(),
+            price: 0,
         }
     }
 
@@ -77,6 +81,7 @@ impl Purse {
             }
             Event::HiddenWithdrawal(ref taken) => self.follow(&taken.payment, keys),
             Event::HiddenPayment { ref payment, .. } => self.remove(&payment.inputs),
+            Event::Price(price) => self.price = price,
             _ => {}
         }
     }
@@ -97,7 +102,7 @@ impl Purse {
 
     /// Take the oldest coins until there is enough, each with a ring around it. None if there
     /// isn't enough, or if there are too few coins to hide among.
-    pub(crate) fn pick(&self, tokens: u64) -> Option<Vec<(Coin, Vec<Member>)>> {
+    fn pick(&self, tokens: u64) -> Option<Vec<(Coin, Vec<Member>)>> {
         let (mut picked, mut sum) = (vec![], 0);
         for (_, coin) in self.coins.iter().filter(|(image, _)| image.is_some()) {
             if sum >= tokens {
@@ -107,6 +112,30 @@ impl Purse {
             picked.push((coin.clone(), self.crowd.around(&coin.commitment())?));
         }
         Some(picked).filter(|_| sum >= tokens)
+    }
+
+    /// What an ordinary payment costs in this network, open or private. See `fee`.
+    pub fn price(&self) -> u64 {
+        self.price
+    }
+
+    /// The same, but enough for `tokens` and the fee of a payment that makes so many new coins. More
+    /// coins can cost more, and then it may take one more coin to pay for that.
+    pub fn pick_with_fee(
+        &self,
+        tokens: u64,
+        made: usize,
+    ) -> Option<(Vec<(Coin, Vec<Member>)>, u64)> {
+        let fee = |used| self.price.checked_mul(steps_of_coins(used, made));
+        let mut guess = fee(1)?;
+        loop {
+            let picked = self.pick(tokens.checked_add(guess)?)?;
+            let needed = fee(picked.len())?;
+            if needed <= guess {
+                return Some((picked, guess));
+            }
+            guess = needed;
+        }
     }
 
     fn follow(&mut self, payment: &AddressedPayment, keys: &ReceiverKeys) {

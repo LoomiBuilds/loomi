@@ -115,14 +115,21 @@ fn make_up(invitation: &Invitation, key: &KeyPair) -> Vec<Message> {
     lies
 }
 
-/// Answer like a machine should. Whoever comes in gets the lies.
-fn lie(socket: UdpSocket, paper: Vec<u8>, lies: Vec<Message>, is_over: &AtomicBool) {
+/// Answer like a machine should. Whoever comes in gets the lies. The votes are always for the turn it is
+/// now, because nobody looks at one for a turn that was settled long ago.
+fn lie(socket: UdpSocket, invitation: &Invitation, mut lies: Vec<Message>, is_over: &AtomicBool) {
+    let (paper, clock) = (invitation.to_bytes(), invitation.clock());
     let (mut buffer, token) = (vec![0; 65_536], hash(b"come in"));
     while !is_over.load(Ordering::Relaxed) {
         let (len, from) = match socket.recv_from(&mut buffer) {
             Ok(received) => received,
             Err(_) => continue,
         };
+        for message in &mut lies {
+            if let Message::Vote(ref mut vote) = *message {
+                vote.slot = clock.turn().unwrap_or(0).max(LIES) + 1;
+            }
+        }
         let say = |message: &Message| {
             let _ = socket.send_to(&serialize(message).unwrap(), from);
         };
@@ -151,10 +158,10 @@ impl Liar {
         let key = KeyPair::new();
         let socket = good(UdpSocket::bind(address));
         good(socket.set_read_timeout(Some(Duration::from_millis(20))));
-        let (paper, lies) = (invitation.to_bytes(), make_up(invitation, &key));
+        let (invitation, lies) = (invitation.clone(), make_up(invitation, &key));
         let is_over = Arc::new(AtomicBool::new(false));
         let own_is_over = is_over.clone();
-        let thread = spawn(move || lie(socket, paper, lies, &own_is_over));
+        let thread = spawn(move || lie(socket, &invitation, lies, &own_is_over));
         Liar { key, is_over, thread }
     }
 }

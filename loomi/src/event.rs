@@ -45,6 +45,8 @@ pub enum Event {
         payment: RingPayment,
         last_id: Hash,
     },
+    /// What everything costs in this network. Only the opening can say that. See `fee`.
+    Price(u64),
 }
 
 impl Event {
@@ -80,7 +82,7 @@ impl Event {
             Event::Transaction(ref tr) => Some(tr.sig),
             Event::Signature { sig, .. } | Event::Timestamp { sig, .. } => Some(sig),
             Event::HiddenPayment { .. } | Event::AddressedPayment { .. } => None,
-            Event::HiddenWithdrawal(_) | Event::RingPayment { .. } => None,
+            Event::HiddenWithdrawal(_) | Event::RingPayment { .. } | Event::Price(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(deposit.sig),
         }
     }
@@ -90,7 +92,7 @@ impl Event {
     pub fn last_id(&self) -> Option<&Hash> {
         match *self {
             Event::Transaction(ref tr) => Some(&tr.last_id),
-            Event::Signature { .. } | Event::Timestamp { .. } => None,
+            Event::Signature { .. } | Event::Timestamp { .. } | Event::Price(_) => None,
             Event::HiddenDeposit(ref deposit) => Some(&deposit.last_id),
             Event::HiddenWithdrawal(ref withdrawal) => Some(&withdrawal.last_id),
             Event::HiddenPayment { ref last_id, .. } => Some(last_id),
@@ -132,6 +134,8 @@ impl Event {
                 ref last_id,
             } => payment.verify(last_id),
             Event::HiddenDeposit(ref deposit) => deposit.verify(),
+            // Whether it is in the right place is up to the accountant.
+            Event::Price(_) => true,
             Event::HiddenWithdrawal(ref withdrawal) => withdrawal.verify(),
             Event::RingPayment {
                 ref payment,

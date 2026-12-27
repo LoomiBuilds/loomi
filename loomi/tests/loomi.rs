@@ -28,6 +28,7 @@ use solana::coin_ring::CoinRing;
 use solana::commitment::{Blinding, Commitment};
 use solana::entry::{create_entry, next_hash, next_tick, Entry};
 use solana::event::Event;
+use solana::fee;
 use solana::crowd::Crowd;
 use solana::finding::{self, Finding};
 use solana::explorer::{explain, explain_person, explain_turns};
@@ -10058,6 +10059,26 @@ fn a_machine_can_move_to_another_address() {
 }
 
 #[test]
+fn a_machine_that_moves_right_after_it_started_is_found() {
+    // The others go by the number on its card, which is the turn in which it was switched on. If it
+    // is on again in the same turn, but somewhere else, they can't tell which card is newer.
+    let folder = std::env::temp_dir().join(format!("loomi-quick-{}", std::process::id()));
+    let (old, new) = (SocketAddr::from(([127, 0, 0, 1], 4_001)), SocketAddr::from(([127, 0, 0, 1], 4_002)));
+    let mut home = Home::create(&folder, old).unwrap();
+    let cards = vec![home.card().clone()];
+    let invitation = Invitation::open(&KeyPair::new(), 1_000, cards).unwrap();
+    home.join(&invitation).unwrap();
+    let key = key_file::open(&folder.join("key")).unwrap();
+    let network = hash(b"some network");
+    let first = invitation.clock().turn().unwrap();
+    let before = SignedCard::new(&key, &network, old, first);
+    home.move_to(new).unwrap();
+    let after = SignedCard::new(&key, &network, new, invitation.clock().turn().unwrap());
+    assert!(after.number > before.number, "nobody would believe that it moved");
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_machine_notices_who_is_gone_and_who_moved() {
     let mint = Mint::new(1_000);
     let opening = mint.create_entries();
@@ -10210,6 +10231,126 @@ fn a_payment_is_for_one_network_and_runs_out() {
         assert_eq!(reader.take_findings(), vec![Finding::BadTurn { turn: number, leader, why }]);
         assert_eq!(reader.history().len(), 2);
     }
+}
+
+#[test]
+fn everything_costs_a_little_and_a_flood_runs_out_of_money() {
+    let (bank, flooder, bob) = (KeyPair::new(), KeyPair::new(), KeyPair::new().pubkey());
+    let machine_key = Mint::new(10);
+    let stakes: HashMap<_, _> = vec![(machine_key.pubkey(), 10)].into_iter().collect();
+    let network = Network::open_with_price(&bank, 10_000, &stakes, 3);
+    let mut machine = network.machine(machine_key.keypair()).unwrap();
+    let stamps = Stamps::new(&network.seed, &stakes);
+    let id = || stamps.make(0);
+    let pay = |from: &KeyPair, to, tokens| Event::Transaction(Transaction::new(from, to, tokens, id()));
+    let written = |machine: &Machine, event: &Event| {
+        machine.history().iter().any(|entry| entry.events.contains(event))
+    };
+
+    // The bank hides 100 for ann in each of 8 coins, and gives the flooder 40 in the open.
+    let nobody = [SocketAddr::from(([127, 0, 0, 1], 9))];
+    let ann_key = KeyPair::new();
+    let (ann, ann_open) = (ReceiverKeys::from_keypair(&ann_key), ann_key.pubkey());
+    let mut wallet = Wallet::new(ann_key, network.seed, stakes.clone(), &nobody).unwrap();
+    wallet.only_sign();
+    for _ in 0..8 {
+        let (coin, note) = CoinNote::new(&ann.address(), 100).unwrap();
+        let deposit = HiddenDeposit::with_note(&bank, &coin, Some(note), id());
+        machine.submit(Event::HiddenDeposit(deposit)).unwrap();
+    }
+    machine.submit(pay(&bank, flooder.pubkey(), 40)).unwrap();
+    machine.take_turn(0);
+    // Nine things were written, and each cost 3 on top of what was given away.
+    assert_eq!(machine.balance(&bank.pubkey()), 10_000 - 800 - 40 - 9 * 3);
+    assert_eq!((machine.hidden_total(), machine.balance(&flooder.pubkey())), (800, 40));
+
+    // The flooder wants to fill the turns with payments to itself. Its money lasts for 13.
+    let flood: Vec<Event> = (0..200).map(|_| pay(&flooder, flooder.pubkey(), 0)).collect();
+    for event in &flood {
+        machine.submit(event.clone());
+    }
+    // In the middle of that, ann pays bob in secret. She pays the same 3, out of hidden money.
+    let coins = |machine: &Machine| Purse::new(machine.history(), &ann_open, &ann);
+    let purse = coins(&machine);
+    assert_eq!((purse.total(), purse.price()), (800, 3));
+    let bobs = ReceiverKeys::new();
+    let secret = wallet.pay_hidden(&purse, &bobs.address(), 30).unwrap();
+    let (picked, fee) = purse.pick_with_fee(30, 2).unwrap();
+    assert_eq!((picked.len(), fee), (1, 3));
+    let build = |fee, change| {
+        let (to, last_id) = ([(ann.address(), change), (bobs.address(), 30)], id());
+        let payment = RingPayment::with_fee(&picked, &to, None, fee, &last_id)?;
+        Some(Event::RingPayment { payment, last_id })
+    };
+    // Nobody can pay less, or pay more to stand out or to get ahead. And nobody can take the fee
+    // out of a payment that was made already, or say it is free.
+    let mut changed = secret.clone();
+    if let Event::RingPayment { ref mut payment, .. } = changed {
+        payment.fee = 0;
+    }
+    assert!(!changed.verify() && secret.verify());
+    for (i, &(fee, change)) in [(0, 70), (2, 68), (50, 20)].iter().enumerate() {
+        let odd = build(fee, change).unwrap();
+        assert!(odd.verify());
+        machine.submit(odd.clone());
+        machine.take_turn(1 + i as u64);
+        assert!(!written(&machine, &odd));
+    }
+    // The fee has to come from somewhere.
+    assert!(build(3, 70).is_none());
+    machine.submit(secret.clone()).unwrap();
+    machine.take_turn(4);
+    assert!(written(&machine, &secret));
+    assert_eq!(flood.iter().filter(|event| written(&machine, event)).count(), 13);
+    assert_eq!(machine.balance(&flooder.pubkey()), 1);
+    assert_eq!((coins(&machine).total(), machine.hidden_total()), (767, 797));
+    assert_eq!(Purse::new(machine.history(), &bob, &bobs).total(), 30);
+
+    // Something that makes more work costs more, and it doesn't matter if it is secret or not. A
+    // payment to ten people at once is five times as big.
+    let coins_now = coins(&machine);
+    let (picked, fee) = coins_now.pick_with_fee(10, 10).unwrap();
+    assert_eq!((picked.len(), fee), (1, 5 * 3));
+    let mut to: Vec<_> = (0..9).map(|_| (bobs.address(), 1)).collect();
+    to.push((ann.address(), 100 - 15 - 9));
+    let last_id = id();
+    let payment = RingPayment::with_fee(&picked, &to, None, fee, &last_id).unwrap();
+    machine.submit(Event::RingPayment { payment, last_id }).unwrap();
+    machine.take_turn(5);
+    assert_eq!((coins(&machine).total(), machine.hidden_total()), (743, 782));
+    let words = vec![Value::Person(bob); 150];
+    let program = Transaction::new(&bank, bob, 0, id()).sig;
+    let long = Transaction::new_program_call(&bank, program, 0, words, id());
+    assert_eq!(fee::steps(&Event::Transaction(long)), Some(2));
+    assert_eq!((fee::steps(&secret), fee::steps(&flood[0])), (Some(1), Some(1)));
+    // It counts the coins that a payment uses too. And a coin of 100 can't pay 98 and the fee.
+    let ways: Vec<_> = [250, 98].iter()
+        .map(|tokens| coins_now.pick_with_fee(*tokens, 2).unwrap())
+        .map(|(picked, fee)| (picked.len(), fee))
+        .collect();
+    assert_eq!(ways, vec![(3, 6), (2, 3)]);
+    assert!(coins_now.pick_with_fee(767, 2).is_none());
+
+    // Whoever reads this history from the start gets the same, and no money is missing. What was
+    // paid for all this belongs to nobody now.
+    let reader = Accountant::replay(machine.history(), &network.seed, None).unwrap();
+    assert_eq!((reader.price(), reader.burned()), (3, 3 * (9 + 13 + 1 + 5)));
+    let open: i64 = reader.balances.values().sum();
+    assert_eq!(open as u64 + reader.hidden_total + reader.burned(), 10_000);
+    let known = explain_to_stranger(machine.history(), &network.seed).join("\n");
+    assert!(known.contains("the new coins hold 97 at most together"), "{}", known);
+
+    // The price is in the opening, so it is part of what makes this network this one. A leader
+    // can't make up another one later, and nobody can write the opening without it.
+    let mut free = network.clone();
+    free.opening[1] = create_entry(&free.opening[0].id, 0, free.opening[1].events[..1].to_vec());
+    assert!(free.opening[1].id != network.opening[1].id);
+    let mut history = network.opening.clone();
+    history.push(create_entry(&history[1].id, 1, vec![Event::Price(1)]));
+    assert!(Accountant::replay(&history, &network.seed, None).is_err());
+    let mut nothing = network.opening.clone();
+    nothing[1] = create_entry(&nothing[0].id, 0, vec![nothing[1].events[0].clone(), Event::Price(0)]);
+    assert!(Accountant::replay(&nothing, &network.seed, None).is_err());
 }
 
 #[test]

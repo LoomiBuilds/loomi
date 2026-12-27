@@ -1,0 +1,68 @@
+//! The `fee` crate says what it costs to write something down. The price of a network is in its
+//! opening, right after the money, so everyone who reads the history knows it, and nobody can change
+//! it. A network without one is free, as all of them were at first.
+//!
+//! An ordinary payment is one step, whether it is open or private. So nobody has to pay for being
+//! private. What makes more work for the machines has more steps. This follows Zcash (ZIP-317), where the
+//! fee goes with the coins in a payment too. Before that rule, one payment with more than a
+//! thousand new coins cost as much as one with two.
+//!
+//! Everyone pays exactly this. More would be refused like less would, because in many ledgers an
+//! unusual fee shows which payments are from the same wallet. The fee of a private payment comes out of
+//! the hidden money, and everybody sees how much it is. But it can be worked out from the
+//! rest of the payment, so it says nothing new.
+//!
+//! The fee goes to nobody. It is gone, and `Accountant::burned` counts it. If the leader got it,
+//! filling a turn with its own payments would be free for it. Ethereum does that with its base
+//! fee for the same reason (EIP-1559).
+//!
+//! What isn't counted yet: how long a program runs. And the price never changes, however full the turns are.
+
+use bincode::serialized_size;
+use entry::Entry;
+use event::Event;
+use signature::PublicKey;
+
+/// So many bytes, or so many coins that are used up or made, are one step.
+const BYTES: u64 = 4_096;
+const COINS: u64 = 2;
+
+/// What the opening of a history asks for one step. Zero if it says nothing about it.
+pub fn price_in(opening: &Entry) -> u64 {
+    match opening.events.get(1) {
+        Some(&Event::Price(price)) => price,
+        _ => 0,
+    }
+}
+
+fn round_up(count: u64, size: u64) -> u64 {
+    count / size + (count % size > 0) as u64
+}
+
+/// The steps of a private payment that uses and makes so many coins.
+pub(crate) fn steps_of_coins(used: usize, made: usize) -> u64 {
+    round_up(used.max(made) as u64, COINS).max(1)
+}
+
+/// How many steps is this? None if there is no way to pay for it. The first kinds of hidden payments
+/// have no place for a fee, so they only work where everything is free. The same goes for a
+/// price that isn't in the opening.
+pub fn steps(event: &Event) -> Option<u64> {
+    match *event {
+        Event::RingPayment { ref payment, .. } => {
+            let hidden = &payment.hidden.payment;
+            Some(steps_of_coins(hidden.inputs.len(), hidden.outputs.len()))
+        }
+        _ => payer(event).map(|_| round_up(serialized_size(event).unwrap(), BYTES)),
+    }
+}
+
+/// Whose open money pays for this? None if that isn't how it is paid.
+pub(crate) fn payer(event: &Event) -> Option<PublicKey> {
+    match *event {
+        Event::Transaction(ref tr) => Some(tr.from),
+        Event::HiddenDeposit(ref deposit) => Some(deposit.from),
+        Event::Signature { from, .. } | Event::Timestamp { from, .. } => Some(from),
+        _ => None,
+    }
+}

@@ -187,13 +187,22 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
             let payout = payment.payout.as_ref().map(|payout| {
                 format!(", and gives {} {} in public", short(&payout.to), payout.tokens)
             });
+            let fee = match payment.fee {
+                0 => String::new(),
+                fee => format!(", for a fee of {}", fee),
+            };
             format!(
-                "someone uses {}, and makes {}{}. which one it was and the amounts are hidden",
+                "someone uses {}, and makes {}{}{}. which one it was and the amounts are hidden",
                 rings.join(", and "),
                 coin_names(&created),
-                payout.unwrap_or_default()
+                payout.unwrap_or_default(),
+                fee
             )
         }
+        Event::Price(price) => format!(
+            "everything that is written after this costs {}, or more if it is big. nobody gets that",
+            price
+        ),
         Event::HiddenPayment { ref payment, .. } => explain_hidden(payment),
         Event::AddressedPayment { ref payment, .. } => format!(
             "{}, with a note only each receiver can read",

@@ -11,6 +11,7 @@ use accountant::AccountingError;
 use commitment::random_bytes;
 use entry::{create_entry, Entry};
 use event::Event;
+use fee::price_in;
 use hash::{hash, Hash};
 use machine::Machine;
 use serde_json;
@@ -43,13 +44,28 @@ impl Network {
     /// The seed is random, so no two networks have the same history. Each payment has to say which
     /// network it is for, and runs out after a while. See `stamp`.
     pub fn open(owner: &KeyPair, tokens: i64, stakes: &HashMap<PublicKey, i64>) -> Self {
+        Self::open_with_price(owner, tokens, stakes, 0)
+    }
+
+    /// The same for a network where everything that is written costs a little. See `fee`. If the
+    /// price is zero, nothing costs anything.
+    pub fn open_with_price(
+        owner: &KeyPair,
+        tokens: i64,
+        stakes: &HashMap<PublicKey, i64>,
+        price: u64,
+    ) -> Self {
         let mut random = [0; 32];
         random_bytes(&mut random);
         let seed = hash(&random);
         // The same two entries that a `Mint` makes, but for a key that somebody has already.
         let first = create_entry(&seed, 0, vec![]);
         let gift = Transaction::new(owner, owner.pubkey(), tokens, seed);
-        let second = create_entry(&first.id, 0, vec![Event::Transaction(gift)]);
+        let mut start = vec![Event::Transaction(gift)];
+        if price > 0 {
+            start.push(Event::Price(price));
+        }
+        let second = create_entry(&first.id, 0, start);
         let network = Self::new(seed, vec![first, second], stakes, HASHES_PER_TURN);
         Network { is_stamped: true, ..network }
     }
@@ -64,6 +80,11 @@ impl Network {
         let mut stakes: Vec<_> = stakes.iter().map(|(owner, stake)| (*owner, *stake)).collect();
         stakes.sort();
         Network { seed, opening, stakes, hashes_per_turn, is_stamped: false }
+    }
+
+    /// What an ordinary payment costs here. Zero if everything is free.
+    pub fn price(&self) -> u64 {
+        self.opening.get(1).map_or(0, price_in)
     }
 
     pub fn stakes(&self) -> HashMap<PublicKey, i64> {

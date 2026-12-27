@@ -8,6 +8,7 @@ use chrono::prelude::*;
 use coin_record::{CoinError, CoinRecord};
 use entry::Entry;
 use event::Event;
+use fee;
 use hash::Hash;
 use hidden_deposit::HiddenDeposit;
 use hidden_payment::HiddenPayment;
@@ -48,6 +49,8 @@ pub enum AccountingError {
     Program(ProgramError),
     /// The hashes or signatures of the history are wrong, or it doesn't start the way it should.
     BadHistory,
+    /// This has another fee than everything of its size, or no way to pay one.
+    WrongFee,
     SendError,
 }
 
@@ -74,6 +77,9 @@ pub struct Accountant {
     pending: HashMap<Signature, Plan>,
     time_sources: HashSet<PublicKey>,
     last_time: DateTime<Utc>,
+    /// See `price` and `burned`.
+    price: u64,
+    burned: u64,
 }
 
 impl Accountant {
@@ -99,6 +105,9 @@ impl Accountant {
         let good_start = entries.len() >= 2 && entries[0].events.is_empty()
             && match entries[1].events[..] {
                 [Event::Transaction(ref tr)] => Self::is_deposit(true, &tr.from, &tr.plan),
+                [Event::Transaction(ref tr), Event::Price(price)] => {
+                    price > 0 && Self::is_deposit(true, &tr.from, &tr.plan)
+                }
                 _ => false,
             };
         if !good_start || !verify_slice(entries, start) {
@@ -155,6 +164,8 @@ impl Accountant {
             pending: HashMap::new(),
             time_sources: HashSet::new(),
             last_time: Utc.timestamp(0, 0),
+            price: 0,
+            burned: 0,
         };
 
         // The second item in the ledger is a special transaction where the to and from
@@ -168,6 +179,8 @@ impl Accountant {
         if let Event::Transaction(ref tr) = entry1.events[0] {
             acc.time_sources.insert(tr.from);
         }
+        // The opening itself was free.
+        acc.price = fee::price_in(entry1);
         acc
     }
 
@@ -180,6 +193,33 @@ impl Accountant {
             allow_deposits && *from == payment.to
         } else {
             false
+        }
+    }
+
+    /// What one step costs in this network. See `fee`.
+    pub fn price(&self) -> u64 {
+        self.price
+    }
+
+    /// How much was paid in fees so far. That money is gone. Together with everyone's open money, what
+    /// is hidden and what programs hold, it is always as much as there was at the start.
+    pub fn burned(&self) -> u64 {
+        self.burned
+    }
+
+    /// What this event has to pay. A private payment has it written down already, so that one is
+    /// refused if it says anything else.
+    fn fee(&self, event: &Event) -> Result<u64> {
+        let fee = match (self.price, fee::steps(event)) {
+            (0, _) => 0,
+            (price, Some(steps)) => price.saturating_mul(steps),
+            _ => return Err(AccountingError::WrongFee),
+        };
+        match *event {
+            Event::RingPayment { ref payment, .. } if payment.fee != fee => {
+                Err(AccountingError::WrongFee)
+            }
+            _ => Ok(fee),
         }
     }
 
@@ -234,6 +274,7 @@ impl Accountant {
             | Event::AddressedPayment { .. }
             | Event::HiddenWithdrawal(_)
             | Event::RingPayment { .. } => {}
+            Event::Price(_) => return Err(AccountingError::BadHistory),
         }
         self.process_verified_event(event, false)
     }
@@ -251,13 +292,15 @@ impl Accountant {
     /// What would pay for this event as things are now? None if it was carried out already, or
     /// its coins are gone. This is only a quick look, to tell what deserves a place in line.
     pub(crate) fn backing(&self, event: &Event) -> Option<Backing> {
+        let fee = self.fee(event).ok()?.min(i64::max_value() as u64) as i64;
+        let can_pay = |from: &PublicKey| self.get_balance(from).unwrap_or(0) >= fee;
         match *event {
             Event::Transaction(ref tr) => {
                 if self.historian.signatures.contains(&tr.sig) {
                     return None;
                 }
                 let balance = self.get_balance(&tr.from).unwrap_or(0);
-                Some(Backing::new("balance", &tr.from, balance, tr.tokens))
+                Some(Backing::new("balance", &tr.from, balance, tr.tokens.saturating_add(fee)))
             }
             Event::HiddenDeposit(ref deposit) => {
                 if self.hidden_coins.contains(&deposit.coin) {
@@ -265,14 +308,15 @@ impl Accountant {
                 }
                 let balance = self.get_balance(&deposit.from).unwrap_or(0);
                 let tokens = deposit.tokens.min(i64::max_value() as u64) as i64;
-                Some(Backing::new("balance", &deposit.from, balance, tokens))
+                Some(Backing::new("balance", &deposit.from, balance, tokens.saturating_add(fee)))
             }
             Event::Signature { from, tx_sig, .. } => {
-                let is_asked = self.is_asked_to_sign(from, &tx_sig);
+                let is_asked = self.is_asked_to_sign(from, &tx_sig) && can_pay(&from);
                 Some(Backing::once("signature", &(from, tx_sig), is_asked))
             }
             Event::Timestamp { from, dt, .. } => {
                 let is_next = self.time_sources.contains(&from) && dt > self.last_time;
+                let is_next = is_next && can_pay(&from);
                 Some(Backing::once("clock", &from, is_next))
             }
             Event::RingPayment { ref payment, ref last_id } => {
@@ -285,6 +329,7 @@ impl Accountant {
             Event::HiddenWithdrawal(ref withdrawal) => {
                 self.hidden_coins.backing(&withdrawal.payment.payment)
             }
+            Event::Price(_) => None,
         }
     }
 
@@ -392,11 +437,7 @@ impl Accountant {
             return Err(AccountingError::InvalidTransfer);
         }
 
-        self.process_verified_hidden_deposit(&deposit)?;
-        self.historian
-            .sender
-            .send(Signal::Event(Event::HiddenDeposit(deposit)))
-            .map_err(|_| AccountingError::SendError)
+        self.accept_and_record(Event::HiddenDeposit(deposit))
     }
 
     fn process_verified_hidden_deposit(&mut self, deposit: &HiddenDeposit) -> Result<()> {
@@ -417,11 +458,7 @@ impl Accountant {
 
     /// Use up hidden coins and add what they pay for to a public balance.
     pub fn process_hidden_withdrawal(&mut self, withdrawal: HiddenWithdrawal) -> Result<()> {
-        self.record_hidden_withdrawal(&withdrawal)?;
-        self.historian
-            .sender
-            .send(Signal::Event(Event::HiddenWithdrawal(withdrawal)))
-            .map_err(|_| AccountingError::SendError)
+        self.accept_and_record(Event::HiddenWithdrawal(withdrawal))
     }
 
     /// The coin record checks the proofs. If they are ever broken, someone could make up hidden
@@ -446,11 +483,7 @@ impl Accountant {
     /// Move hidden coins that have no address. Nobody signs this: knowing the secrets of the
     /// old coins is what allows it, and the balance proof shows that. No public balance changes.
     pub fn process_hidden_payment(&mut self, payment: HiddenPayment, last_id: Hash) -> Result<()> {
-        self.record_hidden_payment(&payment, &last_id)?;
-        self.historian
-            .sender
-            .send(Signal::Event(Event::HiddenPayment { payment, last_id }))
-            .map_err(|_| AccountingError::SendError)
+        self.accept_and_record(Event::HiddenPayment { payment, last_id })
     }
 
     /// The coin record checks the proofs itself, so this is safe to call with any payment.
@@ -467,11 +500,7 @@ impl Accountant {
         payment: AddressedPayment,
         last_id: Hash,
     ) -> Result<()> {
-        self.record_addressed_payment(&payment, &last_id)?;
-        self.historian
-            .sender
-            .send(Signal::Event(Event::AddressedPayment { payment, last_id }))
-            .map_err(|_| AccountingError::SendError)
+        self.accept_and_record(Event::AddressedPayment { payment, last_id })
     }
 
     fn record_addressed_payment(
@@ -494,9 +523,8 @@ impl Accountant {
 
     /// The payment's `verify` has to have returned true. That takes long, so it isn't done again.
     fn record_ring_payment(&mut self, payment: &RingPayment, last_id: &Hash) -> Result<()> {
-        // The same limit as for a withdrawal that names its coins.
-        let tokens = payment.payout.as_ref().map_or(0, |payout| payout.tokens);
-        if tokens > self.hidden_total {
+        // The same limit as for a withdrawal that names its coins. The fee comes out of hiding too.
+        if payment.public() > self.hidden_total {
             return Err(AccountingError::MoreThanWasHidden);
         }
         self.hidden_coins
@@ -505,6 +533,7 @@ impl Accountant {
         if let Some(ref payout) = payment.payout {
             self.pay_out(&payout.to, payout.tokens);
         }
+        self.hidden_total -= payment.fee;
         Ok(())
     }
 
@@ -583,7 +612,30 @@ impl Accountant {
         Ok(())
     }
 
+    /// Carry it out, and take the fee for it. What fails isn't written down, so it costs nothing.
     fn process_verified_event(self: &mut Self, event: &Event, allow_deposits: bool) -> Result<()> {
+        let fee = self.fee(event)?;
+        let payer = fee::payer(event).filter(|_| fee > 0);
+        if let Some(from) = payer {
+            let tokens = match *event {
+                Event::Transaction(ref tr) => tr.tokens.max(0) as u64,
+                Event::HiddenDeposit(ref deposit) => deposit.tokens,
+                _ => 0,
+            };
+            let balance = self.get_balance(&from).unwrap_or(0).max(0) as u64;
+            if tokens.saturating_add(fee) > balance {
+                return Err(AccountingError::InsufficientFunds);
+            }
+        }
+        self.carry_out(event, allow_deposits)?;
+        if let Some(from) = payer {
+            self.balances.take(from, fee as i64);
+        }
+        self.burned += fee;
+        Ok(())
+    }
+
+    fn carry_out(&mut self, event: &Event, allow_deposits: bool) -> Result<()> {
         match *event {
             Event::Transaction(ref tr) => self.process_verified_transaction(tr, allow_deposits),
             Event::Signature { from, tx_sig, .. } => self.process_verified_sig(from, tx_sig),
@@ -602,6 +654,7 @@ impl Accountant {
                 ref payment,
                 ref last_id,
             } => self.record_addressed_payment(payment, last_id),
+            Event::Price(_) => Err(AccountingError::BadHistory),
         }
     }
 

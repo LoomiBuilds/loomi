@@ -41,6 +41,8 @@ pub struct RingPayment {
     pub proofs: Vec<CoinRing>,
     /// This much is missing from `hidden`, as in a `HiddenWithdrawal`.
     pub payout: Option<Payout>,
+    /// This is missing too, and nobody gets it. It has to be what `fee` says.
+    pub fee: u64,
 }
 
 impl RingPayment {
@@ -62,9 +64,20 @@ impl RingPayment {
         payout: Option<Payout>,
         message: &[u8],
     ) -> Option<Self> {
+        Self::with_fee(spent, to, payout, 0, message)
+    }
+
+    /// The same for a network where this costs something. What is spent has to cover the fee too.
+    pub fn with_fee(
+        spent: &[(Coin, Vec<Member>)],
+        to: &[(Address, u64)],
+        payout: Option<Payout>,
+        fee: u64,
+        message: &[u8],
+    ) -> Option<Self> {
         let stand_ins: Vec<Coin> = spent.iter().map(|(coin, _)| Coin::new(coin.tokens)).collect();
-        let public = payout.as_ref().map_or(0, |payout| payout.tokens);
-        let hidden_message = hidden_message(&payout, message);
+        let public = add_up(&payout, fee)?;
+        let hidden_message = hidden_message(&payout, fee, message);
         let hidden = AddressedPayment::new_with_public(&stand_ins, to, public, &hidden_message)?;
         // Sorted, so that the place in the ring doesn't tell which one was put in first.
         let mut members: Vec<Vec<Member>> = spent.iter().map(|(_, ring)| ring.clone()).collect();
@@ -75,6 +88,7 @@ impl RingPayment {
             rings: members.iter().map(|ring| ring.iter().map(|m| m.1).collect()).collect(),
             proofs: vec![],
             payout,
+            fee,
         };
         let sign_data = payment.get_sign_data(message);
         payment.proofs = spent.iter()
@@ -88,18 +102,19 @@ impl RingPayment {
     /// Check everything that can be checked without the ledger. The addresses of the old coins are
     /// in there, so the `coin_record` crate checks the rings.
     pub fn verify(&self, message: &[u8]) -> bool {
-        let hidden_message = hidden_message(&self.payout, message);
+        let hidden_message = hidden_message(&self.payout, self.fee, message);
         self.is_well_formed() && self.hidden.verify_with_public(self.public(), &hidden_message)
     }
 
     /// See `HiddenPayment::verify_rest`.
     pub(crate) fn verify_rest(&self, message: &[u8]) -> bool {
-        let hidden_message = hidden_message(&self.payout, message);
+        let hidden_message = hidden_message(&self.payout, self.fee, message);
         self.is_well_formed() && self.hidden.verify_rest(self.public(), &hidden_message)
     }
 
-    fn public(&self) -> u64 {
-        self.payout.as_ref().map_or(0, |payout| payout.tokens)
+    /// How much isn't hidden any more after this: the payout and the fee.
+    pub fn public(&self) -> u64 {
+        add_up(&self.payout, self.fee).unwrap_or(u64::max_value())
     }
 
     fn is_well_formed(&self) -> bool {
@@ -107,6 +122,7 @@ impl RingPayment {
         let mut images = HashSet::new();
         // Paying out nothing would only add an empty account.
         self.payout.as_ref().map_or(true, |payout| payout.tokens > 0)
+            && add_up(&self.payout, self.fee).is_some()
             && count > 0 && self.rings.len() == count && self.proofs.len() == count
             && self.rings.iter().all(|ring| ring.len() == RING_SIZE && all_different(ring))
             && self.proofs.iter().all(|proof| images.insert(proof.image))
@@ -132,12 +148,17 @@ impl RingPayment {
     /// Every ring proof covers the whole payment and all the rings.
     fn get_sign_data(&self, message: &[u8]) -> Vec<u8> {
         let hidden = self.hidden.get_sign_data(message);
-        serialize(&("loomi ring payment", hidden, &self.rings, &self.payout)).unwrap()
+        serialize(&("loomi ring payment", hidden, &self.rings, &self.payout, self.fee)).unwrap()
     }
 }
 
 /// The label keeps the inner payment from being used without its rings, and nobody can send what
 /// comes out to someone else.
-fn hidden_message(payout: &Option<Payout>, message: &[u8]) -> Vec<u8> {
-    serialize(&("loomi payment with rings", payout, message)).unwrap()
+fn hidden_message(payout: &Option<Payout>, fee: u64, message: &[u8]) -> Vec<u8> {
+    serialize(&("loomi payment with rings", payout, fee, message)).unwrap()
+}
+
+/// None if it is more than anybody could count.
+fn add_up(payout: &Option<Payout>, fee: u64) -> Option<u64> {
+    payout.as_ref().map_or(0, |payout| payout.tokens).checked_add(fee)
 }

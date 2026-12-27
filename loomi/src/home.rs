@@ -28,6 +28,7 @@ use std::fs::{create_dir, read, rename, File, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
+use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How it is in a network from `Invitation::open`.
@@ -69,12 +70,22 @@ impl Invitation {
     /// Open a new network for these machines, in which `owner` has all the money. They all get
     /// the same stake, so each has as many turns and as much to say as the next.
     pub fn open(owner: &KeyPair, tokens: i64, machines: Vec<Card>) -> Result<Self> {
+        Self::open_with_price(owner, tokens, machines, 0)
+    }
+
+    /// The same for a network where everything costs a little, see `fee`.
+    pub fn open_with_price(
+        owner: &KeyPair,
+        tokens: i64,
+        machines: Vec<Card>,
+        price: u64,
+    ) -> Result<Self> {
         Self::check_machines(&machines)?;
         if tokens <= 0 {
             return Err(wrong("a network needs some money"));
         }
         let stakes = machines.iter().map(|card| (card.key, STAKE)).collect();
-        Ok(Self::new(Network::open(owner, tokens, &stakes), TURN_LENGTH, machines))
+        Ok(Self::new(Network::open_with_price(owner, tokens, &stakes, price), TURN_LENGTH, machines))
     }
 
     /// Can these be a network together?
@@ -256,8 +267,18 @@ impl Home {
 
     /// From the next start on, this machine is at another address. Its key stays the same, so the others
     /// see that it is still the same machine. It tells them by itself.
+    ///
+    /// Of two cards, they believe the one from a later turn. So this waits until the turn is over, in
+    /// case the machine was switched on in it. Otherwise they would never believe the new one.
     pub fn move_to(&mut self, address: SocketAddr) -> Result<()> {
         check_address(&address)?;
+        if let Ok(invitation) = self.invitation() {
+            let clock = invitation.clock();
+            let turn = clock.turn();
+            while turn.is_some() && clock.turn() == turn {
+                sleep(Duration::from_millis(10));
+            }
+        }
         let card = Card { key: self.card.key, address };
         replace(&self.folder.join("card"), &serde_json::to_vec(&card)?)?;
         self.card = card;

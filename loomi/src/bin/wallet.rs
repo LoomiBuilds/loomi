@@ -26,6 +26,7 @@
 extern crate solana;
 
 use solana::event::Event;
+use solana::fee;
 use solana::home::{Home, Invitation};
 use solana::key_file;
 use solana::one_time_address::ReceiverKeys;
@@ -222,6 +223,10 @@ impl Pocket {
         println!("in the open: {}", self.open);
         println!("there are {} secret coins in the ledger to hide among, and each payment uses {}. \
             that is a small crowd.", self.secret.crowd(), RING_SIZE);
+        if self.secret.price() > 0 {
+            println!("a payment costs {}, for everyone the same. one that needs more than two of your \
+                coins costs more. nobody gets the fee.", self.secret.price());
+        }
         println!("your hidden address: {}", spelled::hidden(&self.wallet.hidden_address()));
         println!("your open address: {}", spelled::open(&self.wallet.pubkey()));
         Ok(())
@@ -243,20 +248,41 @@ impl Pocket {
             return wrong(format!("there are only {} secret coins in the ledger, and it takes {} \
                 to hide one among the others", self.secret.crowd(), RING_SIZE));
         }
+        if self.secret.pick_with_fee(amount, 1).is_none() {
+            return wrong(format!("this wallet has {} in secret, and that isn't enough for {} and \
+                the fee", total, amount));
+        }
         Ok(())
     }
 
-    fn check_open(&self, amount: u64) -> Result<()> {
+    /// Can open money pay this, and the fee for writing down so many things?
+    fn check_open(&self, amount: u64, things: usize) -> Result<()> {
         if amount > self.open {
             return wrong(format!("this wallet only has {} in the open", self.open));
         }
+        let fee = self.secret.price().saturating_mul(things as u64);
+        if amount.saturating_add(fee) > self.open {
+            return wrong(format!("this wallet has {} in the open, and that isn't enough for {} and \
+                the fee of {}", self.open, amount, fee));
+        }
         Ok(())
+    }
+
+    /// Say what these cost, if they did.
+    fn tell_fee(&self, events: &[Event]) {
+        let price = self.secret.price();
+        let steps: u64 = events.iter().filter_map(fee::steps).sum();
+        if price > 0 {
+            println!("the fee was {}. nobody gets it, and everyone pays the same for this.", price * steps);
+        }
     }
 
     /// Write it down, send it, and wait for proof.
     fn send(&self, events: &[Event]) -> Result<()> {
         self.unsent.write(&self.invitation.network.seed, events, &self.password)?;
-        settle(&self.wallet, &self.unsent, events, self.invitation.network.is_stamped)
+        settle(&self.wallet, &self.unsent, events, self.invitation.network.is_stamped)?;
+        self.tell_fee(events);
+        Ok(())
     }
 }
 
@@ -290,8 +316,9 @@ fn pay(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
 fn hide(wallet: &str, place: &str, amount: &str) -> Result<()> {
     let amount = read_amount(amount)?;
     let pocket = Pocket::open(wallet, place)?;
-    pocket.check_open(amount)?;
     let events = pocket.wallet.hide_in_parts(&pocket.secret, amount);
+    // Nothing was sent yet.
+    pocket.check_open(amount, events.len())?;
     pocket.send(&events)?;
     println!("{} is hidden now, in {} coins. everyone can see that you did this and how much it \
         was, but not what happens to it from here on.", amount, events.len());
@@ -314,7 +341,7 @@ fn unhide(wallet: &str, place: &str, amount: &str) -> Result<()> {
 fn pay_openly(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
     let (to, amount) = (spelled::read_open(to).or_else(wrong)?, read_amount(amount)?);
     let pocket = Pocket::open(wallet, place)?;
-    pocket.check_open(amount)?;
+    pocket.check_open(amount, 1)?;
     pocket.send(&[pocket.wallet.pay(to, amount as i64)])?;
     println!("{} is paid. everyone can see who paid, who got it and how much it was.", amount);
     Ok(())

@@ -24,6 +24,9 @@
 //!
 //!     cargo run --bin machine open <invitation> <wallet> <money> <card> <card> ...
 //!
+//! With the words `fee 2` after the money, everything that is written costs 2 in this network, or more if
+//! it is big. Without that anyone can fill it up for free. See `fee`.
+//!
 //! With the word `aloud` after it, `start` makes a machine that tells everyone at once what its
 //! wallets hand in, so that all of them know where it came from. That is only there to compare.
 //!
@@ -71,12 +74,16 @@ pub fn run(args: &[OsString]) {
         (Some(&"move"), 3) => move_to(Path::new(&args[1]), words[2]),
         (Some(&"start"), 2) => start(Path::new(&args[1]), false),
         (Some(&"start"), 3) if words[2] == "aloud" => start(Path::new(&args[1]), true),
+        (Some(&"open"), n) if n > 6 && words[4] == "fee" => {
+            open(Path::new(&args[1]), Path::new(&args[2]), words[3], words[5], &args[6..])
+        }
         (Some(&"open"), n) if n > 4 => {
-            open(Path::new(&args[1]), Path::new(&args[2]), words[3], &args[4..])
+            open(Path::new(&args[1]), Path::new(&args[2]), words[3], "0", &args[4..])
         }
         _ => {
             eprintln!("say one of these: join <folder> <address> <name>, new <folder> <address>, \
-                join <folder> <invitation>, start <folder>, move <folder> <address>, or open <invitation> <wallet> <money> <card> <card> ...");
+                join <folder> <invitation>, start <folder>, move <folder> <address>, or open <invitation> <wallet> <money> <card> <card> ... to make everything cost a little there, \
+                say fee <number> after the money.");
             exit(2);
         }
     };
@@ -110,7 +117,13 @@ fn move_to(folder: &Path, address: &str) -> Result<()> {
     Ok(())
 }
 
-fn open(paper: &Path, wallet: &Path, tokens: &str, cards: &[OsString]) -> Result<()> {
+fn open(
+    paper: &Path,
+    wallet: &Path,
+    tokens: &str,
+    price: &str,
+    cards: &[OsString],
+) -> Result<()> {
     // Look at everything first, so that a mistake doesn't leave half of it behind.
     if paper.exists() {
         let problem = "there is a file with the name of the invitation already";
@@ -118,6 +131,9 @@ fn open(paper: &Path, wallet: &Path, tokens: &str, cards: &[OsString]) -> Result
     }
     let tokens = tokens.parse().ok().filter(|tokens| *tokens > 0).ok_or_else(|| {
         Error::new(ErrorKind::InvalidInput, "how much money there is has to be a number above 0")
+    })?;
+    let price = price.parse().map_err(|_| {
+        Error::new(ErrorKind::InvalidInput, "the fee has to be a number, or 0 for none")
     })?;
     let cards: Result<Vec<Card>> = cards.iter().map(|card| Card::read(Path::new(card))).collect();
     let cards = cards?;
@@ -127,13 +143,17 @@ fn open(paper: &Path, wallet: &Path, tokens: &str, cards: &[OsString]) -> Result
     println!("{} for {}. it can be seen while you type:",
         if is_old { "the password" } else { "choose a password" }, wallet.display());
     let owner = key_file::open_or_create_locked(wallet, &password::ask()?)?;
-    let invitation = Invitation::open(&owner, tokens, cards)?;
+    let invitation = Invitation::open_with_price(&owner, tokens, cards, price)?;
     invitation.write(paper)?;
 
     println!("this network has {} machines. it can go on as long as {} of them are on.",
         invitation.machines.len(), invitation.needed());
     println!("all the money there will ever be is {}, and it is in {}. if that file or its \
         password is lost, so is the money.", tokens, wallet.display());
+    if price > 0 {
+        println!("a payment costs {} here, open or in secret, and more if it is big. nobody gets that \
+            money, it is gone. so nobody can fill this network up for free.", price);
+    }
     if is_old {
         println!("this wallet was there already. every payment says which network it is for, so \
             nothing that you pay in one could be used again in the other one.");
