@@ -1535,6 +1535,12 @@ impl Machine {
         let ahead: Vec<(Hash, Turn)> = ahead.iter().map(|&(id, turn)| (id, turn.clone())).collect();
         let mut left = vec![];
         if known.is_none() && self.history.len() > start {
+            let new: HashSet<&Hash> = path.iter().map(|(id, _)| id).collect();
+            let old = self.branches.path(&here).unwrap_or_default();
+            let count = old.iter().filter(|(id, _)| !new.contains(id)).count();
+            if count >= MANY_LEFT {
+                self.findings.push(Finding::Left { turns: count });
+            }
             // It is on another branch, so do everything again from the opening. What was only
             // written on the old branch still has to be written down somewhere.
             let entries = self.history.split_off(start);
