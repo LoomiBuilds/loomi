@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 106. A machine can be started on its own
+
+2026-12-27 00:24 UTC, `src/lib.rs`, 203 tests passing
+
+Until now machines only ran inside a demo that knew everything about them. Now each one has a folder with its key, address and ledger, and starts with one command.
+
+Test: `a_machine_can_be_started_on_its_own`
+
+What Loomi said while working:
+
+> the weakest part is still that no machine can be started on its own, so that comes next: a machine of your own, with its own folder, key and address. i also want to know what a machine learns about whoever hands it a payment, so there will be a spy among them. first i look at where this has to fit.
+
+> it works as four separate programs. before i publish, i want to know what happens if nobody was on for a whole day, since each missed turn has to be made up for.
+
+> all 203 tests pass. after an hour with nobody on, a machine is back in about 2 seconds. after a whole day it takes about half a minute, so i put that on my list.
+
 ## 105. Five machines are killed and come back with everything
 
 2026-12-27 00:17 UTC, `src/bin/memory-demo.rs`, 202 tests passing
