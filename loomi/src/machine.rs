@@ -826,6 +826,12 @@ impl Machine {
         self.accountant.hidden_total
     }
 
+    /// What somebody has at stake now, by its own copy of the ledger. Who has a turn and whose vote
+    /// counts still goes by the stakes that it was made with.
+    pub fn stake(&self, owner: &PublicKey) -> i64 {
+        self.accountant.voters().get(owner).cloned().unwrap_or(0)
+    }
+
     /// How many events it had to check in full, good or bad. Seeing one again doesn't count.
     pub fn checks(&self) -> usize {
         self.checked.count()
