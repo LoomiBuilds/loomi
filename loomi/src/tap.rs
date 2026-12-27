@@ -181,7 +181,12 @@ impl Tap {
         self.purse.it_is(now);
         let last_id = self.stamps.make(now);
         let (spent, fee) = self.purse.pick_for(&last_id, self.tokens, 2)?;
-        let (_, wish) = self.waiting.pop()?;
+        let wish = loop {
+            let (_, wish) = self.waiting.pop()?;
+            if self.can_be_made(&wish) {
+                break wish;
+            }
+        };
         let sum: u64 = spent.iter().map(|(coin, _)| coin.tokens).sum();
         let (change, note) = CoinNote::new(&self.keys.address(), sum - self.tokens - fee)?;
         let mut made = vec![(wish.coin()?, wish.note), (change, note)];
