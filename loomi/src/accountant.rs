@@ -421,8 +421,14 @@ impl Accountant {
         }
     }
 
-    /// That whoever signed has enough was checked before.
-    fn process_program_action(&mut self, tr: &Transaction, action: &ProgramAction) -> Result<()> {
+    /// That whoever signed has enough was checked before, also for the `fee`. How long a program runs
+    /// comes out now, so that is checked and taken here.
+    fn process_program_action(
+        &mut self,
+        tr: &Transaction,
+        action: &ProgramAction,
+        fee: u64,
+    ) -> Result<()> {
         let (program, brought, input) = match action.as_call() {
             Some(call) => call,
             None => {
