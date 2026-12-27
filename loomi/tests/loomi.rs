@@ -8640,6 +8640,56 @@ fn tap(
 }
 
 #[test]
+fn a_locked_question_is_never_answered_in_the_open() {
+    let network = hash(b"a network");
+    let bind = || {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+        socket
+    };
+    let (ann, ben) = (KeyPair::new(), KeyPair::new());
+    let (anns, bens, new_place) = (bind(), bind(), bind());
+    let (at_ann, at_ben) = (anns.local_addr().unwrap(), bens.local_addr().unwrap());
+    let raw = bens.try_clone().unwrap();
+    let (anns, bens) =
+        (Wire::locked(anns, Me::new(&ann, &network)), Wire::locked(bens, Me::new(&ben, &network)));
+    let mut buffer = vec![0; 65_536];
+    let start = Instant::now();
+    let mut asked = None;
+    bens.send(b"what is new?", at_ann, None).unwrap();
+    while asked.is_none() && start.elapsed() < Duration::from_secs(20) {
+        asked = anns.receive(&mut buffer).ok();
+        let _ = bens.receive(&mut buffer);
+    }
+    let asked = asked.unwrap();
+    assert_eq!((&asked.0[..], asked.1, asked.2), (&b"what is new?"[..], at_ben, Sender::Machine(ben.pubkey())));
+
+    // Before ann gets to the answer, she hears that ben has another address, and has a line to him there.
+    // The old one is over.
+    let moved = Wire::locked(new_place.try_clone().unwrap(), Me::new(&ben, &network));
+    let place = new_place.local_addr().unwrap();
+    let mut heard = None;
+    anns.send(b"hello there", place, Some(ben.pubkey())).unwrap();
+    while heard.is_none() && start.elapsed() < Duration::from_secs(20) {
+        heard = moved.receive(&mut buffer).ok();
+        let _ = anns.receive(&mut buffer);
+    }
+    assert_eq!(heard.unwrap().0, b"hello there".to_vec());
+    anns.send(b"and more", place, Some(ben.pubkey())).unwrap();
+    while raw.recv_from(&mut buffer).is_ok() {}
+    // Whoever is at the old address now, or listens on the way, gets nothing.
+    anns.answer(b"a secret", at_ben).unwrap();
+    assert!(raw.recv_from(&mut buffer).is_err());
+
+    // Somebody without a lock who asks from there still gets an answer, in the way that they asked.
+    raw.send_to(b"what is new?", at_ann).unwrap();
+    assert_eq!(anns.receive(&mut buffer).unwrap().2, Sender::Open);
+    anns.answer(b"a page", at_ben).unwrap();
+    let len = raw.recv_from(&mut buffer).unwrap().0;
+    assert_eq!(&buffer[..len], b"a page");
+}
+
+#[test]
 fn one_computer_cannot_take_every_line_of_a_machine() {
     let network = hash(b"a network");
     let mut machine = Lines::new(Me::new(&KeyPair::new(), &network));
