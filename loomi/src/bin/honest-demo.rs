@@ -227,7 +227,7 @@ fn hand_in(socket: &UdpSocket, events: &[Event], addrs: &[SocketAddr]) {
 
 /// The biggest thing that one fee can buy without much work: a program that does nothing.
 fn junk(mallory: &KeyPair, stamps: &Stamps, turn: u64) -> Event {
-    let code = vec![Op::Push(Value::Number(7)); 21];
+    let code = vec![Op::Push(Value::Number(7)); 20];
     Event::Transaction(Transaction::new_program(mallory, code, stamps.make(turn)))
 }
 
