@@ -132,6 +132,17 @@ impl Node {
         self.link.findings.lock().unwrap().take()
     }
 
+    /// Say whose machine should be at an address that was given to `start`. If it moved since then, this
+    /// is how it is found, and nothing more is sent to where it was.
+    pub fn expect(&self, key: PublicKey, address: &SocketAddr) {
+        self.link.neighbours.write().unwrap().expect(key, address);
+    }
+
+    /// Which machines moved, are gone or came back, since the last time.
+    pub fn take_news(&self) -> Vec<News> {
+        self.link.neighbours.write().unwrap().take_news()
+    }
+
     /// From now on, give this invitation to anyone who asks for it.
     pub fn show(&self, paper: Vec<u8>) {
         self.link.neighbours.write().unwrap().show(paper);
