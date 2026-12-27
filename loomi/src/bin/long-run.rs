@@ -102,9 +102,10 @@ fn good<T, E: Display>(result: ::std::result::Result<T, E>) -> T {
     })
 }
 
-/// Ports in a row that nobody uses.
+/// Ports in a row that nobody uses. Runs that start at the same moment look in different places, or they would
+/// find the same ones.
 fn free_addresses() -> Vec<SocketAddr> {
-    let first = 20_000 + ((id() + 7_000) % 10_000) as u16;
+    let first = 20_000 + (id() % 1_000 * 10) as u16;
     let is_free = |port: u16| UdpSocket::bind(("127.0.0.1", port)).is_ok();
     let port = (first..32_000).find(|port| (0..MACHINES as u16).all(|i| is_free(port + i)));
     let port = good(port.ok_or("there are no free ports"));
