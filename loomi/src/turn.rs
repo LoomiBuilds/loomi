@@ -261,6 +261,24 @@ impl TurnRules {
             start = silent.id;
             entries.push(silent);
         }
+        Some(entries)
+    }
+
+    /// The same as `write`, for whoever has the `missed` entries already.
+    pub(crate) fn write_after(
+        &self,
+        history: &[Entry],
+        missed: Vec<Entry>,
+        leader: &KeyPair,
+        number: u64,
+        events: Vec<Event>,
+    ) -> Option<Turn> {
+        if self.schedule.leader(number) != leader.pubkey() {
+            return None;
+        }
+        let after = history.last()?.id;
+        let mut entries = missed;
+        let start = entries.last().map_or(after, |entry| entry.id);
         entries.push(Entry {
             num_hashes: self.hashes_per_turn,
             id: next_hash(&start, self.hashes_per_turn, &events),
