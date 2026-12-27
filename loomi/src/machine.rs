@@ -737,7 +737,8 @@ impl Machine {
         Ok(CheckUp {
             around: around.collect(),
             opening: self.branches.opening().len(),
-            turns: self.kept.len(),
+            turns,
+            unknown: self.stopped.map(|(first, version)| (first, version, newer)),
             left_out,
             loose,
             damage,
