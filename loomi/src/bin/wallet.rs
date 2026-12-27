@@ -74,6 +74,9 @@ pub fn run(args: &[String]) {
         ["hide", wallet, place, amount] => hide(wallet, place, amount),
         ["unhide", wallet, place, amount] => unhide(wallet, place, amount),
         ["pay-openly", wallet, place, to, amount] => pay_openly(wallet, place, to, amount),
+        ["stake", wallet, place, amount] => stake(wallet, place, amount),
+        ["unstake", wallet, place, amount] => unstake(wallet, place, amount),
+        ["collect", wallet, place] => collect(wallet, place),
         ["forget", wallet] => forget(Path::new(wallet)),
         _ => {
             eprintln!("say one of these: new <wallet>, show <wallet> <machine>, \
