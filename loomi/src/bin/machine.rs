@@ -223,6 +223,10 @@ fn open(
         }
         None => Invitation::open_with_price(&owner, tokens, cards, price)?,
     };
+    let invitation = match gift {
+        Some(gift) => invitation.with_gift(gift)?,
+        None => invitation,
+    };
     invitation.write(paper)?;
 
     println!("this network has {} machines. it can go on as long as {} of them are on.",
