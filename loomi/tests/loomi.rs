@@ -12551,8 +12551,15 @@ fn test_money_is_given_to_somebody_who_never_says_who_they_are() {
     let address = serialize(&ann.address()).unwrap();
     let is_in = |what: &[u8], all: &[u8]| all.windows(what.len()).any(|part| part == what);
     assert!(address.chunks(32).all(|half| !is_in(half, &bytes(&anns))));
-    // Both start with the stamp, and that has the network and the period in it.
-    assert!(!bytes(&anns)[32..].windows(8).any(|part| part != &100u64.to_le_bytes()[..] && is_in(part, &bytes(&other)[32..])));
+    // Both start with the stamp, and that has the network and the period in it. After the note comes the amount, and
+    // that is the same for everyone. So look at what is before and after it. A part with most of the amount and one more
+    // byte would be in both by chance now and then.
+    let whole = bytes(&anns);
+    let amount = 32 + 72..32 + 72 + 8;
+    assert_eq!(whole[amount.clone()], 100u64.to_le_bytes());
+    for own in &[&whole[32..amount.start], &whole[amount.end..]] {
+        assert!(!own.windows(8).any(|part| is_in(part, &bytes(&other)[32..])));
+    }
 
     // Junk doesn't get in: too little work, work that was done for another coin, another amount, another
     // network, or one that ran out.
