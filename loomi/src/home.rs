@@ -266,8 +266,18 @@ impl Home {
 
     /// From the next start on, this machine is at another address. Its key stays the same, so the others
     /// see that it is still the same machine. It tells them by itself.
+    ///
+    /// Of two cards, they believe the one from a later turn. So this waits until the turn is over, in
+    /// case the machine was switched on in it. Otherwise they would never believe the new one.
     pub fn move_to(&mut self, address: SocketAddr) -> Result<()> {
         check_address(&address)?;
+        if let Ok(invitation) = self.invitation() {
+            let clock = invitation.clock();
+            let turn = clock.turn();
+            while turn.is_some() && clock.turn() == turn {
+                sleep(Duration::from_millis(10));
+            }
+        }
         let card = Card { key: self.card.key, address };
         replace(&self.folder.join("card"), &serde_json::to_vec(&card)?)?;
         self.card = card;
