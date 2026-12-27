@@ -13747,7 +13747,7 @@ fn a_checker_that_believes_no_machine_counts_the_same_money() {
     };
     let pay = |tr: Transaction| Event::Transaction(tr);
     let (all, bob, dan) = ([0, 1, 2, 3, 4], KeyPair::new(), mints[4].keypair());
-    let bank_wallet = open(KeyPair::from_pkcs8(untrusted_copy(&bank)).unwrap());
+    let bank_wallet = open(bank_mint.keypair());
 
     // Everything that can be done with money happens at least once: hidden and open payments, a payment that
     // waits, a coin, a program, and a stake from somebody new.
