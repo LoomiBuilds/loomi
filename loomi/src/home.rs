@@ -89,7 +89,8 @@ impl Invitation {
             return Err(wrong("a network needs some money"));
         }
         let stakes = machines.iter().map(|card| (card.key, STAKE)).collect();
-        Ok(Self::new(Network::open_with_price(owner, tokens, &stakes, price), TURN_LENGTH, machines))
+        let network = Network::open_with_price(owner, tokens, &stakes, price);
+        Ok(Self::new(network.with_rules(VERSION), TURN_LENGTH, machines))
     }
 
     /// The same, but each machine puts up `stake`, and that is money in the ledger. It comes on top of the
