@@ -81,6 +81,11 @@ impl Network {
         Network { seed, opening, stakes, hashes_per_turn, is_stamped: false }
     }
 
+    /// What an ordinary payment costs here. Zero if everything is free.
+    pub fn price(&self) -> u64 {
+        self.opening.get(1).map_or(0, price_in)
+    }
+
     pub fn stakes(&self) -> HashMap<PublicKey, i64> {
         self.stakes.iter().cloned().collect()
     }
