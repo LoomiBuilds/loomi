@@ -10315,7 +10315,7 @@ fn everything_costs_a_little_and_a_flood_runs_out_of_money() {
     // Whoever reads this history from the start gets the same, and no money is missing. What was
     // paid for all this belongs to nobody now.
     let reader = Accountant::replay(machine.history(), &network.seed, None).unwrap();
-    assert_eq!((reader.price(), reader.burned()), (3, 3 * (9 + 13 + 1)));
+    assert_eq!((reader.price(), reader.burned()), (3, 3 * (9 + 13 + 1 + 5)));
     let open: i64 = reader.balances.values().sum();
     assert_eq!(open as u64 + reader.hidden_total + reader.burned(), 10_000);
     let known = explain_to_stranger(machine.history(), &network.seed).join("\n");
