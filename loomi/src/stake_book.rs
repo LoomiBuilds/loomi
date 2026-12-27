@@ -95,8 +95,7 @@ struct Part {
     taken: u64,
     /// In this period the owner gets it back.
     free: u64,
-    /// How much more it can lose until then, for each token that was at stake when this one lied.
-    /// Zero if it didn't.
+    /// How much it was before its owner lied. Zero if the owner didn't.
     was: u64,
 }
 
