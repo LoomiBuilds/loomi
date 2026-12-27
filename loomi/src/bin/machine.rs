@@ -287,7 +287,7 @@ fn join(folder: &Path, invitation: &Path) -> Result<()> {
     Ok(())
 }
 
-fn join_at(folder: &Path, door: &str, name: &str) -> Result<()> {
+fn join_at(folder: &Path, door: &str, name: &str, sky: Option<Arc<dyn Sky>>) -> Result<()> {
     let wrong = |problem| Error::new(ErrorKind::InvalidInput, problem);
     let (door, name) = (read_address(door)?, spelled::read_network(name).map_err(wrong)?);
     // If there is a machine already, it has to be a good one. If not, wait until it can join.
