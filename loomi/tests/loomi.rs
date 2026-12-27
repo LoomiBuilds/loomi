@@ -8377,7 +8377,7 @@ fn programs_that_nobody_uses_cost_no_time() {
 
     // Then somebody publishes thousands of programs that are never used.
     for i in 0..30 {
-        let junk = |j| Transaction::new_program(&bank, vec![Op::Push(number(i * 100 + j))], seed);
+        let junk = |j: i64| Transaction::new_program(&bank, vec![Op::Push(number(i * 100 + j))], seed);
         write(&mut machine, (0..100).map(junk).collect());
     }
     let before = machine.meter().time(Work::Balances);
