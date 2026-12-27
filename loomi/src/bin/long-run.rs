@@ -236,6 +236,8 @@ struct Town<'a> {
     folder: &'a Path,
     /// The name of each, their hidden address and their open one.
     people: Vec<(&'static str, String, String)>,
+    /// The last program that somebody published, by its name.
+    jar: Mutex<Option<String>>,
     counts: Mutex<BTreeMap<String, usize>>,
 }
 
