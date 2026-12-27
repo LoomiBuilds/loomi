@@ -262,6 +262,26 @@ impl StakeBook {
         if !next.is_empty() && *self.voters_in(from) != next {
             self.fixed.push((from, next));
         }
+        true
+    }
+
+    /// A confirmed period is over, and these voters weren't there. Whoever missed the one before too
+    /// loses what they would have earned. Liars have lost more than that already.
+    fn miss(&mut self, absent: Vec<(PublicKey, u64)>) {
+        for (voter, share) in absent {
+            if self.away.insert(voter) || self.is_liar(&voter) {
+                continue;
+            }
+            let mut left = share;
+            // Also from what is on its way out.
+            for part in self.parts.iter_mut().filter(|part| part.owner == voter) {
+                let lost = left.min(part.tokens);
+                part.tokens -= lost;
+                left -= lost;
+            }
+            self.destroyed += share - left;
+        }
+        self.parts.retain(|part| part.tokens > 0);
     }
 
     /// How many turns it has seen.
