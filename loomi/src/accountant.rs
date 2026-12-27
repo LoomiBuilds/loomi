@@ -666,7 +666,7 @@ impl Accountant {
                 return Err(AccountingError::InsufficientFunds);
             }
         }
-        self.carry_out(event, allow_deposits)?;
+        self.carry_out(event, allow_deposits, fee)?;
         if let Some(from) = payer {
             self.balances.take(from, fee as i64);
         }
