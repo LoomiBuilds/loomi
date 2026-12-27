@@ -112,7 +112,7 @@ pub(crate) fn lock_text(secret: &[u8], password: &str) -> Result<Vec<u8>> {
 }
 
 /// Whatever happens in between, there is a whole file with the key at `path`.
-fn replace(path: &Path, text: &[u8]) -> Result<()> {
+pub(crate) fn replace(path: &Path, text: &[u8]) -> Result<()> {
     let new = with_end(path, ".new");
     match remove_file(&new) {
         // This is from an earlier try that never got as far as taking the place of the real one.
