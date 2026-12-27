@@ -2,8 +2,9 @@
 //! ledger, so it looks things up like any other `Visitor`.
 //!
 //! It hands a payment to every machine, since any of them may write next, and then asks one
-//! after another for a `Proof`. It has to be told the machines and their stakes by somebody
-//! it trusts.
+//! after another for a `Proof`. That is fast, but then they all know which computer paid. After
+//! `Wallet::hand_to_one` only one of them hears about it, and hands it on quietly. It has to be
+//! told the machines and their stakes by somebody it trusts.
 
 use accountant::Accountant;
 use coin_note::CoinNote;
