@@ -356,7 +356,9 @@ impl Home {
         let socket = UdpSocket::bind(address).map_err(|err| {
             Error::new(err.kind(), format!("{} can't be used on this computer: {}", address, err))
         })?;
-        let mut known = invitation.addrs();
+        // If it moved, somebody else may be at the address that it had in the invitation.
+        let others = invitation.machines.iter().filter(|card| card.key != self.card.key);
+        let mut known: Vec<SocketAddr> = others.clone().map(|card| card.address).collect();
         if let Some(door) = self.door()?.filter(|door| !known.contains(door)) {
             known.push(door);
         }
