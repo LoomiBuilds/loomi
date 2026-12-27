@@ -48,6 +48,11 @@ impl Branches {
         self.contains(id) || entries.any(|entry| entry.id == *id)
     }
 
+    /// The turn that ends with `id`. None for the opening, or if it isn't known.
+    pub fn turn(&self, id: &Hash) -> Option<&Turn> {
+        self.turns.get(id)
+    }
+
     /// The first turn that could follow the one that ends with `id`. None if it isn't known.
     pub fn next_turn(&self, id: &Hash) -> Option<u64> {
         match self.turns.get(id) {

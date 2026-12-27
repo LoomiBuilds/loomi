@@ -247,6 +247,9 @@ impl TurnRules {
         events: Vec<Event>,
     ) -> Option<Turn> {
         let missed = self.missed(history, number)?;
+        if self.schedule.leader(number) != leader.pubkey() {
+            return None;
+        }
         self.write_after(history, missed, leader, number, events)
     }
 
@@ -264,7 +267,8 @@ impl TurnRules {
         Some(entries)
     }
 
-    /// The same as `write`, for whoever has the `missed` entries already.
+    /// The same as `write`, for whoever has the `missed` entries already, and knows that it is this
+    /// leader's turn.
     pub(crate) fn write_after(
         &self,
         history: &[Entry],
@@ -273,9 +277,6 @@ impl TurnRules {
         number: u64,
         events: Vec<Event>,
     ) -> Option<Turn> {
-        if self.schedule.leader(number) != leader.pubkey() {
-            return None;
-        }
         let after = history.last()?.id;
         let mut entries = missed;
         let start = entries.last().map_or(after, |entry| entry.id);
@@ -316,13 +317,30 @@ impl TurnRules {
     where
         F: FnOnce(&[&Event]) -> bool,
     {
+        self.check_from(&self.schedule.leader(turn.number), next, last, turn, latest, are_good)
+    }
+
+    /// The same when somebody else worked out who the `leader` has to be. Where the voters change
+    /// with the ledger, that depends on the history that this turn follows.
+    pub(crate) fn check_from<F>(
+        &self,
+        leader: &PublicKey,
+        next: u64,
+        last: &Hash,
+        turn: &Turn,
+        latest: u64,
+        are_good: F,
+    ) -> Result<(), TurnError>
+    where
+        F: FnOnce(&[&Event]) -> bool,
+    {
         if *last != turn.after {
             return Err(TurnError::DoesNotFollow);
         }
         if turn.number < next || turn.number > latest {
             return Err(TurnError::WrongTime);
         }
-        if !turn.is_signed_by(&self.schedule.leader(turn.number)) {
+        if !turn.is_signed_by(leader) {
             return Err(TurnError::WrongLeader);
         }
 

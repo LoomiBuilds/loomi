@@ -34,12 +34,17 @@
 //! it voted for before. And it keeps every turn it ever checked, also from branches that nobody
 //! follows any more.
 //!
+//! If the opening says so, the stakes come from the ledger and change with it, see `stake_book`. Then who
+//! has a turn, and whose votes count, depends on what was written some periods before. A machine that
+//! is on another branch than somebody else may see that differently, so for each turn it looks at the
+//! history that the turn follows.
+//!
 //! `keep_ledger` makes it write all of those to a file as well, before it votes for them. So what
 //! more than two thirds voted for is also on that many disks, and a network that was switched off
 //! as a whole can go on where it was. See `ledger_file` for what is in there.
 
 use accountant::{Accountant, Result};
-use agreement::{agreed_by_checked, is_enough_alone, SignedVote};
+use agreement::{agreed_at, is_enough_alone, SignedVote};
 use balance_tree::BalanceTree;
 use bincode::{serialize, serialized_size};
 use branches::Branches;
@@ -63,6 +68,7 @@ use quiet::{Next, Quiet};
 use receipt::{history_root, Receipt, RunningRoot};
 use settled::{with_end, Settled, SettledFile};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::remove_file;
 use std::io;
@@ -244,6 +250,8 @@ struct Handed {
     repeats: usize,
 }
 
+type Stakes = HashMap<PublicKey, i64>;
+
 /// All amounts at the end of the history whose last entry is `id`.
 struct Trees {
     id: Hash,
@@ -275,10 +283,24 @@ pub struct Mended {
     pub aside: Option<PathBuf>,
 }
 
+fn has_stake(stakes: &Stakes, owner: &PublicKey) -> bool {
+    stakes.get(owner).map_or(false, |stake| *stake > 0)
+}
+
+fn total(stakes: &Stakes) -> u128 {
+    stakes.values().map(|stake| (*stake).max(0) as u128).sum()
+}
+
 pub struct Machine {
     keypair: KeyPair,
     rules: TurnRules,
-    stakes: HashMap<PublicKey, i64>,
+    /// The ones that the network opened with. See `voters_at`.
+    stakes: Stakes,
+    /// Who counts in a period on another branch, by the last entry that decides it. None if that
+    /// branch isn't possible.
+    elsewhere: HashMap<(Hash, u64), Option<Stakes>>,
+    /// Somebody voted for this slot, and it is too far ahead to know who counts there.
+    heard_ahead: Option<u64>,
     /// Every turn that passed the check, also the ones that aren't in `history`.
     branches: Branches,
     /// The branch this machine follows.
@@ -381,6 +403,8 @@ impl Machine {
             keypair,
             rules: TurnRules::new(schedule, hashes_per_turn),
             stakes: stakes.clone(),
+            elsewhere: HashMap::new(),
+            heard_ahead: None,
             branches: Branches::new(opening.to_vec()),
             history: opening.to_vec(),
             root: RunningRoot::new(opening),
@@ -709,16 +733,24 @@ impl Machine {
             None => return false,
         };
         let pieces = turn.cut_again(needed, cut_sig).unwrap_or_default();
-        let leader = self.leader(turn.number);
+        let leader = match self.leader_after(&turn.after, turn.number) {
+            Some(leader) => leader,
+            None => return false,
+        };
         let signatures = &mut self.signatures;
         let is_signed = pieces.first().map_or(false, |piece| piece.verify_with(&leader, signatures));
         // It was on time when it was written down, so there is no need for a clock.
-        if !is_signed || self.check_turn(next, &turn, turn.number).is_err() {
+        if !is_signed || self.check_turn(&leader, next, &turn, turn.number).is_err() {
             return false;
         }
         let first = &pieces[0];
         self.finished.insert((first.number, first.after, first.id, first.piece.root()));
+        let after = turn.after;
         self.keep_turn(turn, pieces);
+        // Who has the turns after this one may depend on what is in it, so it can't wait to the end.
+        if self.accountant.stakes.is_open() && after == self.last_id() {
+            id.into_iter().for_each(|id| drop(self.go_to(&id)));
+        }
         true
     }
 
@@ -826,8 +858,8 @@ impl Machine {
         self.accountant.hidden_total
     }
 
-    /// What somebody has at stake now, by its own copy of the ledger. Who has a turn and whose vote
-    /// counts still goes by the stakes that it was made with.
+    /// What somebody has at stake now, by its own copy of the ledger. Where the
+    /// opening has stakes in it, this is what turns and votes go by.
     pub fn stake(&self, owner: &PublicKey) -> i64 {
         self.accountant.voters().get(owner).cloned().unwrap_or(0)
     }
@@ -864,8 +896,74 @@ impl Machine {
         &self.meter
     }
 
+    /// Who has this turn, going by the history that this machine follows.
     pub fn leader(&self, turn: u64) -> PublicKey {
-        self.rules.schedule.leader(turn)
+        if !self.accountant.stakes.is_open() {
+            return self.rules.schedule.leader(turn);
+        }
+        self.draw(&self.voters_at(turn), turn)
+    }
+
+    fn draw(&self, voters: &Stakes, turn: u64) -> PublicKey {
+        let schedule = LeaderSchedule::new(voters, *self.tower.start_hash());
+        schedule.expect("somebody always has a stake").leader(turn)
+    }
+
+    /// Whose stake counts in this turn. If it is too far ahead to know that, this is how it will be if
+    /// nobody writes anything until then.
+    fn voters_at(&self, turn: u64) -> Cow<Stakes> {
+        if self.accountant.stakes.is_open() {
+            Cow::Borrowed(self.accountant.stakes.voters_at(turn))
+        } else {
+            Cow::Borrowed(&self.stakes)
+        }
+    }
+
+    /// The same for a vote. Its slot is one more than the number of its turn.
+    fn voters_for(&self, slot: u64) -> Cow<Stakes> {
+        self.voters_at(slot.saturating_sub(1))
+    }
+
+    fn is_too_far(&self, slot: u64) -> bool {
+        let stakes = &self.accountant.stakes;
+        stakes.is_open() && !stakes.is_fixed(slot.saturating_sub(1))
+    }
+
+    /// Everyone whose vote counts now.
+    pub fn staked(&self) -> HashSet<PublicKey> {
+        let voters = self.voters_at(self.next_turn().max(self.now));
+        voters.iter().filter(|(_, stake)| **stake > 0).map(|(key, _)| *key).collect()
+    }
+
+    /// Who has this turn if it follows the entry `after`? None if that isn't known, or if somebody on
+    /// that branch spent money that they don't have.
+    fn leader_after(&mut self, after: &Hash, turn: u64) -> Option<PublicKey> {
+        if !self.accountant.stakes.is_open() || *after == self.last_id() {
+            return Some(self.leader(turn));
+        }
+        // How far does its history go together with that one?
+        let mut id = *after;
+        let shared = loop {
+            let next = self.branches.next_turn(&id)?;
+            // Every turn is one entry, and there are two before the first.
+            if self.history.get(next as usize + 1).map_or(false, |entry| entry.id == id) {
+                break next;
+            }
+            id = self.branches.turn(&id)?.after;
+        };
+        let needed = self.accountant.stakes.turns_before(turn);
+        if shared >= needed {
+            return Some(self.leader(turn));
+        }
+        // Not far enough, so work it out from that branch. This takes long, but it happens rarely.
+        let mut history = self.branches.history(after)?;
+        history.truncate(needed as usize + 2);
+        let key = (history.last()?.id, self.accountant.stakes.turns_before(turn));
+        if !self.elsewhere.contains_key(&key) {
+            let stakes = Accountant::stakes_after(&history);
+            self.elsewhere.insert(key, stakes.map(|stakes| stakes.voters_at(turn).clone()));
+        }
+        self.elsewhere[&key].as_ref().map(|voters| self.draw(voters, turn))
     }
 
     /// The furthest history that more than two thirds of the stake voted for, as far as this
@@ -890,8 +988,11 @@ impl Machine {
     fn catch(&mut self, stories: TwoStories) {
         let liar = stories.liar();
         let is_leader = match stories {
-            TwoStories::Turns { ref turns, .. } => self.leader(turns[0].number) == liar,
-            TwoStories::Votes(_) => self.stakes.get(&liar).map_or(false, |stake| *stake > 0),
+            // If it isn't known yet who had that turn, somebody will say this again.
+            TwoStories::Turns { ref turns, .. } => {
+                !self.is_too_far(turns[0].number + 1) && self.leader(turns[0].number) == liar
+            }
+            TwoStories::Votes(ref votes) => has_stake(&self.voters_for(votes[0].slot), &liar),
         };
         if is_leader && !self.caught.contains_key(&liar) && stories.verify() {
             self.caught.insert(liar, (stories, 0));
@@ -926,7 +1027,7 @@ impl Machine {
         let votes = votes.chain(deciding).filter(|vote| vote.voter != me);
         // The vote of someone who is enough alone can be among these, and that isn't a pledge.
         let pledges = self.proving.iter().chain(&self.pledges).filter(|pledge| {
-            pledge.voter != me && !is_enough_alone(&pledge.voter, &self.stakes)
+            pledge.voter != me && !is_enough_alone(&pledge.voter, &self.voters_for(pledge.slot))
         });
         votes.cloned().map(Message::Vote).chain(pledges.cloned().map(Message::Pledge)).collect()
     }
@@ -1284,14 +1385,18 @@ impl Machine {
         }
         let recent = self.missed_votes(now).filter(|vote| vote.slot + RECENT_TURNS >= now);
         let recent: Vec<&PublicKey> = recent.map(|vote| &vote.voter).collect();
-        let missed: u128 = recent.iter().map(|voter| self.stakes[*voter] as u128).sum();
-        missed * 3 > self.total_stake() || recent.contains(&&self.keypair.pubkey())
+        let voters = self.voters_at(now);
+        let stake = |voter: &&PublicKey| voters.get(*voter).map_or(0, |stake| *stake as u128);
+        let missed: u128 = recent.iter().map(stake).sum();
+        missed * 3 > total(&voters) || recent.contains(&&self.keypair.pubkey())
     }
 
     /// If something is missing, say what is here. That is where the last answer ended, and
     /// then turns of this history, each time twice as far back.
     fn ask(&mut self, now: u64) -> Option<Message> {
-        if self.asks >= MAX_ASKS || self.missed_votes(now).next().is_none() {
+        // Those who vote now may all have come after what is here.
+        let is_far_behind = self.heard_ahead.map_or(false, |slot| self.is_too_far(slot));
+        if self.asks >= MAX_ASKS || (self.missed_votes(now).next().is_none() && !is_far_behind) {
             return None;
         }
         self.asks += 1;
@@ -1407,12 +1512,27 @@ impl Machine {
         if piece.number > now.saturating_add(1) || self.finished.contains(&key) {
             return false;
         }
-        let leader = self.leader(piece.number);
+        let is_known = self.branches.contains(&piece.after);
+        let leader = if is_known {
+            self.leader_after(&piece.after, piece.number)
+        } else if self.is_too_far(piece.number + 1) {
+            // Whoever has this turn depends on turns that aren't here yet. Ask for those first.
+            None
+        } else {
+            Some(self.leader(piece.number))
+        };
+        let leader = match leader {
+            Some(leader) => leader,
+            None => return false,
+        };
         if self.old_way {
             self.signatures.forget();
         }
         if !piece.verify_with(&leader, &mut self.signatures) {
-            self.found(Finding::NotSigned { turn: piece.number });
+            // On a branch that isn't here it could be somebody else's turn.
+            if is_known || !self.accountant.stakes.is_open() {
+                self.found(Finding::NotSigned { turn: piece.number });
+            }
             return false;
         }
         let signed = piece.signed();
@@ -1420,7 +1540,7 @@ impl Machine {
         // turn comes from someone who has it already. Solana's machines pass on all pieces, so
         // that the leader doesn't have to reach everyone, and this helps a little with that too.
         let me = self.keypair.pubkey();
-        let has_others = self.stakes.keys().any(|other| *other != me && *other != leader);
+        let has_others = self.voters_at(piece.number).keys().any(|other| *other != me && *other != leader);
         let is_new = !self.first_versions.contains_key(&signed.number);
         if is_new && leader != me && has_others && signed.number + RECENT_TURNS >= now {
             self.heard.push(piece.clone());
@@ -1480,14 +1600,14 @@ impl Machine {
             let before = self.meter.switch(Some(Work::Pieces));
             let complete = self.complete_turn(now);
             self.meter.switch(before);
-            let (key, next, turn) = match complete {
+            let (key, leader, next, turn) = match complete {
                 Some(complete) => complete,
                 None => return messages,
             };
             let heap = self.pieces.remove(&key).expect("it was made from these");
             self.finished.insert(key);
             let checked = turn.ok_or(None).and_then(|turn| {
-                self.check_turn(next, &turn, now).map_err(Some)?;
+                self.check_turn(&leader, next, &turn, now).map_err(Some)?;
                 Ok(turn)
             });
             match checked {
@@ -1497,7 +1617,6 @@ impl Machine {
                     messages.extend(self.follow());
                 }
                 Err(why) => {
-                    let leader = self.leader(key.0);
                     self.found(Finding::BadTurn { turn: key.0, leader, why });
                 }
             }
@@ -1506,7 +1625,7 @@ impl Machine {
 
     /// Everything about a turn that can be checked without knowing who has how much. `next` is
     /// the first turn that isn't in the history it follows.
-    fn check_turn(&mut self, next: u64, turn: &Turn, now: u64)
+    fn check_turn(&mut self, leader: &PublicKey, next: u64, turn: &Turn, now: u64)
         -> ::std::result::Result<(), TurnError>
     {
         let before = self.meter.switch(Some(Work::Hashing));
@@ -1517,22 +1636,26 @@ impl Machine {
             meter.switch(before);
             answers.iter().all(|is_good| *is_good)
         };
-        let result = self.rules.check_with(next, &turn.after, turn, now, are_good);
+        let result = self.rules.check_from(leader, next, &turn.after, turn, now, are_good);
         self.meter.switch(before);
         result
     }
 
-    /// A turn that has enough pieces, and the first one that the history it follows doesn't have.
+    /// A turn that has enough pieces, its leader, and the first one that the history it follows doesn't have.
     /// None in place of the turn if the pieces are broken.
-    fn complete_turn(&self, now: u64) -> Option<(TurnKey, u64, Option<Turn>)> {
-        let mut enough = self.pieces.iter().filter(|(key, heap)| {
-            key.0 <= now && self.branches.contains(&key.1)
+    fn complete_turn(&mut self, now: u64) -> Option<(TurnKey, PublicKey, u64, Option<Turn>)> {
+        let key = {
+            let mut enough = self.pieces.iter().filter(|(key, heap)| {
+                key.0 <= now && self.branches.contains(&key.1)
                 && heap.pieces.len() >= heap.pieces[0].piece.needed as usize
-        });
-        let (key, heap) = enough.next()?;
+            });
+            *enough.next()?.0
+        };
         let next = self.branches.next_turn(&key.1)?;
-        let turn = Turn::rebuild(&heap.pieces, &self.leader(key.0), key.0.saturating_sub(next));
-        Some((*key, next, turn))
+        // The pieces may have come before what they follow, and then it can be another leader.
+        let leader = self.leader_after(&key.1, key.0).unwrap_or_default();
+        let turn = Turn::rebuild(&self.pieces[&key].pieces, &leader, key.0.saturating_sub(next));
+        Some((key, leader, next, turn))
     }
 
     fn last_id(&self) -> Hash {
@@ -1564,7 +1687,9 @@ impl Machine {
             let decided = self.decided.as_ref().map(|decided| decided.id);
             let start = decided.filter(|id| self.branches.contains(id));
             let start = start.unwrap_or_else(|| self.branches.root());
-            let best = self.branches.heaviest_after(&start, &self.vote_ids(), &self.stakes);
+            let voters = self.voters_at(self.next_turn());
+            let best = self.branches.heaviest_after(&start, &self.vote_ids(), &voters);
+            drop(voters);
             self.meter.switch(work);
             if best == self.last_id() {
                 return left;
@@ -1663,7 +1788,7 @@ impl Machine {
         let roots = self.keep_balances();
         self.meter.switch(before);
         // Without a stake a vote counts for nothing, so there is no use in sending it.
-        if self.stakes.get(&self.keypair.pubkey()).map_or(true, |stake| *stake <= 0) {
+        if !has_stake(&self.voters_at(self.next_turn() - 1), &self.keypair.pubkey()) {
             return None;
         }
         let mut tower = self.tower.clone();
@@ -1722,8 +1847,9 @@ impl Machine {
         }
         let vote = &votes[votes.len() - 1 - MAX_VOTES_ALONE];
         let turn = self.branches.turn_with(&vote.id, &self.last_id()).unwrap_or(vote.id);
-        let support = self.branches.support(&turn, &self.vote_ids(), &self.stakes);
-        support * 3 > self.total_stake() * 2
+        let voters = self.voters_at(self.next_turn() - 1);
+        let support = self.branches.support(&turn, &self.vote_ids(), &voters);
+        support * 3 > total(&voters) * 2
     }
 
     fn is_in_history(&self, id: &Hash) -> bool {
@@ -1752,10 +1878,10 @@ impl Machine {
     /// that is later, because then its vote may have helped that along already.
     fn make_pledge(&mut self) -> Option<Message> {
         let me = self.keypair.pubkey();
-        let has_stake = self.stakes.get(&me).map_or(false, |stake| *stake > 0);
         let decided = self.decided.as_ref()?;
+        let voters = self.voters_for(decided.slot);
         let is_new = self.pledge.as_ref().map_or(true, |pledge| pledge.slot < decided.slot);
-        if !is_new || !has_stake || is_enough_alone(&me, &self.stakes)
+        if !is_new || !has_stake(&voters, &me) || is_enough_alone(&me, &voters)
             || decided.slot < self.last_left() || !self.is_in_history(&decided.id)
         {
             return None;
@@ -1772,18 +1898,19 @@ impl Machine {
 
     fn add_pledge(&mut self, pledge: SignedVote) {
         let is_old = self.certain.as_ref().map_or(false, |certain| pledge.slot <= certain.slot);
-        let has_stake = self.stakes.get(&pledge.voter).map_or(false, |stake| *stake > 0);
-        if is_old || !has_stake || self.pledges.contains(&pledge) {
+        let voters = self.voters_for(pledge.slot);
+        let is_enough = is_enough_alone(&pledge.voter, &voters);
+        if is_old || !has_stake(&voters, &pledge.voter) || self.pledges.contains(&pledge) {
             return;
         }
         // The vote of someone who is enough alone was checked before it got here.
-        if !pledge.is_pledge() && !(is_enough_alone(&pledge.voter, &self.stakes) && pledge.verify()) {
+        if !pledge.is_pledge() && !(is_enough && pledge.verify()) {
             self.found(Finding::NotVoted { voter: pledge.voter });
             return;
         }
         Self::make_room_for(&mut self.pledges, &pledge.voter);
         self.pledges.push(pledge);
-        if let Some(certain) = agreed_by_checked(&self.pledges, &self.stakes).cloned() {
+        if let Some(certain) = self.agreed(&self.pledges) {
             let (old, new) = mem::replace(&mut self.pledges, vec![])
                 .into_iter()
                 .partition(|pledge| pledge.slot <= certain.slot);
@@ -1806,8 +1933,10 @@ impl Machine {
         }
     }
 
-    fn total_stake(&self) -> u128 {
-        self.stakes.values().map(|stake| (*stake).max(0) as u128).sum()
+    /// What more than two thirds of these agree on, by the stakes that count at each slot.
+    fn agreed(&self, votes: &[SignedVote]) -> Option<SignedVote> {
+        let stakes_at = |slot| Some(self.voters_for(slot)).filter(|_| !self.is_too_far(slot));
+        agreed_at(votes, &stakes_at).cloned()
     }
 
     /// What each voter voted for last. One that told two stories has no say in this any more. Its
@@ -1834,7 +1963,14 @@ impl Machine {
             self.catch(stories);
         }
         let is_old = self.decided.as_ref().map_or(false, |decided| vote.slot <= decided.slot);
-        let has_stake = self.stakes.get(&vote.voter).map_or(false, |stake| *stake > 0);
+        let (has_stake, is_enough) = {
+            let voters = self.voters_for(vote.slot);
+            (has_stake(&voters, &vote.voter), is_enough_alone(&vote.voter, &voters))
+        };
+        // This may be somebody who got a stake after what is here. It costs nothing to ask.
+        if !has_stake && self.is_too_far(vote.slot) && vote.verify() {
+            self.heard_ahead = self.heard_ahead.max(Some(vote.slot));
+        }
         // A tower only votes for something later than before, so the highest slot is the newest.
         let newest = self.newest_votes.get(&vote.voter);
         let is_newest = newest.map_or(true, |other| vote.slot > other.slot);
@@ -1853,11 +1989,11 @@ impl Machine {
         }
         Self::make_room_for(&mut self.votes, &vote.voter);
         self.votes.push(vote.clone());
-        if is_enough_alone(&vote.voter, &self.stakes) {
+        if is_enough {
             self.add_pledge(vote);
         }
 
-        if let Some(decision) = agreed_by_checked(&self.votes, &self.stakes).cloned() {
+        if let Some(decision) = self.agreed(&self.votes) {
             let (old, votes) = mem::replace(&mut self.votes, vec![])
                 .into_iter()
                 .partition(|vote| vote.slot <= decision.slot);

@@ -10595,7 +10595,8 @@ fn live_through(machines: &mut [Machine], on: &[usize], turn: u64) {
 
 #[test]
 fn machines_put_up_money_and_earn_some_for_being_there() {
-    let (bank, dan) = (KeyPair::new(), KeyPair::new());
+    let (bank, dan_mint) = (KeyPair::new(), Mint::new(10));
+    let dan = dan_mint.keypair();
     let mints: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
     let keys: Vec<PublicKey> = mints.iter().map(|mint| mint.pubkey()).collect();
     let (ann, ben, cat) = (keys[0], keys[1], keys[2]);
@@ -10604,6 +10605,8 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
     let network = Network::open_with_stakes(&bank, 10_000, &stakes, 0, 10, 401);
     let mut machines: Vec<Machine> =
         mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    // Dan has a machine too, and it is off until he needs it.
+    machines.push(network.machine(dan_mint.keypair()).unwrap());
     let stamps = Stamps::with_period(&network.seed, &stakes, 10);
     let amounts = |machine: &Machine| -> Vec<i64> {
         keys.iter().map(|key| machine.balance(key)).collect()
@@ -10632,35 +10635,36 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
         }
     }
     (11..20).for_each(|turn| live_through(&mut machines, &[0, 1], turn));
-    // If the last turn was cat's, somebody has to make up for it before the period is over.
-    live_through(&mut machines, &[0, 1, 2], 20);
+    // If the last turn was cat's, somebody has to make up for it before the period is over. She may
+    // have the next one too, and has to catch up first.
+    (20..27).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
     assert_eq!(amounts(&machines[0]), vec![400, 200, 100]);
     assert_eq!(machines[0].balance(&dan.pubkey()), 200);
-    // Neither counts yet, and both do from the next period but one.
+    // Neither counts before the voters have confirmed it in the next period, and then a period more.
     let voters = |machine: &Machine| {
         let count = |key| machine.stake(key);
         (count(&ben), count(&dan.pubkey()))
     };
     assert_eq!(voters(&machines[0]), (1_000, 0));
-    // Cat came back and has all of it, and the three agree.
-    (21..29).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+    // Cat came back and has all of it, and all of them agree.
+    (27..39).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
     assert_eq!(voters(&machines[0]), (1_000, 0));
-    (29..31).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+    (39..41).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
     assert_eq!(voters(&machines[0]), (600, 300));
     for machine in &machines {
-        assert_eq!(machine.history().len(), 33);
+        assert_eq!(machine.history().len(), 43);
         assert_eq!((voters(machine), amounts(machine)), (voters(&machines[0]), amounts(&machines[0])));
     }
     let earned = amounts(&machines[0]);
-    assert_eq!(earned, vec![600, 300, 200]);
+    assert_eq!(earned, vec![800, 400, 300]);
 
     // Ben's 400 stay locked for 20 periods after that. In all this time nobody is there, so nobody
     // earns anything either.
-    live_through(&mut machines, &[0, 1, 2], 219);
+    live_through(&mut machines, &[0, 1, 2, 3], 229);
     assert_eq!(amounts(&machines[2]), earned);
-    live_through(&mut machines, &[0, 1, 2], 229);
+    live_through(&mut machines, &[0, 1, 2, 3], 239);
     let now = amounts(&machines[2]);
-    assert_eq!((now[1], voters(&machines[2])), (300 + 400, (600, 300)));
+    assert_eq!((now[1], voters(&machines[2])), (400 + 400, (600, 300)));
 
     // All the money can be found, and there is only as much new money as the machines earned.
     let history = machines[0].history();
@@ -10705,6 +10709,151 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
     assert_eq!(with(history, &again), Err(AccountingError::BadHistory));
     let words = explain(history, &network.seed).join("\n");
     assert!(words.contains("puts up 300 as its stake"), "{}", words);
+}
+
+/// Machines whose stakes are in the ledger, in periods of 10 turns.
+fn open_with_stakes(bank: &KeyPair, tokens: &[i64]) -> (Network, Vec<Mint>) {
+    let mints: Vec<Mint> = tokens.iter().map(|_| Mint::new(10)).collect();
+    let stakes = mints.iter().zip(tokens).filter(|(_, tokens)| **tokens > 0);
+    let stakes: HashMap<_, _> = stakes.map(|(mint, tokens)| (mint.pubkey(), *tokens)).collect();
+    (Network::open_with_stakes(bank, 10_000, &stakes, 0, 10, 0), mints)
+}
+
+/// Hand this in at every machine that is on, so whoever is next can write it.
+fn hand_to_all(machines: &mut [Machine], on: &[usize], tr: Transaction) {
+    for &i in on {
+        machines[i].submit(Event::Transaction(tr.clone()));
+    }
+}
+
+#[test]
+fn newcomers_vote_and_those_who_left_do_not() {
+    let folder = std::env::temp_dir().join(format!("loomi-voters-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let bank = KeyPair::new();
+    // Three machines open the network. Dan comes later, and eve only when all of those are gone.
+    let (network, mints) = open_with_stakes(&bank, &[1_000, 1_000, 1_000, 0, 0]);
+    let keys: Vec<PublicKey> = mints.iter().map(|mint| mint.pubkey()).collect();
+    let make = |i: usize| network.machine(mints[i].keypair()).unwrap();
+    let mut machines: Vec<Machine> = (0..5).map(make).collect();
+    machines[3].keep_ledger(&folder.join("ledger")).unwrap();
+    machines[3].keep_promises(&folder.join("promises")).unwrap();
+    let stakes = network.stakes();
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let take = |i: usize, turn| {
+        Transaction::new_stake_withdrawal(&mints[i].keypair(), 1_000, stamps.make(turn))
+    };
+
+    // In the first period dan puts up three times as much as anyone, and ann and ben want to go.
+    live_through(&mut machines, &[0, 1, 2, 3], 0);
+    let dan = mints[3].keypair();
+    let on = [0, 1, 2, 3];
+    hand_to_all(&mut machines, &on, Transaction::new(&bank, keys[3], 3_000, stamps.make(0)));
+    hand_to_all(&mut machines, &on, Transaction::new_stake(&dan, 3_000, stamps.make(0)));
+    hand_to_all(&mut machines, &on, take(0, 0));
+    hand_to_all(&mut machines, &on, take(1, 0));
+    (1..30).for_each(|turn| live_through(&mut machines, &on, turn));
+    // Until then nothing changed about who has a turn. Dan heard everything, but had no say.
+    assert_eq!((machines[3].stake(&keys[3]), machines[3].caught().len()), (3_000, 0));
+    assert_eq!(machines[3].history().len(), 32);
+    let leaders = |turns: std::ops::Range<u64>| -> HashSet<PublicKey> {
+        turns.map(|turn| machines[0].leader(turn)).collect()
+    };
+    assert!(!leaders(0..30).contains(&keys[3]));
+    assert_eq!(leaders(30..60), vec![keys[2], keys[3]].into_iter().collect());
+
+    // Now ann and ben can switch off, and the network goes on without them. Cat wants to go too.
+    live_through(&mut machines, &on, 30);
+    hand_to_all(&mut machines, &[2, 3], take(2, 30));
+    (31..65).for_each(|turn| live_through(&mut machines, &[2, 3], turn));
+    assert_eq!(machines[3].history().len(), 67);
+    let newest = machines[3].certain().unwrap().clone();
+    assert!(newest.slot >= 64 && newest.voter == keys[3], "{}", newest.slot);
+    assert_eq!(machines[2].certain().map(|vote| vote.id), Some(newest.id));
+    let since: HashSet<PublicKey> = (60..65).map(|turn| machines[2].leader(turn)).collect();
+    assert_eq!(since, vec![keys[3]].into_iter().collect());
+
+    // Eve only knows how the network opened, and nobody from back then is on. She finds out who
+    // counts by reading the history from its start, one period after the other.
+    assert_eq!(machines[4].history().len(), 2);
+    (65..70).for_each(|turn| live_through(&mut machines, &[3, 4], turn));
+    assert!(machines[4].history() == machines[3].history());
+    assert_eq!(machines[4].certain().unwrap().id, machines[3].certain().unwrap().id);
+    assert!(machines[4].take_findings().is_empty());
+
+    // Ann comes back. She has no turns any more, and what she signs counts for nothing.
+    (70..73).for_each(|turn| live_through(&mut machines, &[0, 3, 4], turn));
+    assert!(machines[0].history() == machines[3].history());
+    assert_eq!(machines[0].leader(73), keys[3]);
+    let history = machines[3].history().to_vec();
+    let schedule = LeaderSchedule::new(&stakes, network.seed).unwrap();
+    let old = (73..).find(|turn| schedule.leader(*turn) == keys[0]).unwrap();
+    let rules = TurnRules::new(schedule, network.hashes_per_turn);
+    let fake = rules.write(&history, &mints[0].keypair(), old, vec![]).unwrap();
+    for piece in fake.cut(&mints[0].keypair()).unwrap() {
+        machines[4].receive(Message::Piece(piece), old);
+    }
+    assert!(machines[4].history() == &history[..]);
+    assert!(machines[4].take_findings().contains(&Finding::NotSigned { turn: old }));
+
+    // Dan's machine is switched off, and reads all of that from its own disk again.
+    let certain = machines[3].certain().unwrap().id;
+    drop(machines);
+    let mut again = make(3);
+    let reopened = again.keep_ledger(&folder.join("ledger")).unwrap();
+    again.keep_promises(&folder.join("promises")).unwrap();
+    assert!(again.history() == &history[..]);
+    assert_eq!(reopened.settled, Some(72));
+    assert_eq!(again.certain().unwrap().id, certain);
+    assert_eq!(again.leader(73), keys[3]);
+    let mut alone = vec![again];
+    live_through(&mut alone, &[0], 73);
+    assert_eq!(alone[0].history().len(), history.len() + 1);
+    // And everyone may be off for a long time.
+    live_through(&mut alone, &[0], 500);
+    assert_eq!((alone[0].history().len(), alone[0].certain().unwrap().slot), (503, 501));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn half_of_a_network_cannot_make_itself_enough() {
+    let bank = KeyPair::new();
+    let (network, mints) = open_with_stakes(&bank, &[1_000, 1_000, 1_000, 1_000]);
+    let make = |mint: &Mint| network.machine(mint.keypair()).unwrap();
+    let mut machines: Vec<Machine> = mints.iter().map(make).collect();
+    let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
+    (0..3).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+
+    // From here on ann and ben hear nothing of cat and dan. In their half ben puts up so
+    // much that these two would be enough, if it counted. But two of four can't confirm that.
+    let ben = mints[1].keypair();
+    hand_to_all(&mut machines, &[0, 1], Transaction::new(&bank, ben.pubkey(), 4_000, stamps.make(3)));
+    hand_to_all(&mut machines, &[0, 1], Transaction::new_stake(&ben, 4_000, stamps.make(3)));
+    for turn in 3..27 {
+        live_through(&mut machines, &[0, 1], turn);
+        live_through(&mut machines, &[2, 3], turn);
+    }
+    let puts_up = |event: &Event| match *event {
+        Event::Transaction(ref tr) => tr.from == ben.pubkey(),
+        _ => false,
+    };
+    let has_put = |machine: &Machine| {
+        machine.history().iter().any(|entry| entry.events.iter().any(&puts_up))
+    };
+    assert_eq!((has_put(&machines[0]), has_put(&machines[2])), (true, false));
+    for machine in &machines {
+        assert_eq!(machine.stake(&ben.pubkey()), 1_000);
+        assert!(machine.certain().unwrap().slot <= 4);
+    }
+
+    // Then the line between them is mended, and they come to one history with the same voters.
+    (27..80).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    let stake = if has_put(&machines[0]) { 5_000 } else { 1_000 };
+    for machine in &machines {
+        assert!(machine.history() == machines[0].history());
+        assert!(machine.certain().unwrap().slot > 70);
+        assert_eq!((machine.stake(&ben.pubkey()), machine.caught().len()), (stake, 0));
+    }
 }
 
 #[test]

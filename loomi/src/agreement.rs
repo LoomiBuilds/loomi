@@ -28,6 +28,7 @@ use hash::Hash;
 use holding;
 use receipt::history_root;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use vote_tower::{Tower, Vote, VoteError};
 
@@ -154,12 +155,21 @@ pub(crate) fn is_enough_alone(voter: &PublicKey, stakes: &HashMap<PublicKey, i64
     stakes.get(voter).map_or(false, |stake| (*stake).max(0) as u128 * 3 > total * 2)
 }
 
-/// The same as `agreed` for votes, or pledges, whose signatures were checked before.
-pub(crate) fn agreed_by_checked<'a>(
+/// The same as `agreed` for votes, or pledges, whose signatures were checked before, and where the
+/// voters may change with the ledger. `stakes_at` says who counts at a slot, or None
+/// if that isn't known, and then nothing is agreed on there.
+pub(crate) fn agreed_at<'a, 'b>(
     votes: &'a [SignedVote],
-    stakes: &HashMap<PublicKey, i64>,
+    stakes_at: &dyn Fn(u64) -> Option<Cow<'b, HashMap<PublicKey, i64>>>,
 ) -> Option<&'a SignedVote> {
-    count(votes.iter(), stakes)
+    let slots: HashSet<u64> = votes.iter().map(|vote| vote.slot).collect();
+    let mut slots: Vec<u64> = slots.into_iter().collect();
+    slots.sort();
+    // The furthest slot where enough of its own voters agree.
+    slots.into_iter().rev().filter_map(|slot| {
+        let stakes = stakes_at(slot)?;
+        count(votes.iter().filter(|vote| vote.slot == slot), &stakes)
+    }).next()
 }
 
 fn count<'a, I>(votes: I, stakes: &HashMap<PublicKey, i64>) -> Option<&'a SignedVote>
