@@ -378,6 +378,8 @@ pub struct Machine {
     meter: Meter,
     /// When it last asked to have its vote written down.
     said_here: Option<u64>,
+    /// The same for proof that somebody lied.
+    said_caught: Option<u64>,
     /// See `work_the_old_way`.
     old_way: bool,
     /// See `say_aloud`.
