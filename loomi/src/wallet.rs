@@ -273,10 +273,13 @@ impl Wallet {
         event
     }
 
-    /// Give this to every machine. Doing it twice is harmless, because the accountant takes the
-    /// same signature only once.
+    /// Give this to every machine, or quietly to one after `hand_to_one`. Doing it twice is
+    /// harmless, because the accountant takes the same signature only once.
     pub fn hand_in(&self, event: &Event) {
-        self.visitor.send_to_all(&Message::Event(event.clone()));
+        match self.helper {
+            Some(ref machine) => self.visitor.send(&Message::Quiet(event.clone()), machine),
+            None => self.visitor.send_to_all(&Message::Event(event.clone())),
+        }
     }
 
     /// Ask one machine after another until there is proof that `event` was written down. It
