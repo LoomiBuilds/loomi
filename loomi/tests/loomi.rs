@@ -11818,12 +11818,15 @@ fn everyone_comes_to_the_same_turn_for_new_rules() {
 
     // It can't be called off any more. One of them goes back to the old version, and the turn stays.
     machines[1].know_version(1);
-    (61..first).for_each(|turn| live_through(&mut machines, &all, turn));
+    (61..first - 1).for_each(|turn| live_through(&mut machines, &all, turn));
     assert_eq!(said(&machines[0]).last(), Some(&(keys[1], 1)));
     assert_eq!(known(&machines), vec![Some((first, 2)); 4]);
-    live_through(&mut machines, &all, first);
+    // After the last turn with the old rules there is nothing to come any more.
+    live_through(&mut machines, &all, first - 1);
     assert_eq!(known(&machines), vec![None; 4]);
-    assert_eq!(machines[0].version_at(first), 2);
+    (first..first + 10).for_each(|turn| live_through(&mut machines, &all, turn));
+    assert_eq!((machines[0].version_at(first - 1), machines[0].version_at(first)), (1, 2));
+    assert!(machines.iter().all(|machine| machine.history() == machines[0].history()));
 
     // Somebody without a stake has no say, nobody can speak for somebody else, and each says one thing in a
     // period.
