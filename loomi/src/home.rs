@@ -84,7 +84,7 @@ impl Invitation {
             return Err(wrong("a network needs some money"));
         }
         let stakes = machines.iter().map(|card| (card.key, STAKE)).collect();
-        Ok(Self::new(Network::open(owner, tokens, &stakes), TURN_LENGTH, machines))
+        Ok(Self::new(Network::open_with_price(owner, tokens, &stakes, price), TURN_LENGTH, machines))
     }
 
     /// Can these be a network together?
