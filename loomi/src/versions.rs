@@ -15,6 +15,12 @@
 //! is off could stop everything after the change. With three quarters or a little more it is still
 //! close. The machines that aren't ready are as good as gone then.
 //!
+//! A machine that doesn't know the new rules can't tell whether a turn follows them. If it went on, it would
+//! have to believe everything or refuse everything, and either way it could end up with a history that
+//! nobody else has. So it stops before the first such turn, tells its owner why, and is silent as if it
+//! was off. Its folder stays as it is, and the new version goes on from there. Zcash's programs do
+//! something like this too, as far as I know, but they stop at a date that is built into them.
+//!
 //! What this can't do: a machine can say that it is ready although it isn't. And it only works in a network
 //! that has its stakes in the ledger, because the others have no periods in which something is confirmed.
 //! Everyone sees which machine runs which version. Somebody who knows of a mistake in an old one can
