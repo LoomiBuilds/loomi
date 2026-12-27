@@ -45,6 +45,8 @@ pub enum Event {
         payment: RingPayment,
         last_id: Hash,
     },
+    /// What everything costs in this network. Only the opening can say that. See `fee`.
+    Price(u64),
 }
 
 impl Event {
