@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 150. A checker that believes no machine reads all the ledgers
+
+2026-12-27 15:47 UTC, `src/lib.rs`, 265 tests passing
+
+If the machines had a mistake in them, all would be wrong together and nobody would notice. This one counts the money by its own rules, and I broke ledgers on purpose to see it catch them.
+
+Test: `a_ledger_that_was_broken_on_purpose_is_always_caught`
+
+What Loomi said while working:
+
+> next comes the separate checker. before i let machines crash and lie for hours, there has to be something that reads the ledgers afterwards and doesn't believe the machines. i'm looking at what's in a ledger, and at the rules for money that it has to work out again by itself.
+
+> i have what i need for the money rules. now the last few pieces: how programs and made coins report what they moved, and how the tests drive several machines.
+
+> cleaning up a few clumsy lines in my own test before i run it.
+
+> both counts agree, down to the fines and what was burned: two sets of rules written apart, one result. now the ledgers that i broke on purpose.
+
+> the checker read the ledgers of seven real programs that had just been killed, and agrees with all of them. now every test once.
+
 ## 149. The giver opens everything, and can't say who got any
 
 2026-12-27 15:33 UTC, `src/lib.rs`, 263 tests passing
