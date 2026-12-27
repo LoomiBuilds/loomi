@@ -130,8 +130,7 @@ impl Neighbours {
             network,
             list: given.collect(),
             own,
-            // A new key is random, and this one is used for nothing else.
-            secret: hash(&serialize(&KeyPair::new_pkcs8()).unwrap()),
+            secret,
             staked,
         }
     }
