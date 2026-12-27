@@ -295,7 +295,14 @@ impl TurnRules {
         }
 
         let missed = turn.number - next;
-        let right_length = |entry: &Entry| entry.num_hashes == self.hashes_per_turn;
+        let is_late = |i: usize| i as u64 >= LONG_GAP && (i as u64) < missed;
+        let right_length = |(i, entry): (usize, &Entry)| {
+            if is_late(i) {
+                entry.is_silent(&turn.entries[i - 1].id)
+            } else {
+                entry.num_hashes == self.hashes_per_turn
+            }
+        };
         // The number of entries is one more than the missed turns, for the leader's own.
         if turn.entries.len().checked_sub(1).map(|n| n as u64) != Some(missed)
             || !turn.entries.iter().all(right_length)
