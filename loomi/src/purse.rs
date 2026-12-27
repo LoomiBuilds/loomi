@@ -120,12 +120,23 @@ impl Purse {
         Some(picked).filter(|_| sum >= tokens)
     }
 
-    /// What an ordinary payment costs in this network, open or private. See `fee`.
-    pub fn price(&self) -> u64 {
-        self.price
+    /// Say which turn it is, if the history ended before that. The price may have changed since.
+    pub fn it_is(&mut self, turn: u64) {
+        self.now = self.now.max(turn);
     }
 
-    /// The same, but enough for `tokens` and the fee of a payment that makes so many new coins. More
+    /// What an ordinary payment costs in this network now, open or private. See `fee` and `price`.
+    pub fn price(&self) -> u64 {
+        self.prices.as_ref().map_or(0, |prices| prices.at(self.now))
+    }
+
+    /// What this has to pay. That goes by its stamp, so it doesn't matter when anyone asks.
+    pub fn fee_of(&self, event: &Event) -> u64 {
+        let price = self.prices.as_ref().map_or(0, |prices| prices.of(event));
+        price.saturating_mul(steps(event).unwrap_or(0))
+    }
+
+    /// The same as `pick`, but enough for `tokens` and the fee of a payment that makes so many new coins. More
     /// coins can cost more, and then it may take one more coin to pay for that.
     pub fn pick_with_fee(
         &self,
