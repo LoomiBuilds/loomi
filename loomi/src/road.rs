@@ -332,7 +332,7 @@ impl BadLine {
                     let _ = end.send_to(&packet, to);
                 }
                 match end.recv_from(&mut buffer) {
-                    Ok((len, from)) => back.add(&buffer[..len], from, &line),
+                    Ok((len, from)) => back.add(&buffer[..len], from, &line, &own_chance),
                     Err(_) => sleep(PAUSE),
                 }
             }
