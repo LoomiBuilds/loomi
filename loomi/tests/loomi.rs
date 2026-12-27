@@ -10801,7 +10801,7 @@ fn newcomers_vote_and_those_who_left_do_not() {
     assert!(again.history() == &history[..]);
     assert_eq!(reopened.settled, Some(72));
     assert_eq!(again.certain().unwrap().id, certain);
-    assert_eq!(again.leader(53), keys[3]);
+    assert_eq!(again.leader(73), keys[3]);
     let mut alone = vec![again];
     live_through(&mut alone, &[0], 53);
     assert_eq!(alone[0].history().len(), history.len() + 1);
