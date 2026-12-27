@@ -638,6 +638,7 @@ impl Lines {
         talk.last = now;
         // Nobody else can write this, so if it comes from another address, that is where they are.
         talk.address = from;
+        self.in_the_open.retain(|address| *address != from);
         if read_u32(&filled)? == IS_PART {
             talk.heard = talk.heard.or(Some(now));
             filled = talk.collect(&filled[4..], now)?;
