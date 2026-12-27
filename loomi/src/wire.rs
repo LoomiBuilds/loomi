@@ -516,7 +516,8 @@ impl Lines {
             return None;
         }
         talk.heard = talk.heard.or(Some(now));
-        Some((letter.to_vec(), talk.who.map_or(Sender::Nameless, Sender::Machine)))
+        let nameless = if talk.is_asking { Sender::Asking } else { Sender::Nameless };
+        Some((letter.to_vec(), talk.who.map_or(nameless, Sender::Machine)))
     }
 }
 
