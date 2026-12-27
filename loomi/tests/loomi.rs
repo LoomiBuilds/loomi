@@ -13037,6 +13037,8 @@ fn a_machine_that_missed_a_lot_catches_up_on_a_bad_line() {
             asks = next;
         }
         let has_it = guest.certain().map_or(false, |vote| guest.history().iter().any(|entry| entry.id == vote.id));
+        println!("turn {}: {} {:?} decided {:?} voters {:?} len {}", turn, has_it, guest.certain().map(|v| v.slot),
+            guest.decided().map(|v| v.slot), machines[0].certain().map(|v| v.slot), guest.history().len());
         if has_it && guest.certain().unwrap().slot + 3 >= turn {
             caught_up = Some(turn);
             break;
