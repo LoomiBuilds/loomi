@@ -10696,7 +10696,7 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
     let take = |tokens| {
         let tr = Transaction::new_stake_withdrawal(&mints[0].keypair(), tokens, id());
         let mut history = small.opening.clone();
-        history.push(create_entry(&history[1].id, 1, vec![Event::Transaction(tr)]));
+        history.push(create_entry(&history[1].id, 0, vec![Event::Transaction(tr)]));
         Accountant::replay(&history, &small.seed, None).map(|_| ())
     };
     assert_eq!((take(1_999), take(2_000)), (Ok(()), Err(AccountingError::NoSuchStake)));
