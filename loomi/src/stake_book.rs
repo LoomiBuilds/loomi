@@ -117,6 +117,7 @@ impl StakeBook {
             reward,
             is_open: found.is_some(),
             parts: stakes.iter().map(part).collect(),
+            fixed: vec![(0, stakes.iter().cloned().collect())],
             turns: 0,
             ids: vec![],
             here: HashSet::new(),
