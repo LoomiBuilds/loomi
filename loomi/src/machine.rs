@@ -981,8 +981,11 @@ impl Machine {
     fn catch(&mut self, stories: TwoStories) {
         let liar = stories.liar();
         let is_leader = match stories {
-            TwoStories::Turns { ref turns, .. } => self.leader(turns[0].number) == liar,
-            TwoStories::Votes(_) => self.stakes.get(&liar).map_or(false, |stake| *stake > 0),
+            // If it isn't known yet who had that turn, somebody will say this again.
+            TwoStories::Turns { ref turns, .. } => {
+                !self.is_too_far(turns[0].number + 1) && self.leader(turns[0].number) == liar
+            }
+            TwoStories::Votes(ref votes) => has_stake(&self.voters_for(votes[0].slot), &liar),
         };
         if is_leader && !self.caught.contains_key(&liar) && stories.verify() {
             self.caught.insert(liar, (stories, 0));
