@@ -10812,7 +10812,7 @@ fn newcomers_vote_and_those_who_left_do_not() {
 }
 
 #[test]
-fn two_halves_with_other_voters_come_back_together() {
+fn half_of_a_network_cannot_make_itself_enough() {
     let bank = KeyPair::new();
     let (network, mints) = open_with_stakes(&bank, &[1_000, 1_000, 1_000, 1_000]);
     let make = |mint: &Mint| network.machine(mint.keypair()).unwrap();
