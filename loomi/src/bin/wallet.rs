@@ -35,6 +35,7 @@ use solana::event::Event;
 use solana::home::{Home, Invitation};
 use solana::key_file;
 use solana::one_time_address::ReceiverKeys;
+use solana::owner::Owned;
 use solana::password;
 use solana::purse::Purse;
 use solana::ring_payment::RING_SIZE;
