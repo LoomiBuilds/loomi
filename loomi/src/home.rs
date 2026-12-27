@@ -426,6 +426,17 @@ impl Home {
         &self,
         is_aloud: bool,
         tap: Option<&KeyPair>,
+        tell: F,
+    ) -> Result<Node> {
+        self.start_under(is_aloud, tap, None, tell)
+    }
+
+    /// The same with lines that can be bad. That is only there to try it out, see `weather`.
+    pub fn start_under<F: FnMut(String)>(
+        &self,
+        is_aloud: bool,
+        tap: Option<&KeyPair>,
+        sky: Option<Arc<dyn Sky>>,
         mut tell: F,
     ) -> Result<Node> {
         let invitation = self.invitation()?;
