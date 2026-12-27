@@ -26,6 +26,7 @@ use crowd::random_below;
 use entry::Entry;
 use hash::Hash;
 use holding::Holding;
+use home::Card;
 use machine::Message;
 use page::{Chapter, Page};
 use program::Value;
