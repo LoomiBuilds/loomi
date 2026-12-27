@@ -215,9 +215,9 @@ impl Accountant {
         }
     }
 
-    /// What one step costs in this network. See `fee`.
+    /// What one step costs in the next turn. See `fee` and `price`.
     pub fn price(&self) -> u64 {
-        self.price
+        self.prices.at(self.prices.turns())
     }
 
     /// How much was paid in fees so far. That money is gone. Together with everyone's open money, what
