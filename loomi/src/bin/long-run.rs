@@ -130,8 +130,7 @@ fn main() {
                 println!("say long-run <number> <turns>, or leave both out");
                 exit(2);
             }
-            let mut random = [0; 2];
-            random_bytes(&mut random);
+            let random = KeyPair::new().pubkey();
             let by_chance = u64::from(random[0]) << 8 | u64::from(random[1]);
             let number = numbers.first().cloned().flatten().unwrap_or(by_chance);
             let turns = numbers.get(1).cloned().flatten().unwrap_or(LEAST_TURNS);
