@@ -167,6 +167,11 @@ pub enum Message {
     /// Something to write down that not everyone should hear yet. It goes to one machine only,
     /// see `quiet`. A wallet can hand it to a machine like this too.
     Quiet(Event),
+    /// "I am here", and the token if it has one. See `neighbours` for this and the next two.
+    Knock(SignedCard, Option<Hash>),
+    Token(Hash),
+    /// Where the machines with a stake are.
+    Welcome(Vec<SignedCard>),
 }
 
 impl Message {
