@@ -210,6 +210,7 @@ impl Accountant {
             hidden_total: 0,
             coins: CoinBook::default(),
             programs: ProgramBook::default(),
+            holdings: Holdings::default(),
             pending: HashMap::new(),
             time_sources: HashSet::new(),
             last_time: Utc.timestamp(0, 0),
