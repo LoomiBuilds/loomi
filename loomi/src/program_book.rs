@@ -133,6 +133,10 @@ pub struct Work {
     pub calls: Vec<NextCall>,
     /// How much money it held afterwards.
     pub held: i64,
+    /// How many steps it took.
+    pub steps: usize,
+    /// How many notes it wrote.
+    pub notes: usize,
 }
 
 /// How a program was before a call, as far as the call changed it.
