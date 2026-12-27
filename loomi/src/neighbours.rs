@@ -165,6 +165,24 @@ impl Neighbours {
         there.filter(|other| !other.is_guest()).map(|other| other.address).collect()
     }
 
+    /// Something made up came from this address.
+    pub fn blame(&mut self, address: &SocketAddr, now: u64) {
+        if let Some(i) = self.at(address) {
+            self.list[i].lied = Some(now);
+        }
+    }
+
+    /// Whom to ask when something is missing: the members that didn't lie, or all if there are none.
+    pub fn to_ask(&self, now: u64) -> Vec<SocketAddr> {
+        let is_liar = |address: &SocketAddr| {
+            let lied = self.at(address).and_then(|i| self.list[i].lied);
+            lied.map_or(false, |turn| turn + ASKED_LAST > now)
+        };
+        let members = self.members();
+        let good: Vec<_> = members.iter().filter(|member| !is_liar(member)).cloned().collect();
+        if good.is_empty() { members } else { good }
+    }
+
     pub fn contains(&self, address: &SocketAddr) -> bool {
         self.at(address).map_or(false, |i| self.list[i].is_met || self.list[i].is_given)
     }
