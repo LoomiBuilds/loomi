@@ -188,7 +188,12 @@ fn open(
     println!("{} for {}. it can be seen while you type:",
         if is_old { "the password" } else { "choose a password" }, wallet.display());
     let owner = key_file::open_or_create_locked(wallet, &password::ask()?)?;
-    let invitation = Invitation::open_with_price(&owner, tokens, cards, price)?;
+    let invitation = match stake {
+        Some(stake) => {
+            Invitation::open_with_stakes(&owner, tokens, cards, price, stake as i64, reward)?
+        }
+        None => Invitation::open_with_price(&owner, tokens, cards, price)?,
+    };
     invitation.write(paper)?;
 
     println!("this network has {} machines. it can go on as long as {} of them are on.",
