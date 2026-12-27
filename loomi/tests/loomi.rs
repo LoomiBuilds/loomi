@@ -8390,7 +8390,7 @@ fn two_machines_agree_on_a_secret_and_know_who_they_are() {
     let network = hash(b"a network");
     let (ann, ben) = (KeyPair::new(), KeyPair::new());
     let (ann_me, ben_me) = (Me::new(&ann, &network), Me::new(&ben, &network));
-    let (call, first) = Call::new(&ann_me);
+    let (call, first) = noise::Call::new(&ann_me);
     let (waiting, second) = ben_me.answer(&first).unwrap();
     // Nobody can use ben to send a lot to an address that they made up.
     assert!(second.len() <= first.len());
