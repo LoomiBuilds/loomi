@@ -25,7 +25,11 @@ fn main() {
     match check(Path::new(&args[0]), Path::new(&args[1])) {
         Ok(check_up) => {
             check_up.explain().iter().for_each(|line| println!("{}", line));
-            exit(if check_up.is_whole() { 0 } else { 1 });
+            exit(match (check_up.is_whole(), check_up.unknown) {
+                (false, _) => 1,
+                (true, Some(_)) => 2,
+                (true, None) => 0,
+            });
         }
         Err(err) => {
             eprintln!("this can't be checked: {}", err);
