@@ -341,7 +341,7 @@ fn show(folder: &Path) {
     let mut mias = mia.switch_on("machine join", "screen");
     println!("  {}", mias.wait_for("settled up to turn"));
     println!("\nafter {} she has the whole history, and her machine checked it. she makes a wallet, and \
-        asks for money:\n", start.elapsed().as_secs());
+        asks for money:\n", in_seconds(start.elapsed().as_secs()));
     mia.wallet("wallet new", "", true);
     let seconds = mia.ask();
     println!("\nthat took {} seconds. her friend ben does the same, and gives her his hidden address. she \
