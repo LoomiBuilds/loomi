@@ -266,8 +266,8 @@ impl Wallet {
         Some(explain_to_owner(&history, &self.seed, &self.pubkey(), &self.hidden_keys))
     }
 
-    /// Pay without showing how much, to whom, or with which coins. None if there isn't enough in
-    /// `purse`, or if there are too few coins in the ledger to hide among. See `Purse::crowd`.
+    /// Pay without showing how much, to whom, or with which coins. If this costs something, the fee
+    /// comes out of the hidden money too. None if there isn't enough in `purse`, or if there are too few coins in the ledger to hide among. See `Purse::crowd`.
     /// Get a new purse after each payment, because the coins in the old one may be spent. To
     /// send the same payment again, use `hand_in`, since a second one would give the coin away.
     pub fn pay_hidden(&self, purse: &Purse, to: &Address, tokens: u64) -> Option<Event> {
