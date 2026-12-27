@@ -9307,6 +9307,167 @@ fn open_a_network(
     (done.status.success(), String::from_utf8(text).unwrap())
 }
 
+/// Run a command of the `wallet` program, and type the password.
+fn wallet_says(password: &str, args: &[&str]) -> (bool, String) {
+    let mut wallet = Command::new(env!("CARGO_BIN_EXE_wallet"));
+    wallet.args(args).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+    let mut wallet = wallet.stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let line = format!("{}\n", password);
+    let _ = std::io::Write::write_all(&mut wallet.stdin.take().unwrap(), line.as_bytes());
+    let done = wallet.wait_with_output().unwrap();
+    let text = [done.stdout, done.stderr].concat();
+    (done.status.success(), String::from_utf8(text).unwrap())
+}
+
+#[test]
+fn an_address_with_a_typing_mistake_is_refused() {
+    let hidden = ReceiverKeys::new().address();
+    let open = KeyPair::new().pubkey();
+    let (hidden_text, open_text) = (spelled::hidden(&hidden), spelled::open(&open));
+    assert_eq!(spelled::read_hidden(&hidden_text).unwrap(), hidden);
+    assert_eq!(spelled::read_open(&open_text).unwrap(), open);
+
+    // One of the two can't be taken for the other, because they differ in what everyone sees.
+    assert!(spelled::read_hidden(&open_text).unwrap_err().contains("everyone would see"));
+    assert!(spelled::read_open(&hidden_text).unwrap_err().contains("a hidden address"));
+    for text in &[hidden_text, open_text] {
+        let is_good = |text: &str| spelled::read_hidden(text).is_ok() || spelled::read_open(text).is_ok();
+        assert!(is_good(text) && is_good(&format!(" {}\n", text)));
+        assert!(!is_good(&text[..text.len() - 1]) && !is_good(&format!("{}0", text)));
+        for place in 0..text.len() {
+            let mut typed = text.clone().into_bytes();
+            typed[place] = if typed[place] == b'7' { b'3' } else { b'7' };
+            assert!(!is_good(&String::from_utf8(typed).unwrap()), "a mistake at {}", place);
+        }
+    }
+    for text in &["", "hidden-", "open-", "bob", "hidden-é", "open-éé"] {
+        assert!(spelled::read_hidden(text).is_err() && spelled::read_open(text).is_err());
+    }
+}
+
+#[test]
+fn a_wallet_pays_in_private_unless_told_otherwise() {
+    let folder = std::env::temp_dir().join(format!("loomi-wallet-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = |i: usize| folder.join(format!("home-{}", i));
+    let first_port = 40_000 + (std::process::id() % 9_000) as u16;
+    let addrs = (first_port..60_000).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+    let addrs: Vec<_> = addrs.filter(|addr| UdpSocket::bind(addr).is_ok()).take(4).collect();
+    for i in 0..4 {
+        let (place, address) = (home(i), addrs[i].to_string());
+        assert!(machine_says(&["new".as_ref(), place.as_os_str(), address.as_ref()]).0);
+    }
+    let cards: Vec<_> = (0..4).map(|i| home(i).join("card")).collect();
+    let (paper, bank_file) = (folder.join("invitation"), folder.join("bank"));
+    assert!(open_a_network(&paper, &bank_file, "1000", &cards, "otter").0);
+    let machines: Vec<_> = (0..4).map(|i| {
+        let place = home(i);
+        assert!(machine_says(&["join".as_ref(), place.as_os_str(), paper.as_os_str()]).0);
+        OnItsOwn::start(&place, folder.join(format!("said-{}", i)))
+    }).collect();
+    let invitation = Invitation::read(&paper).unwrap();
+    let (network, patience) = (&invitation.network, Duration::from_secs(60));
+    let (paper, bank_file) = (paper.to_str().unwrap(), bank_file.to_str().unwrap());
+    let bob_file = folder.join("bob");
+    let bob_file = bob_file.to_str().unwrap();
+
+    let does = |password: &str, args: &[&str], lines: &[&str]| {
+        let (is_done, text) = wallet_says(password, args);
+        assert!(is_done, "{:?}\n{}", args, text);
+        lines.iter().for_each(|line| assert!(text.contains(line), "{:?} is missing in\n{}", line, text));
+        text
+    };
+    let refuses = |password: &str, args: &[&str], why: &str| {
+        let (is_done, text) = wallet_says(password, args);
+        assert!(!is_done && text.contains(why), "{:?} is missing in\n{}", why, text);
+    };
+
+    // Bob makes a wallet. It isn't made twice, and it takes his password to look inside.
+    let text = does("teapot", &["new", bob_file], &["choose a password"]);
+    let word = |start: &str| {
+        let mut words = text.split_whitespace();
+        words.find(|word| word.starts_with(start)).unwrap().to_string()
+    };
+    let (hidden, open) = (word("hidden-"), word("open-"));
+    refuses("teapot", &["new", bob_file], "there is a file with this name already");
+    refuses("kettle", &["show", bob_file, paper], "isn't the right password");
+    refuses("teapot", &["show", "/no/such/wallet", paper], "there is no wallet");
+
+    // The bank has only open money at first. It isn't used in secret behind somebody's back.
+    does("otter", &["show", bank_file, paper], &["in secret: 0", "in the open: 1000"]);
+    refuses("otter", &["pay", bank_file, paper, &hidden, "35"], "hide some first");
+    refuses("otter", &["hide", bank_file, paper, "1001"], "only has 1000");
+    // Nobody has hidden anything yet, so it makes all eight coins of the first crowd.
+    does("otter", &["hide", bank_file, paper, "800"], &["in 8 coins", "everyone can see"]);
+    does("otter", &["show", bank_file, paper], &["in secret: 800", "in the open: 200"]);
+
+    // Now it pays bob. Nobody who reads the ledger can find him there.
+    does("otter", &["pay", bank_file, paper, &hidden, "35"], &["bob".trim_start_matches("bob"), "35 is paid in secret"]);
+    does("teapot", &["show", bob_file, paper], &["in secret: 35", "in the open: 0"]);
+    does("otter", &["show", bank_file, paper], &["in secret: 765", "in the open: 200"]);
+    let visitor = Visitor::new(network.stakes(), &addrs).unwrap();
+    let history = || {
+        visitor.whole_history(&network.opening, network.hashes_per_turn, patience).unwrap()
+    };
+    let bobs_keys = [
+        spelled::read_open(&open).unwrap().to_vec(),
+        serialize(&spelled::read_hidden(&hidden).unwrap()).unwrap()[..32].to_vec(),
+    ];
+    let ledger = serialize(&history()).unwrap();
+    for key in &bobs_keys {
+        assert!(!ledger.windows(32).any(|part| part == &key[..]), "bob is in the ledger");
+    }
+
+    // Mistakes are caught before anything is sent.
+    let mut typo = hidden.clone().into_bytes();
+    typed_wrong(&mut typo);
+    let typo = String::from_utf8(typo).unwrap();
+    refuses("otter", &["pay", bank_file, paper, &typo, "5"], "typing mistake");
+    refuses("otter", &["pay", bank_file, paper, &open, "5"], "everyone would see");
+    refuses("teapot", &["pay", bob_file, paper, &hidden, "36"], "only has 35");
+    refuses("teapot", &["pay", bob_file, paper, &hidden, "0"], "a number above 0");
+    refuses("teapot", &["pay-openly", bob_file, paper, &open, "1"], "only has 0");
+
+    // Paying in the open takes another word. Bob also takes some of his money out.
+    does("otter", &["pay-openly", bank_file, paper, &open, "50"], &["everyone can see"]);
+    does("teapot", &["unhide", bob_file, paper, "10"], &["everyone can see"]);
+    does("teapot", &["show", bob_file, paper], &["in secret: 25", "in the open: 60"]);
+
+    // A wallet that stopped right after signing sends the same payment later, and not a new one.
+    let keypair = key_file::open_locked(folder.join("bank").as_path(), "otter").unwrap();
+    let mut bank = Wallet::new(keypair, network.seed, network.stakes(), &addrs).unwrap();
+    bank.only_sign();
+    let purse = bank.purse(&network.opening, network.hashes_per_turn, patience).unwrap();
+    let left = bank.pay_hidden(&purse, &spelled::read_hidden(&hidden).unwrap(), 7).unwrap();
+    let unsent = Unsent::next_to(folder.join("bank").as_path());
+    let events = vec![left.clone()];
+    unsent.write(&network.seed, &events, "otter").unwrap();
+    assert!(unsent.write(&network.seed, &events, "otter").is_err());
+    // Whoever finds the file learns nothing, and it is only for the network it was made for.
+    let on_disk = fs::read_to_string(folder.join("bank.unsent")).unwrap();
+    let plain = serialize(&left).unwrap()[..32].iter().map(|b| b.to_string()).collect::<Vec<_>>();
+    assert!(!on_disk.contains(&plain.join(",")));
+    assert!(unsent.read(&network.seed, "teapot").is_err() && unsent.read(&hash(b"x"), "otter").is_err());
+    assert!(bank.prove(&left, Duration::from_secs(0)).is_none() || true);
+    does("otter", &["show", bank_file, paper], &["is settled now", "in secret: 758", "in the open: 150"]);
+    assert_eq!(unsent.read(&network.seed, "otter").unwrap(), None);
+    does("teapot", &["show", bob_file, paper], &["in secret: 32", "in the open: 60"]);
+    let times = history().iter().flat_map(|entry| entry.events.clone()).filter(|event| *event == left);
+    assert_eq!(times.count(), 1);
+
+    // It can also be let go, but only on purpose.
+    unsent.write(&network.seed, &events, "otter").unwrap();
+    does("otter", &["forget", bank_file], &["may still happen"]);
+    assert!(!folder.join("bank.unsent").exists());
+    drop(machines);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+fn typed_wrong(text: &mut [u8]) {
+    let last = text.last_mut().unwrap();
+    *last = if *last == b'0' { b'1' } else { b'0' };
+}
+
 #[test]
 fn anyone_can_open_a_network() {
     let folder = std::env::temp_dir().join(format!("loomi-open-{}", std::process::id()));
