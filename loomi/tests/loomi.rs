@@ -12143,6 +12143,45 @@ fn after_the_change_no_payment_shows_which_coin_it_used() {
 }
 
 #[test]
+fn a_new_network_opens_with_the_newest_rules() {
+    let folder = std::env::temp_dir().join(format!("loomi-newest-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (key, mint) = (KeyPair::new(), Mint::new(10));
+    let address = SocketAddr::from(([127, 0, 0, 1], 9));
+    let cards = vec![Card { key: mint.pubkey(), address }];
+    // One has its stakes in the ledger and the other doesn't. That one could never change its rules later.
+    let invitations = vec![
+        Invitation::open_with_stakes(&key, 10_000, cards.clone(), 0, 1_000, 10).unwrap(),
+        Invitation::open(&key, 10_000, cards.clone()).unwrap(),
+    ];
+    let ann = ReceiverKeys::from_keypair(&key);
+    for (i, invitation) in invitations.iter().enumerate() {
+        let network = &invitation.network;
+        let mut machine = network.machine(mint.keypair()).unwrap();
+        let ledger = folder.join(format!("ledger-{}", i));
+        machine.keep_ledger(&ledger).unwrap();
+        assert_eq!((machine.version_at(0), machine.version_at(100_000)), (2, 2));
+        let stamps = Stamps::new(&network.seed, &network.stakes());
+        let id = stamps.make(0);
+
+        // Ann has enough hidden coins for a crowd from the first turn on.
+        let mut wallet = Wallet::new(
+            KeyPair::from_pkcs8(&key_bytes(&key, &folder)).unwrap(), network.seed, network.stakes(), &[address],
+        ).unwrap();
+        wallet.learn(network);
+        wallet.only_sign();
+        wallet.it_is(0);
+        let hidden: Vec<Event> = (0..9).map(|_| wallet.hide(100)).collect();
+        let bare = HiddenDeposit::new(&key, &ann.deposit_coin(100, &id), id);
+        let bare = Event::HiddenDeposit(bare);
+        assert!(machine.submit(bare.clone()).is_none());
+        hidden.iter().for_each(|event| assert!(machine.submit(event.clone()).is_some()));
+        machine.take_turn(0);
+    }
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_wallet_gives_an_old_coin_an_address() {
     // Ann hid this money herself, before coins had addresses. No ring can have it, so she couldn't pay
     // with it in private.
