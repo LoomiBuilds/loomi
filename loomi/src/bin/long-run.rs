@@ -251,8 +251,8 @@ impl<'a> Town<'a> {
 /// How it went with a wallet.
 enum Ending {
     Done(String),
-    /// Its owner closed it before it was done.
-    Closed,
+    /// Its owner closed it before it was done. This is the last thing that it said.
+    Closed(String),
     Refused(String),
 }
 
