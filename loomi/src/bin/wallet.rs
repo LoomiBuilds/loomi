@@ -391,6 +391,56 @@ fn unhide(wallet: &str, place: &str, amount: &str) -> Result<()> {
     Ok(())
 }
 
+fn stake(wallet: &str, place: &str, amount: &str) -> Result<()> {
+    let amount = read_amount(amount)?;
+    let pocket = Pocket::open(wallet, place)?;
+    let own = pocket.machine()?;
+    if !own.can_put {
+        return wrong("this machine signed two different stories, so it can never have a say again");
+    }
+    pocket.send_for(own, own.put(&pocket.wallet, amount))?;
+    println!("{} is put up for your machine. the others confirm that first, so it counts in two or three \
+        periods of {} turns. the machine says so then.", amount, pocket.period());
+    println!("leave it on from then on. it earns a little for being there, and loses a little when it is off \
+        for long. never start a second one with the same key, because that looks like a lie, and costs \
+        a big part of the stake or all of it.");
+    println!("everyone can see what your machine puts up, but not whose machine it is.");
+    Ok(())
+}
+
+fn unstake(wallet: &str, place: &str, amount: &str) -> Result<()> {
+    let asked = if amount == "all" { None } else { Some(read_amount(amount)?) };
+    let pocket = Pocket::open(wallet, place)?;
+    let own = pocket.machine()?;
+    let amount = asked.unwrap_or(own.stake);
+    if amount == 0 || amount > own.stake {
+        return wrong(format!("your machine only has {} at stake that it didn't ask back yet", own.stake));
+    }
+    if amount == own.stake && !own.can_leave {
+        return wrong("nobody else has a stake, so the network would stop. leave some of it there");
+    }
+    pocket.send_for(own, own.take(&pocket.wallet, amount))?;
+    println!("your machine asked for {}. it still counts for two or three periods of {} turns, so leave \
+        your machine on until then. after that the money stays locked for {} more periods, in case \
+        somebody can show that your machine lied. then say collect.", amount, pocket.period(), LOCKED);
+    Ok(())
+}
+
+fn collect(wallet: &str, place: &str) -> Result<()> {
+    let pocket = Pocket::open(wallet, place)?;
+    let own = pocket.machine()?;
+    match own.collect(&pocket.wallet, &pocket.secret) {
+        Some((event, tokens)) => {
+            pocket.send(&[event])?;
+            println!("{} is hidden in your wallet now. everyone can see that your machine sent it into \
+                hiding, but not to whom. if you pay somebody the same amount right after, they can \
+                guess.", tokens);
+            Ok(())
+        }
+        None => wrong(format!("your machine has {}, and that isn't more than the fee", own.open)),
+    }
+}
+
 fn pay_openly(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
     let (to, amount) = (spelled::read_open(to).or_else(wrong)?, read_amount(amount)?);
     let pocket = Pocket::open(wallet, place)?;
