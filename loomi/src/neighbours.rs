@@ -184,6 +184,14 @@ impl Neighbours {
         }
     }
 
+    /// Say who has a stake now. Somebody who came as a guest can have got one since.
+    pub fn set_staked(&mut self, staked: HashSet<PublicKey>) {
+        for other in &mut self.list {
+            other.has_stake = other.key.map_or(false, |key| staked.contains(&key));
+        }
+        self.staked = staked;
+    }
+
     /// Say who should be at an address that was given. If that machine moved, it is found by its key.
     pub fn expect(&mut self, key: PublicKey, address: &SocketAddr) {
         let known = self.list.iter().position(|other| other.key == Some(key));
