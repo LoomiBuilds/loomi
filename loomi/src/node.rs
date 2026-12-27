@@ -300,6 +300,18 @@ impl Link {
             && (is_for_anyone(message) || neighbours.contains(from))
     }
 
+    /// If this came from a machine that is known at another address, tell it where it is now.
+    fn notice(&self, from: &SocketAddr, sender: Sender) {
+        if let Sender::Machine(key) = sender {
+            // This happens for every letter, and nearly always they are where they should be.
+            if self.neighbours.read().unwrap().key_of(from) != Some(key)
+                && self.neighbours.write().unwrap().has_strayed(&key, from)
+            {
+                self.answer(&Message::Seen(*from), from);
+            }
+        }
+    }
+
     /// Tell everyone.
     fn send(&self, messages: Vec<Message>) {
         let others = self.others();
