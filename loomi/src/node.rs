@@ -284,8 +284,8 @@ impl Link {
         }
         let key = match sender {
             Sender::Machine(key) => key,
-            Sender::Nameless => return is_from_wallet(message),
-            Sender::Open => return is_from_wallet(message) && !self.knows(from),
+            Sender::Asking => return is_invite(message),
+            Sender::Nameless | Sender::Open => return is_from_wallet(message) && !self.knows(from),
         };
         if let Message::Knock(ref card, _) = *message {
             return card.key == key;
