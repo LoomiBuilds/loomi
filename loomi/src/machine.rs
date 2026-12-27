@@ -1139,10 +1139,15 @@ impl Machine {
             None => newest,
         };
         let opening = self.branches.opening().len();
-        let (mut start, mut bytes) = (end + 1, 0);
+        let (mut start, mut bytes, mut silent) = (end + 1, 0, 0);
         while start > opening {
-            bytes += packed::size(&self.history[start - 1]);
-            if bytes > MAX_PAGE_BYTES && start <= end {
+            let entry = &self.history[start - 1];
+            if entry.is_silent(&self.history[start - 2].id) {
+                silent += 1;
+            } else {
+                bytes += packed::size(entry);
+            }
+            if (bytes > MAX_PAGE_BYTES || silent > MAX_SILENT) && start <= end {
                 break;
             }
             start -= 1;
