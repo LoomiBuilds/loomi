@@ -215,10 +215,15 @@ fn point_on_curve(points: &[(u8, &[u8])], x: u8) -> Vec<u8> {
             below = multiply(below, here ^ there);
         }
         let weight = multiply(above, invert(below));
-        // A byte has only 256 values, so work out each answer once and look it up after that.
+        // A byte has only 256 values, so work out each answer once and look it up after that. Those with
+        // one bit are multiplied. All others are a sum of two that are there already.
         let mut answers = [0; 256];
-        for (byte, answer) in answers.iter_mut().enumerate() {
-            *answer = multiply(weight, byte as u8);
+        for byte in 1..256usize {
+            let rest = byte & (byte - 1);
+            answers[byte] = match rest {
+                0 => multiply(weight, byte as u8),
+                _ => answers[rest] ^ answers[byte ^ rest],
+            };
         }
         for (height, byte) in heights.iter_mut().zip(bytes) {
             *height ^= answers[*byte as usize];
