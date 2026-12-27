@@ -72,6 +72,10 @@ const LAST: Duration = Duration::from_secs(300);
 /// So many turns it stays quiet before people count their money.
 const QUIET: u64 = 15;
 
+/// This is no mistake if the wallet was closed for long. The machines lose no money by it, but somebody has to look
+/// why it happened, so the folder stays.
+const RAN_OUT: &str = "payments ran out before they were settled";
+
 const PASSWORD: &str = "seven otters";
 
 fn main() {
