@@ -561,7 +561,11 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     let invitation = good(Invitation::new(network, TURN, cards).with_gift(GIFT));
     good(invitation.write(&folder.join("invitation")));
     for (i, home) in homes.iter().enumerate() {
-        good(if i < VOTERS { home.join(&invitation) } else { home.join_at(&invitation, addrs[i % VOTERS]) });
+        if i < VOTERS {
+            good(home.join(&invitation));
+        } else if i < VOTERS + GUESTS {
+            good(home.join_at(&invitation, addrs[i % VOTERS]));
+        }
         let weather = plan.weather(i, &addrs);
         println!("machine {}: everything takes {} to {} thousandths of a second, and {} of 1000 parts get lost", i + 1,
             weather.delay, weather.delay + weather.shuffle, weather.lost);
