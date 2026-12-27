@@ -422,21 +422,23 @@ impl Lines {
         &mut self,
         mut rest: &[u8],
         from: SocketAddr,
-    ) -> (Packets, Option<(Vec<u8>, Sender)>) {
-        let talk = read_id(&mut rest).and_then(|id| self.talks.get_mut(&id));
-        let read = talk.and_then(|talk| {
-            let filled = talk.line.unlock(rest)?;
-            talk.third = None;
-            talk.unheard = None;
-            // Nobody else can write this, so if it comes from another address, that is where they are.
-            talk.address = from;
-            let mut len = [0; 4];
-            len.copy_from_slice(filled.get(..4)?);
-            let letter = filled[4..].get(..u32::from_le_bytes(len) as usize)?;
-            let sender = talk.who.map_or(Sender::Nameless, Sender::Machine);
-            Some((letter.to_vec(), sender))
-        });
-        (vec![], read.filter(|(letter, _)| !letter.is_empty()))
+        now: Instant,
+    ) -> Option<(Vec<u8>, Sender)> {
+        let id = read_id(&mut rest)?;
+        let talk = self.talks.get_mut(&id)?;
+        let filled = talk.line.unlock(rest)?;
+        talk.third = None;
+        talk.unheard = None;
+        // Nobody else can write this, so if it comes from another address, that is where they are.
+        talk.address = from;
+        let mut len = [0; 4];
+        len.copy_from_slice(filled.get(..4)?);
+        let letter = filled[4..].get(..u32::from_le_bytes(len) as usize)?;
+        if letter.is_empty() {
+            return None;
+        }
+        talk.heard = talk.heard.or(Some(now));
+        Some((letter.to_vec(), talk.who.map_or(Sender::Nameless, Sender::Machine)))
     }
 }
 
