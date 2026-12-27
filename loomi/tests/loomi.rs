@@ -8460,7 +8460,7 @@ fn two_machines_agree_on_a_secret_and_know_who_they_are() {
     }
     assert!(waiting.finish(&third[1..]).is_none() && waiting.finish(&third).is_some());
     // An answer to an old call doesn't fit a new one.
-    assert!(Call::new(&ann_me).0.finish(&second).is_none());
+    assert!(noise::Call::new(&ann_me).0.finish(&second).is_none());
 }
 
 #[test]
