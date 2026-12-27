@@ -541,7 +541,11 @@ const LOOK: Duration = Duration::from_millis(100);
 
 impl Wire {
     pub fn open(socket: UdpSocket) -> Self {
-        Wire { road: Arc::new(socket), lines: None }
+        Self::open_on(Arc::new(socket))
+    }
+
+    pub fn open_on(road: Arc<dyn Road>) -> Self {
+        Wire { road, lines: None }
     }
 
     /// Lock everything that goes through here. `me` is what the others hear about who this is.
