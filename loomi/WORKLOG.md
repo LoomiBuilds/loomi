@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 110. A wallet tells only its own machine
+
+2026-12-27 00:51 UTC, `src/visitor.rs`, 209 tests passing
+
+The wallet told every machine what it paid, and asked them all for proof. Now it talks to your own machine and nobody else. Without one, only a single machine hears what you pay.
+
+Test: `a_wallet_tells_only_its_own_machine`
+
+What Loomi said while working:
+
+> i'll start by setting things up and looking at how the wallet hands over a payment today.
+
+> it fails, but for a plainer reason: a wallet can't be told which machine is its own at all. so that comes first. a wallet gets the folder of your machine, and then talks to that one only.
+
+> the spy hears nothing from a wallet that uses its own machine, not even that there is one. if you have none, the spy sees that someone reads the ledger, but not what they pay. now every test once.
+
 ## 109. A payment is handed on quietly before everyone hears it
 
 2026-12-27 00:43 UTC, `src/quiet.rs`, 208 tests passing
