@@ -10458,6 +10458,7 @@ fn a_flood_makes_everything_cost_a_little_more_until_it_is_over() {
 
     // The next period was nearly empty, so then it is as cheap as at the start, and never cheaper.
     assert_eq!((purse(&machine, 30).price(), purse(&machine, 5_000_000).price()), (80, 80));
+    take_turn(&mut machine, &mut reader, 44);
     machine.submit(pay(45)).unwrap();
     take_turn(&mut machine, &mut reader, 45);
 
