@@ -353,9 +353,12 @@ impl ProgramBook {
         let (mut done, mut changed) = (vec![], vec![]);
         let result =
             self.call_all(id, caller, paid, brought, time, input, can_pay, &mut done, &mut changed);
-        if result.is_err() {
-            for before in changed.into_iter().rev() {
-                let program = self.programs.get_mut(&before.id).expect("it was just called");
+        // One that was called twice is in here twice.
+        for before in changed.into_iter().rev() {
+            let program = self.programs.get_mut(&before.id).expect("it was just called");
+            if result.is_ok() {
+                self.changed.extend(before.changed(program));
+            } else {
                 program.undo(before);
             }
         }
