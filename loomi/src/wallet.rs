@@ -5,6 +5,7 @@
 //! after another for a `Proof`. It has to be told the machines and their stakes by somebody
 //! it trusts.
 
+use accountant::Accountant;
 use coin_note::CoinNote;
 use commitment::Blinding;
 use entry::Entry;
