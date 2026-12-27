@@ -52,7 +52,8 @@ use std::sync::Mutex;
 use std::thread::{scope, sleep};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// The first machines have a say. The others belong to people, and are guests.
+/// The first machines have a say from the start. The others belong to people. They come later, and are guests until
+/// their owner puts up stake.
 const VOTERS: usize = 4;
 const GUESTS: usize = 2;
 const MACHINES: usize = VOTERS + GUESTS;
