@@ -148,6 +148,17 @@ impl Visitor {
         self.newest.get()
     }
 
+    /// It knows from an earlier time that so many turns are settled. So it takes nothing older than that.
+    pub fn has_seen(&self, turns: u64) {
+        self.newest.set(self.newest.get().max(turns));
+    }
+
+    /// Did a machine give it an answer that was true, but older than what it saw before? That one may be cut
+    /// off from the others.
+    pub fn saw_older(&self) -> bool {
+        self.saw_older.get()
+    }
+
     /// Follow the voters from this opening on. It has to come from somebody who can be trusted, like
     /// the stakes. This does nothing if the stakes aren't in the ledger, or if it follows them already.
     pub fn follow(&self, opening: &[Entry], hashes_per_turn: u64) {
