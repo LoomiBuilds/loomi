@@ -318,7 +318,7 @@ impl StakeBook {
         self.earned
     }
 
-    /// How much the liars lost. That money is gone.
+    /// How much was lost by lying and by being off. That money is gone.
     pub fn destroyed(&self) -> u64 {
         self.destroyed
     }
