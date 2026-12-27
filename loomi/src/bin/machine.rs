@@ -23,7 +23,7 @@ use std::time::Duration;
 const PAUSE: Duration = Duration::from_millis(200);
 
 /// If nothing is written, it still shows that it is alive after this many turns.
-const QUIET_TURNS: u64 = 30;
+const QUIET_TURNS: usize = 30;
 
 fn main() {
     let args: Vec<OsString> = args_os().skip(1).collect();
