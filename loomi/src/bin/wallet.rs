@@ -332,6 +332,12 @@ impl Pocket {
     fn show(&self) -> Result<()> {
         println!("in secret: {}", self.secret.total());
         println!("in the open: {}", self.open);
+        let owner = self.wallet.pubkey();
+        let coins = self.books.coins.iter().filter(|(_, who, amount)| *who == owner && *amount > 0);
+        let mut coins: Vec<String> =
+            coins.map(|(coin, _, amount)| format!("of the coin {}: {}", spelled::coin(&coin), amount)).collect();
+        coins.sort();
+        coins.iter().for_each(|line| println!("{}", line));
         println!("there are {} secret coins in the ledger to hide among, and each payment uses {}. \
             that is a small crowd.", self.secret.crowd(), RING_SIZE);
         if self.secret.price() > 0 {
