@@ -10764,7 +10764,7 @@ fn newcomers_vote_and_those_who_left_do_not() {
     (31..65).for_each(|turn| live_through(&mut machines, &[2, 3], turn));
     assert_eq!(machines[3].history().len(), 67);
     let newest = machines[3].certain().unwrap().clone();
-    assert!(newest.slot >= 44 && newest.voter == keys[3], "{}", newest.slot);
+    assert!(newest.slot >= 64 && newest.voter == keys[3], "{}", newest.slot);
     assert_eq!(machines[2].certain().map(|vote| vote.id), Some(newest.id));
     let since: HashSet<PublicKey> = (40..45).map(|turn| machines[2].leader(turn)).collect();
     assert_eq!(since, vec![keys[3]].into_iter().collect());
