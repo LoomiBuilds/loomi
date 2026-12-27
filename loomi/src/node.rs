@@ -426,7 +426,7 @@ fn run(
 ) -> Arc<Mutex<Machine>> {
     let (inbox, stop) = (Arc::new(Inbox::new(&link.members())), Arc::new(AtomicBool::new(false)));
     let listener = {
-        let link = link.try_clone().expect("a socket can be shared");
+        let link = link.clone();
         let (inbox, stop) = (inbox.clone(), stop.clone());
         spawn(move || listen(&link, &inbox, &stop))
     };
