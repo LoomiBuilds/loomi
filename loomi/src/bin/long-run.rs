@@ -243,6 +243,7 @@ struct Town<'a> {
     clock: Clock,
     turns: u64,
     folder: &'a Path,
+    plan: &'a Plan,
     /// The name of each, their hidden address and their open one.
     people: Vec<(&'static str, String, String)>,
     counts: Mutex<BTreeMap<String, usize>>,
