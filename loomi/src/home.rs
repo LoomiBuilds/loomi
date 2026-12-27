@@ -371,6 +371,14 @@ impl Home {
     }
 }
 
+fn check_address(address: &SocketAddr) -> Result<()> {
+    if address.port() == 0 || address.ip().is_unspecified() {
+        let problem = "others can't reach a machine at this address";
+        return Err(Error::new(ErrorKind::InvalidInput, problem));
+    }
+    Ok(())
+}
+
 fn wrong(problem: &str) -> Error {
     Error::new(ErrorKind::InvalidData, problem)
 }
