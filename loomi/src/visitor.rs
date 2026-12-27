@@ -522,10 +522,6 @@ impl Visitor {
 
     /// Throw away everything that came in already.
     fn forget_unread(&self) {
-        let socket = self.wire.socket();
-        if socket.set_nonblocking(true).is_err() {
-            return;
-        }
         // Someone could keep sending, so stop after a while. What the lines need may be among it, so they
         // still get to see it.
         let (start, mut buffer) = (Instant::now(), vec![0; MAX_PACKET]);
