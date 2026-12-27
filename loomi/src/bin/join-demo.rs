@@ -295,8 +295,8 @@ fn show(folder: &Path) {
         folder: folder.to_path_buf(),
         invitation: good(Invitation::read(&folder.join("invitation"))),
     };
-    println!("ann, ben, cat and dan have a network. it runs since a while, and everyone pays there. \
-        eve isn't part of it. she has a wallet, and somebody already sent her 50 in secret.");
+    println!("ann, ben, cat and dan have a network, and it is running. a bank there has hidden 800 of \
+        its money. eve has no machine. she only has a wallet, and the bank sent her 50 in secret.");
     demo.run("wallet hide bank-wallet ann 800");
     let to_eve = word(&demo.run("wallet new eve-wallet"), "hidden-").to_string();
     let to_baker = word(&demo.run("wallet new baker-wallet"), "hidden-").to_string();
