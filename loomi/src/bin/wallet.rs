@@ -315,8 +315,9 @@ fn pay(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
 fn hide(wallet: &str, place: &str, amount: &str) -> Result<()> {
     let amount = read_amount(amount)?;
     let pocket = Pocket::open(wallet, place)?;
-    pocket.check_open(amount)?;
     let events = pocket.wallet.hide_in_parts(&pocket.secret, amount);
+    // Nothing was sent yet.
+    pocket.check_open(amount, events.len())?;
     pocket.send(&events)?;
     println!("{} is hidden now, in {} coins. everyone can see that you did this and how much it \
         was, but not what happens to it from here on.", amount, events.len());
@@ -339,7 +340,7 @@ fn unhide(wallet: &str, place: &str, amount: &str) -> Result<()> {
 fn pay_openly(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
     let (to, amount) = (spelled::read_open(to).or_else(wrong)?, read_amount(amount)?);
     let pocket = Pocket::open(wallet, place)?;
-    pocket.check_open(amount)?;
+    pocket.check_open(amount, 1)?;
     pocket.send(&[pocket.wallet.pay(to, amount as i64)])?;
     println!("{} is paid. everyone can see who paid, who got it and how much it was.", amount);
     Ok(())
