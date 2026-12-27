@@ -124,6 +124,8 @@ impl Neighbours {
         staked: HashSet<PublicKey>,
         given: &[SocketAddr],
     ) -> Self {
+        let mut secret = [0; 32];
+        random_bytes(&mut secret);
         let given = given.iter().filter(|address| **address != own.address);
         let given = given.map(|address| Neighbour { is_given: true, ..Neighbour::new(*address) });
         Neighbours {
