@@ -68,6 +68,9 @@ pub enum Event {
     },
     /// Which version of the rules a machine knows. See `versions`.
     Ready(Ready),
+    /// The version of the rules that this network opens with. Only the opening can say that, after
+    /// everything else. Without it, that is the first one.
+    Rules(u32),
 }
 
 impl Event {
