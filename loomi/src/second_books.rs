@@ -298,7 +298,7 @@ impl<'a> SecondBooks<'a> {
                 if Some(from) != self.source || dt <= self.clock {
                     self.wrong(Wrong::Money, format!("{} sets the clock, and may not", short(&from)));
                 }
-                self.clock = dt.timestamp();
+                self.clock = dt;
                 self.witness(&Witness::Timestamp(dt), None);
             }
             Event::HiddenDeposit(ref deposit) => {
