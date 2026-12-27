@@ -53,6 +53,9 @@ impl Entry {
 
     /// Only check the hash, when the events are checked somewhere else.
     pub fn follows(&self, start_hash: &Hash) -> bool {
+        if self.is_silent(start_hash) {
+            return *self == Entry::new_silent(start_hash);
+        }
         self.id == next_hash(start_hash, self.num_hashes, &self.events)
     }
 }
