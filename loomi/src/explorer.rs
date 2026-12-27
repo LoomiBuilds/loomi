@@ -512,7 +512,7 @@ fn explain_hidden(payment: &HiddenPayment) -> String {
     )
 }
 
-pub(crate) fn coin_names(coins: &[Commitment]) -> String {
+pub fn coin_names(coins: &[Commitment]) -> String {
     let names: Vec<_> = coins.iter().map(|coin| short(coin.0.as_ref())).collect();
     names.join(", ")
 }
