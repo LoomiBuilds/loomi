@@ -408,7 +408,7 @@ impl<'a> Person<'a> {
                     }
                 }
                 Ending::Refused(why) => problem = why,
-                Ending::Closed => {}
+                Ending::Closed(last) => problem = last,
             }
         }
         println!("{} can't get at the wallet. {}", NAMES[self.i], problem);
