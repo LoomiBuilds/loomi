@@ -414,6 +414,7 @@ impl Accountant {
         let result = match tr.plan {
             Plan::Coin(ref action) => Some(self.process_coin_action(tr, action)),
             Plan::Program(ref action) => Some(self.process_program_action(tr, action, fee)),
+            Plan::Stake(ref action) => Some(self.process_stake_action(tr, action)),
             _ => None,
         };
         if let Some(result) = result {
