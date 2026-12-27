@@ -395,6 +395,9 @@ pub struct Machine {
     /// Pledges for something later than what is certain.
     pledges: Vec<SignedVote>,
     certain: Option<SignedVote>,
+    /// The pledges for the last turn before `certain` that was in the ledger when a later one was settled. They are
+    /// kept in case that later one isn't here yet.
+    proven_here: Vec<SignedVote>,
     /// The pledges that `certain` comes from, to show to someone who has no copy of the ledger.
     proving: Vec<SignedVote>,
     /// One for each history it had. The oldest is the one that is certain, if this machine had
