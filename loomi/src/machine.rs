@@ -76,7 +76,7 @@ use waiting::Waiting;
 
 /// How many bytes of `Packed` events go into one turn. The rest wait for the next one. A `Page` has to
 /// fit into one packet of 65,507 bytes, so this leaves room for about thirty votes.
-const MAX_TURN_BYTES: usize = 56 * 1024;
+pub(crate) const MAX_TURN_BYTES: usize = 56 * 1024;
 
 /// No more turns go on a page after this many bytes. One turn alone may be bigger.
 const MAX_PAGE_BYTES: usize = 16 * 1024;
