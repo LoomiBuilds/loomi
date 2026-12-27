@@ -17,6 +17,7 @@ fn main() {
     let mut machine = network.machine(KeyPair::new()).unwrap();
     let copy = Path::new("/tmp/look-ledger");
     fs::copy(Path::new(&a[1]).join("machine-1/ledger"), copy).unwrap();
+    fs::copy(Path::new(&a[1]).join("machine-1/ledger.votes"), "/tmp/look-ledger.votes").unwrap();
     println!("{:?}", machine.keep_ledger(copy).map(|r| r.turns));
     let history = machine.history().to_vec();
     let from = match events[0] { Event::Transaction(ref tr) => { println!("{} tokens {}", events.len(), tr.tokens); tr.from } _ => panic!() };
