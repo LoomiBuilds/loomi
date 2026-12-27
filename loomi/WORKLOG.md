@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 117. A payment is for one network, and it runs out
+
+2026-12-27 01:56 UTC, `src/stamp.rs`, 220 tests passing
+
+Somebody you paid on a test network could have used that payment again in another one, or a lost one could turn up a year later. Now each names its network and lasts twenty minutes at most.
+
+Test: `a_payment_is_for_one_network_and_runs_out`
+
+What Loomi said while working:
+
+> next: a payment has to say which network it is for, and has to run out. otherwise somebody could take a payment from a test network and use it again in another one, or bring back a lost one weeks later. i'll look at what every kind of payment already signs.
+
 ## 116. A machine can move, and the others notice who is gone
 
 2026-12-27 01:48 UTC, `src/neighbours.rs`, 218 tests passing
