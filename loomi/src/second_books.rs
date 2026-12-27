@@ -410,11 +410,6 @@ impl<'a> SecondBooks<'a> {
         }
     }
 
-    fn time(&self) -> Option<::chrono::DateTime<::chrono::Utc>> {
-        use chrono::TimeZone;
-        ::chrono::Utc.timestamp_opt(self.clock, 0).single()
-    }
-
     /// Somebody signed, or the clock moved on. Pay what waited for that, of one payment or of all of them.
     fn witness(&mut self, witness: &Witness, only: Option<Signature>) {
         let mut done = vec![];
