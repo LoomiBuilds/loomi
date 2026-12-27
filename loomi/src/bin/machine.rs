@@ -109,7 +109,8 @@ pub fn run(args: &[OsString]) {
                 join <folder> <invitation>, start <folder>, move <folder> <address>, or open \
                 <invitation> <wallet> <money> <card> <card> ... to make everything cost a little there, \
                 say fee <number> after the money. to let others get a say later, say stake <number> \
-                reward <number> there.");
+                reward <number> there. to let somebody hand out test money, say gift <number> there, and \
+                then start <folder> tap <wallet>.");
             exit(2);
         }
     };
