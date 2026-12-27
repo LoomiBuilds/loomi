@@ -56,6 +56,7 @@ use meter::{Meter, Work};
 use packed::{self, Packed, MAX_SILENT};
 use neighbours::{Neighbours, SignedCard};
 use page::Page;
+use price::period_in;
 use promises::{PromiseFile, Promises, WAITS};
 use proof::{Proof, Statement};
 use quiet::{Next, Quiet};
