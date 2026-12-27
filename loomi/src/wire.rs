@@ -528,7 +528,7 @@ impl Calling {
     }
 }
 
-/// A socket, and all the lines that go through it. Without lines everything is sent as it is, like the
+/// A road, and all the lines that go over it. Without lines everything is sent as it is, like the
 /// machines did at first.
 pub struct Wire {
     socket: UdpSocket,
