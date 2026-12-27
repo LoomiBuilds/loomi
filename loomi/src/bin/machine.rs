@@ -34,6 +34,7 @@ use solana::password;
 use std::env::args_os;
 use std::ffi::OsString;
 use std::io::{Error, ErrorKind, Result};
+use std::net::SocketAddr;
 use std::path::Path;
 use std::process::exit;
 use std::thread::sleep;
