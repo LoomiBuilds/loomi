@@ -161,7 +161,7 @@ fn open(
     paper: &Path,
     wallet: &Path,
     tokens: &str,
-    price: &str,
+    rules: &Rules,
     cards: &[OsString],
 ) -> Result<()> {
     // Look at everything first, so that a mistake doesn't leave half of it behind.
