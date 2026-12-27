@@ -451,9 +451,7 @@ impl Lines {
         }
         let (line, who) = self.answers.get(&id)?.answer.finish(rest)?;
         let answering = self.answers.remove(&id).expect("it was just there");
-        let is_member = |who: Option<PublicKey>| who.map_or(false, |who| self.members.contains(&who));
-        let strangers = self.talks.values().filter(|talk| !is_member(talk.who)).count();
-        if !is_member(who) && strangers >= MAX_STRANGERS {
+        if !self.is_member(who) && !self.make_room(&from, now) {
             return None;
         }
         let mut talk = Talk {
