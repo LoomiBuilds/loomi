@@ -14,6 +14,7 @@
 //! keys stay in memory after use. And no lock helps against a password that is easy to guess.
 
 use hash::hash;
+use std::io::{stdin, Result};
 
 /// How much each try costs: two to the power of this times one kilobyte of memory. That makes 16
 /// megabytes. It is written down next to the secret, so new files can cost more later on.
