@@ -171,7 +171,7 @@ pub(crate) fn are_good(stakes: &[(PublicKey, i64)]) -> bool {
 /// Can this change who counts?
 pub(crate) fn is_about_stakes(event: &Event) -> bool {
     match *event {
-        Event::Here(_) | Event::Caught { .. } => true,
+        Event::Here(_) | Event::Ready(_) | Event::Caught { .. } => true,
         Event::Transaction(ref tr) => match tr.plan {
             Plan::Stake(_) => true,
             _ => false,
