@@ -17,6 +17,7 @@ extern crate solana;
 use solana::home::{Card, Home, Invitation};
 use solana::key_file;
 use solana::machine::Machine;
+use solana::password;
 use std::env::args_os;
 use std::ffi::OsString;
 use std::io::{Error, ErrorKind, Result};
