@@ -79,7 +79,7 @@ pub struct Accountant {
     time_sources: HashSet<PublicKey>,
     last_time: DateTime<Utc>,
     /// See `price` and `burned`.
-    price: u64,
+    prices: Prices,
     burned: u64,
 }
 
