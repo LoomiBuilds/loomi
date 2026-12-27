@@ -766,6 +766,18 @@ impl Machine {
         self.is_aloud = true;
     }
 
+    /// What it found wrong since the last time. If one of these `blames_sender`, it is about what came
+    /// in just before.
+    pub fn take_findings(&mut self) -> Vec<Finding> {
+        mem::replace(&mut self.findings, vec![])
+    }
+
+    fn found(&mut self, finding: Finding) {
+        if self.findings.len() < MAX_FINDINGS {
+            self.findings.push(finding);
+        }
+    }
+
     fn are_good(old_way: bool, checked: &mut Checked, events: &[&Event]) -> Vec<bool> {
         if old_way {
             events.iter().map(|event| checked.verify(event)).collect()
