@@ -149,7 +149,16 @@ impl Invitation {
     /// The first turn starts now, whether anybody is on or not. A later one makes up for it.
     pub fn new(network: Network, turn_length: Duration, machines: Vec<Card>) -> Self {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-        Invitation { network, start: millis(now), turn_length: millis(turn_length), machines }
+        Invitation { network, start: millis(now), turn_length: millis(turn_length), machines, gift: None }
+    }
+
+    /// The same for a network in which somebody hands out test money, so much to each who asks. That is part
+    /// of its name, so say it before anybody has that. Fails if a gift is worth no more than it costs to pay.
+    pub fn with_gift(self, tokens: u64) -> Result<Self> {
+        if tokens <= self.network.price() || tokens > i64::max_value() as u64 {
+            return Err(wrong("a gift has to be more than what a payment costs"));
+        }
+        Ok(Invitation { gift: Some(tokens), ..self })
     }
 
     pub fn read(path: &Path) -> Result<Self> {
