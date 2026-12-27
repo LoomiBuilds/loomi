@@ -14,7 +14,12 @@
 //! If it is known who should be at an address, letters only go to them. Somebody in between can still
 //! take the call, but then the caller hears the wrong name and hangs up.
 //!
-//! What a listener still sees: the addresses, when something is sent, and about how much. Letters are
+//! A wallet calls its machine in the same way, but it doesn't say who it is. Somebody who asks for an
+//! invitation doesn't know the network yet, so that has a kind of call of its own. There the machine doesn't
+//! say who it is either, and nothing else can be said. Somebody in between could take that call and give
+//! another invitation, but it wouldn't have the right name.
+//!
+//! What a listener still sees: that somebody asks for an invitation, the addresses, when something is sent, and about how much. Letters are
 //! filled up, so that a vote and a small payment look the same. A long one still looks long.
 //!
 //! What this doesn't stop: somebody with many real addresses can use up all the answers that a machine
