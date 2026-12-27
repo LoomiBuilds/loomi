@@ -76,6 +76,10 @@ impl Prices {
         self.turns
     }
 
+    pub fn period(&self) -> u64 {
+        self.period
+    }
+
     /// Count a turn after its events. Each entry is one, also one that nobody took.
     pub fn end_turn(&mut self, entry: &Entry) {
         if !entry.events.is_empty() && self.least > 0 {
