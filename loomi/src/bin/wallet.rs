@@ -258,7 +258,7 @@ impl Pocket {
     }
 }
 
-fn settle(wallet: &Wallet, unsent: &Unsent, events: &[Event]) -> Result<()> {
+fn settle(wallet: &Wallet, unsent: &Unsent, events: &[Event], runs_out: bool) -> Result<()> {
     events.iter().for_each(|event| wallet.hand_in(event));
     if events.iter().any(|event| wallet.prove(event, PATIENCE).is_none()) {
         let problem = "there is no proof yet that this was written down. don't pay again: the next \
