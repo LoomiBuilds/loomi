@@ -45,6 +45,9 @@ use std::time::Duration;
 /// How long to wait for the machines.
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// How long to look for one that is on.
+const HELLO: Duration = Duration::from_secs(15);
+
 fn main() {
     let args: Vec<String> = args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(|arg| &arg[..]).collect();
