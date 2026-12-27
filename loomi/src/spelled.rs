@@ -61,6 +61,31 @@ pub fn read_network(text: &str) -> Result<[u8; 16], String> {
     Ok(name)
 }
 
+/// The name of a coin that somebody made. That is the signature with which they did it.
+pub fn coin(id: &Signature) -> String {
+    spell(COIN, id)
+}
+
+/// The same for a program that somebody published.
+pub fn program(id: &Signature) -> String {
+    spell(PROGRAM, id)
+}
+
+pub fn read_coin(text: &str) -> Result<Signature, String> {
+    read_signature(COIN, text, "a coin")
+}
+
+pub fn read_program(text: &str) -> Result<Signature, String> {
+    read_signature(PROGRAM, text, "a program")
+}
+
+fn read_signature(kind: &str, text: &str, what: &str) -> Result<Signature, String> {
+    let bytes = read(kind, text).filter(|bytes| bytes.len() == 64);
+    bytes.map(|bytes| Signature::clone_from_slice(&bytes)).ok_or_else(|| {
+        format!("this isn't the name of {}. there is a typing mistake in it, or a part of it is missing", what)
+    })
+}
+
 fn spell(kind: &str, bytes: &[u8]) -> String {
     let all = [bytes, &check(kind, bytes)].concat();
     let letters: String = all.iter().map(|byte| format!("{:02x}", byte)).collect();
