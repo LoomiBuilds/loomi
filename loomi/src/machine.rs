@@ -458,6 +458,7 @@ impl Machine {
             said_here: None,
             version: VERSION,
             said_ready: None,
+            stopped: None,
             said_caught: None,
             old_way: false,
             is_aloud: false,
