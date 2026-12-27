@@ -2,6 +2,34 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 128. Flood a network until the money is gone, then catch a liar
+
+2026-12-27 05:30 UTC, `src/bin/honest-demo.rs`, 234 tests passing
+
+All the parts worked alone. This runs them together: a flood that burns 150,000 while a private payment still costs 40, and a machine that signs two stories, loses its stake and is out.
+
+Test: `a_flood_ends_when_the_money_does_and_a_liar_has_to_leave`
+
+What Loomi said while working:
+
+> everything the show needs is there now. i'm looking at how my other demos run their machines and how the price moves, so the numbers in this one are real.
+
+> now i'm writing the show. five machines, one flooder with real money, one private payer in the middle of it, and then a machine that signs two versions of its turn.
+
+> the junk was refused, because each program was a few bytes too long to be allowed. making it one step shorter.
+
+> the flood works, but the machines get slower and slower under it, and alice's second payment gets lost in that. i want to know what is so slow before i change anything in the show.
+
+> gdb can show me where it is stuck. looking at the busiest threads in the middle of the flood.
+
+> the whole goal is on the screen now. before i publish i want to know that it isn't luck, so i'm running it several times, two at once, and in the fast build too.
+
+> that took the cutting from 11.4 to 7.8 seconds for one machine. one more part of it is worked out again for every spare piece although it is always the same, so i'm doing that once too.
+
+> the show now comes through with three of them at once, all with the same numbers. what fails is one line in my test, so let me see which.
+
+> the test also took "everything that is signed now" for a total. now it only looks at numbers.
+
 ## 127. Give your machine a say, paid for with hidden money
 
 2026-12-27 04:53 UTC, `src/stake_book.rs`, 233 tests passing
