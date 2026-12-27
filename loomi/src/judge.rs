@@ -31,7 +31,7 @@ use settled::SettledFile;
 use sha2::{Digest, Sha256};
 use signature::PublicKey;
 use stamp::Stamps;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{read, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
