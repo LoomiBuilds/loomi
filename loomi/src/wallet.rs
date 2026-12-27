@@ -5,6 +5,7 @@
 //! after another for a `Proof`. It has to be told the machines and their stakes by somebody
 //! it trusts.
 
+use accountant::Accountant;
 use coin_note::CoinNote;
 use commitment::Blinding;
 use entry::Entry;
@@ -19,7 +20,7 @@ use program::{Op, SomeCoins, Value};
 use program_book::ProgramId;
 use proof::Proof;
 use purse::{with_change, Purse};
-use ring_payment::{Payout, RingPayment};
+use ring_payment::{Payout, RingPayment, RING_SIZE};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::collections::HashMap;
 use std::io;
@@ -38,6 +39,8 @@ pub struct Wallet {
     /// The id of the ledger, which goes into everything that is signed. See `new_id`.
     seed: Hash,
     visitor: Visitor,
+    /// See `only_sign`.
+    only_signs: bool,
 }
 
 impl Wallet {
@@ -52,7 +55,14 @@ impl Wallet {
             keypair,
             seed,
             visitor: Visitor::new(stakes, machines)?,
+            only_signs: false,
         })
+    }
+
+    /// From now on, whatever makes a payment only signs it. Then it can be written down before it
+    /// goes out with `hand_in` or `prove`. See `unsent` for why.
+    pub fn only_sign(&mut self) {
+        self.only_signs = true;
     }
 
     /// Open the wallet whose key is in this file. The first time, make the key and the file.
@@ -155,6 +165,16 @@ impl Wallet {
         self.submit_event(Event::HiddenDeposit(deposit))
     }
 
+    /// Hide money when there may be too few coins to hide among. It makes as many as are missing,
+    /// or only one if there are enough. That makes paying in private possible, but not good yet:
+    /// everyone can see who made all these coins. It gets better when others hide money as well.
+    pub fn hide_in_parts(&self, purse: &Purse, tokens: u64) -> Vec<Event> {
+        let count = (RING_SIZE.saturating_sub(purse.crowd()) as u64).max(1).min(tokens);
+        // The first ones get what is left over.
+        let sizes = (0..count).map(|i| tokens / count + (i < tokens % count) as u64);
+        sizes.map(|size| self.hide(size)).collect()
+    }
+
     /// Where others can send hidden money. It never appears in the ledger, so it can be handed
     /// out many times.
     pub fn hidden_address(&self) -> Address {
@@ -172,6 +192,20 @@ impl Wallet {
     ) -> Option<Purse> {
         let history = self.visitor.whole_history(opening, hashes_per_turn, patience)?;
         Some(Purse::new(&history, &self.pubkey(), &self.hidden_keys))
+    }
+
+    /// The same, and how much open money you have. That is worked out from the history too. Asking
+    /// for a balance would be faster, but it tells every machine which key is yours.
+    pub fn everything(
+        &self,
+        opening: &[Entry],
+        hashes_per_turn: u64,
+        patience: Duration,
+    ) -> Option<(Purse, i64)> {
+        let history = self.visitor.whole_history(opening, hashes_per_turn, patience)?;
+        let accountant = Accountant::replay(&history, &self.seed, None).ok()?;
+        let open = accountant.get_balance(&self.pubkey()).unwrap_or(0);
+        Some((Purse::new(&history, &self.pubkey(), &self.hidden_keys), open))
     }
 
     /// Read the whole history and tell what happened to your hidden money, in plain words. Compare
@@ -217,7 +251,9 @@ impl Wallet {
     }
 
     fn submit_event(&self, event: Event) -> Event {
-        self.hand_in(&event);
+        if !self.only_signs {
+            self.hand_in(&event);
+        }
         event
     }
 

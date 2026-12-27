@@ -39,7 +39,7 @@ pub fn open_or_create_locked(path: &Path, password: &str) -> Result<KeyPair> {
     match open_locked(path, password) {
         Err(ref err) if err.kind() == ErrorKind::NotFound => {
             let pkcs8 = new_pkcs8()?;
-            write_new(path, &locked_text(&pkcs8, password)?)?;
+            write_new(path, &lock_text(&pkcs8, password)?)?;
             keypair(&pkcs8)
         }
         result => result,
@@ -56,13 +56,13 @@ pub fn lock(path: &Path, password: &str) -> Result<()> {
     let pkcs8 = read_plain(path)?;
     // Don't lock something that is broken, because after that it is harder to repair.
     keypair(&pkcs8)?;
-    replace(path, &locked_text(&pkcs8, password)?)
+    replace(path, &lock_text(&pkcs8, password)?)
 }
 
 /// An old copy of the file still opens with the old password.
 pub fn change_password(path: &Path, old: &str, new: &str) -> Result<()> {
     let pkcs8 = read_locked(path, old)?;
-    replace(path, &locked_text(&pkcs8, new)?)
+    replace(path, &lock_text(&pkcs8, new)?)
 }
 
 fn read_text(path: &Path) -> Result<Vec<u8>> {
@@ -88,7 +88,12 @@ fn read_locked(path: &Path, password: &str) -> Result<Vec<u8>> {
         let problem = "this key isn't locked with a password yet";
         return Err(Error::new(ErrorKind::InvalidInput, problem));
     }
-    let locked: Locked = serde_json::from_slice(&text).map_err(|_| damaged())?;
+    open_text(&text, password)
+}
+
+/// What is in a text from `lock_text`.
+pub(crate) fn open_text(text: &[u8], password: &str) -> Result<Vec<u8>> {
+    let locked: Locked = serde_json::from_slice(text).map_err(|_| damaged())?;
     if !locked.is_intact() {
         return Err(damaged());
     }
@@ -96,17 +101,18 @@ fn read_locked(path: &Path, password: &str) -> Result<Vec<u8>> {
     locked.open(password).ok_or_else(wrong)
 }
 
-fn locked_text(pkcs8: &[u8], password: &str) -> Result<Vec<u8>> {
+/// Lock any bytes with a password. They get a new random salt each time.
+pub(crate) fn lock_text(secret: &[u8], password: &str) -> Result<Vec<u8>> {
     if password.is_empty() {
         return Err(Error::new(ErrorKind::InvalidInput, "an empty password locks nothing"));
     }
     let mut salt = [0; 32];
     random_bytes(&mut salt);
-    Ok(serde_json::to_vec(&Locked::new(pkcs8, password, salt))?)
+    Ok(serde_json::to_vec(&Locked::new(secret, password, salt))?)
 }
 
 /// Whatever happens in between, there is a whole file with the key at `path`.
-fn replace(path: &Path, text: &[u8]) -> Result<()> {
+pub(crate) fn replace(path: &Path, text: &[u8]) -> Result<()> {
     let new = with_end(path, ".new");
     match remove_file(&new) {
         // This is from an earlier try that never got as far as taking the place of the real one.
