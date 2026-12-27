@@ -395,6 +395,38 @@ impl Pocket {
         Ok(())
     }
 
+    /// Send something that the network may refuse. It tries that out in its own books first: nobody writes down
+    /// what isn't allowed, so this would wait for proof in vain. Only what others do in the same moment can still
+    /// come in between. Returns the signature, which is the name of whatever this makes.
+    fn try_and_send(&mut self, event: Event) -> Result<Signature> {
+        let tr = match event {
+            Event::Transaction(ref tr) => tr.clone(),
+            _ => return wrong("this can't be tried out"),
+        };
+        let (sig, plan) = (tr.sig, tr.plan.clone());
+        self.books.process_transaction(tr).or_else(|err| match (err, plan) {
+            (AccountingError::Program(ProgramError::NoSuchProgram), _) => wrong("there is no program with this name"),
+            (AccountingError::Program(ProgramError::TooExpensive), _) => {
+                wrong(format!("this wallet has {} in the open, and that isn't enough for how long the program runs",
+                    self.open))
+            }
+            (AccountingError::Program(err), _) => {
+                wrong(format!("the program refuses this ({:?}). nothing was sent", err))
+            }
+            (AccountingError::InsufficientFunds, Plan::Coin(CoinAction::Send { coin, amount, .. }))
+                if self.books.coins.balance(&coin, &self.wallet.pubkey()) < amount =>
+            {
+                wrong("this wallet doesn't have that much of this coin")
+            }
+            (AccountingError::InsufficientFunds, _) => {
+                wrong(format!("this wallet has {} in the open, and that isn't enough for this and the fee", self.open))
+            }
+            (err, _) => wrong(format!("the network wouldn't take this ({:?})", err)),
+        })?;
+        self.send(&[event])?;
+        Ok(sig)
+    }
+
     /// Say what these cost, if they did.
     fn tell_fee(&self, events: &[Event]) {
         let fee: u64 = events.iter().map(|event| self.secret.fee_of(event)).sum();
