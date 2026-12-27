@@ -453,6 +453,8 @@ impl Machine {
             caught: HashMap::new(),
             meter: Meter::default(),
             said_here: None,
+            version: VERSION,
+            said_ready: None,
             said_caught: None,
             old_way: false,
             is_aloud: false,
