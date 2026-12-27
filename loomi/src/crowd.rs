@@ -77,7 +77,7 @@ impl Crowd {
 }
 
 /// The remainder favours small numbers a little, but far too little to notice.
-fn random_below(end: u64) -> u64 {
+pub(crate) fn random_below(end: u64) -> u64 {
     let bytes = Blinding::random().0.to_bytes();
     bytes[..8].iter().fold(0, |number: u64, byte| number << 8 | u64::from(*byte)) % end
 }
