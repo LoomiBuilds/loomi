@@ -5,9 +5,9 @@
 //! on another pattern of it. The name of what is used here is Noise_XX_25519_ChaChaPoly_SHA256. The
 //! caller knows nothing but an address, so both have to say who they are:
 //!
-//!     1. the caller sends a new key that is used once
-//!     2. the other one sends one too, and from then on they share a secret. It says who it is
-//!     3. the caller says who it is
+//! 1. The caller sends a new key that is used once.
+//! 2. The other one sends one too, and from then on they share a secret. It says who it is.
+//! 3. The caller says who it is.
 //!
 //! The first keys are thrown away. So somebody who writes down everything, and gets hold of a machine
 //! much later, still can't read it.
