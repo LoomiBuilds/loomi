@@ -28,6 +28,7 @@
 
 use bincode::serialized_size;
 use event::Event;
+use program_book::Work;
 use signature::PublicKey;
 
 /// So many bytes, or so many coins that are used up or made, are one step.
