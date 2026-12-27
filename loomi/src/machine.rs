@@ -100,6 +100,9 @@ const MAX_GROUP_BYTES: usize = 8 * 1024;
 /// How many events may wait to be written.
 const MAX_WAITING: usize = 10_000;
 
+/// How many wishes to remember, so that none of them goes around again.
+const MAX_WISHES: usize = 10_000;
+
 /// When there are more, only this many stay. Looking through the whole line takes a while, so
 /// it shouldn't happen for every single one that comes in.
 const ROOM_TO_WAIT: usize = 9_000;
