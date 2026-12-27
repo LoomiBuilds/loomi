@@ -258,7 +258,7 @@ impl<'a> Machines<'a> {
         if is_new {
             self.turn = turn;
             self.since = Instant::now();
-            if let (false, Some((lie, tokens))) = (self.has_lied, self.read_lie()) {
+            if let (false, Some((lie, tokens, _))) = (self.has_lied, self.read_lie()) {
                 self.has_lied = true;
                 println!("turn {}: the liar has turn {}, and signs it twice. it tells some that ann got {}, and the \
                     others that bob did", turn, lie, tokens);
