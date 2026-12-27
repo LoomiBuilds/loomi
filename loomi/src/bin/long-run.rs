@@ -517,6 +517,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         turns,
         folder,
         people,
+        jar: Mutex::default(),
         counts: Mutex::default(),
     };
     let mut people: Vec<Person> = (0..NAMES.len()).map(|i| Person::new(i, &town, number)).collect();
