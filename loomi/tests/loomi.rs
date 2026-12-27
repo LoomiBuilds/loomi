@@ -8430,7 +8430,7 @@ fn two_machines_agree_on_a_secret_and_know_who_they_are() {
     assert!(bens.unlock(&letters[2_100]).is_some());
 
     // A wallet doesn't say who it is. From the outside that looks the same.
-    let (call, first) = Call::new(&Me::nobody(&network));
+    let (call, first) = noise::Call::new(&Me::nobody(&network));
     let (waiting, second) = ben_me.answer(&first).unwrap();
     let (_, who, from_nobody) = call.finish(&second).unwrap();
     assert_eq!(who, Some(ben.pubkey()));
