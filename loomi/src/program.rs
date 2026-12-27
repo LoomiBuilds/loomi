@@ -174,6 +174,8 @@ pub struct Outcome {
     pub coins: HashMap<CoinId, u64>,
     /// The notes that it wrote. The others stay as they are.
     pub written: Notebook,
+    /// How many steps it took.
+    pub steps: usize,
 }
 
 fn pop(stack: &mut Vec<Value>) -> Result<Value> {
