@@ -265,20 +265,36 @@ impl Visitor {
     /// most likely the one who made it, and later it is still one of the two people in it.
     pub fn find_at(&self, machines: &[SocketAddr], seal: &[u8]) -> Option<Proof> {
         for machine in machines {
-            self.send(&Message::Find(seal.to_vec()), machine);
-            let start = Instant::now();
-            // The answer is checked, so it doesn't matter who it comes from.
-            while let Some((message, from)) = self.receive(start) {
-                if let Message::Found(proof) = message {
-                    match proof.verify(&self.stakes).map(|vote| vote.slot) {
-                        Some(slot) if proof.receipt.event.seal() == seal => {
-                            self.newest.set(self.newest.get().max(slot));
-                            return Some(proof);
-                        }
-                        // A real proof of something else may just have been slow.
-                        Some(_) => {}
-                        None => self.count_lie(from),
+            let mut proof = self.find_with(machine, seal);
+            // The answer may be too new to check. Whoever knows the voters can ask again.
+            if proof.is_none() && self.catch_up() {
+                proof = self.find_with(machine, seal);
+            }
+            if proof.is_some() {
+                return proof;
+            }
+        }
+        None
+    }
+
+    fn find_with(&self, machine: &SocketAddr, seal: &[u8]) -> Option<Proof> {
+        self.send(&Message::Find(seal.to_vec()), machine);
+        let start = Instant::now();
+        // The answer is checked, so it doesn't matter who it comes from.
+        while let Some((message, from)) = self.receive(start) {
+            if let Message::Found(proof) = message {
+                let voters = match self.voters_for(&proof.votes) {
+                    Some(voters) => voters,
+                    None => continue,
+                };
+                match proof.verify(&voters).map(|vote| vote.slot) {
+                    Some(slot) if proof.receipt.event.seal() == seal => {
+                        self.newest.set(self.newest.get().max(slot));
+                        return Some(proof);
                     }
+                    // A real proof of something else may just have been slow.
+                    Some(_) => {}
+                    None => self.count_lie(from),
                 }
             }
         }
