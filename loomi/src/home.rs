@@ -119,6 +119,67 @@ impl Invitation {
         write_new(path, &serde_json::to_vec(self)?)
     }
 
+    /// A short name that nobody else can give to another network. It is a hash of everything in the
+    /// invitation. Whoever has it can ask any machine for the rest, and see if it was changed.
+    ///
+    /// It is half as long as other hashes, so that people can hand it on. That is still far too long
+    /// to find another invitation with the same name.
+    pub fn name(&self) -> [u8; 16] {
+        let mut name = [0; 16];
+        name.copy_from_slice(&hash(&serialize(&("loomi network", self.to_bytes())).unwrap())[..16]);
+        name
+    }
+
+    /// How machines send it. It is shorter than the file.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        serialize(&(&self.network, self.start, self.turn_length, &self.machines)).unwrap()
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let (network, start, turn_length, machines) =
+            deserialize(bytes).map_err(|_| wrong("what it sent isn't an invitation"))?;
+        let invitation = Invitation { network, start, turn_length, machines };
+        invitation.check_turns()?;
+        Ok(invitation)
+    }
+
+    fn check_turns(&self) -> Result<()> {
+        self.network.check()?;
+        if self.turn_length == 0 {
+            return Err(wrong("in this network a turn takes no time"));
+        }
+        Ok(())
+    }
+
+    /// Ask the machine at this address what network it is in. Fails if it isn't the one with this
+    /// name. So it has to come from somebody you trust, and the machine doesn't have to be.
+    pub fn ask(address: SocketAddr, name: &[u8; 16], patience: Duration) -> Result<Self> {
+        let socket = UdpSocket::bind(if address.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" })?;
+        socket.set_read_timeout(Some(Duration::from_millis(500)))?;
+        let (start, mut buffer, mut token) = (Instant::now(), vec![0; 65_536], None);
+        while start.elapsed() < patience {
+            // It may be off for a moment, so an error is no reason to stop.
+            let _ = socket.send_to(&serialize(&Message::Invite(token)).unwrap(), address);
+            let bytes = match socket.recv_from(&mut buffer) {
+                Ok((len, from)) if from == address => &buffer[..len],
+                _ => continue,
+            };
+            match deserialize(bytes) {
+                Ok(Message::Token(new)) => token = Some(new),
+                Ok(Message::Paper(paper)) => {
+                    let invitation = Self::from_bytes(&paper)?;
+                    if invitation.name() == *name {
+                        return Ok(invitation);
+                    }
+                    return Err(wrong(&format!("the machine at {} belongs to another network. that \
+                        one is called {}", address, spelled::network(&invitation.name()))));
+                }
+                _ => {}
+            }
+        }
+        Err(Error::new(ErrorKind::TimedOut, format!("nobody answers at {}", address)))
+    }
+
     pub fn clock(&self) -> Clock {
         let start = UNIX_EPOCH + Duration::from_millis(self.start);
         Clock::new(start, Duration::from_millis(self.turn_length))
