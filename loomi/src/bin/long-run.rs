@@ -196,6 +196,7 @@ struct Machines<'a> {
     since: Instant,
     sightings: Vec<Sighting>,
     kills: usize,
+    has_lied: bool,
     problems: Vec<String>,
 }
 
