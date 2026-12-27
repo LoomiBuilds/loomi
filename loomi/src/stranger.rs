@@ -29,6 +29,16 @@ pub struct Stranger {
     hidden_total: u64,
 }
 
+/// One payment on the way of a coin. See `Stranger::trail`.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Step {
+    pub turn: u64,
+    /// The coins on the trail that it used up.
+    pub used: Vec<Commitment>,
+    /// The new ones. One of these can be the change, and nobody can see which.
+    pub made: Vec<Commitment>,
+}
+
 impl Stranger {
     /// Read a whole history. What comes late can give away something from early on.
     pub fn new(history: &[Entry]) -> Self {
