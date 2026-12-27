@@ -18,7 +18,7 @@ use hash::hash;
 use key_file::{self, replace};
 use machine::{Machine, Message};
 use network_file::Network;
-use node::{Clock, Node};
+use node::{Clock, Node, PAUSE};
 use promises::sync_folder;
 use serde_json;
 use settled::with_end;
