@@ -37,7 +37,7 @@ pub fn price_in(opening: &Entry) -> u64 {
 /// How many turns a period has in a history that opens like this.
 pub fn period_in(opening: &Entry) -> u64 {
     match opening.events.get(2) {
-        Some(&Event::Period(period)) => period,
+        Some(&Event::Period(period)) if period > 0 => period,
         _ => PERIOD,
     }
 }
