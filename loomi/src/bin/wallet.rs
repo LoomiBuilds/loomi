@@ -60,6 +60,10 @@ use std::time::Duration;
 /// How long to wait for the machines.
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// How long to wait for test money, and how many numbers to try between two looks.
+const WAIT_FOR_GIFT: Duration = Duration::from_secs(300);
+const TRIES: u64 = 500_000;
+
 /// How long to look for one that is on.
 const HELLO: Duration = Duration::from_secs(15);
 
