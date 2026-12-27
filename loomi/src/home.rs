@@ -194,9 +194,11 @@ impl Invitation {
     }
 
     fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let (network, start, turn_length, machines) =
-            deserialize(bytes).map_err(|_| wrong("what it sent isn't an invitation"))?;
-        let invitation = Invitation { network, start, turn_length, machines };
+        let ((network, start, turn_length, machines), gift) = deserialize(bytes)
+            .map(|(all, gift)| (all, Some(gift)))
+            .or_else(|_| deserialize(bytes).map(|all| (all, None)))
+            .map_err(|_| wrong("what it sent isn't an invitation"))?;
+        let invitation = Invitation { network, start, turn_length, machines, gift };
         invitation.check_turns()?;
         Ok(invitation)
     }
