@@ -133,9 +133,9 @@ fn lie(wire: Wire, invitation: &Invitation, mut lies: Vec<Message>, is_over: &At
             }
         }
         let say = |message: &Message| {
-            let _ = socket.send_to(&serialize(message).unwrap(), from);
+            let _ = wire.answer(&serialize(message).unwrap(), from);
         };
-        match deserialize(&buffer[..len]) {
+        match deserialize(&bytes) {
             Ok(Message::Invite(None)) | Ok(Message::Knock(_, None)) => say(&Message::Token(token)),
             // The name wouldn't fit any other one, so this has to be the real one.
             Ok(Message::Invite(_)) => say(&Message::Paper(paper.clone())),
