@@ -118,7 +118,8 @@ impl Node {
         addrs: &[SocketAddr],
         clock: Clock,
     ) -> io::Result<Self> {
-        Self::start_among(machine, socket, addrs, &[], clock)
+        socket.set_read_timeout(Some(PAUSE))?;
+        Self::start_among(machine, Arc::new(socket), addrs, &[], clock)
     }
 
     /// The same, but it knows whose machine should be at some of these addresses, before it calls the first
