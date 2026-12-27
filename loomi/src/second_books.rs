@@ -96,7 +96,7 @@ pub struct SecondBooks<'a> {
 
     /// Who gets the first money, and tells the time.
     source: Option<PublicKey>,
-    clock: i64,
+    clock: DateTime<Utc>,
     least: u128,
     /// The price in each period, as far as it is known.
     prices: Vec<u128>,
