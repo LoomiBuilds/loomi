@@ -18,6 +18,13 @@ use std::io::Read;
 #[derive(Clone)]
 pub struct Blinding(pub(crate) Scalar);
 
+/// Fill this from the operating system's random source (unix only). Panics if there is none.
+pub(crate) fn random_bytes(bytes: &mut [u8]) {
+    File::open("/dev/urandom")
+        .and_then(|mut source| source.read_exact(bytes))
+        .expect("read random bytes");
+}
+
 impl Blinding {
     /// Return a new secret from the operating system's random source (unix only).
     /// Use each one for a single commitment. Panics rather than go on without randomness.
