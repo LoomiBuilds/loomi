@@ -12182,6 +12182,62 @@ fn a_wallet_gives_an_old_coin_an_address() {
 }
 
 #[test]
+fn a_stranger_can_follow_a_coin_until_it_hides() {
+    let mint = Mint::new(1_000);
+    let (seed, bank) = (mint.seed(), mint.keypair());
+    let (ann, bob, carol) = (ReceiverKeys::new(), ReceiverKeys::new(), ReceiverKeys::new());
+    let mut acc = Accountant::new_from_entries(mint.create_entries(), None);
+    let mut history = mint.create_entries();
+    // The first of these is for ann, and the others are there to hide among.
+    let mut coins = vec![];
+    for i in 0..9 {
+        let (coin, note) = CoinNote::new(&ann.address(), 100).unwrap();
+        coins.push(note.open(&ann, &coin.commitment()).unwrap().0);
+        let deposit = HiddenDeposit::with_note(&bank, &coin, Some(note), hash(&[i]));
+        acc.process_hidden_deposit(deposit).unwrap();
+    }
+    // Ann pays bob and bob pays carol, and both name the coin that they use.
+    let pay = |acc: &mut Accountant, coin: &Coin, to: &ReceiverKeys, id: Hash| {
+        let payment = AddressedPayment::new(&[coin.clone()], &[(to.address(), 100)], &id).unwrap();
+        acc.process_addressed_payment(payment.clone(), id).unwrap();
+        payment.coins_for(to).remove(0).0
+    };
+    let bobs = pay(&mut acc, &coins[0], &bob, hash(b"one"));
+    let carols = pay(&mut acc, &bobs, &carol, hash(b"two"));
+    // Carol pays in a ring. The other seven in it are ann's.
+    let names: Vec<_> = Some(&carols).into_iter().chain(&coins[1..8]).map(Coin::commitment).collect();
+    let ring = acc.hidden_coins.members(&names).unwrap();
+    let to = [(ann.address(), 100)];
+    let hidden = RingPayment::new(&[(carols.clone(), ring)], &to, &hash(b"three")).unwrap();
+    let last = hidden.hidden.payment.outputs[0].amount;
+    acc.process_ring_payment(hidden, hash(b"three")).unwrap();
+    record(acc, &mut history);
+
+    // Whoever knows ann's coin finds the two payments that named it, and what came out of it.
+    let used_and_made = |history: &[Entry], coin: &Coin| -> Vec<_> {
+        let steps = Stranger::new(history).trail(history, &coin.commitment());
+        steps.into_iter().map(|step| (step.used, step.made)).collect()
+    };
+    let (first, second, third) = (coins[0].commitment(), bobs.commitment(), carols.commitment());
+    let named = vec![(vec![first], vec![second]), (vec![second], vec![third])];
+    assert_eq!(used_and_made(&history, &coins[0]), named);
+    // It ends where carol's coin hides among seven others. None of those is on the trail either.
+    assert_eq!(used_and_made(&history, &carols), vec![]);
+    assert_eq!(used_and_made(&history, &coins[1]), vec![]);
+
+    // Later all of the seven are spent in the open. Then only carol's coin is left in the ring, and the
+    // trail goes on. So one who names a coin gives away more than their own.
+    let mut acc = Accountant::replay(&history, &seed, None).unwrap();
+    for (i, coin) in coins[1..8].iter().enumerate() {
+        pay(&mut acc, coin, &bob, hash(&[100 + i as u8]));
+    }
+    record(acc, &mut history);
+    let longer = used_and_made(&history, &coins[0]);
+    assert_eq!((&longer[..2], &longer[2]), (&named[..], &(vec![third], vec![last])));
+    assert_eq!(longer.len(), 3);
+}
+
+#[test]
 fn a_machine_that_tells_two_stories_loses_its_stake() {
     let bank = KeyPair::new();
     let (network, mints) = open_with_stakes(&bank, &[1_000; 5]);
