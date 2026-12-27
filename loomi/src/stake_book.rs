@@ -132,6 +132,9 @@ pub struct StakeBook {
     /// Who was there in this period.
     here: HashSet<PublicKey>,
     earned: u64,
+    liars: Vec<Liar>,
+    /// What the liars lost, without the rewards.
+    destroyed: u64,
 }
 
 /// The stakes in the opening, and what there is to earn.
