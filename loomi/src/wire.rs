@@ -429,9 +429,11 @@ impl Lines {
         let mut talk = Talk {
             line,
             who,
+            is_asking: false,
             address: from,
             their_id,
             began: now,
+            last: now,
             third: Some((third, now)),
             unheard: Some(now),
             heard: None,
