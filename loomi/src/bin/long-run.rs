@@ -252,6 +252,11 @@ impl<'a> Machines<'a> {
         if is_new {
             self.turn = turn;
             self.since = Instant::now();
+            if let (false, Some((lie, tokens))) = (self.has_lied, self.read_lie()) {
+                self.has_lied = true;
+                println!("turn {}: the liar has turn {}, and signs it twice. it tells some that ann got {}, and the \
+                    others that bob did", turn, lie, tokens);
+            }
             for split in &self.plan.splits {
                 if split.from == turn {
                     let side: Vec<String> = split.side.iter().map(|i| (i + 1).to_string()).collect();
