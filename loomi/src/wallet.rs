@@ -257,7 +257,7 @@ impl Wallet {
         patience: Duration,
     ) -> Option<Purse> {
         let history = self.visitor.whole_history(opening, hashes_per_turn, patience)?;
-        Some(Purse::new(&history, &self.pubkey(), &self.hidden_keys))
+        Some(self.read_purse(&history))
     }
 
     /// The same, and how much open money you have. That is worked out from the history too. Asking
