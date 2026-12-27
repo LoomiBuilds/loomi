@@ -544,7 +544,8 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         let key = person.key();
         let (owner, keys) = (key.pubkey(), ReceiverKeys::from_keypair(&key));
         let (open, secret) = person.says?;
-        Some(Claim { who: NAMES[person.i].to_string(), owner, keys, open, secret })
+        let coins = person.coins.iter().map(|(coin, amount)| (good(spelled::read_coin(coin)), *amount)).collect();
+        Some(Claim { who: NAMES[person.i].to_string(), owner, keys, open, secret, coins })
     }).collect::<Vec<_>>();
     if claims.len() < people.len() {
         problems.push(format!("{} people couldn't get at their wallet at the end", people.len() - claims.len()));
