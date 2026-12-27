@@ -10563,7 +10563,7 @@ fn a_machine_can_move_to_another_address() {
     machines["ben"].wait_until_it_says(&moved);
     // Whoever has the old address now gets nothing from any of them.
     sleep(Duration::from_millis(500));
-    heard_from_strangers(&stranger, &[]);
+    while stranger.recv_from(&mut [0; 2_048]).is_ok() {}
     sleep(Duration::from_millis(2_500));
     assert_eq!(heard_from_strangers(&stranger, &[]), vec![]);
 
