@@ -8702,7 +8702,7 @@ fn whoever_listens_to_a_wallet_only_hears_noise() {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     let address = socket.local_addr().unwrap();
     let card = Card { key: key.pubkey(), address };
-    let invitation = Invitation::open(&owner, 1_000, vec![card]).unwrap();
+    let invitation = Invitation::open(&owner.keypair(), 1_000, vec![card]).unwrap();
     let network = &invitation.network;
     let id = network.opening[1].id;
     let machine = network.machine(key_copy(&key)).unwrap();
