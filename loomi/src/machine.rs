@@ -1891,7 +1891,8 @@ impl Machine {
         left
     }
 
-    /// Do what is in someone else's turn. If any of it isn't allowed, none of it happened.
+    /// Do what is in someone else's turn. If any of it isn't allowed, none of it happened. That is also so if
+    /// this machine doesn't know the rules for it, and then it has `stopped`.
     fn carry_out(&mut self, turn: &Turn) -> bool {
         let events: Vec<&Event> = turn.entries.iter().flat_map(|entry| &entry.events).collect();
         self.check_rings(&events);
