@@ -1,4 +1,14 @@
-//! One machine of a network, with a folder of its own:
+//! One machine of a network, with a folder of its own. To join a network that is running, all it
+//! takes is the address of any machine in it, and the name of the network:
+//!
+//!     cargo run --bin machine join <folder> <address> <name>
+//!
+//! That makes the machine if there is none in this folder, and switches it on. The name has to come
+//! from somebody you trust, and the machine at that address doesn't have to be one of those. A
+//! machine that comes in like this has everything, and wallets can use it, but it has no stake, so
+//! it can't write or vote. The others see its address.
+//!
+//! These are for the machines that a network starts with:
 //!
 //!     cargo run --bin machine new <folder> <address>        make a new one
 //!     cargo run --bin machine join <folder> <invitation>    tell it which network it is in
