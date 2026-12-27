@@ -10,6 +10,11 @@
 //! Each time it asks the next one, since any of them may be switched off. A payment is sent again
 //! by the machine that it was handed to, when that sees that somebody else doesn't have it.
 //!
+//! A payment that comes in as `Message::Quiet` first goes to one other machine, see `quiet`. For a
+//! while that is the same one for all of them. If each took another way, a spy could wait until
+//! somebody had paid often, and see which machine hands on their payments more than the others
+//! do. Dandelion++ (Fanti and others, 2018) found that out.
+//!
 //! A stranger can send as much as they like, but not take the room or the turn of somebody else.
 //! The `Inbox` sees to that. A stranger who asks for turns gets no answer. Anyone may ask for a
 //! `Proof`, a `Statement` or a `Page`. That is one packet for one packet, but a much bigger one,
