@@ -251,7 +251,7 @@ impl Accountant {
 
     /// How much was paid in fees so far. That money is gone. Together with everyone's open money, what
     /// is hidden, what programs hold and what is `staked`, it is always as much as there was at the
-    /// start and what was `earned` since.
+    /// start and what was `earned` since, without what was `destroyed`.
     pub fn burned(&self) -> u64 {
         self.burned
     }
