@@ -1104,6 +1104,8 @@ impl Machine {
             Message::Read(end) => self.page(end).map(Message::Page).into_iter().collect(),
             // These are for visitors. A machine has its own copy of the ledger.
             Message::Found(_) | Message::Statement(_) | Message::Page(_) => vec![],
+            // And these are for the `node`, which knows the addresses.
+            Message::Knock(..) | Message::Token(_) | Message::Welcome(_) => vec![],
         }
     }
 
