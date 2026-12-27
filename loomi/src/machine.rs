@@ -462,6 +462,23 @@ impl Machine {
         })
     }
 
+    /// This is usually the `VERSION` of this program. With another one it can play a machine that is older or
+    /// newer than that. It says so in the ledger by itself when it has a stake.
+    pub fn know_version(&mut self, version: u32) {
+        self.version = version;
+    }
+
+    /// The version of the rules that count in this turn. See `versions`.
+    pub fn version_at(&self, turn: u64) -> u32 {
+        self.accountant.stakes.version_at(turn)
+    }
+
+    /// The first turn with new rules, and their version, if there is a change to come. This follows what the
+    /// machine has in its history now, so look at what is `certain` before you tell anyone.
+    pub fn next_version(&self) -> Option<(u64, u32)> {
+        self.accountant.stakes.next_version()
+    }
+
     /// From now on, only take payments that are for this network and haven't run out, see `stamp`. All
     /// machines have to do the same, so say this before anything else.
     pub fn ask_for_stamps(&mut self) {
