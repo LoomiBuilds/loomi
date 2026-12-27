@@ -1579,7 +1579,7 @@ impl Machine {
             Message::Answered(last) => {
                 // A part of it may be lost. But if it brought anything, go on from there. If not, wait for the next
                 // turn, and then somebody else is asked.
-                if self.branches.contains(&last) || self.branches.ends(MAX_ENDS) != self.asked_from {
+                if self.branches.ends(MAX_ENDS) != self.asked_from {
                     self.ask(now).into_iter().collect()
                 } else {
                     vec![]
