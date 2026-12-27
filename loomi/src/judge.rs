@@ -463,7 +463,13 @@ fn check_claim(claim: &Claim, books: &SecondBooks, history: &[Entry]) -> Option<
     }
     let open = books.open.get(&claim.owner).cloned().unwrap_or(0);
     if (open, secret) == (claim.open as i128, claim.secret) {
-        return None;
+        let theirs = books.coins.iter().filter(|(_, owner, amount)| *owner == claim.owner && *amount > 0);
+        let there: HashMap<CoinId, u64> = theirs.map(|(coin, _, amount)| (coin, amount)).collect();
+        let said: HashMap<CoinId, u64> = claim.coins.iter().cloned().filter(|(_, amount)| *amount > 0).collect();
+        let amount = |all: &HashMap<CoinId, u64>, coin| all.get(coin).cloned().unwrap_or(0);
+        let wrong = there.keys().chain(said.keys()).find(|coin| amount(&there, coin) != amount(&said, coin))?;
+        return Some(format!("{} says {} of the coin {}, and in the ledger it is {}", claim.who, amount(&said, wrong),
+            short(wrong), amount(&there, wrong)));
     }
     Some(format!("{} says {} open and {} in secret, and in the ledger it is {} and {}", claim.who, claim.open,
         claim.secret, open, secret))
