@@ -170,7 +170,12 @@ type Late = Vec<(Instant, Vec<u8>, SocketAddr)>;
 
 /// What is on its way right now, in one direction.
 #[derive(Default)]
-struct Travelling(Mutex<Late>);
+struct Travelling {
+    late: Mutex<Late>,
+    /// How many packets there were, and how many of them got lost.
+    all: AtomicUsize,
+    lost: AtomicUsize,
+}
 
 impl Travelling {
     fn add(&self, packet: &[u8], other: SocketAddr, line: &Line) {
