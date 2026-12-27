@@ -234,14 +234,6 @@ struct Link {
 }
 
 impl Link {
-    fn try_clone(&self) -> io::Result<Self> {
-        Ok(Link {
-            wire: self.wire.try_clone()?,
-            neighbours: self.neighbours.clone(),
-            findings: self.findings.clone(),
-        })
-    }
-
     fn others(&self) -> Vec<SocketAddr> {
         self.neighbours.read().unwrap().all()
     }
