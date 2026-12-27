@@ -2164,6 +2164,23 @@ impl Machine {
         let root = if self.old_way { history_root(&self.history) } else { self.root.root() };
         let vote =
             SignedVote::new_for_checked(&mut tower, &self.keypair, &self.history, root, roots);
+        let debug = ::std::env::var("LOOMI_DEBUG").is_ok();
+        if debug {
+            let n = tower.votes().len();
+            let at = n.saturating_sub(4);
+            let v = tower.votes().get(at).cloned();
+            let t = v.as_ref().map(|v| self.branches.turn_with(&v.id, &self.last_id()).unwrap_or(v.id));
+            let voters = self.voters_at(self.next_turn() - 1);
+            let sup = t.map(|t| self.branches.support(&t, &self.vote_ids(), &voters));
+            let ids = self.vote_ids();
+            let mut who: Vec<_> = ids.iter().map(|(k, id)| (voters.get(k).cloned().unwrap_or(0), k[0], self.newest_votes[k].slot,
+                self.branches.contains(id), t.map_or(false, |t| self.branches.path(id).map_or(false, |p| p.iter().any(|(i, _)| *i == t))))).collect();
+            who.sort();
+            eprintln!("m{} stake {} turn {} vote {:?} agree {} pledge {} back {:?} wrapped {:?} sup {:?} who {:?} tower {:?}", self.keypair.pubkey()[0],
+                voters[&self.keypair.pubkey()], self.next_turn() - 1, vote.as_ref().map(|v| v.slot),
+                self.others_agree(&tower), self.keeps_pledge(), v.map(|v| (v.slot, v.id[0])), t.map(|t| t[0]), sup, who,
+                self.tower.votes().iter().rev().take(6).map(|v| (v.slot, v.confirmations, self.is_in_history(&v.id))).collect::<Vec<_>>());
+        }
         let vote = vote.ok()?;
         if !self.others_agree(&tower) || !self.keeps_pledge() {
             return None;
