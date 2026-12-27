@@ -430,6 +430,28 @@ impl Wallet {
         }
     }
 
+    /// A wish for so much test money, to be paid into this wallet. It doesn't say whose it is, see `wish`. This
+    /// takes a moment, because it has to have some work in it. With more `work` it is granted earlier.
+    pub fn wish(&self, tokens: u64, work: u32) -> Wish {
+        let wish = Wish::new(&self.hidden_address(), tokens, self.new_id());
+        let mut wish = wish.expect("a wallet's own address is valid");
+        wish.dig_until(work.max(LEAST_WORK));
+        wish
+    }
+
+    /// Ask for test money, quietly, at the machine from `hand_to_one`. False if there is none: everyone would
+    /// see where this comes from. Asking twice with the same wish is harmless. The money comes with a later
+    /// `purse`.
+    pub fn ask(&self, wish: &Wish) -> bool {
+        match self.helper.filter(|_| self.too_old().is_none()) {
+            Some(ref machine) => {
+                self.visitor.send(&Message::QuietWish(wish.clone()), machine);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Ask one machine after another until there is proof that `event` was written down. It
     /// may have been lost, so hand it in again each time that all of them were asked. After
     /// `hand_to_one` this only asks that one.
