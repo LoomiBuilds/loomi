@@ -13185,7 +13185,7 @@ fn two_branches_with_different_voters_do_not_send_a_machine_in_circles() {
         let turns: Vec<usize> = (24..29).map(who).filter(|i| *i >= 2).collect();
         turns.first() == Some(&2) && turns.iter().any(|i| *i > 2)
     };
-    let (mut machines, _) = loop {
+    let (mut machines, writer) = loop {
         let mints: Vec<Mint> = (0..5).map(|_| Mint::new(1)).collect();
         let (mut machines, take) = start(&mints);
         (0..2).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
