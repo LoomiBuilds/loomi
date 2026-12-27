@@ -716,6 +716,25 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         println!("from turn {} on, these have a say: {}", from, say.join(", "));
     }
     println!();
+    let number_of = |key: &PublicKey| homes.iter().position(|home| home.card().key == *key).map_or(0, |i| i + 1);
+    let lie = machines.read_lie();
+    let liar = plan.liar.filter(|_| lie.is_some()).map(|(liar, _)| homes[liar].card().key);
+    for one in &verdict.caught {
+        println!("machine {} was caught. machine {} had the proof written down in turn {}. of its {} at stake, {} are \
+            left, and they stay locked", number_of(&one.liar), number_of(&one.by), one.turn, STAKE,
+            verdict.stakes.get(&one.liar).cloned().unwrap_or(0));
+        if Some(one.liar) != liar {
+            problems.push(format!("machine {} was punished, and it told no lie", number_of(&one.liar)));
+        }
+    }
+    match (plan.liar, lie) {
+        (Some(_), None) => println!("the liar never got a chance to lie"),
+        // Somebody has to be there to write it down.
+        (Some(_), Some((turn, _))) if verdict.caught.is_empty() && turn + PATIENCE < end => {
+            problems.push(format!("machine {} wrote turn {} twice, and got away with it", voters, turn));
+        }
+        _ => {}
+    }
 
     println!("this is what people did:");
     for (what, count) in town.counts.lock().unwrap().iter() {
