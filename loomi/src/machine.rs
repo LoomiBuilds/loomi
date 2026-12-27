@@ -1513,6 +1513,7 @@ impl Machine {
         }
         for event in turn.entries.iter().flat_map(|entry| &entry.events) {
             self.waiting.remove(&event.seal());
+            self.quiet.forget(&event.seal());
         }
         self.root.add(&turn.entries);
         self.history.extend(turn.entries);
