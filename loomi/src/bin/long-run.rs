@@ -244,6 +244,8 @@ impl<'a> Machines<'a> {
         let is_liar = self.plan.liar.map_or(false, |(liar, _)| liar == i);
         if is_liar && self.read_lie().is_none() {
             command.arg(LIAR).arg(self.home(i)).args(&self.lie);
+        } else if !self.is_new[i] {
+            command.arg(OLD_ONE).arg(self.home(i));
         } else if self.home(i).join("invitation").exists() {
             command.arg(testnet_program::ONE).arg(self.home(i));
         } else {
