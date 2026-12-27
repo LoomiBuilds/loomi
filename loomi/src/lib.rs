@@ -87,6 +87,7 @@ pub mod vote_tower;
 pub mod waiting;
 pub mod wallet;
 pub mod wire;
+pub mod wish;
 extern crate bincode;
 extern crate chrono;
 extern crate curve25519_dalek;
