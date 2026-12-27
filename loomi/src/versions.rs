@@ -31,6 +31,8 @@
 //! see who still has it.
 
 use bincode::serialize;
+use entry::Entry;
+use event::Event;
 use hash::Hash;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::{HashMap, HashSet};
