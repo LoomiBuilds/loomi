@@ -14661,6 +14661,8 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
         while slot(&machines) <= back && waited < 60 {
             live(&mut machines, 1, &[without(&[4])]);
             waited += 1;
+            if waited == 45 { std::env::set_var("LOOMI_DEBUG", "1"); eprintln!("number {} back {}", number, back); }
+            if waited == 47 { std::env::remove_var("LOOMI_DEBUG"); }
         }
         if waited > 20 {
             late.push((number, waited));
