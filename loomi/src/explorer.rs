@@ -22,6 +22,7 @@ use program_book::{Program, ProgramAction, ProgramBook, ProgramId, Work};
 use program_text;
 use retell::{introduce, retell, retell_spending, Told};
 use signature::PublicKey;
+use stake_book::StakeAction;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinId};
 
