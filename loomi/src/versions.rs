@@ -24,6 +24,11 @@
 //! A new network has nothing old to look after, so it can open with the newest rules, see `rules_in`. Then
 //! they count from its first turn on.
 //!
+//! A wallet does the same. What it would sign could be against the new rules, or give away more than it
+//! should. So it goes by what the voters confirmed, stops paying in the same turn, and says why. If the new
+//! rules come with a kind of message that an old program can't read, it can't read that far. Then all it
+//! notices is that nobody gives it an answer it understands.
+//!
 //! What this can't do: a machine can say that it is ready although it isn't. And it only works in a network
 //! that has its stakes in the ledger, because the others have no periods in which something is confirmed.
 //! Those keep the rules that they opened with.
@@ -86,6 +91,19 @@ pub fn explain_stop((turn, version): (u64, u32), known: u32) -> String {
     format!("version {} of the rules counts since turn {}, and this program only knows them up to version \
         {}. so it stopped, and follows nothing from after that. everything it had is still in its folder. \
         get the new version of the program, and start it again.", version, turn, known)
+}
+
+/// For the owner of a wallet that knows the rules up to `known`, while the old ones still count.
+pub fn explain_wallet_change((turn, version): (u64, u32), known: u32) -> String {
+    format!("version {} of the rules starts in turn {}, and this wallet only knows them up to version {}. \
+        get the new version of the program before that. this wallet stops paying then.", version, turn, known)
+}
+
+/// The same when the new ones count.
+pub fn explain_wallet_stop((turn, version): (u64, u32), known: u32) -> String {
+    format!("version {} of the rules counts in this network since turn {}, and this wallet only knows them \
+        up to version {}. so it doesn't pay, and it sent nothing just now. the money still belongs to the \
+        same key. get the new version of the program, and open the same wallet with it.", version, turn, known)
 }
 
 /// "My machine knows the rules up to this version."

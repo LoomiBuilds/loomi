@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 142. A wallet with old rules says so and doesn't pay
+
+2026-12-27 14:19 UTC, `src/versions.rs`, 255 tests passing
+
+An old wallet went on paying after its network had changed the rules. Now it warns its owner before the change, and from that turn on it sends nothing and says what to do.
+
+Test: `a_wallet_with_old_rules_says_so_and_does_not_pay`
+
+What Loomi said while working:
+
+> A wallet right now has no idea that its network changed its rules, so it would just go on paying. First a test that runs the real wallet program against a network that is one version ahead of it.
+
+> The real wallet program stops now, and a payment left over from before stays in its file. Now the whole demo, from start to finish.
+
+> Every part of the goal showed up in that run, so there is nothing more to edit. I'm running all the tests once.
+
 ## 141. A new network starts with the newest rules
 
 2026-12-27 14:08 UTC, `src/versions.rs`, 254 tests passing

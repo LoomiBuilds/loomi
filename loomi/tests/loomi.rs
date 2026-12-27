@@ -85,7 +85,7 @@ use solana::two_stories::TwoStories;
 use solana::two_views::{explain_to_owner, explain_to_stranger};
 use solana::unsent::Unsent;
 use solana::user_coin::CoinAction;
-use solana::versions::{self, Ready, NOTICE};
+use solana::versions::{self, Ready, NOTICE, VERSION};
 use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::waiting::Waiting;
@@ -12293,6 +12293,123 @@ fn a_wallet_gives_an_old_coin_an_address() {
     assert_eq!((after.total(), after.without_address().len(), after.crowd()), (100, 0, 4));
     assert!(wallet.bring_in(&after).is_empty());
     assert_eq!(machine.hidden_total(), 100);
+}
+
+#[test]
+fn a_wallet_with_old_rules_says_so_and_does_not_pay() {
+    let folder = std::env::temp_dir().join(format!("loomi-old-wallet-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (paper, file) = (folder.join("invitation"), folder.join("bank"));
+    let bank = || key_file::open_or_create_locked(&file, "otter").unwrap();
+    let mint = Mint::new(10);
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 1_000)].into_iter().collect();
+    let network = Network::open_with_stakes(&bank(), 10_000, &stakes, 0, 10, 0).with_rules(VERSION);
+    let patience = Duration::from_secs(20);
+    let open = |version, machines: &[SocketAddr]| {
+        let mut wallet = Wallet::new(bank(), network.seed, stakes.clone(), machines).unwrap();
+        wallet.know_version(version);
+        wallet.learn(&network);
+        wallet
+    };
+
+    // The machine is newer than this program. So the wallet program really is too old here, and nobody has
+    // to play that.
+    let new = VERSION + 1;
+    let first = (1 + NOTICE) * 10;
+    let mut machine = network.machine(mint.keypair()).unwrap();
+    machine.know_version(new);
+    let mut signer = open(new, &[]);
+    signer.only_sign();
+    (0..9).for_each(|_| drop(machine.submit(signer.hide(100)).unwrap()));
+    (0..first).for_each(|turn| drop(machine.take_turn(turn)));
+    assert_eq!(machine.version_at(first), new);
+
+    // A turn that goes on for long enough to look at it.
+    let switch_on = |machine: Machine, turn: u64| {
+        let length = Duration::from_secs(1_000);
+        let clock = Clock::new(SystemTime::now() - length * turn as u32 - Duration::from_secs(5), length);
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let node = Node::start_locked(machine, socket, &[], clock).unwrap();
+        let card = Card { key: mint.pubkey(), address: node.addr() };
+        let _ = fs::remove_file(&paper);
+        Invitation::new(network.clone(), length, vec![card]).write(&paper).unwrap();
+        node
+    };
+    let (place, purse_file) = (paper.to_str().unwrap(), file.to_str().unwrap());
+    let to = ReceiverKeys::new().address();
+    let to_whom = spelled::hidden(&to);
+
+    // Before the change it works, and says what is to come.
+    let node = switch_on(machine, first - 1);
+    let (is_done, text) = wallet_says("otter", &["show", purse_file, place]);
+    assert!(is_done && text.contains("in secret: 900"), "{}", text);
+    let warning = format!("version {} of the rules starts in turn {}", new, first);
+    assert!(text.contains(&warning) && text.contains("this wallet stops paying then"), "{}", text);
+    let mut machine = node.stop();
+
+    // From the first turn with the new rules on it doesn't pay in any way. A payment from before that has no
+    // proof yet stays where it is, for the new version.
+    machine.take_turn(first);
+    let length = machine.history().len();
+    let left = Unsent::next_to(&file);
+    left.write(&network.seed, &[signer.pay(mint.pubkey(), 7)], "otter").unwrap();
+    let node = switch_on(machine, first);
+    let open_to = spelled::open(&mint.pubkey());
+    for args in &[
+        &["pay", purse_file, place, &to_whom, "35"][..],
+        &["pay-openly", purse_file, place, &open_to, "35"],
+        &["hide", purse_file, place, "35"],
+        &["show", purse_file, place],
+    ] {
+        let (is_done, text) = wallet_says("otter", args);
+        let reason = format!("version {} of the rules counts in this network since turn {}", new, first);
+        assert!(!is_done && text.contains(&reason), "{}", text);
+        assert!(text.contains("get the new version") && !text.contains("same payment"), "{}", text);
+    }
+    assert_eq!(left.read(&network.seed, "otter").unwrap().unwrap().len(), 1);
+    let machine = node.stop();
+    assert_eq!(machine.history().len(), length);
+
+    // The same below the program. Whatever an old wallet tries, no machine hears of it.
+    let heard = Arc::new(Mutex::new(vec![]));
+    let (own_heard, machine) = (heard.clone(), Mutex::new(machine));
+    let address = answer_with(move |message| {
+        if let Message::Event(ref event) = message {
+            own_heard.lock().unwrap().push(event.clone());
+        }
+        machine.lock().unwrap().receive(message, first)
+    });
+    let (old, updated) = (open(VERSION, &[address]), open(new, &[address]));
+    // Nobody has told it yet.
+    assert_eq!((old.too_old(), old.rules_to_come()), (None, None));
+    assert!(old.ask_for_rules(network.hashes_per_turn, patience));
+    assert!(updated.ask_for_rules(network.hashes_per_turn, patience));
+    assert_eq!((old.too_old(), old.rules_to_come()), (Some((first, new)), Some((first, new))));
+    assert_eq!((updated.too_old(), updated.rules_to_come()), (None, None));
+    let purse = old.purse(&network.opening, network.hashes_per_turn, patience).unwrap();
+    assert_eq!(purse.total(), 900);
+    assert!(old.pay_hidden(&purse, &to, 35).is_none() && old.unhide(&purse, mint.pubkey(), 35).is_none());
+    old.pay(mint.pubkey(), 35);
+    old.hide(35);
+    // The new version pays with the same key and the same coins.
+    let paid = updated.pay_hidden(&purse, &to, 35).unwrap();
+    let start = Instant::now();
+    while heard.lock().unwrap().is_empty() && start.elapsed() < patience {
+        sleep(Duration::from_millis(10));
+    }
+    assert!(*heard.lock().unwrap() == vec![paid]);
+
+    // If a network opened with rules that it doesn't know, it needs to ask nobody. It doesn't matter whether
+    // the stakes are in the ledger.
+    let other = Network::open(&bank(), 10_000, &stakes).with_rules(VERSION);
+    for network in &[&network, &other] {
+        let mut wallet = Wallet::new(bank(), network.seed, stakes.clone(), &[]).unwrap();
+        wallet.learn(network);
+        assert_eq!(wallet.too_old(), None);
+        wallet.know_version(VERSION - 1);
+        assert_eq!(wallet.too_old(), Some((0, VERSION)));
+    }
+    fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]

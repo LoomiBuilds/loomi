@@ -38,6 +38,7 @@ use stamp::{Stamps, PERIOD};
 use transaction::Transaction;
 use two_views::explain_to_owner;
 use user_coin::CoinId;
+use versions::{rules_in, VERSION};
 use visitor::Visitor;
 
 pub struct Wallet {
@@ -56,6 +57,10 @@ pub struct Wallet {
     only_signs: bool,
     /// The only machine that hears about payments, if there is one. See `hand_to_one`.
     helper: Option<SocketAddr>,
+    /// The newest rules that it knows.
+    version: u32,
+    /// The rules that the network opened with.
+    first_version: u32,
 }
 
 impl Wallet {
@@ -75,7 +80,36 @@ impl Wallet {
             stakes,
             only_signs: false,
             helper: None,
+            version: VERSION,
+            first_version: 1,
         })
+    }
+
+    /// This is the `VERSION` of this program. With another one it can play a wallet that is older or newer.
+    pub fn know_version(&mut self, version: u32) {
+        self.version = version;
+    }
+
+    /// The first turn with rules that this wallet doesn't know, and their version, as far as it has read. That
+    /// turn may be still to come.
+    pub fn rules_to_come(&self) -> Option<(u64, u32)> {
+        if self.first_version > self.version {
+            return Some((0, self.first_version));
+        }
+        self.visitor.first_beyond(self.version)
+    }
+
+    /// The same if those rules count by now. Then nothing leaves this wallet any more, because it doesn't know
+    /// what it would be doing. Only a new version of the program helps, see `versions`.
+    pub fn too_old(&self) -> Option<(u64, u32)> {
+        self.rules_to_come().filter(|(first, _)| *first <= self.now())
+    }
+
+    /// Find out which rules count now. Do this before you pay. Whatever reads the ledger does it too, but
+    /// before that, a wallet knows nothing newer than the opening. It has to `learn` the network first. False
+    /// if nobody could show it in time.
+    pub fn ask_for_rules(&self, hashes_per_turn: u64, patience: Duration) -> bool {
+        self.visitor.newest_turns(1, hashes_per_turn, patience).is_some()
     }
 
     /// From now on, everything goes over this road. Call it before `lock`.
@@ -107,6 +141,7 @@ impl Wallet {
     pub fn read_opening(&mut self, opening: &[Entry]) {
         let period = opening.get(1).map_or(PERIOD, period_in);
         self.stamps = Stamps::with_period(&self.seed, &self.stakes, period);
+        self.first_version = opening.get(1).map_or(1, rules_in);
     }
 
     /// Can this never be written down any more, if it wasn't until now? Only right in a network that
@@ -323,11 +358,15 @@ impl Wallet {
     }
 
     /// Pay without showing how much, to whom, or with which coins. If this costs something, the fee
-    /// comes out of the hidden money too. None if there isn't enough in `purse`, or if there are too few coins in the ledger to hide among. See `Purse::crowd`.
+    /// comes out of the hidden money too. None if there isn't enough in `purse`, if there are too few coins in
+    /// the ledger to hide among, see `Purse::crowd`, or if this wallet is `too_old`.
     /// Get a new purse after each payment, because the coins in the old one may be spent. To
     /// send the same payment again, use `hand_in`, since a second one would give the coin away.
     pub fn pay_hidden(&self, purse: &Purse, to: &Address, tokens: u64) -> Option<Event> {
         // One new coin for them, and one for the change.
+        if self.too_old().is_some() {
+            return None;
+        }
         let last_id = self.new_id();
         let (spent, fee) = purse.pick_for(&last_id, tokens, 2)?;
         let sum: u64 = spent.iter().map(|(coin, _)| coin.tokens).sum();
@@ -355,6 +394,9 @@ impl Wallet {
     /// it and how much, but not from whom or what is left. None for the same reasons as in
     /// `pay_hidden`, or if `tokens` is zero.
     pub fn unhide(&self, purse: &Purse, to: PublicKey, tokens: u64) -> Option<Event> {
+        if self.too_old().is_some() {
+            return None;
+        }
         let last_id = self.new_id();
         let (spent, fee) = purse.pick_for(&last_id, tokens, 1)?;
         let sum: u64 = spent.iter().map(|(coin, _)| coin.tokens).sum();
@@ -376,8 +418,12 @@ impl Wallet {
     }
 
     /// Give this to every machine, or quietly to one after `hand_to_one`. Doing it twice is
-    /// harmless, because the accountant takes the same signature only once.
+    /// harmless, because the accountant takes the same signature only once. Everything that a wallet
+    /// signs goes out here, so if it is `too_old`, this does nothing.
     pub fn hand_in(&self, event: &Event) {
+        if self.too_old().is_some() {
+            return;
+        }
         match self.helper {
             Some(ref machine) => self.visitor.send(&Message::Quiet(event.clone()), machine),
             None => self.visitor.send_to_all(&Message::Event(event.clone())),

@@ -153,6 +153,14 @@ impl Visitor {
         }
     }
 
+    /// The first turn with rules that somebody who knows them up to `version` doesn't know, and their version.
+    /// This goes by the turns that it followed. A change is certain long before it starts, and it can't check
+    /// anything newer without reading them. So it knows of each change before it sees proof of a turn with
+    /// the new rules.
+    pub(crate) fn first_beyond(&self, version: u32) -> Option<(u64, u32)> {
+        self.followed.borrow().as_ref().and_then(|followed| followed.book.first_beyond(version))
+    }
+
     /// Whose stake counts for these votes. None if it isn't known yet.
     fn voters_for(&self, votes: &[SignedVote]) -> Option<Stakes> {
         let followed = self.followed.borrow();

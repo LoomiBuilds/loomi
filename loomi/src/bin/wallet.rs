@@ -23,6 +23,8 @@
 //! money instead. It doesn't hide some on the way either: everyone sees when that is done and how
 //! much it is, so right before a payment it would give the payment away.
 //!
+//! If the network has rules that this program doesn't know, it says so and doesn't pay, see `versions`.
+//!
 //! It asks for the password each time. The machines are told no key and no address, because
 //! everything in the wallet is found by reading the whole ledger. But without a machine of your
 //! own, one of them sees which computer hands in a payment. And the others see that this computer
@@ -45,6 +47,7 @@ use solana::spelled;
 use solana::stake_book::{stakes_in, LOCKED};
 use solana::stamp::PERIOD;
 use solana::unsent::Unsent;
+use solana::versions::{explain_wallet_change, explain_wallet_stop, VERSION};
 use solana::wallet::Wallet;
 use std::env::args;
 use std::io::{Error, ErrorKind, Result};
@@ -196,6 +199,17 @@ impl Pocket {
             None if own.is_some() => return wrong("your own machine doesn't answer. is it on? nothing \
                 was sent to any other one"),
             None => return wrong("none of the machines answers"),
+        }
+        if !wallet.ask_for_rules(invitation.network.hashes_per_turn, PATIENCE) {
+            return Err(Error::new(ErrorKind::TimedOut, "the machines didn't show their newest turns. if \
+                the network has new rules, this program may be too old to read them"));
+        }
+        // This comes before anything is sent, also what is left from the last time.
+        if let Some(stopped) = wallet.too_old() {
+            return wrong(explain_wallet_stop(stopped, VERSION));
+        }
+        if let Some(change) = wallet.rules_to_come() {
+            println!("{}", explain_wallet_change(change, VERSION));
         }
         let unsent = Unsent::next_to(path);
         // What is left from the last time comes first, or this would count money that is gone.
