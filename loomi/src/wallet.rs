@@ -209,7 +209,17 @@ impl Wallet {
     /// Ethereum numbers each account's transactions for this, and Solana puts in a recent hash.
     /// This is a `stamp`, which also says for which network it is and until when.
     pub fn new_id(&self) -> Hash {
-        self.stamps.make(self.turn.max(self.visitor.turns()))
+        self.stamps.make(self.now())
+    }
+
+    fn now(&self) -> u64 {
+        self.turn.max(self.visitor.turns())
+    }
+
+    fn read_purse(&self, history: &[Entry]) -> Purse {
+        let mut purse = Purse::new(history, &self.pubkey(), &self.hidden_keys);
+        purse.it_is(self.now());
+        purse
     }
 
     /// Turn public money into a hidden coin of your own. Everyone sees this, and how much it is.
