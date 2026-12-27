@@ -115,6 +115,8 @@ fn has(history: &[Entry], event: &Event) -> bool {
 }
 
 struct Show {
+    /// Its files start with this.
+    name: &'static str,
     network: Network,
     stamps: Stamps,
     began: SystemTime,
