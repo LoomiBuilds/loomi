@@ -328,6 +328,17 @@ impl Lines {
             talks: HashMap::new(),
             members: HashSet::new(),
             answered: None,
+            in_the_open: VecDeque::new(),
+        }
+    }
+
+    /// Something that wasn't locked came from here.
+    fn hear_in_the_open(&mut self, from: SocketAddr) {
+        if !self.in_the_open.contains(&from) {
+            self.in_the_open.push_back(from);
+            if self.in_the_open.len() > MAX_IN_THE_OPEN {
+                self.in_the_open.pop_front();
+            }
         }
     }
 
