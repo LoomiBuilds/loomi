@@ -85,7 +85,7 @@ pub(crate) fn number(id: &Hash) -> u64 {
     id[..PERIOD_BYTES].iter().fold(0, |number, byte| number << 8 | u64::from(*byte))
 }
 
-/// The last turn in which something with this stamp can be written down.
+/// The same in a network with ordinary periods.
 pub fn last_turn(id: &Hash) -> u64 {
-    (period(id) + 2) * PERIOD - 1
+    (number(id) + 2) * PERIOD - 1
 }
