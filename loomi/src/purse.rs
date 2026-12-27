@@ -36,6 +36,8 @@ pub struct Purse {
     prices: Option<Prices>,
     /// The turn it is now, see `it_is`.
     now: u64,
+    /// The marks of coins that are in a payment on its way. `pick` leaves them out.
+    held: HashSet<KeyImage>,
 }
 
 impl Purse {
