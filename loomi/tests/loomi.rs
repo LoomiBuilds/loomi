@@ -12640,8 +12640,18 @@ fn test_money_is_given_to_somebody_who_never_says_who_they_are() {
     tap.read(machine.history());
     assert_eq!((tap.under_way().len(), tap.total()), (0, before));
     // The wishes from back then ran out too.
-    assert!(tap.give(2 * PERIOD + 1).is_none());
+    let now = 2 * PERIOD + 1;
+    assert!(tap.give(now).is_none());
     assert_eq!(tap.waiting(), 0);
+
+    // Ann asks for the coin that she got back then, with a new stamp and new work. No machine would take a
+    // payment that makes the same coin again, and what pays for it would be stuck in there for long.
+    let stamp = serialize(&stamps.make(now)).unwrap();
+    let mut old: Wish = deserialize(&[&stamp[..], &bytes(&anns)[stamp.len()..]].concat()).unwrap();
+    old.dig_until(LEAST_WORK);
+    assert!(old.is_good(&stamps, now));
+    turned_down(&mut tap, &old, now);
+    assert!(tap.give(now).is_none());
 }
 
 #[test]
