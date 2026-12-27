@@ -21,9 +21,14 @@
 //! spies who work together see more. What the machines say to each other can be locked, see `wire`.
 //! Somebody who can watch all the wires still sees who sends something when, and can guess from that.
 
+//!
+//! A `Wish` for test money travels in the same way. Whoever hands out the money hears it from everyone who told
+//! all others, and that says nothing about who asked.
+
 use crowd::random_below;
 use event::Event;
 use std::collections::HashMap;
+use wish::Wish;
 
 /// One in this many tells everyone, so a payment goes to about this many machines before. The
 /// first version of Dandelion used one in ten, for a network of thousands.
