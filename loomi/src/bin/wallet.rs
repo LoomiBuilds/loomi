@@ -56,7 +56,8 @@ use std::io::{Error, ErrorKind, Result};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::exit;
-use std::time::Duration;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 /// How long to wait for the machines.
 const PATIENCE: Duration = Duration::from_secs(60);
