@@ -31,6 +31,7 @@ use std::collections::{HashMap, HashSet};
 use std::result;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinBook};
+use versions::HIDDEN_SENDERS;
 use waiting::Backing;
 
 #[derive(Debug, PartialEq, Eq)]
