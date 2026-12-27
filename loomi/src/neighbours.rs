@@ -358,7 +358,7 @@ impl Neighbours {
         });
         due.map(|other| {
             other.knocked = Some(now);
-            (Message::Knock(own.clone(), other.token), other.address)
+            (Message::Knock(other.own_card(own).clone(), other.token), other.address)
         }).collect()
     }
 
