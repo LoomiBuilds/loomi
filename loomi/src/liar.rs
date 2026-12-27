@@ -71,12 +71,18 @@ where
         rules.write(machine.history(), &key, turn, vec![Event::Transaction(payment)])
     }).collect();
     let versions = versions.ok_or_else(|| Error::new(ErrorKind::Other, "it can't write this turn"))?;
+    // With a bad line, somebody else still has the socket for a moment after the machine is off.
+    let socket = loop {
+        match UdpSocket::bind(home.card().address) {
+            Err(ref err) if err.kind() == ErrorKind::AddrInUse && now() < turn => sleep(PAUSE),
+            socket => break socket?,
+        }
+    };
+    socket.set_read_timeout(Some(PAUSE))?;
     let lie = Lie { turn, tokens };
     before(&lie)?;
 
     let others: Vec<_> = invitation.machines.iter().filter(|card| card.key != me).collect();
-    let socket = UdpSocket::bind(home.card().address)?;
-    socket.set_read_timeout(Some(PAUSE))?;
     let wire = Wire::locked(socket, machine.me());
     wire.set_members(others.iter().map(|card| card.key).collect());
     while now() < turn {
