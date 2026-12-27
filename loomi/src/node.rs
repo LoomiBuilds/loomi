@@ -471,7 +471,7 @@ fn run(
         if let Some((message, from)) = inbox.take(PAUSE) {
             let now = clock.turn().unwrap_or(0);
             if is_greeting(&message) {
-                let letters = link.neighbours.write().unwrap().receive(message, from, now);
+                let letters = greet(link, &machine, message, from, now);
                 link.deliver(letters);
                 inbox.know(&link.members());
                 continue;
