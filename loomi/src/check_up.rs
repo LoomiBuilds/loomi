@@ -57,7 +57,8 @@ pub struct CheckUp {
 
 impl CheckUp {
     /// Is there nothing to mend? A turn that was cut off at the end doesn't count, because no
-    /// machine ever voted for that one. Nor does it count if there are no votes at all.
+    /// machine ever voted for that one. Nor does it count if there are no votes at all. If there are turns
+    /// with `unknown` rules, this is only about the ones before them.
     pub fn is_whole(&self) -> bool {
         self.damage.is_empty() && self.untrue.is_empty() && self.loose == 0
             && self.votes != KeptVotes::Unreadable
