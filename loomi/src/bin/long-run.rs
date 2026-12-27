@@ -313,6 +313,8 @@ struct Person<'a> {
     says: Option<(u64, u64)>,
     /// How much of which coin it had when it last said so.
     coins: Vec<(String, u64)>,
+    /// How much its owner's machine had at stake then, also what is on its way back.
+    stake: u64,
 }
 
 impl<'a> Person<'a> {
