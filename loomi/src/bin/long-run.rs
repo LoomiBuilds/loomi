@@ -78,7 +78,7 @@ const TOKENS: i64 = 1_000_000;
 const STAKE: i64 = 1_000;
 const PRICE: u64 = 2;
 const GIFT: u64 = 500;
-const REWARD: u64 = 40;
+const REWARD: u64 = 100;
 
 /// A price holds for so many turns, and a payment runs out after two times that.
 const PERIOD: u64 = 60;
