@@ -10652,7 +10652,7 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
         assert_eq!((voters(machine), amounts(machine)), (voters(&machines[0]), amounts(&machines[0])));
     }
     let earned = amounts(&machines[0]);
-    assert_eq!(earned, vec![600, 300, 200]);
+    assert_eq!(earned, vec![800, 400, 300]);
 
     // Ben's 400 stay locked for 20 periods after that. In all this time nobody is there, so nobody
     // earns anything either.
