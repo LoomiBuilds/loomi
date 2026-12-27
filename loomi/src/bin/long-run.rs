@@ -522,7 +522,12 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     println!("\n{} things are written down up to turn {}, and {} of them are payments in secret", verdict.written,
         verdict.settled.unwrap_or(0), verdict.private);
     problems.iter().for_each(|problem| println!("this went wrong too: {}", problem));
-    let is_good = verdict.is_good() && problems.is_empty();
-    println!("{}", if is_good { "nothing went wrong in this run" } else { "something went wrong in this run" });
-    is_good && !town.counts.lock().unwrap().contains_key(RAN_OUT)
+    let ran_out = town.counts.lock().unwrap().get(RAN_OUT).cloned().unwrap_or(0);
+    let is_good = verdict.is_good() && problems.is_empty() && ran_out == 0;
+    println!("{}", match (is_good, ran_out) {
+        (true, _) => "nothing went wrong in this run".to_string(),
+        (false, 0) => "something went wrong in this run".to_string(),
+        (false, count) => format!("something went wrong in this run, and {} {}", count, RAN_OUT),
+    });
+    is_good
 }
