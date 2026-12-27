@@ -226,7 +226,7 @@ pub mod entries {
     use super::*;
 
     pub fn serialize<S: Serializer>(entries: &[Entry], out: S) -> Result<S::Ok, S::Error> {
-        entries.iter().map(pack_entry).collect::<Vec<_>>().serialize(out)
+        leave_out(entries).serialize(out)
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(data: D) -> Result<Vec<Entry>, D::Error> {
