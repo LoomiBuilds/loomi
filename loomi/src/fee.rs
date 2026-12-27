@@ -21,7 +21,6 @@
 //! What isn't counted yet: how long a program runs.
 
 use bincode::serialized_size;
-use entry::Entry;
 use event::Event;
 use signature::PublicKey;
 
