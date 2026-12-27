@@ -165,7 +165,8 @@ impl Node {
         clock: Clock,
     ) -> io::Result<Self> {
         let addr = wire.road().local_addr()?;
-        let neighbours = machine.neighbours(addr, addrs, clock.turn().unwrap_or(0));
+        let mut neighbours = machine.neighbours(addr, addrs, clock.turn().unwrap_or(0));
+        cards.iter().for_each(|card| neighbours.expect(card.key, &card.address));
         let link = Link {
             wire,
             neighbours: Arc::new(RwLock::new(neighbours)),
