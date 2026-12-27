@@ -358,10 +358,11 @@ fn run(
                     messages.into_iter().partition(|message| is_private(message));
                 link.send(rest);
                 // One answer is enough, so ask someone else each turn.
-                if !members.is_empty() {
-                    let someone = now as usize % members.len();
+                let to_ask = link.neighbours.read().unwrap().to_ask(now);
+                if !to_ask.is_empty() {
+                    let someone = now as usize % to_ask.len();
                     for question in questions {
-                        link.send_to(&question, &members[someone..someone + 1]);
+                        link.send_to(&question, &to_ask[someone..someone + 1]);
                     }
                 }
             }
