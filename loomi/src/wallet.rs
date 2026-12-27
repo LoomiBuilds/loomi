@@ -13,6 +13,7 @@ use event::Event;
 use hash::Hash;
 use hidden_deposit::HiddenDeposit;
 use holding::Holding;
+use home::Card;
 use key_file;
 use machine::Message;
 use network_file::Network;
