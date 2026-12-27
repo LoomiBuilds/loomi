@@ -620,7 +620,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     println!("turn {}: everything is switched off\n", end);
 
     let ledgers: Vec<_> =
-        (0..MACHINES).map(|i| (format!("machine {}", i + 1), machines.home(i).join("ledger"))).collect();
+        (0..count).map(|i| (format!("machine {}", i + 1), machines.home(i).join("ledger"))).collect();
     let mut problems = machines.problems.clone();
     let claims = people.iter().filter_map(|person| {
         let key = person.key();
