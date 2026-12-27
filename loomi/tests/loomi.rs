@@ -10772,8 +10772,8 @@ fn newcomers_vote_and_those_who_left_do_not() {
     // Eve only knows how the network opened, and nobody from back then is on. She finds out who
     // counts by reading the history from its start, one period after the other.
     assert_eq!(machines[4].history().len(), 2);
-    (45..50).for_each(|turn| live_through(&mut machines, &[3, 4], turn));
-    assert_eq!(machines[4].history(), machines[3].history());
+    (65..70).for_each(|turn| live_through(&mut machines, &[3, 4], turn));
+    assert!(machines[4].history() == machines[3].history());
     assert_eq!(machines[4].certain().unwrap().id, machines[3].certain().unwrap().id);
     assert!(machines[4].take_findings().is_empty());
 
