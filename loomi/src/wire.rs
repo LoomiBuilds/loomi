@@ -296,7 +296,13 @@ pub struct Lines {
     members: HashSet<PublicKey>,
     /// How many calls were answered in the second that began then.
     answered: Option<(Instant, usize)>,
+    /// The last addresses from which something came that wasn't locked.
+    in_the_open: VecDeque<SocketAddr>,
 }
+
+/// How many addresses to remember of those who asked without a lock. If somebody is forgotten, they have to
+/// ask again.
+const MAX_IN_THE_OPEN: usize = 1_024;
 
 /// Everyone knows this. It stands in for the network when somebody doesn't know that yet.
 fn any_network() -> Hash {
