@@ -156,8 +156,7 @@ impl Home {
     }
 
     pub fn open(folder: &Path) -> Result<Self> {
-        let card: Card = serde_json::from_slice(&read(folder.join("card"))?)
-            .map_err(|_| wrong("the card of this machine is damaged"))?;
+        let card = Card::read(&folder.join("card"))?;
         if key_file::open(&folder.join("key"))?.pubkey() != card.key {
             return Err(wrong("the card and the key in this folder are from two machines"));
         }
