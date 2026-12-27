@@ -12458,7 +12458,7 @@ fn private_payments_work_when_no_file_can_be_opened() {
     assert_eq!(Purse::new(machine.history(), &owner, &bob).total(), 150);
     assert_eq!(Purse::new(machine.history(), &owner, &ann).total(), 750);
     // No two are the same.
-    let secrets: HashSet<_> = (0..1_000).map(|_| Coin::new(1).commitment()).collect();
+    let secrets: HashSet<_> = (0..1_000).map(|_| serialize(&Coin::new(1).commitment()).unwrap()).collect();
     assert_eq!(secrets.len(), 1_000);
     drop(files);
 }
