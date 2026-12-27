@@ -384,7 +384,14 @@ fn run(
                     let is_first = !link.knows(&from);
                     machine.lock().unwrap().hand_on(event, is_first, now)
                 }
-                message => machine.lock().unwrap().receive(message, now),
+                message => {
+                    let mut machine = machine.lock().unwrap();
+                    let messages = machine.receive(message, now);
+                    let findings = machine.take_findings();
+                    drop(machine);
+                    link.report(findings, Some(from), now);
+                    messages
+                }
             };
             let messages = ways.send(link, messages, false);
             if is_private {
