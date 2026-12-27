@@ -179,7 +179,11 @@ impl Pocket {
         let (invitation, machines, own) = find_machines(Path::new(place))?;
         let (key, password) = open_key(path)?;
         let (seed, stakes) = (invitation.network.seed, invitation.network.stakes());
-        let mut wallet = Wallet::new(key, seed, stakes, &machines)?;
+        let addrs: Vec<SocketAddr> = machines.iter().map(|card| card.address).collect();
+        let mut wallet = Wallet::new(key, seed, stakes, &addrs)?;
+        if let Some(last) = invitation.network.opening.last() {
+            wallet.lock(&last.id, &machines)?;
+        }
         wallet.only_sign();
         wallet.learn(&invitation.network);
         wallet.it_is(invitation.clock().turn().unwrap_or(0));
