@@ -10552,7 +10552,8 @@ fn a_program_that_works_longer_costs_more() {
     assert_eq!(machine.balance(&poor.pubkey()), 35);
     let pay = Transaction::new(&bank, poor.pubkey(), 1, id());
     assert_eq!(cost(&mut machine, &bank, pay), Some(1 + 4));
-    assert_eq!(cost(&mut machine, &poor, call(&poor, three_id, 100)), Some(36));
+    // The machine tries it again by itself, so this is the same call and not a second one.
+    assert_eq!(cost(&mut machine, &poor, wish), Some(36));
     assert_eq!(machine.balance(&poor.pubkey()), 0);
 
     // It says so in plain words, and whoever reads the history comes to the same amounts.
