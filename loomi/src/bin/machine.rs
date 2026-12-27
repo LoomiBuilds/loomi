@@ -87,7 +87,7 @@ const FILL_AGAIN: u64 = 30;
 
 /// What this ends with when the program doesn't know the rules any more. Whatever started it can tell that
 /// it is no use to try again.
-const TOO_OLD: i32 = 3;
+pub const TOO_OLD: i32 = 3;
 
 #[allow(dead_code)]
 fn main() {
