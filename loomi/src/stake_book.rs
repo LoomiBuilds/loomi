@@ -79,6 +79,8 @@ pub struct StakeBook {
     /// None of this is allowed if the opening says nothing about stakes.
     is_open: bool,
     parts: Vec<Part>,
+    /// Who counts from which period on, for all periods where that can't change any more.
+    fixed: Vec<(u64, HashMap<PublicKey, i64>)>,
     turns: u64,
     /// The last entry of each turn in this period.
     ids: Vec<Hash>,
