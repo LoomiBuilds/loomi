@@ -69,6 +69,7 @@ use std::mem;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
+use stamp::Stamps;
 use two_stories::TwoStories;
 use vote_tower::Tower;
 use waiting::Waiting;
