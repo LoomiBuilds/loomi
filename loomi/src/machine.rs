@@ -1903,7 +1903,7 @@ impl Machine {
         }
         Self::make_room_for(&mut self.pledges, &pledge.voter);
         self.pledges.push(pledge);
-        if let Some(certain) = agreed_by_checked(&self.pledges, &self.stakes).cloned() {
+        if let Some(certain) = self.agreed(&self.pledges) {
             let (old, new) = mem::replace(&mut self.pledges, vec![])
                 .into_iter()
                 .partition(|pledge| pledge.slot <= certain.slot);
