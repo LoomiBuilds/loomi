@@ -194,6 +194,20 @@ impl Link {
         self.neighbours.read().unwrap().contains(other)
     }
 
+    /// Remember what was wrong. `from` is who sent the last message, if there was one.
+    fn report(&self, findings: Vec<Finding>, from: Option<SocketAddr>, now: u64) {
+        for finding in findings {
+            let liar = if finding.blames_sender() { from } else { None };
+            match liar {
+                // It could be a wallet, and that is nobody's business. Its junk is just dropped.
+                Some(ref liar) if !self.knows(liar) => continue,
+                Some(ref liar) => self.neighbours.write().unwrap().blame(liar, now),
+                None => {}
+            }
+            self.findings.lock().unwrap().add(liar, finding);
+        }
+    }
+
     fn deliver(&self, letters: Letters) {
         letters.iter().for_each(|(message, to)| self.send_to(message, &[*to]));
     }
