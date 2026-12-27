@@ -40,6 +40,7 @@ use finding::{Finding, Findings};
 use inbox::Inbox;
 use machine::{Machine, Message};
 use neighbours::{Letters, Neighbours, News};
+use road::Road;
 use signature::PublicKey;
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
