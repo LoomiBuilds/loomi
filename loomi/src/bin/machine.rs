@@ -126,6 +126,7 @@ struct Rules<'a> {
     price: Option<&'a str>,
     stake: Option<&'a str>,
     reward: Option<&'a str>,
+    gift: Option<&'a str>,
 }
 
 impl<'a> Rules<'a> {
