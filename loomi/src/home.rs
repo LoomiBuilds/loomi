@@ -199,7 +199,6 @@ impl Invitation {
     /// a guest, see `Home::join_at`. Once it is in, it can move.
     fn check(&self, card: &Card) -> Result<()> {
         match self.machines.iter().find(|other| other.key == card.key) {
-            None if is_guest => Ok(()),
             None => Err(wrong("this machine isn't in this invitation")),
             Some(known) if known.address != card.address => {
                 Err(wrong("in this invitation this machine has another address"))
