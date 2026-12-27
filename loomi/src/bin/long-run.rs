@@ -379,7 +379,7 @@ impl<'a> Person<'a> {
 
     /// The folder of their own machine, once that is in the network.
     fn machine(&self) -> Option<PathBuf> {
-        let folder = self.town.folder.join(format!("machine-{}", VOTERS + self.i + 1));
+        let folder = self.town.folder.join(format!("machine-{}", self.town.voters + self.i + 1));
         Some(folder).filter(|folder| self.i < self.town.owners && folder.join("invitation").exists())
     }
 
@@ -588,9 +588,11 @@ fn all_at_once<F: Fn(&mut Person) + Sync>(people: &mut Vec<Person>, machines: &m
 fn run(folder: &Path, number: u64, turns: u64) -> bool {
     println!("the number of this run is {}. to play it again: long-run {} {}", number, number, turns);
     let is_long = turns >= LONG * PERIOD;
-    let newcomers = if is_long { NEWCOMERS } else { 0 };
-    let count = VOTERS + GUESTS + newcomers;
-    let plan = Plan::new(number, turns, VOTERS, count).with_newcomers(newcomers);
+    let (newcomers, liars) = if is_long { (NEWCOMERS, LIARS) } else { (0, 0) };
+    let voters = VOTERS + liars;
+    let count = voters + GUESTS + newcomers;
+    let plan = Plan::new(number, turns, voters, count).with_newcomers(newcomers);
+    let plan = if is_long { plan.with_liar() } else { plan };
     let addrs = free_addresses(count);
     let homes: Vec<Home> = addrs.iter().enumerate()
         .map(|(i, addr)| good(Home::create(&folder.join(format!("machine-{}", i + 1)), *addr)))
