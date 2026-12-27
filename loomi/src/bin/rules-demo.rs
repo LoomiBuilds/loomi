@@ -189,28 +189,19 @@ impl Show {
 
     /// Hand these in, and wait until they are certain on every machine that is on.
     fn write(&self, events: &[Event]) {
-        for node in self.on() {
-            let count = node.submit_all(events.to_vec());
-            println!("DEBUG turn {} took {} {:?}", self.now(), count, node.look(|m| (m.history().len(), m.certain().map(|v| v.slot), m.too_old())));
-        }
-        let begin = self.now();
-        let start = Instant::now();
-        while begin > 60 && start.elapsed() < Duration::from_secs(25) && !self.on().all(|node| node.look(|m| certain(m).map_or(false, |h| events.iter().all(|e| has(h, e))))) {
-            sleep(Duration::from_millis(50));
-        }
-        if begin > 60 && start.elapsed() >= Duration::from_secs(25) {
-            for node in self.on() {
-                println!("DEBUG turn {} {:?} {:?}", self.now(), node.look(|m| (m.history().len(), m.certain().map(|v| v.slot), m.too_old(),
-                    events.iter().map(|e| has(m.history(), e)).collect::<Vec<_>>(),
-                    (begin - 2..begin + 14).map(|t| self.keys.iter().position(|k| k.pubkey() == m.leader(t))).collect::<Vec<_>>())), node.take_findings());
+        // Say it again in each turn, as a wallet does, because a message can get lost.
+        let mut said = None;
+        wait_for("writing something down", || {
+            let now = Some(self.now());
+            if said != now {
+                self.on().for_each(|node| drop(node.submit_all(events.to_vec())));
+                said = now;
             }
-        }
-        for node in self.on() {
-            wait_for("writing something down", || node.look(|machine| {
-                let history = certain(machine)?;
-                Some(()).filter(|_| events.iter().all(|event| has(history, event)))
-            }));
-        }
+            let is_done = |machine: &Machine| certain(machine).map_or(false, |history| {
+                events.iter().all(|event| has(history, event))
+            });
+            Some(()).filter(|_| self.on().all(|node| node.look(&is_done)))
+        });
     }
 
     fn turn_of(&self, event: &Event) -> usize {
