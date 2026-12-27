@@ -293,6 +293,11 @@ impl Home {
         &self.card
     }
 
+    /// The secret of this machine. Its owner needs it to put up money for it, see `owner`.
+    pub fn key(&self) -> Result<KeyPair> {
+        key_file::open(&self.folder.join("key"))
+    }
+
     /// From the next start on, this machine is at another address. Its key stays the same, so the others
     /// see that it is still the same machine. It tells them by itself.
     ///
