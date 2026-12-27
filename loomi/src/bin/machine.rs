@@ -139,6 +139,7 @@ impl<'a> Rules<'a> {
                 "fee" => rules.price = Some(pair[1]),
                 "stake" => rules.stake = Some(pair[1]),
                 "reward" => rules.reward = Some(pair[1]),
+                "gift" => rules.gift = Some(pair[1]),
                 _ => break,
             }
             count += 2;
