@@ -311,7 +311,7 @@ impl Accountant {
                 Some(Backing::new("balance", &deposit.from, balance, tokens.saturating_add(fee)))
             }
             Event::Signature { from, tx_sig, .. } => {
-                let is_asked = self.is_asked_to_sign(from, &tx_sig);
+                let is_asked = self.is_asked_to_sign(from, &tx_sig) && can_pay(&from);
                 Some(Backing::once("signature", &(from, tx_sig), is_asked))
             }
             Event::Timestamp { from, dt, .. } => {
