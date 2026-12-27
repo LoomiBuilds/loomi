@@ -446,7 +446,8 @@ impl Run {
             return;
         }
         self.looked = now;
-        for i in (0..self.units.len()).filter(|i| *i != LIAR || self.lied.is_none() && self.liar.is_none()) {
+        let is_honest = self.lied.is_none() && self.liar.is_none();
+        for i in (0..self.units.len()).filter(|i| *i != LIAR || is_honest) {
             let ledger = self.folder.join(&self.units[i].folder).join("ledger");
             if let Some(seen) = look_at(&self.units[i].name, now, &ledger) {
                 self.units[i].is_in = true;
