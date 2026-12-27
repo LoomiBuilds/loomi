@@ -300,7 +300,7 @@ impl Accountant {
                     return None;
                 }
                 let balance = self.get_balance(&tr.from).unwrap_or(0);
-                Some(Backing::new("balance", &tr.from, balance, tr.tokens))
+                Some(Backing::new("balance", &tr.from, balance, tr.tokens.saturating_add(fee)))
             }
             Event::HiddenDeposit(ref deposit) => {
                 if self.hidden_coins.contains(&deposit.coin) {
