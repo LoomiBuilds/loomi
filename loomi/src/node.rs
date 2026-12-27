@@ -205,24 +205,29 @@ impl Link {
     }
 }
 
-/// Which two machines get quiet payments now, as places among the others. The second is for what
-/// got lost on the first way.
+/// Which two machines get quiet payments now. The second is for what got lost on the first way.
 #[derive(Default)]
 struct Ways {
     picked_at: Option<u64>,
-    ways: [usize; 2],
+    ways: Vec<SocketAddr>,
 }
 
 impl Ways {
-    fn pick(&mut self, now: u64, others: usize) {
+    /// `members` are the ones to pick from. If one that was picked isn't among them any more, or if
+    /// there was no second one before, this picks again.
+    fn pick(&mut self, now: u64, members: &[SocketAddr]) {
         let period = Some(now / SAME_WAY);
-        if self.picked_at != period && others > 0 {
-            let first = random_below(others as u64) as usize;
-            // Another one than the first, if there are two.
-            let step = 1 + random_below((others as u64 - 1).max(1)) as usize;
-            self.ways = [first, (first + step) % others];
-            self.picked_at = period;
+        let is_good = self.ways.len() == members.len().min(2)
+            && self.ways.iter().all(|way| members.contains(way));
+        if self.picked_at == period && is_good {
+            return;
         }
+        let mut left = members.to_vec();
+        self.ways.clear();
+        while self.ways.len() < 2 && !left.is_empty() {
+            self.ways.push(left.swap_remove(random_below(left.len() as u64) as usize));
+        }
+        self.picked_at = period;
     }
 
     /// Send off the quiet ones, and return the others.
