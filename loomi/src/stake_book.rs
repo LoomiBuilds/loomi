@@ -278,7 +278,7 @@ impl StakeBook {
     pub(crate) fn put(&mut self, owner: PublicKey, tokens: u64) -> bool {
         if self.is_open {
             let put = Some(self.now());
-            self.parts.push(Part { owner, tokens, put, taken: NEVER, free: NEVER });
+            self.parts.push(Part { owner, tokens, put, taken: NEVER, free: NEVER, was: 0 });
         }
         self.is_open
     }
