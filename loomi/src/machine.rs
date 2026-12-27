@@ -1784,7 +1784,11 @@ impl Machine {
         // A tower only votes for something later than before, so the highest slot is the newest.
         let newest = self.newest_votes.get(&vote.voter);
         let is_newest = newest.map_or(true, |other| vote.slot > other.slot);
-        if (is_old && !is_newest) || !has_stake || self.votes.contains(&vote) || !vote.verify() {
+        if (is_old && !is_newest) || !has_stake || self.votes.contains(&vote) {
+            return;
+        }
+        if !vote.verify() {
+            self.found(Finding::NotVoted { voter: vote.voter });
             return;
         }
         if is_newest {
