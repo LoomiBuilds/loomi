@@ -55,6 +55,18 @@ impl Network {
         stakes: &HashMap<PublicKey, i64>,
         price: u64,
     ) -> Self {
+        Self::open_with_period(owner, tokens, stakes, price, PERIOD)
+    }
+
+    /// The same with periods of another length. The price can only change from one to the next, and a
+    /// payment runs out after two of them. See `price` and `stamp`.
+    pub fn open_with_period(
+        owner: &KeyPair,
+        tokens: i64,
+        stakes: &HashMap<PublicKey, i64>,
+        price: u64,
+        period: u64,
+    ) -> Self {
         let mut random = [0; 32];
         random_bytes(&mut random);
         let seed = hash(&random);
