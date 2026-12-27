@@ -1,40 +1,37 @@
-//! The `dice` crate makes choices that can be made again. All of them come from one number, so whoever has that
-//! number gets the same ones. Never use this for a secret: a key from here could be worked out by anybody.
-//!
-//! FoundationDB is tested like this, with made-up days that can be played again from their number. There even
-//! the time is made up. Here the programs are real, so what comes first can still differ between two runs.
+//! The `dice` crate makes choices that can be made again. They all come from one number, so a run in which
+//! something went wrong can be played once more. Anyone who knows the number knows every choice. So this is only
+//! for trying things out, and never for a key or for anything that should stay hidden. Those come from
+//! `commitment::random_bytes`.
 
-use bincode::serialize;
-use hash::hash;
+use sha2::{Digest, Sha256};
 
+#[derive(Clone)]
 pub struct Dice {
     number: u64,
     name: String,
-    thrown: u64,
+    count: u64,
 }
 
 impl Dice {
-    /// Everyone who has another `name` gets their own throws. So if one of them throws more often, that changes
-    /// nothing for the others.
+    /// With another name it makes other choices. So what one person does changes nothing for the next.
     pub fn new(number: u64, name: &str) -> Self {
-        Dice { number, name: name.to_string(), thrown: 0 }
+        Dice { number, name: name.to_string(), count: 0 }
     }
 
-    /// A number from `least` up to `most`, both included.
-    pub fn throw(&mut self, least: u64, most: u64) -> u64 {
-        let bytes = hash(&serialize(&("loomi dice", self.number, &self.name, self.thrown)).unwrap());
-        self.thrown += 1;
-        let number = bytes[..8].iter().fold(0, |number: u64, byte| number << 8 | u64::from(*byte));
-        least + number % (most.max(least) - least + 1)
+    /// A number from 0 up to the one before `end`. That has to be above 0. The small ones come up a tiny bit more
+    /// often if `end` is huge.
+    pub fn below(&mut self, end: u64) -> u64 {
+        let mut hasher = Sha256::default();
+        hasher.input(b"loomi dice");
+        hasher.input(&self.number.to_be_bytes());
+        hasher.input(&self.count.to_be_bytes());
+        hasher.input(self.name.as_bytes());
+        self.count += 1;
+        hasher.result()[..8].iter().fold(0, |number: u64, byte| number << 8 | u64::from(*byte)) % end
     }
 
-    /// This happens so many times out of a hundred.
-    pub fn happens(&mut self, percent: u64) -> bool {
-        self.throw(1, 100) <= percent
-    }
-
-    /// One of so many, counted from zero.
-    pub fn pick(&mut self, count: usize) -> usize {
-        self.throw(0, count.max(1) as u64 - 1) as usize
+    /// From `first` to `last`, and both can come up.
+    pub fn between(&mut self, first: u64, last: u64) -> u64 {
+        first + self.below(last - first + 1)
     }
 }
