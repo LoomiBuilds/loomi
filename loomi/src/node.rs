@@ -344,7 +344,7 @@ fn run(
             ways.pick(now, &link.members());
             let messages = match message {
                 Message::Quiet(event) => {
-                    let is_first = !link.others.contains(&from);
+                    let is_first = !link.knows(&from);
                     machine.lock().unwrap().hand_on(event, is_first, now)
                 }
                 message => machine.lock().unwrap().receive(message, now),
