@@ -598,7 +598,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         .map(|(i, addr)| good(Home::create(&folder.join(format!("machine-{}", i + 1)), *addr)))
         .collect();
     let bank = good(key_file::open_or_create_locked(&folder.join("tap"), PASSWORD));
-    let people = NAMES.iter().map(|name| {
+    let people: Vec<(&'static str, String, String)> = NAMES.iter().map(|name| {
         let key = good(key_file::open_or_create_locked(&folder.join(name), PASSWORD));
         let hidden = spelled::hidden(&ReceiverKeys::from_keypair(&key).address());
         (*name, hidden, spelled::open(&key.pubkey()))
