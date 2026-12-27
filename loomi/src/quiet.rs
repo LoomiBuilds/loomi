@@ -21,9 +21,14 @@
 //! spies who work together see more. What the machines say to each other can be locked, see `wire`.
 //! Somebody who can watch all the wires still sees who sends something when, and can guess from that.
 
+//!
+//! A `Wish` for test money travels in the same way. Whoever hands out the money hears it from everyone who told
+//! all others, and that says nothing about who asked.
+
 use crowd::random_below;
 use event::Event;
 use std::collections::HashMap;
+use wish::Wish;
 
 /// One in this many tells everyone, so a payment goes to about this many machines before. The
 /// first version of Dandelion used one in ten, for a network of thousands.
@@ -45,8 +50,26 @@ pub enum Next {
     Nothing,
 }
 
-struct Held {
-    event: Event,
+/// What can travel like this.
+pub trait Secret: Clone {
+    /// The same for every copy, and different for everything else.
+    fn seal(&self) -> Vec<u8>;
+}
+
+impl Secret for Event {
+    fn seal(&self) -> Vec<u8> {
+        Event::seal(self)
+    }
+}
+
+impl Secret for Wish {
+    fn seal(&self) -> Vec<u8> {
+        Wish::seal(self)
+    }
+}
+
+struct Held<T> {
+    event: T,
     /// Did it come from a wallet, and not from another machine?
     is_first: bool,
     /// The turn in which it stops waiting.
@@ -54,15 +77,20 @@ struct Held {
     is_second_way: bool,
 }
 
-/// The payments that this machine heard of quietly, by their `Event::seal`.
-#[derive(Default)]
-pub struct Quiet {
-    held: HashMap<Vec<u8>, Held>,
+/// The payments that this machine heard of quietly, by their `Event::seal`. Or the wishes.
+pub struct Quiet<T> {
+    held: HashMap<Vec<u8>, Held<T>>,
 }
 
-impl Quiet {
+impl<T> Default for Quiet<T> {
+    fn default() -> Self {
+        Quiet { held: HashMap::new() }
+    }
+}
+
+impl<T: Secret> Quiet<T> {
     /// Somebody handed this over quietly. It has to be valid, and nobody told everyone yet.
-    pub fn hear(&mut self, event: &Event, is_first: bool, now: u64) -> Next {
+    pub fn hear(&mut self, event: &T, is_first: bool, now: u64) -> Next {
         let seal = event.seal();
         let known = self.held.get(&seal).map(|held| held.is_first);
         match known {
@@ -89,7 +117,7 @@ impl Quiet {
     }
 
     /// The ones that took too long, and what to do with each.
-    pub fn overdue(&mut self, now: u64) -> Vec<(Event, Next)> {
+    pub fn overdue(&mut self, now: u64) -> Vec<(T, Next)> {
         let mut late = vec![];
         self.held.retain(|_, held| {
             if held.until > now {

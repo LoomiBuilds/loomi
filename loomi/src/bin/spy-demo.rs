@@ -130,7 +130,7 @@ impl Spy {
     fn say(&self, messages: Vec<Message>, one: SocketAddr) {
         for message in Message::pack(messages) {
             match message {
-                Message::Quiet(_) | Message::Ask(_) => self.tell(&message, &[one]),
+                Message::Quiet(_) | Message::QuietWish(_) | Message::Ask(_) => self.tell(&message, &[one]),
                 _ => self.tell(&message, &self.others),
             }
         }

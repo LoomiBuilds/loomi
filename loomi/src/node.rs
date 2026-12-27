@@ -386,7 +386,10 @@ impl Ways {
     /// Send off the quiet ones, and return the others.
     fn send(&self, link: &Link, messages: Vec<Message>, is_lost: bool) -> Vec<Message> {
         let (quiet, rest): (Vec<_>, Vec<_>) = messages.into_iter().partition(|message| {
-            if let Message::Quiet(_) = *message { true } else { false }
+            match *message {
+                Message::Quiet(_) | Message::QuietWish(_) => true,
+                _ => false,
+            }
         });
         // Without anyone else it stays here, until the machine stops waiting for them.
         let way = if is_lost { self.ways.last() } else { self.ways.first() };
@@ -401,6 +404,7 @@ impl Ways {
 fn is_private(message: &Message) -> bool {
     match *message {
         Message::Event(_) | Message::Events(_) | Message::Quiet(_) => false,
+        Message::Wish(_) | Message::QuietWish(_) => false,
         Message::Piece(_) | Message::Vote(_) => false,
         Message::Pledge(_) | Message::Caught(_) => false,
         _ => true,
@@ -433,7 +437,7 @@ fn is_invite(message: &Message) -> bool {
 /// Is this something that a wallet says, or somebody who wants to join?
 fn is_from_wallet(message: &Message) -> bool {
     match *message {
-        Message::Event(_) | Message::Events(_) | Message::Quiet(_) => true,
+        Message::Event(_) | Message::Events(_) | Message::Quiet(_) | Message::QuietWish(_) => true,
         Message::Find(_) | Message::Balance(_) => true,
         Message::Holding(_) | Message::Read(_) | Message::Invite(_) => true,
         _ => false,
@@ -543,6 +547,10 @@ fn run(
                 Message::Quiet(event) => {
                     let is_first = !link.knows(&from);
                     machine.lock().unwrap().hand_on(event, is_first, now)
+                }
+                Message::QuietWish(wish) => {
+                    let is_first = !link.knows(&from);
+                    machine.lock().unwrap().pass_wish(wish, is_first, now)
                 }
                 message => {
                     let mut machine = machine.lock().unwrap();

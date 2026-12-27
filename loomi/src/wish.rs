@@ -70,6 +70,11 @@ impl Wish {
         }
     }
 
+    /// The same for every copy of it. With more work in it, it is another one.
+    pub fn seal(&self) -> Vec<u8> {
+        hash(&serialize(self).unwrap()).to_vec()
+    }
+
     /// How many zeros the hash begins with. Each one more takes twice as long to find.
     pub fn work(&self) -> u32 {
         work_of(&self.start(), self.number)
