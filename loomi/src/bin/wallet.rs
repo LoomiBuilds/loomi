@@ -180,6 +180,7 @@ struct Pocket {
     wallet: Wallet,
     invitation: Invitation,
     unsent: Unsent,
+    seen: RefCell<Seen>,
     password: String,
     secret: Purse,
     open: u64,
