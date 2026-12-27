@@ -120,6 +120,7 @@ pub struct Evidence<'a> {
     /// The seal of each event that somebody had proof of, and who that was.
     pub proven: Vec<(String, Vec<u8>)>,
     pub claims: Vec<Claim>,
+    pub told: Vec<Told>,
     /// From which turn up to which one enough machines were on, and could hear each other.
     pub awake: Vec<(u64, u64)>,
     /// How many turns it may take until something is settled then.
