@@ -3,7 +3,7 @@
 //!
 //! So every version of the rules has a number, and each machine that votes says in the ledger which one it
 //! knows. When three quarters of the stake know the next one, and more than two thirds confirmed that they
-//! saw it, the new rules start `NOTICE` periods later. Everyone reads the same ledger, so all come to the
+//! saw it, the new rules start a while later, see `NOTICE`. Everyone reads the same ledger, so all come to the
 //! same turn. Until then, whoever runs a machine has time to get the new version. After that point nobody
 //! can call it off.
 //!
