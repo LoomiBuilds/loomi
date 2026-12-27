@@ -12981,6 +12981,23 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+/// All of them live through this turn like in `live_through`. Returns everything that was said.
+fn live_and_be_heard(machines: &mut [Machine], turn: u64) -> Vec<Message> {
+    let mut said: Vec<(usize, Message)> = vec![];
+    for (i, machine) in machines.iter_mut().enumerate() {
+        said.extend(machine.take_turn(turn).into_iter().map(|message| (i, message)));
+    }
+    let mut next = 0;
+    while next < said.len() {
+        let (from, message) = said[next].clone();
+        next += 1;
+        for (i, machine) in machines.iter_mut().enumerate().filter(|(i, _)| *i != from) {
+            said.extend(machine.receive(message.clone(), turn).into_iter().map(|message| (i, message)));
+        }
+    }
+    said.into_iter().map(|(_, message)| message).collect()
+}
+
 #[test]
 fn a_machine_that_missed_a_lot_catches_up_on_a_bad_line() {
     let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
