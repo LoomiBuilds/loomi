@@ -464,7 +464,8 @@ fn show(folder: &Path) {
         simple += first;
     }
     println!("they do that {} times too, and start their machines again in between, so that each \
-        picks a new way.", ROUNDS);
+        picks a new way. the spy is right {} times of {}. if it always named the one it heard first, \
+        that would be {}.", ROUNDS, quiet, ROUNDS * PEOPLE, simple);
 
     let all = ROUNDS * PEOPLE;
     println!("\nthe spy was right this often:\n");
