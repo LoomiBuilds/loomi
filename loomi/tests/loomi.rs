@@ -11046,7 +11046,7 @@ fn a_machine_that_stays_off_loses_a_little() {
     let mut periods = vec![three; 3];
     periods.resize(23, &[]);
     let left = live(&periods, leave);
-    assert_eq!((left.get_balance(&keys[3]), left.staked(), left.destroyed()), (Some(900), 3_000, 100));
+    assert_eq!((left.get_balance(&keys[3]), left.staked(), left.destroyed()), (Some(800), 3_000, 200));
 
     // What a liar loses also changes who counts only once it is confirmed. Before that, two histories
     // could end up with different voters for the same turn.
