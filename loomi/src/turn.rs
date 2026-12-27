@@ -28,6 +28,7 @@ use ledger::{next_ticks, verify_hashes};
 use packed::{pack, unpack_up_to};
 use piece::{join_bytes, root_of, split_again, split_bytes, Piece};
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
+use stamp::Stamps;
 
 /// A history starts with two entries that say who has all the money. Turn 0 comes after them.
 const OPENING_ENTRIES: usize = 2;
