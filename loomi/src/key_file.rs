@@ -120,10 +120,19 @@ fn replace(path: &Path, text: &[u8]) -> Result<()> {
 
 /// Make a new key and write it down. If there is a file already, this leaves it alone and fails.
 pub fn create(path: &Path) -> Result<KeyPair> {
-    let pkcs8 = KeyPair::generate_pkcs8(&SystemRandom::new())
-        .map_err(|_| Error::new(ErrorKind::Other, "there was nothing random to make a key from"))?;
-    let text = serde_json::to_vec(&pkcs8.to_vec())?;
+    let pkcs8 = new_pkcs8()?;
+    write_new(path, &serde_json::to_vec(&pkcs8)?)?;
+    keypair(&pkcs8)
+}
 
+fn new_pkcs8() -> Result<Vec<u8>> {
+    let pkcs8 = KeyPair::generate_pkcs8(&SystemRandom::new());
+    let problem = "there was nothing random to make a key from";
+    pkcs8.map(|pkcs8| pkcs8.to_vec()).map_err(|_| Error::new(ErrorKind::Other, problem))
+}
+
+/// Write a file that only its owner can read. Fails if there is one already.
+fn write_new(path: &Path, text: &[u8]) -> Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     only_for_owner(&mut options);
