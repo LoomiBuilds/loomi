@@ -155,15 +155,8 @@ pub(crate) fn is_enough_alone(voter: &PublicKey, stakes: &HashMap<PublicKey, i64
     stakes.get(voter).map_or(false, |stake| (*stake).max(0) as u128 * 3 > total * 2)
 }
 
-/// The same as `agreed` for votes, or pledges, whose signatures were checked before.
-pub(crate) fn agreed_by_checked<'a>(
-    votes: &'a [SignedVote],
-    stakes: &HashMap<PublicKey, i64>,
-) -> Option<&'a SignedVote> {
-    count(votes.iter(), stakes)
-}
-
-/// The same when the voters change with the ledger. `stakes_at` says who counts at a slot, or None
+/// The same as `agreed` for votes, or pledges, whose signatures were checked before, and where the
+/// voters may change with the ledger. `stakes_at` says who counts at a slot, or None
 /// if that isn't known, and then nothing is agreed on there.
 pub(crate) fn agreed_at<'a, 'b>(
     votes: &'a [SignedVote],
