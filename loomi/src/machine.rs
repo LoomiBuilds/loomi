@@ -1030,6 +1030,7 @@ impl Machine {
         match message {
             // Whoever it was handed to sent it to everyone, so there is no need to pass it on.
             Message::Event(event) => self.receive(Message::Events(vec![event]), now),
+            Message::Quiet(event) => self.hand_on(event, false, now),
             Message::Events(events) => {
                 for event in self.keep_good(events) {
                     self.wait(event);
