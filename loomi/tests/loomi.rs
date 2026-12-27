@@ -13777,7 +13777,7 @@ fn a_checker_that_believes_no_machine_counts_the_same_money() {
         pay(Transaction::new_coin_payment(&bank, count.sig, bob.pubkey(), 20, stamps.make(6))),
         pay(Transaction::new_program_call(&bank, program.sig, 100, vec![], stamps.make(6))),
         pay(Transaction::new_stake(&dan, 1_000, stamps.make(6))),
-        bank_wallet.pay_hidden(&purse, &ann.hidden_address(), 1_500).unwrap(),
+        bank_wallet.pay_hidden(&purse, &ann.address(), 1_500).unwrap(),
     ];
     second.into_iter().for_each(|event| hand_in(&mut machines, &all, event, 6));
     (6..12).for_each(|turn| live_through(&mut machines, &all, turn));
