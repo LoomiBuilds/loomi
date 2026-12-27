@@ -1926,8 +1926,10 @@ impl Machine {
         }
     }
 
-    fn total_stake(&self) -> u128 {
-        self.stakes.values().map(|stake| (*stake).max(0) as u128).sum()
+    /// What more than two thirds of these agree on, by the stakes that count at each slot.
+    fn agreed(&self, votes: &[SignedVote]) -> Option<SignedVote> {
+        let stakes_at = |slot| Some(self.voters_for(slot)).filter(|_| !self.is_too_far(slot));
+        agreed_at(votes, &stakes_at).cloned()
     }
 
     /// What each voter voted for last. One that told two stories has no say in this any more. Its
