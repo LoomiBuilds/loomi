@@ -1465,7 +1465,7 @@ impl Machine {
         };
         let result = self.rules.check_with(next, &turn.after, turn, now, are_good);
         self.meter.switch(before);
-        result.is_ok()
+        result
     }
 
     /// A turn that has enough pieces, and the first one that the history it follows doesn't have.
