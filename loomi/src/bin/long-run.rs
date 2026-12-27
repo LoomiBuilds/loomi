@@ -671,7 +671,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     println!("machines were killed {} times, and the network was cut in two {} times. enough machines were there \
         in {} of {} turns", machines.kills, plan.splits.len(), enough, end + 1);
     println!("\nthe checker reads all {} ledgers. it also knows {} things that somebody had proof of, and what was \
-        settled at {} moments:\n", MACHINES, proofs, looks);
+        settled at {} moments:\n", count, proofs, looks);
     verdict.explain().iter().for_each(|line| println!("  {}", line));
     println!("\n{} things are written down up to turn {}, and {} of them are payments in secret", verdict.written,
         verdict.settled.unwrap_or(0), verdict.private);
