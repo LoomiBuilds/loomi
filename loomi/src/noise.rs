@@ -18,8 +18,8 @@
 //! nothing.
 //!
 //! What a listener still sees: which two addresses talk, when, and how long each message is. Someone who
-//! calls a machine finds out its public key, and the caller's own key is only told to whoever answered.
-//! If that is the wrong one, the caller knows it, but has said its name by then only if it goes on.
+//! calls a machine finds out its public key. The caller hears who answered before it says its own name,
+//! so it can stop there if that is the wrong one.
 //!
 //! This only makes and reads the messages, and nothing sends them yet. Whoever answers has to work out
 //! three secrets for a stranger, so it needs a limit before it is used.
