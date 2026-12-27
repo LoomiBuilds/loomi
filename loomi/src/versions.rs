@@ -28,7 +28,8 @@ use std::collections::{HashMap, HashSet};
 /// The newest rules that this program knows. Every network starts with the first.
 pub const VERSION: u32 = 1;
 
-/// For how many periods everyone knows of a change before it starts. With ordinary periods that is an hour.
+/// The new rules start this many periods after the one in which enough confirmed that they are ready. With
+/// ordinary periods, everyone knows of it for fifty minutes before.
 pub const NOTICE: u64 = 6;
 
 /// "My machine knows the rules up to this version."
