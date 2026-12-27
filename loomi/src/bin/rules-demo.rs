@@ -399,7 +399,7 @@ fn main() {
     let heading = format!("turn {}:", show.turn_of(&paid));
     let line = lines.iter().skip_while(|line| **line != heading).nth(1);
     println!("    {}", found("the stranger's line", line).trim());
-    println!("  and this is how far he can follow ann's coin {} now:", name(&coin));
+    println!("  and this is how far he can follow ann's coin {} now:", coin_names(&[coin]));
     let steps = tell_trail(&history, &coin);
     check("the end of the trail", steps == 2);
     println!("    there it ends. ann spent what was left of it, and he can't tell.");
