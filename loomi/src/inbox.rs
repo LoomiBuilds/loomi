@@ -17,7 +17,8 @@
 //!
 //! A sender is an address here, and one person can have many, or make them up. So a stranger can
 //! still slow down other strangers by pretending to be a crowd. With the address of a machine on
-//! their packets, they could even get into its pile, and UDP does nothing against that.
+//! their packets, they could even get into its pile, and UDP does nothing against that. If the
+//! machines lock what they say, see `wire`, that doesn't work any more.
 
 use machine::Message;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
