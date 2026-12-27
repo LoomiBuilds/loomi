@@ -63,6 +63,8 @@ const NAMES: [&str; 5] = ["ann", "bob", "cat", "dan", "eve"];
 
 const TURN: Duration = Duration::from_secs(1);
 const TOKENS: i64 = 1_000_000;
+/// What each of the first machines has put up. It is little enough that what people have makes a difference.
+const STAKE: i64 = 1_000;
 const PRICE: u64 = 2;
 const GIFT: u64 = 500;
 const REWARD: u64 = 40;
