@@ -25,6 +25,7 @@ use settled::with_end;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use spelled;
 use stamp::PERIOD;
+use tap::EVERY;
 use std::fs::{create_dir, read, rename, File, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::net::{SocketAddr, UdpSocket};
