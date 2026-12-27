@@ -8996,7 +8996,7 @@ fn a_private_payment_gets_through_a_bad_line() {
     assert!(anns.prove(&paid, wait).is_some());
     println!("ann has proof after {:?}", start.elapsed());
     assert_eq!(purse(&anns).total(), 30);
-    println!("done after {:?}", start.elapsed());
+    println!("done after {:?} {} entries {} bytes", start.elapsed(), ben.look(|m| m.history().len()), ben.look(|m| serialize(&m.history()).unwrap().len()));
     for node in vec![&ben, &fay, &cat] { node.look(|m| println!("{:?} of {:?}", m.certain().map(|v| v.slot), clock.turn())); }
     vec![ben, fay, cat].into_iter().for_each(|node| drop(node.stop()));
 }
