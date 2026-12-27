@@ -77,6 +77,9 @@ impl Network {
         if price > 0 {
             start.push(Event::Price(price));
         }
+        if price > 0 && period != PERIOD {
+            start.push(Event::Period(period));
+        }
         let second = create_entry(&first.id, 0, start);
         let network = Self::new(seed, vec![first, second], stakes, HASHES_PER_TURN);
         Network { is_stamped: true, ..network }
