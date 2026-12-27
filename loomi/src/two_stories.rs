@@ -78,6 +78,10 @@ impl TwoStories {
                 one.voter == other.voter && one.slot == other.slot
                     && one.choice() != other.choice() && one.verify() && other.verify()
             }
+            TwoStories::Pledges([ref one, ref other]) => {
+                one.voter == other.voter && one.slot == other.slot
+                    && one.choice() != other.choice() && one.is_pledge() && other.is_pledge()
+            }
         }
     }
 }
