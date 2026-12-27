@@ -114,12 +114,14 @@ fn main() {
     match first {
         // Every process that this starts is this same program, with one of these words in front.
         "storm" if words.len() > 2 => {
-            // It ends with the program that started it, whatever the reason.
-            spawn(|| {
+            // It ends with the program that started it, whatever the reason. The one with the test money reads
+            // its password first, and that is there from the start, so this leaves it more than enough time.
+            let has_password = words.iter().any(|word| word == "tap");
+            spawn(move || {
+                sleep(Duration::from_secs(if has_password { 10 } else { 0 }));
                 let _ = copy(&mut stdin(), &mut sink());
                 exit(0);
             });
-            // The password for the test money comes first in there, and that is read before the rest.
             let sky = good(Outside::new(Path::new(&words[1])));
             machine_program::run_under(&words[2..], Some(Arc::new(sky)));
         }
