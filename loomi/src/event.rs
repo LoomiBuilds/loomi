@@ -51,6 +51,14 @@ pub enum Event {
     /// How many turns a period of the `stamp` has in this network. Only for the opening too, after the
     /// price. Without it there are 600.
     Period(u64),
+    /// What the first machines put up, and how many tokens there are to earn in each period. Only for the
+    /// opening. This money comes on top of what the first person has. See `stake_book`.
+    FirstStakes {
+        stakes: Vec<(PublicKey, i64)>,
+        reward: u64,
+    },
+    /// A vote that shows that somebody was there in this period.
+    Here(SignedVote),
 }
 
 impl Event {
