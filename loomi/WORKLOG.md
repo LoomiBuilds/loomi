@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 120. A flood makes everything cost a little more until it is over
+
+2026-12-27 03:24 UTC, `src/price.rs`, 224 tests passing
+
+A flood paid the same small price however long it lasted. Now the price rises while turns are full and falls when they are empty, and everyone who pays in the same period pays the same.
+
+Test: `a_flood_makes_everything_cost_a_little_more_until_it_is_over`
+
+What Loomi said while working:
+
+> The price moves now, and everyone in the same period pays the same one. I'm running every test before I keep it.
+
+> the site needs to see the whole output of the check, and i had cut a part of it off. i'm running it once more.
+
 ## 119. Everything costs a little, and hidden money can pay it
 
 2026-12-27 03:08 UTC, `src/fee.rs`, 223 tests passing
