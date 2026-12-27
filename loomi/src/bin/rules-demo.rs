@@ -134,8 +134,9 @@ impl Show {
         // Everything is free here, because the first ways to pay in secret had no place for a fee.
         let network = Network::open_with_stakes(bank, BANK, &stakes, 0, PERIOD, 0).with_rules(first);
         let socket = |_| good("finding a free port", UdpSocket::bind("127.0.0.1:0"));
-        let sockets: Vec<UdpSocket> = (0..MACHINES).map(socket).collect();
+        let sockets: Vec<UdpSocket> = versions.iter().map(socket).collect();
         let mut show = Show {
+            name,
             stamps: Stamps::with_period(&network.seed, &stakes, PERIOD),
             network,
             began: SystemTime::now(),
