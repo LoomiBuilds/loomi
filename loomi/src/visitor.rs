@@ -525,10 +525,9 @@ impl Visitor {
         // Someone could keep sending, so stop after a while. What the lines need may be among it, so they
         // still get to see it.
         let (start, mut buffer) = (Instant::now(), vec![0; MAX_PACKET]);
-        while start.elapsed() < WAIT && socket.peek(&mut buffer).is_ok() {
+        while start.elapsed() < WAIT && self.wire.road().has_more() {
             let _ = self.wire.receive(&mut buffer);
         }
-        socket.set_nonblocking(false).expect("it could be switched on");
     }
 
     /// The next message that makes sense, if it comes within `WAIT` after `start`.
