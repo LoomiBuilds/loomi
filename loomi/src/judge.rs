@@ -316,7 +316,8 @@ fn read_copy(network: &Network, who: &str, path: &PathBuf) -> (Option<Copy>, Vec
         let history = match follow_back(network, &turns, &vote.id) {
             Ok(history) => history,
             Err(problem) => {
-                problems.push(problem);
+                let is_here = turns.contains_key(&vote.id);
+                if is_here { problems.push(problem) } else { not_here_yet.push(problem) }
                 continue;
             }
         };
