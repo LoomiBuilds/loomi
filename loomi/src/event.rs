@@ -140,7 +140,7 @@ impl Event {
             } => payment.verify(last_id),
             Event::HiddenDeposit(ref deposit) => deposit.verify(),
             // Whether it is in the right place is up to the accountant.
-            Event::Price(_) => true,
+            Event::Price(_) | Event::Period(_) => true,
             Event::HiddenWithdrawal(ref withdrawal) => withdrawal.verify(),
             Event::RingPayment {
                 ref payment,
