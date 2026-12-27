@@ -88,6 +88,23 @@ impl Tap {
         Some(tap)
     }
 
+    /// Hide the open money of this key, if it is enough for a gift. `open` is how much there is. Everyone sees who
+    /// does this and how much it is. But that is what whoever opened the network was given anyway.
+    pub fn fill(&self, keypair: &KeyPair, open: u64, now: u64) -> Vec<Event> {
+        let last_id = self.stamps.make(now);
+        let for_fees = self.purse.price_with(&last_id).saturating_mul(PARTS);
+        let left = open.saturating_sub(for_fees);
+        if left < self.tokens.max(PARTS) || keypair.pubkey() != self.owner {
+            return vec![];
+        }
+        (0..PARTS).filter_map(|i| {
+            let tokens = left / PARTS + (i < left % PARTS) as u64;
+            let (coin, note) = CoinNote::new(&self.keys.address(), tokens)?;
+            let id = self.stamps.make(now);
+            Some(Event::HiddenDeposit(HiddenDeposit::with_note(keypair, &coin, Some(note), id)))
+        }).collect()
+    }
+
     /// How much there is left to give away.
     pub fn total(&self) -> u64 {
         self.purse.total()
