@@ -12,6 +12,7 @@
 //!
 //! If the checker finds something, the folder stays where it is, and this ends with an error.
 
+extern crate bincode;
 extern crate solana;
 
 #[path = "testnet.rs"]
