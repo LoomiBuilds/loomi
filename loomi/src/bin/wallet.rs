@@ -473,7 +473,7 @@ fn pay(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
     }
     println!("you paid {} in secret. the ledger shows that somebody paid somebody, but not who, to \
         whom or how much. it can be any of {} coins, so when few people have hidden money, \
-        a stranger can still make a good guess at who paid.", amount, RING_SIZE);
+        a stranger can still make a good guess at who paid.", threads(amount), RING_SIZE);
     Ok(())
 }
 
