@@ -18468,7 +18468,7 @@ fn robots_and_a_machine_that_cuts_in_line_pay_the_same_as_ann() {
         "yes: every machine has the same history",
         "yes: all the money adds up",
         "yes: every wallet has what the ledger says",
-        "25 orders were settled at 1 markets, in 4 rounds",
+        "25 orders were settled at 1 markets, in 4 goes with one price each",
         "what this doesn't do",
     ] {
         let place = rest.find(line);
