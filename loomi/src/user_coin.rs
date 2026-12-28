@@ -185,6 +185,11 @@ impl CoinBook {
         Ok(())
     }
 
+    /// See `MarketBook::settle_every_turn`.
+    pub(crate) fn settle_every_turn(&mut self) {
+        self.markets.settle_every_turn();
+    }
+
     /// Settle what is due in the markets, and hand out the coins. The threads are for the caller to hand out.
     pub fn end_turn(&mut self, turn: u64) -> Vec<Closed> {
         let done = self.markets.end_turn(turn);
