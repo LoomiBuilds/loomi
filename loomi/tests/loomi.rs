@@ -16129,6 +16129,87 @@ fn a_coin_has_a_name_that_never_changes() {
 }
 
 #[test]
+fn a_running_network_goes_over_to_coins_with_names() {
+    // Networks open with these rules now. This one is older, and it runs with the ones before.
+    assert_eq!(VERSION, NAMED_COINS);
+    let folder = std::env::temp_dir().join(format!("loomi-named-rules-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (ann, bob) = (KeyPair::new(), KeyPair::new().pubkey());
+    let (network, mints) = open_with_stakes(&ann, &[1_000; 4]);
+    let network = network.with_rules(NAMED_COINS - 1);
+    let make = |i: usize, version| {
+        let mut machine = network.machine(mints[i].keypair()).unwrap();
+        machine.know_version(version);
+        machine
+    };
+    let reopen = |version| {
+        let mut machine = make(3, version);
+        machine.keep_ledger(&folder.join("ledger")).unwrap();
+        machine.keep_promises(&folder.join("promises")).unwrap();
+        machine
+    };
+    // Nobody gave the fourth machine the new program.
+    let mut machines: Vec<Machine> = (0..3).map(|i| make(i, VERSION)).collect();
+    machines.push(reopen(NAMED_COINS - 1));
+    let all = [0, 1, 2, 3];
+    let first = (1 + NOTICE) * 10;
+    let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
+    let boat = |turn| {
+        let name = CoinName::new("Paper Boat", "BOAT").unwrap();
+        Event::Transaction(Transaction::new_named_coin(&ann, 100, name, stamps.make(turn)))
+    };
+    let has = |machine: &Machine, event: &Event| machine.history().iter().any(|entry| entry.events.contains(event));
+
+    // Ann makes a coin like people always did. A name is too early, and no machine even keeps it in line.
+    let old_coin = Transaction::new_coin(&ann, 7, stamps.make(0));
+    machines[0].submit(Event::Transaction(old_coin.clone())).unwrap();
+    assert!(machines.iter_mut().all(|machine| machine.submit(boat(0)).is_none()));
+    (0..first - 1).for_each(|turn| live_through(&mut machines, &all, turn));
+    assert_eq!(machines.iter().map(Machine::next_version).collect::<Vec<_>>(), vec![Some((first, NAMED_COINS)); 4]);
+    assert!(machines[0].submit(boat(first - 1)).is_none());
+    live_through(&mut machines, &all, first - 1);
+    assert!(machines.iter().all(|machine| machine.too_old().is_none()));
+    let known = machines[3].history().to_vec();
+
+    // From the first turn with the new rules on it works. The old coin has the first number, and can be sent.
+    let named = boat(first);
+    machines[0].submit(named.clone()).unwrap();
+    let send = Transaction::new_coin_payment(&ann, old_coin.sig, bob, 3, stamps.make(first));
+    machines[0].submit(Event::Transaction(send)).unwrap();
+    (first..first + 15).for_each(|turn| live_through(&mut machines, &all, turn));
+    assert!(machines[..3].iter().all(|machine| has(machine, &named)));
+    // The fourth stopped before that, and can say why. It didn't have to read what it doesn't know.
+    assert_eq!(machines[3].too_old(), Some((first, NAMED_COINS)));
+    assert!(machines[3].history() == &known[..] && machines[3].take_findings().is_empty());
+
+    // It gets the new program, goes on from its own folder, and comes to the same coins with the same numbers.
+    drop(machines.pop());
+    machines.push(reopen(VERSION));
+    (first + 15..first + 30).for_each(|turn| live_through(&mut machines, &all, turn));
+    assert!(machines[3].history() == machines[0].history() && machines[3].too_old().is_none());
+    let made: Vec<Vec<_>> = machines.iter().map(|machine| {
+        let books = Accountant::replay(machine.history(), &network.seed, None).unwrap();
+        assert_eq!(books.coins.balance(&old_coin.sig, &bob), 3);
+        books.coins.made().to_vec()
+    }).collect();
+    assert!(made.iter().all(|coins| *coins == made[0]));
+    let list: Vec<_> = made[0].iter().map(|coin| (coin.number, coin.name.as_ref().map(CoinName::ticker))).collect();
+    assert_eq!(list, vec![(1, None), (2, Some("BOAT"))]);
+
+    // The checker that believes no machine agrees, and it finds a name that came one turn too early.
+    let history = machines[3].history();
+    let wrong = |history: &[Entry]| {
+        let books = SecondBooks::count(history, &network.stakes());
+        books.wrong.iter().any(|(_, _, problem)| problem.contains("before the rules have names"))
+    };
+    assert!(!wrong(history));
+    let mut early = history.to_vec();
+    early[2 + first as usize - 1].events.push(boat(first - 1));
+    assert!(wrong(&early));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn the_networks_own_money_is_called_threads() {
     assert_eq!((threads(1u64), threads(0i64), test_threads(100)),
         ("1 thread".to_string(), "0 threads".to_string(), "100 test threads".to_string()));
