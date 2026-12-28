@@ -45,8 +45,9 @@
 //!     cargo run --bin wallet unstake <wallet> <machine> <amount or all>     ask to get it back
 //!     cargo run --bin wallet collect <wallet> <machine>                     hide what it earned
 //!
-//! The money of the network is called threads, and every <amount> or <money> is a number of those. A coin that
-//! somebody made is never called that, so nobody can mistake one for the other.
+//! The money of the network is called threads, and a million of them are 1 LOOM. Every <amount>, <money> or <threads> is
+//! something like 2.5 LOOM, or a number of threads. A coin that somebody made is never called either, so nobody can mistake
+//! one for the other. Of those, there are only whole ones.
 //!
 //! For <machine>, give the folder of your own machine. The wallet then talks to that one and to
 //! nobody else, and the machine hands payments on quietly, see `quiet`. If you have none, give the
