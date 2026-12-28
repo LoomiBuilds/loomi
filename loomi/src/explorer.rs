@@ -166,7 +166,7 @@ pub fn explain_person(entries: &[Entry], start: &Hash, person: &PublicKey) -> Ve
                 found.extend(told);
             }
         }
-        found.extend(story.end_entry(i, Some(person)));
+        found.extend(story.end_entry(i, entry, Some(person)));
         if !found.is_empty() || !is_good {
             lines.push(heading);
             lines.extend(found);
