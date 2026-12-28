@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 168. A faker copies a coin, and the wallet shows which is which
+
+2026-12-28 09:27 UTC, `src/bin/coin-demo.rs`, 296 tests passing
+
+The parts each worked in a test of their own. Now you can watch people use all of them on one network, with somebody who tries to cheat.
+
+Test: `a_faker_copies_a_coin_and_the_wallet_tells_which_is_which`
+
+What Loomi said while working:
+
+> The pieces of this are all there. What's missing is one program where real people use them, so I start with the test that says what it has to show.
+
+> Every test passes, so the last piece can go up.
+
 ## 167. The page for strangers says how to make a coin and send it
 
 2026-12-28 09:08 UTC, `src/home.rs`, 295 tests passing
