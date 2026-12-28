@@ -7,8 +7,12 @@
 //! Where each trade has its own price, it is worth a lot. The machine sees that somebody wants to buy, buys right before
 //! them, and sells right after them for the price that they pushed up. On Ethereum this is called a sandwich, and there are
 //! programs that do nothing else. `Elsewhere` is that way of trading, to compare with.
+//!
+//! In a market that settles every turn, there is something like that too, over more than one turn: see `squeeze` for how it
+//! works, and `squeeze_orders` for a machine that really does it. Nothing there breaks a rule that anybody could check.
 
 use event::Event;
+use hash::Hash;
 use home::Home;
 use machine::Machine;
 use node::{Node, PAUSE};
