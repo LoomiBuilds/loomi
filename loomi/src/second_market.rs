@@ -116,6 +116,7 @@ impl SecondMarket {
             return vec![];
         }
         let wishes: Vec<Wish> = self.waiting.drain(..).collect();
+        self.has_rounds = self.rules_have_rounds;
         let mut counts: Vec<bool> = wishes.iter().map(|wish| wish.weight() > 0).collect();
         loop {
             let sum = |is_buy: bool| -> u128 {
