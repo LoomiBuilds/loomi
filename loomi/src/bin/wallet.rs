@@ -908,7 +908,11 @@ fn show_price(wallet: &str, place: &str, coin: &str, order: Option<(Side, &str)>
     show_market(market, pocket.now());
     if let Some((side, amount)) = order {
         let preview = Preview::new(market, side, amount, pocket.now()).map_or_else(too_little, Ok)?;
-        preview.explain(&coin_finder::label(coin)).into_iter().for_each(|line| println!("{}.", line));
+        let label = coin_finder::label(coin);
+        let lines = preview.explain(&label).into_iter().chain(preview.explain_limit(&label, preview.least()));
+        lines.for_each(|line| println!("{}.", line));
+        println!("if you order it, that limit is {} percent below what it says now. put within and another number behind your \
+            order to choose it yourself.", preview.usual());
     }
     println!("this only looked, and sent nothing.");
     Ok(())
