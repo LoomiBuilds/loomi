@@ -15490,7 +15490,7 @@ fn a_machine_gets_a_say_and_nobody_sees_whose_it_is() {
     machines[3].wait_until_it_says("it has no stake");
     machines[3].wait_until_it_says("settled up to turn");
     let text = says(&["stake", &bank, dan_home, "1000"]);
-    assert!(text.contains("1000 is put up for your machine"), "{}", text);
+    assert!(text.contains("you put up 1000 threads for your machine"), "{}", text);
     assert!(says(&["show", &bank, dan_home]).contains("your machine has a stake of 1000"));
     let (is_done, text) = wallet_says("otter", &["stake", &bank, dan_home, "5000"]);
     assert!(!is_done && text.contains("in secret"), "{}", text);
