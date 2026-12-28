@@ -45,6 +45,10 @@ pub const OPENING: u64 = 120;
 /// buy before an order that it leaves for the next one.
 pub const ROUND: u64 = 10;
 
+/// With fewer turns than this after it, an order should wait for the next round. With four equal machines, one of them
+/// has the last turn in one round of four, and the last four turns in one of 256.
+pub const SPARE: u64 = 4;
+
 /// How much of each trade the maker gets, in thousandths. This comes out of the `POOL_PART`, so nobody pays more for it,
 /// and the rest of that stays in the pool.
 pub const MAKER_PART: u64 = 5;
