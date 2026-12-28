@@ -100,6 +100,12 @@ const readOpening = (bytes) => {
     return found;
 };
 
+// Did somebody make a coin with this? Then its id is the signature. There are three ways, see user_coin.rs.
+const isNewCoin = (event) => {
+    const [kind, plan, action] = [0, 44, 48].map((at) => Number(toNumber(event.slice(at, at + 4))));
+    return kind === 0 && plan === 3 && [0, 5, 6].includes(action);
+};
+
 // What a thing in the ledger says about hidden coins: the new ones, and the marks of those that are gone.
 const hiddenIn = (bytes) => {
     const reader = new Reader(bytes);
@@ -185,7 +191,7 @@ const believe = (what, check) => {
 };
 
 class Ledger {
-    #ask; #opening; #root; #voters; #purses = []; #digits = { accounts: 0, holdings: 0 }; #votes = new Map();
+    #ask; #opening; #root; #voters; #purses = []; #coins = []; #digits = { accounts: 0, holdings: 0 }; #votes = new Map();
     turns = 0;
 
     // The name has to come from somewhere else than the machine. ask gets a path of the door and gives back what it answers.
@@ -265,37 +271,65 @@ class Ledger {
             if (!(page.ask_next_from_turn > next)) throw caught('turns that lead nowhere');
             next = page.ask_next_from_turn;
         }
+        this.#coins.push(...events.filter(isNewCoin).map((event) => event.slice(-64)));
         const found = events.map(hiddenIn).filter(({ coins, marks }) => coins.length || marks.length);
         found.forEach(({ coins, marks }) => this.#purses.forEach((purse) => purse.read(coins, marks)));
     }
 
     // How many threads this key has in the open, and how much it has of a coin.
-    money(pub) { return this.#amount('accounts', 'balances', hex(pub)); }
-    coin(coin, pub) {
-        return this.#amount('holdings', 'holdings', hex(sha256(cat(text('loomi holding'), u32(0), sized(coin), sized(pub)))));
+    money(pub, seen) { return this.#amount('accounts', 'balances', hex(pub), seen); }
+    coin(coin, pub, seen) {
+        return this.#amount('holdings', 'holdings', hex(sha256(cat(text('loomi holding'), u32(0), sized(coin), sized(pub)))), seen);
     }
 
-    async #amount(kind, tree, key) {
+    // All that a wallet has, for somebody who only has the secret. Each coin is traded with a key of its own, so nobody can see
+    // that they belong together. The wallet can make each of these keys again, and looks at every coin that was ever made.
+    // The purse has to have read along. What isn't found is a coin that is set aside in an offer, or that a program holds.
+    async everything(wallet, purse) {
+        const [seen, coins] = [new Map(), []];
+        for (const coin of this.#coins) {
+            const key = wallet.marketKey(coin);
+            const [amount, threads] = [await this.coin(coin, key.pub, seen), await this.money(key.pub, seen)];
+            if (amount || threads) coins.push({ coin, key, amount, threads });
+            // Somebody may have sent some to the address that everyone can see.
+            const open = await this.coin(coin, wallet.key.pub, seen);
+            if (open) coins.push({ coin, key: wallet.key, amount: open, threads: 0n });
+        }
+        return { hidden: purse.total(), open: await this.money(wallet.key.pub, seen), coins };
+    }
+
+    async #amount(kind, tree, key, seen = new Map()) {
+        // Each one names the next, so a gap shows that somebody has nothing.
+        const accounts = await this.#accounts(kind, tree, key, seen);
+        const mine = accounts.find(({ owner, next }) => owner === key || owner < key && (next === null || key < next));
+        if (!mine) throw caught('everybody but the one it was asked for');
+        if (mine.person || mine.coin) throw caught('something that is not an amount');
+        return mine.owner === key ? mine.tokens : 0n;
+    }
+
+    // The accounts around this key, all of them checked. What is in seen isn't asked for again.
+    async #accounts(kind, tree, key, seen) {
         // It starts by saying nothing about the key at all, and never says more than two digits of it.
-        let answer = await this.#ask('/' + kind + '/' + key.slice(0, this.#digits[kind]));
+        const path = () => '/' + kind + '/' + key.slice(0, this.#digits[kind]);
+        if (seen.has(path())) return seen.get(path());
+        let answer = await this.#ask(path());
         while (answer.too_many && this.#digits[kind] < 2) {
             this.#digits[kind]++;
-            answer = await this.#ask('/' + kind + '/' + key.slice(0, this.#digits[kind]));
+            if (seen.has(path())) return seen.get(path());
+            answer = await this.#ask(path());
         }
         // Who votes that far ahead is in turns that it hasn't read.
         if (!this.#voters.for(answer.up_to_turn + 1)) await this.catchUp();
-        return believe('an amount without proof', () => {
+        const accounts = believe('an amount without proof', () => {
             const vote = this.#decided(answer.votes, this.#voters);
-            for (const group of answer.groups) {
+            return answer.groups.flatMap((group) => {
                 const accounts = group.accounts.map((account) => readAccount(unhex(account)));
-                // Each one names the next, so a gap shows that somebody has nothing.
-                const mine = accounts.find(({ owner, next }) => owner === key || owner < key && (next === null || key < next));
-                if (!mine) continue;
-                if (hex(climb(treeOf(accounts), group.path)) !== vote[tree] || mine.person || mine.coin) throw new Error();
-                return mine.owner === key ? mine.tokens : 0n;
-            }
-            throw caught('everybody but the one it was asked for');
+                if (hex(climb(treeOf(accounts), group.path)) !== vote[tree]) throw new Error();
+                return accounts;
+            });
         });
+        seen.set(path(), accounts);
+        return accounts;
     }
 
     // What more than two thirds of the stake pledged. See certain in agreement.rs.

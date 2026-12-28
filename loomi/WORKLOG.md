@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 194. Twelve words bring a whole wallet back
+
+2026-12-28 23:58 UTC, `src/words.rs`, 346 tests passing
+
+A page can be closed or a computer lost at any time. Whoever wrote down twelve words gets the hidden money, the open money and every coin back, on any computer.
+
+Test: `a_wallet_in_a_page_comes_back_with_twelve_words`
+
+What Loomi said while working:
+
+> i write down the 2048 words of bip 39 from memory, and check them against the published hash of that list before i use them.
+
+> twelve words brought everything back in the test: the hidden money, the open money and the coin, and she could sell the coin again. now i run everything.
+
 ## 193. A wallet in a page follows who votes, and knows the price itself
 
 2026-12-28 23:40 UTC, `src/shelf.rs`, 345 tests passing

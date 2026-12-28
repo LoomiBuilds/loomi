@@ -16,10 +16,11 @@
 use browser_ledger;
 use browser_math;
 use browser_voters;
+use browser_words;
 
 /// All of it. It puts one thing on the page, called loom.
 pub fn script() -> String {
-    ["'use strict';\n(() => {", browser_math::SCRIPT, SCRIPT, browser_ledger::SCRIPT, browser_voters::SCRIPT, "})();\n"].concat()
+    ["'use strict';\n(() => {", browser_math::SCRIPT, &browser_words::script(), SCRIPT, browser_ledger::SCRIPT, browser_voters::SCRIPT, "})();\n"].concat()
 }
 
 const SCRIPT: &str = r###"
@@ -351,6 +352,6 @@ const openWallet = (secret) => {
 
 globalThis.loom = {
     sha256, sha512, cat, hex, unhex, decode, encode, stamp, openAddress, readOpen, readHidden, openWallet, sendCoin, buy, sell,
-    openLedger: (...said) => Ledger.open(...said),
+    newWords, spellWords, seedOf, readWords, openLedger: (...said) => Ledger.open(...said),
 };
 "###;
