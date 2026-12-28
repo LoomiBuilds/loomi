@@ -14972,7 +14972,14 @@ fn a_turn_that_got_lost_doesnt_make_a_machine_slow_to_start() {
     let folder = std::env::temp_dir().join(format!("loomi-slow-start-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
     let bank = Mint::new(10);
-    let (network, mints) = open_with_stakes(&bank.keypair(), &[1_000, 1_000, 1_000, 1_000]);
+    // Who has a turn is drawn, so try until ben has one early, and somebody else the next.
+    let (network, mints, lost) = (0..50).filter_map(|_| {
+        let (network, mints) = open_with_stakes(&bank.keypair(), &[1_000, 1_000, 1_000, 1_000]);
+        let machine = network.machine(KeyPair::new()).unwrap();
+        let is_bens = |turn| machine.leader(turn) == mints[1].pubkey();
+        let lost = (2..9).find(|turn| is_bens(*turn) && !is_bens(turn + 1))?;
+        Some((network, mints, lost))
+    }).next().expect("fifty tries are enough");
     let (keys, all) = (ReceiverKeys::from_keypair(&bank.keypair()), [0, 1, 2, 3]);
     let make = |i: usize| network.machine(mints[i].keypair()).unwrap();
     let file = |i: usize| folder.join(format!("ledger-{}", i));
