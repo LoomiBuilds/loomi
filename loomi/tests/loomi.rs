@@ -19070,6 +19070,128 @@ fn the_networks_own_money_is_called_threads() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn one_loom_is_a_million_threads() {
+    // Every amount is said to the last thread, and whoever reads it back has the same number.
+    for (amount, words) in &[(99_999u64, "99999 threads"), (100_000, "0.1 LOOM"), (1_000_000, "1 LOOM"), (64_500_000, "64.5 LOOM"),
+        (1_000_001, "1.000001 LOOM"), (5_000_000_000_000_000, "5000000000 LOOM")]
+    {
+        assert_eq!((&threads(*amount)[..], threads::read(words), threads::typed(words)), (*words, Some(*amount), Some(*amount)));
+    }
+    assert_eq!((test_threads(100_000_000), threads::read("99.5 test LOOM left to give")),
+        ("100 test LOOM".to_string(), Some(99_500_000)));
+    // What people type can't be cut off or rounded behind their back.
+    for (text, amount) in &[("40", Some(40)), ("40 threads", Some(40)), ("1 thread", Some(1)), ("2.5loom", Some(2_500_000)),
+        ("0.000001 LOOM", Some(1)), ("3 looms", Some(3_000_000)), ("2.5", None), ("0.0000001 LOOM", None), (".5 LOOM", None),
+        ("5. LOOM", None), ("-1 LOOM", None), ("+1 LOOM", None), ("1 LOOM more", None), ("1e3 LOOM", None), ("LOOM", None), ("", None),
+        ("18446744073709 LOOM", Some(18_446_744_073_709_000_000)), ("18446744073710 LOOM", None)]
+    {
+        assert_eq!(threads::typed(text), *amount, "{:?}", text);
+    }
+
+    // The same market a million times bigger. It has the same price for a whole loom, and whoever brings ten looms gets what ten
+    // threads got, only finer. The checker that believes no machine comes to the same.
+    let (bank, ben) = (KeyPair::new(), KeyPair::new());
+    let mut got = vec![];
+    for (rules, one, counts) in vec![(EVERY_TURN, 1, FIRST_THREADS), (LOOMS, 1_000_000, FIRST_LOOMS)] {
+        let stakes = Some((KeyPair::new().pubkey(), 1_000)).into_iter().collect();
+        let network = Network::open_with_stakes(&bank, 1_000 * one as i64, &stakes, 0, 10, 0).with_rules(rules);
+        let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
+        let mut one_machine = OneMachine { stamps, ledger: network.opening.clone(), network };
+        let made = one_machine.market(&bank, 1_000_000, "BOAT");
+        let give = Transaction::new(&bank, ben.pubkey(), 500 * one as i64, one_machine.stamps.make(0));
+        let books = one_machine.write(vec![made.clone(), give]);
+        assert_eq!(books.coins.markets().get(&made.sig).unwrap().pool().price(), (counts, 1_000_000));
+        let order = Order { side: Side::Buy, brings: 100 * one, least: 1 };
+        let bought = one_machine.order(&ben, made.sig, order, 5);
+        let books = one_machine.write(vec![bought]);
+        got.push(books.coins.balance(&made.sig, &ben.pubkey()));
+        assert_eq!(books.coins.markets().get(&made.sig).unwrap().pool().threads(), 100 * one - one / 2);
+        let mut trades = Trades::new(&one_machine.ledger[1]);
+        trades.hear(&made, 0);
+        assert_eq!(trades.price(&made.sig), Some((counts, 1_000_000)));
+        let second = SecondBooks::count(&one_machine.ledger, &one_machine.network.stakes());
+        assert!(second.problems.is_empty(), "{:?}", second.problems);
+        // The price in words, and when all of it first cost ten thousand.
+        let about = books.coins.about(&made.sig).unwrap();
+        let card = CoinCard::new(about, &books.coins, &one_machine.ledger, &[0; 16]).unwrap().market.unwrap();
+        assert_eq!(card.reached[0].market_cap_in_threads, (10_000 * one).to_string());
+        let unit = if one == 1 { "one thread is worth about 192" } else { "one LOOM is worth about 192" };
+        assert!(card.explain()[0].contains(unit), "{}", card.explain()[0]);
+    }
+    // Ten threads can lose nearly one of ten to rounding, and ten looms can't. In looms nobody is worse off.
+    assert_eq!(got, vec![99 * 1_000_000 / (5_000 + 2 * 99); 2]);
+}
+
+#[test]
+fn a_running_network_keeps_its_numbers_and_nobody_calls_a_coin_loom() {
+    // Somebody who writes their own program can still put such a name together. The text has to stay as long as it was.
+    let bank = KeyPair::new();
+    let fake = |made: &Transaction, name: &[u8; 10], ticker: &[u8; 4]| {
+        let mut bytes = serialize(&made.plan).unwrap();
+        let place = bytes.windows(10).position(|part| part == b"Paper Boat").unwrap();
+        bytes[place..place + 10].copy_from_slice(name);
+        let place = bytes.windows(4).position(|part| part == b"BOAT").unwrap();
+        bytes[place..place + 4].copy_from_slice(ticker);
+        let mut made = made.clone();
+        made.plan = deserialize(&bytes).unwrap();
+        made.sign(&bank);
+        made
+    };
+    for (name, ticker) in &[("Loom", "ABC"), ("Real L00M", "ABC"), ("l o o m s", "ABC"), ("Paper Boat", "LOOM"), ("Paper Boat", "LOOMS")] {
+        assert_eq!(CoinName::new(name, ticker).unwrap_err(), "only the network's own money is called LOOM", "{} {}", name, ticker);
+    }
+    assert!(CoinName::new("Heirloom Seeds", "BLOOM").is_ok());
+
+    let (network, mints) = open_with_stakes(&bank, &[1_000; 4]);
+    let network = network.with_rules(LOOMS - 1);
+    let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
+    let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    machines.iter_mut().for_each(|machine| machine.know_version(LOOMS));
+    let market = |turn: u64| {
+        Transaction::new_coin_with_market(&bank, 1_000_000, CoinName::new("Paper Boat", "BOAT").unwrap(), stamps.make(turn))
+    };
+    let all = [0, 1, 2, 3];
+    let early = fake(&market(0), b"Paper Boat", b"LOOM");
+    let books = |machine: &Machine| Accountant::replay(machine.history(), &network.seed, None).unwrap();
+    machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Event(Event::Transaction(early.clone())), 0)));
+    let mut turn = 0;
+    while machines[0].next_change().map_or(true, |(first, _)| turn < first + 2) {
+        assert!(turn < 200, "the rules never changed");
+        live_through(&mut machines, &all, turn);
+        turn += 1;
+    }
+    let (first, version) = machines[0].next_change().unwrap();
+    assert_eq!((version, machines[0].version_at(first - 1), machines[0].version_at(first)), (LOOMS, LOOMS - 1, LOOMS));
+
+    // From there on nobody writes down such a name. A coin that had it before keeps it, because nothing in the ledger can change.
+    let good = market(turn);
+    let late = [fake(&good, b"Paper Boat", b"LOOM"), fake(&good, b"Paper Loom", b"BOAT")];
+    for tr in late.iter().chain(Some(&good)) {
+        machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Event(Event::Transaction(tr.clone())), turn)));
+    }
+    for _ in 0..6 {
+        live_through(&mut machines, &all, turn);
+        turn += 1;
+    }
+    let mut acc = books(&machines[2]);
+    let names: Vec<_> = acc.coins.made().iter().map(|coin| coin.name.as_ref().unwrap().ticker()).collect();
+    assert_eq!(names, vec!["LOOM", "BOAT"]);
+    // Its money was handed out in threads, so 5,000 looms would be more than there is, and no price would ever move.
+    assert!(acc.coins.markets().iter().all(|(_, market)| market.pool().counted() == FIRST_THREADS));
+    assert_eq!(acc.process_transaction(late[0].clone()), Err(AccountingError::InvalidTransfer));
+
+    // If a liar writes one down anyway, the checker that believes no machine finds it.
+    let wrong = |history: &[Entry]| {
+        let books = SecondBooks::count(history, &network.stakes());
+        books.problems.iter().any(|(_, problem)| problem.contains("calls a coin LOOM"))
+    };
+    let mut history = machines[1].history().to_vec();
+    assert!(!wrong(&history));
+    history.last_mut().unwrap().events.push(Event::Transaction(late[1].clone()));
+    assert!(wrong(&history));
+}
+
 /// The same bytes with another date in them. A text has its length in front.
 fn with_date(bytes: &[u8], old: &str, new: &str) -> Vec<u8> {
     let (old, new) = (serialize(old).unwrap(), serialize(new).unwrap());
