@@ -181,8 +181,8 @@ impl Accountant {
     }
 
     /// The stakes at the end of a history whose turns were checked, but not whether everybody had the
-    /// money. None if somebody didn't. This accountant stays where it is. It only lends out what it
-    /// remembers about signatures, and learns the new ones.
+    /// money. None if somebody didn't. This accountant stays as it is. It only lends out what it remembers about
+    /// signatures, and gets that back with the new ones.
     pub(crate) fn stakes_after(&mut self, entries: &[Entry]) -> Option<StakeBook> {
         let mut acc = Self::open(entries, None);
         acc.hidden_coins.learn_rings_from(&mut self.hidden_coins);
