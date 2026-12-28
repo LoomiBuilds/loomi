@@ -530,6 +530,11 @@ impl Machine {
         })
     }
 
+    /// What waits to be written. Only a `cutter` changes this from outside.
+    pub(crate) fn line(&mut self) -> &mut Waiting {
+        &mut self.waiting
+    }
+
     /// This is usually the `VERSION` of this program. With another one it can play a machine that is older or
     /// newer than that. It says so in the ledger by itself when it has a stake. If it has a ledger of its own,
     /// say this first.

@@ -22,9 +22,13 @@
 //! settled. An order that can't be settled by then is refused at once. If they would get less than they said, they get
 //! back what they brought, in the same turn. Until then, nobody can take an order back.
 //!
-//! What this doesn't stop: an order that comes in the last turn of a round can be left out by the machine that has
-//! that turn, and then it is settled one round later, maybe for another price. The least somebody wants still
-//! holds. And all orders are in the open: who it was, how much they brought, and the least they want. Somebody can place
+//! Being first in a turn is worth nothing. Being a round earlier is. If an order comes in the last turn of a round, the
+//! machine that has that turn can leave it out and buy for itself, and sell again when that order has made the coin
+//! dearer. No rule can stop that, because nobody can prove that it had heard of the order. But whoever orders can: they
+//! wait for the next round when this one has fewer than `SPARE` turns left, see `best_turn`. Then the machines of all those
+//! turns would have to cheat together. The least that somebody wants holds in any case.
+//!
+//! What stays: a machine that has all of those turns can still do it. And all orders are in the open: who it was, how much they brought, and the least they want. Somebody can place
 //! a big order that asks for too much, only to look like a crowd. They get everything back, except the fee.
 
 use pool::{Order, Pool, Side};
