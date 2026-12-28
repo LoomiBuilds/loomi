@@ -222,7 +222,7 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
                 "so that others can believe them, {}. the ones that are there share up to {} \
                  in each period, and those are new",
                 stakes.join(", "),
-                reward
+                threads(reward)
             )
         }
         Event::Rules(version) => {
