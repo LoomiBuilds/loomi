@@ -35,7 +35,7 @@ use solana::entry::{create_entry, next_hash, next_tick, Entry};
 use solana::event::Event;
 use solana::fee;
 use solana::crowd::Crowd;
-use solana::cutter::{cut_in_line, one_after_another};
+use solana::cutter::{cut_in_line, Elsewhere};
 use solana::finding::{self, Finding};
 use solana::giver::{self, Giver};
 use solana::hard_day::{Crash, Plan as HardDay, Split};
