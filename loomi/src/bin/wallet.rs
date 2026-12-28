@@ -429,7 +429,7 @@ impl Pocket {
     fn tell_fee(&self, events: &[Event]) {
         let fee: u64 = events.iter().map(|event| self.secret.fee_of(event)).sum();
         if fee > 0 {
-            println!("the fee was {}. nobody gets it, and everyone pays the same for this.", fee);
+            println!("the fee was {}. nobody gets it, and everyone pays the same for this.", threads(fee));
         }
     }
 
