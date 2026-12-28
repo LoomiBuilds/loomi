@@ -17837,20 +17837,16 @@ fn the_checker_counts_every_coin_at_a_market() {
     let wrong = verdict.about(Question::WalletsAgree);
     assert!(wrong.len() == 1 && wrong[0].starts_with("rex at the market of BOAT-1 says"), "{:?}", verdict.explain());
 
-    // It counts the coins wherever they are: in an offer too. If a single one is made up or gone, it says so.
-    turns[OPENING as usize + 3] = vec![Transaction::new_coin_action(&keys[0],
-        CoinAction::Offer { coin, amount: 300, price: 5 }, 0, stamps.make(OPENING + 3))];
+    // It counts the coins wherever they are, in an offer too. One that is made up is noticed, and so is a missing thread.
+    turns[OPENING as usize + 3] = vec![Transaction::new_offer(&keys[0], coin, 300, 5, stamps.make(OPENING + 3))];
     let history = write("offer", &turns).1;
     let mut books = SecondBooks::count(&history, &network.stakes());
-    assert_eq!((books.problems.len(), books.look_into_markets()), (0, vec![]));
-    assert!(books.coins.apply(&keys[0].pubkey(), &Signature::default(), &CoinAction::Create { supply: 1 }));
+    assert_eq!((books.problems.len(), books.coins.in_offers(&coin)), (0, 300));
     assert_eq!(books.look_into_markets(), Vec::<String>::new());
-    books.in_markets -= 1;
-    let offer = turns[OPENING as usize + 3][0].sig;
-    books.coins.close_offer(&offer, &keys[1].pubkey(), Some(4));
-    assert!(books.look_into_markets().len() == 1);
-    let one_less = CoinAction::Send { coin, amount: 1, to: keys[1].pubkey() };
-    assert!(books.coins.apply(&keys[0].pubkey(), &offer, &one_less) && books.look_into_markets().len() == 1);
+    books.in_markets += 1;
+    assert_eq!(books.look_into_markets().len(), 1);
+    assert!(books.coins.apply(&keys[0].pubkey(), &coin, &CoinAction::Create { supply: 1 }));
+    assert!(books.look_into_markets()[0].contains("there are 1000001 of the coin"), "{:?}", books.look_into_markets());
     fs::remove_dir_all(&folder).unwrap();
 }
 
