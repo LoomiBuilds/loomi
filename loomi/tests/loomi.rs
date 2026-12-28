@@ -18679,11 +18679,66 @@ fn nobody_can_write_a_turn_that_a_wallet_cannot_read() {
     assert_eq!((checked(&old), checked(&new), checked(machines[0].history())), (0, 1, 0));
 }
 
+/// What `broken-demo` prints. It takes a while, so the tests about it share one run.
+fn broken_demo() -> &'static str {
+    static TEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| {
+        let demo = Command::new(env!("CARGO_BIN_EXE_broken-demo")).output().unwrap();
+        let text = String::from_utf8(demo.stdout).unwrap();
+        assert!(demo.status.success(), "{}\n{}", text, String::from_utf8_lossy(&demo.stderr));
+        text
+    })
+}
+
+#[test]
+fn a_machine_killed_in_a_flood_comes_back_with_the_same_history() {
+    let mut rest = broken_demo();
+    let mut after = |what: &str| -> &str {
+        let place = rest.find(what).unwrap_or_else(|| panic!("{:?} is missing in\n{}", what, broken_demo()));
+        rest = &rest[place + what.len()..];
+        rest
+    };
+    // The machines are the real program. Cat's is killed, the others go on, and it finds its turns again.
+    after("each is a program of its own, with its own folder");
+    let with_three = after("somebody pulls the plug of cat's machine");
+    let with_three = &with_three[..with_three.find("cat's machine is switched on again").unwrap()];
+    assert_eq!(with_three.matches("settled after").count(), 4, "{}", with_three);
+    let turns = after("cat's machine is switched on again, while the flood goes on. it says: it has ");
+    assert!(turns.split(' ').next().unwrap().parse::<u64>().unwrap() > 20 && turns.contains("all of them are right"));
+    after("settled after");
+    // Then the checker reads all five folders.
+    for line in &[
+        "all five machines have the same history",
+        "yes: every ledger can be read, and every hash, signature and proof in it is right",
+        "yes: every machine has the same history",
+        "yes: nothing that was settled ever went away again",
+        "yes: no payment and no hidden coin was used twice",
+        "yes: all the money adds up, and the voters signed the same balances",
+        "yes: every wallet has what the ledger says",
+    ] {
+        after(line);
+    }
+}
+
+#[test]
+fn a_machine_counts_what_it_skips() {
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket.set_read_timeout(Some(Duration::from_millis(10))).unwrap();
+    let (node, wallet) = alone_on(Arc::new(socket), &[]);
+    let stranger = UdpSocket::bind("127.0.0.1:0").unwrap();
+    // Junk, and something that only machines may ask each other. What it can use isn't counted.
+    let question = serialize(&Message::Ask(vec![])).unwrap();
+    for bytes in &[&b"junk"[..], &[255; 40], &question] {
+        stranger.send_to(bytes, node.addr()).unwrap();
+    }
+    assert_eq!(wallet.balance_of(&wallet.pubkey(), Duration::from_secs(10)), Some(1_000));
+    assert_eq!(node.skipped(), 3);
+    node.stop();
+}
+
 #[test]
 fn a_network_goes_on_settling_payments_under_twenty_thousand_broken_messages() {
-    let demo = Command::new(env!("CARGO_BIN_EXE_broken-demo")).output().unwrap();
-    let text = String::from_utf8(demo.stdout).unwrap();
-    assert!(demo.status.success(), "{}\n{}", text, String::from_utf8_lossy(&demo.stderr));
+    let text = broken_demo();
     let mut rest = &text[..];
     for line in &[
         "now mallory and two strangers begin",
