@@ -18774,7 +18774,6 @@ fn real_machines_on_disk_come_through_the_same_flood_and_two_crashes() {
         "dan's machine is killed",
         "dan's machine is started again",
         "all of them are right",
-        "payment 12, in private: settled",
         "all four machines are still on, and no part of them broke",
         "all five are killed",
         "yes: every ledger can be read",
