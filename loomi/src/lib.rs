@@ -46,6 +46,7 @@ pub mod ledger_file;
 pub mod liar;
 pub mod machine;
 pub mod market;
+pub mod market_card;
 pub mod members;
 pub mod neighbours;
 pub mod meter;
