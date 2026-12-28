@@ -143,7 +143,7 @@ fn tell_owner(event: &Event, owner: &PublicKey, used: u64, got: u64) -> Option<S
                 (false, 0) => None,
                 (false, _) => {
                     let from = short(&deposit.from);
-                    Some(format!("{} hides {} for you. everyone sees the amount", from, got))
+                    Some(format!("{} hides {} for you. everyone sees the amount", from, threads(got)))
                 }
             };
         }
