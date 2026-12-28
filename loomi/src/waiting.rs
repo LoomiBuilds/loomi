@@ -92,6 +92,11 @@ impl Waiting {
         }
     }
 
+    /// All of them, in the order of the line.
+    pub fn iter<'a>(&'a self) -> impl Iterator<Item = &'a Event> + 'a {
+        self.events.values()
+    }
+
     pub fn first(&self) -> Option<&Event> {
         self.events.values().next()
     }
