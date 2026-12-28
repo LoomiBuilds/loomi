@@ -1283,7 +1283,7 @@ fn the_history_can_be_read_in_plain_words() {
     let expected = vec![
         "entry 0: nothing happened".to_string(),
         "entry 1:".to_string(),
-        format!("  {} starts with all the money, 1000", a),
+        format!("  {} starts with all the money, 1000 threads", a),
         "entry 2:".to_string(),
         format!("  {} pays {} 30", a, b),
         format!(
