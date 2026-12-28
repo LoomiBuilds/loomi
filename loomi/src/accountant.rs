@@ -56,6 +56,8 @@ pub enum AccountingError {
     Program(ProgramError),
     /// The hashes or signatures of the history are wrong, or it doesn't start the way it should.
     BadHistory,
+    /// This turn is so long that no wallet could read it, see `versions::SHORT_TURNS`.
+    TooLong,
     /// This isn't there to take out, or this network has no stakes.
     NoSuchStake,
     /// Whoever voted has no stake, was counted already, or voted for something else. Or this liar has
