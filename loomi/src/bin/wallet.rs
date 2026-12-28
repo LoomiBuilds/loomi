@@ -410,6 +410,37 @@ impl Pocket {
         Ok(())
     }
 
+    /// What the key has that is only for this coin.
+    fn show_trades(&self, coin: &MadeCoin, market: &Market) {
+        let key = self.wallet.market_key(&coin.id).pubkey();
+        let amount = self.books.coins.balance(&coin.id, &key);
+        if amount > 0 {
+            println!("from the market of {}: {} of it. they belong to a key that is only for this coin. {}",
+                coin_finder::title(coin), amount, preview::price(market.pool()));
+        }
+        for (_, order) in market.waiting().iter().filter(|(owner, _)| *owner == key) {
+            let brings = match order.side {
+                Side::Buy => threads(order.brings),
+                Side::Sell => format!("{} of it", order.brings),
+            };
+            println!("an order of yours waits at the market of {}, with {}. it is settled after turn {}",
+                coin_finder::title(coin), brings, market.settles_in(self.now()));
+        }
+        let back = self.open_of(&key);
+        if back > 0 {
+            println!("{} came back from the market of {}. say take-home to hide that.", threads(back),
+                coin_finder::title(coin));
+        }
+    }
+
+    fn open_of(&self, key: &PublicKey) -> u64 {
+        self.books.get_balance(key).unwrap_or(0).max(0) as u64
+    }
+
+    fn now(&self) -> u64 {
+        self.invitation.clock().turn().unwrap_or(0)
+    }
+
     fn maker(&self, coin: &MadeCoin) -> String {
         if coin.maker == self.wallet.pubkey() {
             return "you".to_string();
