@@ -35,8 +35,12 @@
 use std::cmp::Ordering;
 
 /// What a new pool counts as if it was there. It is the same for every coin, so there is nothing to set up in
-/// a clever way. With a small number, the first few trades would already move the price a lot.
-pub const FIRST_THREADS: u64 = 1_000;
+/// a clever way. With a small number, the first few trades would already move the price a lot. A million coins start
+/// at 0.005 threads each with this.
+pub const FIRST_THREADS: u64 = 5_000;
+
+/// The same for markets that opened before `versions::EVERY_TURN`. They keep it for good.
+pub const FIRST_THREADS_BEFORE: u64 = 1_000;
 
 /// How much of each trade stays in the pool, in thousandths. It is taken from the threads, on both sides, and
 /// rounded up.
