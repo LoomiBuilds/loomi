@@ -41,6 +41,10 @@
 //! long as it runs. So it should be a wallet with nothing else in it. Use a machine that has a stake, because
 //! all others know those.
 //!
+//! With the words `door 127.0.0.1:8080` after it, `start` also opens a small door for websites at that address, see `door`. A browser
+//! can ask there what is in the ledger, and hand in what somebody signed. The machine never gets a key that way, and it
+//! keeps no list of who asks. Nobody has a door who doesn't say so.
+//!
 //! With the word `aloud` after it, `start` makes a machine that tells everyone at once what its
 //! wallets hand in, so that all of them know where it came from. That is only there to compare.
 //!
@@ -83,9 +87,6 @@ const PATIENCE: Duration = Duration::from_secs(10);
 
 /// If nothing is written, it still shows that it is alive after this many turns.
 const QUIET_TURNS: usize = 30;
-
-/// It says again how many messages it skipped when there are so many more.
-const SKIPPED_AGAIN: usize = 500;
 
 /// If the open money of the tap is still there after this many turns, hide it again.
 const FILL_AGAIN: u64 = 30;
@@ -366,7 +367,7 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
     // What is settled stays like that, so it never has to be counted again.
     let (mut turns, mut count, mut told) = (0, 0, None);
     let mut told_change = None;
-    let (mut filled, mut told_left, mut told_skipped) = (None, None, 0);
+    let (mut filled, mut told_left) = (None, None);
     loop {
         if let (Some(key), Some(now)) = (tap.as_ref(), clock.turn()) {
             if filled.map_or(true, |turn| now >= turn + FILL_AGAIN) {
@@ -406,12 +407,6 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
         }
         for (from, finding) in node.take_findings() {
             println!("{}", explain(&from, &finding));
-        }
-        // On the internet there is always some junk, and nobody has to hear of each. In a flood the owner should know.
-        let skipped = node.skipped();
-        if skipped >= told_skipped + SKIPPED_AGAIN {
-            println!("it skipped {} messages so far that made no sense or were none of its business.", skipped);
-            told_skipped = skipped;
         }
         let new_say = if is_open { look() } else { say };
         if new_say != say {
