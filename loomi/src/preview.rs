@@ -12,9 +12,10 @@ use market::{Market, ROUND};
 use pool::{Order, Pool, Side};
 use threads::threads;
 
-/// An order that is settled in its own turn may be on its way for so many turns. It goes through a few machines quietly
-/// first, and some of them may be off.
-pub const ON_ITS_WAY: u64 = 20;
+/// An order may take so many turns longer than it should. It goes through a few machines quietly first, some of them may be
+/// off or busy, and the wallet needs a moment to sign. It was 10 before, and on a slow computer some orders ran out on the
+/// way. Longer costs nothing: whenever it is settled, the least that somebody wants still holds.
+pub const ON_ITS_WAY: u64 = 60;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Preview {
