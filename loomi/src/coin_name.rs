@@ -14,7 +14,7 @@
 //! show the number next to it. On Ethereum and Solana, as far as I know, names can be the same too, and
 //! only the address of a coin tells it from its copies.
 //!
-//! There is one word that nobody gets: `threads`, the network's own money.
+//! There are two words that nobody gets: threads and LOOM, for the network's own money, see `threads`.
 
 use std::result::Result;
 
