@@ -227,7 +227,7 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         None => {
             problems.push((Question::Whole, "there is no ledger to go by".to_string()));
             return Verdict { problems, money: Money::default(), settled: None, written: 0, private: 0,
-                stakes: BTreeMap::new(), caught: vec![] };
+                stakes: BTreeMap::new(), caught: vec![], rules: vec![] };
         }
     };
     for copy in &copies {
