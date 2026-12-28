@@ -614,6 +614,7 @@ fn show(folder: &Path) {
     let (her_ears, their_ears, impossible) = (own.clone(), nameless.clone(), impossible_page(&town, &vote));
     let gang = Gang {
         strange_date: strange_date(&mallory_key),
+        too_many: vec![],
         town: &town,
         spy: &spy,
         sent: &sent,
