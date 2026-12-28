@@ -453,7 +453,7 @@ impl<'a> Gang<'a> {
             sleep(Duration::from_millis(5));
         }
         // If somebody missed a turn, she has to make up for it, or hers is refused for that.
-        let (history, stakes): (Vec<Entry>, HashMap<PublicKey, i64>) = self.nodes[0].look(|machine| {
+        let (history, stakes): (Vec<Entry>, HashMap<PublicKey, i64>) = self.machines.window().look(|machine| {
             (machine.history().to_vec(), machine.staked().into_iter().map(|key| (key, machine.stake(&key))).collect())
         });
         let network = &self.town.network;
