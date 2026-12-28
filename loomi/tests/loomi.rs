@@ -18348,7 +18348,7 @@ fn thousands_of_broken_messages_stop_no_machine() {
                 for piece in written.cut(&mallory).unwrap() {
                     for i in &honest {
                         let piece = Message::Piece(piece.clone());
-                        if !survives(|| drop(machines[*i].receive(piece, turn))) {
+                        if !survives(|| drop(crowd.machines[*i].receive(piece, turn))) {
                             broke.push((n, (99, *i as u8)));
                         }
                     }
