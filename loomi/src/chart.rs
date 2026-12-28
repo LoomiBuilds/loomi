@@ -131,7 +131,7 @@ impl<'a> Chart<'a> {
             Some(first) if first.is_opening => first.after,
             _ => (market.pool().counted(), coin.supply),
         };
-        Some(Chart { supply: coin.supply, start, rounds, turns: history.len().saturating_sub(2) as u64 })
+        Some(Chart { supply: coin.supply, start, rounds, turns })
     }
 
     /// The newest candles with so many turns in each, the oldest first, and how many older ones are left out. Candles start
