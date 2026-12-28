@@ -12234,7 +12234,7 @@ fn a_new_network_opens_with_the_newest_rules() {
         let ledger = folder.join(format!("ledger-{}", i));
         let mut machine = network.machine(mint.keypair()).unwrap();
         machine.keep_ledger(&ledger).unwrap();
-        assert_eq!((machine.version_at(0), machine.version_at(100_000)), (2, 2));
+        assert_eq!((machine.version_at(0), machine.version_at(100_000)), (VERSION, VERSION));
         let id = Stamps::new(&network.seed, &network.stakes()).make(0);
 
         // Nobody can make a coin that can't hide, not even in the very first turn.
