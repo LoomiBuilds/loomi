@@ -368,6 +368,11 @@ impl Desk {
     fn receive(self: &Arc<Self>, listener: &TcpListener) {
         let mut number = 0;
         while !self.is_closed.load(Ordering::SeqCst) {
+            // Those who wait outside aren't lost. The system holds the line for them.
+            if !self.has_room() {
+                sleep(PAUSE);
+                continue;
+            }
             // This is the only place that hears an address, and it drops it right here.
             let mut stream = match listener.accept() {
                 Ok((stream, _)) => stream,
