@@ -78,11 +78,12 @@ pub struct Round {
     pub traded: u128,
 }
 
-/// The threads are `FIRST_THREADS` more than are really there.
+/// The threads are more than are really there, by those that are only `counted`.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
 pub struct Pool {
     threads: u64,
     coins: u64,
+    counted: u64,
 }
 
 /// What is left of some threads without the part that stays here.
