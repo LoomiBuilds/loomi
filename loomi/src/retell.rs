@@ -86,7 +86,7 @@ pub fn retell(program: &Program, told: &Told) -> Option<String> {
         shop::MONEY_BACK => format!(
             "the shop gives {} the {} for order {} back",
             name(buyer.as_ref())?,
-            paid?,
+            threads(paid?),
             order?
         ),
         shop::BELONG => {
