@@ -17149,7 +17149,7 @@ fn cut_in(is_careful: bool) -> Cutting {
         hand_in(&mut machines, &Transaction::new(&bank, who.pubkey(), tokens, stamps.make(0)), 0);
     }
     (0..5).for_each(|turn| live_through(&mut machines, &all, turn));
-    let ends = books(&machines).coins.markets().get(&coin).unwrap().opening_ends();
+    let ends = books(&machines).coins.markets().get(&coin).unwrap().opening_ends().unwrap();
     // Ben comes in the last turn of the second round after the opening. Whoever has that turn is the cheat.
     let close = ends + 2 * ROUND;
     let cheat = leader(&machines, close);
