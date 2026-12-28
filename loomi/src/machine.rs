@@ -1139,8 +1139,8 @@ impl Machine {
         Some(id)
     }
 
-    /// While it reads a ledger, there may be a road in it that ended long ago, and it is still there. The real one goes
-    /// on next to it, and to see who has a say on that, it would have to go through all of it again in each period.
+    /// While a machine reads its ledger, it may be on a side road that ended long ago. The real one goes on next to it,
+    /// and to see who has a say on that, it would have to go through all of it again in each period.
     /// So go over to the real one the first time. Then every turn that follows only adds a little.
     fn go_over_to(&mut self, after: &Hash, turn: u64) -> Option<()> {
         let needed = self.accountant.stakes.turns_before(turn);
