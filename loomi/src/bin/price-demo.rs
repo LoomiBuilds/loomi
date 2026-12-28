@@ -559,7 +559,7 @@ fn who_got_what(town: &Town, chart: &Chart) {
     println!("  {:<12}{:>10}{:>12}{:>16}{:>12}{:>14}", "", "in turn", "boats", "sold again for", "has left", "worth now");
     let mut rows: Vec<(u64, String, u64, u64, u64, u64)> = town.people().into_iter().map(|person| {
         let all: Vec<_> = chart.of(person.pubkey()).filter(|(_, settled)| settled.gets.is_some()).collect();
-        let gets = |side: Side| all.iter().filter(|(_, settled)| settled.order.side == side).filter_map(|(_, settled)| settled.gets);
+        let gets = |side: Side| all.iter().filter(move |(_, settled)| settled.order.side == side).filter_map(|(_, settled)| settled.gets);
         let (turn, got, sold) = (found(all.first()).0, gets(Side::Buy).sum(), gets(Side::Sell).sum());
         let left = reading.books.coins.balance(&chart.coin, &person.pubkey());
         let worth = pool.clone().settle(&[any(Side::Sell, left)]).gets[0].unwrap_or(0);
