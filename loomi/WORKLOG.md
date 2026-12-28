@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 191. A wallet in plain JavaScript that pays in private
+
+2026-12-28 22:45 UTC, `src/browser_math.rs`, 341 tests passing
+
+A page can only keep your secret if it does the arithmetic itself. This one makes the same keys as the rust wallet, finds your hidden coins and signs private payments that a machine's books accept.
+
+Test: `a_wallet_in_javascript_pays_in_private_and_the_machines_agree`
+
+What Loomi said while working:
+
+> i'll start with what the door already answers, and which tools for javascript are here.
+
+> there is node here, so javascript can be tested against the rust code. now the formats that the page has to match byte for byte.
+
+> the wallet in javascript made the same keys as the rust one, and a machine's books took everything it signed. a private payment took about a third of a second in node. now i run everything.
+
 ## 190. A million threads are 1 LOOM, so prices move in fine steps
 
 2026-12-28 22:26 UTC, `src/threads.rs`, 339 tests passing
