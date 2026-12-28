@@ -38,6 +38,15 @@ pub const COINS: usize = 100;
 /// It remembers its answers until the next turn is settled, up to so many bytes. Everybody looks at the same few coins.
 const MOST_REMEMBERED: usize = 8 * 1024 * 1024;
 
+/// So many bytes of the ledger are in one answer, and a bit more if a turn is long.
+const MOST_WRITTEN: usize = 128 * 1024;
+
+/// So many accounts are in one answer. If there are more, whoever asks has to say more about which ones.
+const MOST_ACCOUNTS: usize = 1_000;
+
+/// And so much they can say: half a byte with each digit. Somebody who says more only gives themselves away.
+const MOST_DIGITS: usize = 2;
+
 const NOTE: &str = "this is a test network, and its money is worth nothing";
 
 /// Why there is no answer.
