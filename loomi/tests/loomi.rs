@@ -5089,7 +5089,7 @@ fn the_private_payment_demo_runs_from_start_to_finish() {
         "with 900 instead of 25: 0 of 5 machines say it is valid",
         "a stranger: someone pays someone in secret. it comes from one of 8 coins",
         "alice: you use 40 threads. someone gets 35 threads in secret, and you get 5 threads back",
-        "dave: someone sends you 35 in secret",
+        "dave: someone sends you 35 threads in secret",
         "a stranger: carol gets 25 out of hiding",
         "dave isn't in there",
         "alice 35, bob 37, carol 40, dave 23",
