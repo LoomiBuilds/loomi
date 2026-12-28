@@ -34,7 +34,7 @@ use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::threads::threads;
 use solana::trades::{decimal, Trades};
 use solana::user_coin::CoinId;
-use solana::versions::VERSION;
+use solana::versions::EVERY_TURN;
 use solana::visitor::Visitor;
 use solana::wallet::Wallet;
 use std::cell::RefCell;
