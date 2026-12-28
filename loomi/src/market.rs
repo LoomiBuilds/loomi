@@ -110,8 +110,24 @@ impl Settled {
     }
 }
 
+/// What happened when the orders of a market were settled together.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Closed {
+    pub coin: CoinId,
+    /// So many threads for so many coins.
+    pub price: (u128, u128),
+    /// In the order in which they were written.
+    pub orders: Vec<Settled>,
+    pub maker: PublicKey,
+    /// The threads that the maker gets for this.
+    pub maker_part: u64,
+}
+
 pub struct Market {
     pool: Pool,
+    maker: PublicKey,
+    maker_bought: u64,
+    traded: u128,
     opening_ends: u64,
     /// These are all settled in the same turn.
     waiting: Vec<(PublicKey, Order)>,
