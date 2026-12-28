@@ -91,6 +91,16 @@ use wish::Wish;
 /// fit into one packet of 65,507 bytes, so this leaves room for about thirty votes.
 pub(crate) const MAX_TURN_BYTES: usize = 56 * 1024;
 
+/// How long an entry can get with that, as `packed::size` counts. It has a few numbers besides its events. From
+/// `versions::SHORT_TURNS` on, nobody accepts a longer one.
+pub(crate) const LONGEST_ENTRY: usize = MAX_TURN_BYTES + 256;
+
+/// Does this fit into a turn? If one event alone was longer, there could be no page with it that anybody can send. A
+/// private payment with eighty new coins is like that. In a turn an event has a number in front of it.
+fn fits_in_a_turn(event: &Event) -> bool {
+    serialized_size(event).map_or(false, |size| size + 4 <= MAX_TURN_BYTES as u64)
+}
+
 /// No more turns go on a page after this many bytes. One turn alone may be bigger.
 const MAX_PAGE_BYTES: usize = 16 * 1024;
 
