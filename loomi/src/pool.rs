@@ -192,6 +192,7 @@ impl Pool {
         for buy in &buys {
             let amount = (buy.threads * coins / threads) as u64;
             self.threads += orders[buy.place].brings;
+            traded += u128::from(orders[buy.place].brings);
             gets[buy.place] = Some(amount);
         }
         for sell in &sells {
