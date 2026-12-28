@@ -14,6 +14,7 @@ pub mod browser_ledger;
 pub mod browser_math;
 pub mod browser_voters;
 pub mod browser_wallet;
+pub mod browser_words;
 pub mod chart;
 pub mod check_up;
 pub mod checked;
