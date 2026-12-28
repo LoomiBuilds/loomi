@@ -368,7 +368,7 @@ fn explain_work(
     }
     for call in &work.calls {
         let (program, said) = (short(&call.program), explain_input(&call.input));
-        lines.push(format!("{} calls the program {} with {}{}", name, program, call.tokens, said));
+        lines.push(format!("{} calls the program {} with {}{}", name, program, threads(call.tokens), said));
     }
     lines.push(format!("{} holds {} now", name, work.held));
     let program = programs.get(&work.program).expect("it was just called");
