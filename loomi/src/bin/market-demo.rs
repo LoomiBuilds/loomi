@@ -573,9 +573,12 @@ fn everybody_out(
         .map(|key| wallet.trade(Some(key), *coin, sell(had(&key.pubkey())), start + 100))
         .collect();
     orders.iter().for_each(|order| wallet.hand_in(order));
-    ann.does_aloud("wallet sell", "BOAT all");
     prove(wallet, &orders);
-    let after = town.read_when(|reading| market(reading, coin).pool().coins() == 1_000_000);
+    let sellers: Vec<PublicKey> = robots.iter().chain(Some(&mallorys)).map(|key| key.pubkey()).collect();
+    let after = town.read_when(|reading| {
+        market(reading, coin).waiting().is_empty()
+            && sellers.iter().all(|key| reading.books.coins.balance(coin, key) == 0)
+    });
     let is_there = after.history.iter().any(|entry| entry.events.contains(&made_up));
     assert!(!is_there, "somebody sold what they didn't have");
     let threads_of = |key: &PublicKey| after.books.get_balance(key).unwrap_or(0) - before.books.get_balance(key).unwrap_or(0);
