@@ -25,8 +25,8 @@ const BAR: usize = 30;
 /// Threads and coins are text, because a browser rounds big numbers.
 #[derive(Serialize, Debug, PartialEq, Eq, Clone)]
 pub struct MarketCard {
-    /// Everybody who buys until the end of this turn pays the same price.
-    pub opening_until_turn: u64,
+    /// Only in a market with the old rules: everybody who buys until the end of this turn pays the same price.
+    pub opening_until_turn: Option<u64>,
     pub is_opening: bool,
     /// What one coin costs now, for somebody who wants very little of it. It is missing in the opening.
     pub price_in_threads: Option<String>,
