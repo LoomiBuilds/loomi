@@ -18614,17 +18614,22 @@ fn a_crowd_with_junk_at_the_door_keeps_nobody_out() {
     }
 
     // Four hundred real questions in one moment. That is more than there is room for, and everybody gets an answer.
-    let crowd: Vec<TcpStream> = (0..400).map(|_| {
-        let mut stream = TcpStream::connect(address).unwrap();
-        let _ = stream.write_all(&as_a_browser("GET", "/machines", ""));
-        stream
+    let at_once = Arc::new(std::sync::Barrier::new(400));
+    let crowd: Vec<_> = (0..400).map(|_| {
+        let at_once = at_once.clone();
+        std::thread::spawn(move || {
+            at_once.wait();
+            let mut stream = TcpStream::connect(address).unwrap();
+            // Like a browser, which first knocks and then thinks about what to say.
+            sleep(Duration::from_millis(30));
+            let mut answer = vec![];
+            let _ = stream.write_all(&as_a_browser("GET", "/machines", ""));
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
+            let _ = std::io::Read::read_to_end(&mut stream, &mut answer);
+            answer.starts_with(b"HTTP/1.1 200") && answer.ends_with(b"]}")
+        })
     }).collect();
-    let answered = crowd.into_iter().filter(|mut stream| {
-        let mut answer = vec![];
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
-        let _ = std::io::Read::read_to_end(&mut stream, &mut answer);
-        answer.starts_with(b"HTTP/1.1 200") && answer.ends_with(b"]}")
-    }).count();
+    let answered = crowd.into_iter().map(|one| one.join().unwrap()).filter(|is_good| *is_good).count();
     assert_eq!(answered, 400);
 
     // Too long, too big, and what could be read in two ways.
