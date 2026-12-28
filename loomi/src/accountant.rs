@@ -32,7 +32,7 @@ use std::collections::hash_map::Entry::Occupied;
 use std::collections::{HashMap, HashSet};
 use std::result;
 use transaction::Transaction;
-use user_coin::{CoinAction, CoinBook};
+use user_coin::{CoinAction, CoinBook, CoinId};
 use versions::{HIDDEN_SENDERS, MARKETS, NAMED_COINS};
 use waiting::Backing;
 
