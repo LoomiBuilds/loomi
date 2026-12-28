@@ -162,6 +162,10 @@ impl<'a> Squeezer<'a> {
     /// Everybody else has that order as well, so whoever writes the turn after that puts it in there.
     fn look_ahead(&mut self, machine: &mut Machine, now: u64) -> Vec<String> {
         let (next, owner) = (now + 1, self.key.pubkey());
+        if self.plot.as_ref().map_or(false, |plot| plot.turn <= now) {
+            // That turn is here, and it can't change its mind any more.
+            return vec![];
+        }
         let after = match machine.history().last() {
             Some(entry) if machine.leader(next) == self.me => entry.id,
             _ => return vec![],
