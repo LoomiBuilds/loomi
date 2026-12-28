@@ -440,7 +440,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             );
         }
         Plan::Coin(CoinAction::Buy { offer }) => {
-            return format!("{} pays {} for the offer {}", from, tr.tokens, short(&offer));
+            return format!("{} pays {} for the offer {}", from, threads(tr.tokens), short(&offer));
         }
         Plan::Coin(CoinAction::Withdraw { offer }) => {
             return format!("{} takes back the offer {}", from, short(&offer));
