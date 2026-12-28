@@ -234,7 +234,8 @@ pub struct Group {
 impl Group {
     /// The root of the tree that has all of these at the end of `path`. None if there is nobody in here.
     pub fn root(&self) -> Option<Hash> {
-        Some(self.accounts.first()).map(|first| first.map(|_| top(Node::build(&self.accounts).hash(), &self.path)))?
+        self.accounts.first()?;
+        Some(top(Node::build(&self.accounts).hash(), &self.path))
     }
 }
 
