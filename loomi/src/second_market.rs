@@ -83,7 +83,7 @@ impl SecondMarket {
     /// paid out more than it got.
     pub fn threads_here(&self) -> i128 {
         let waits: u128 = self.waiting.iter().filter(|wish| wish.is_buy).map(|wish| wish.brings).sum();
-        self.threads as i128 + waits as i128 - NOT_THERE as i128
+        self.threads as i128 + waits as i128 - self.not_there as i128
     }
 
     /// The same for coins.
