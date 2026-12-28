@@ -378,6 +378,11 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
                 told_left = left;
             }
         }
+        if !node.is_running() {
+            eprintln!("something in this machine broke, so it stops here. what it saved is still in {}. start it \
+                again, and please tell whoever makes this program.", folder.display());
+            exit(BROKEN);
+        }
         let (known, change, stopped) = node.look(|machine| {
             (machine.knows_version(), machine.settled_change(), machine.too_old())
         });
