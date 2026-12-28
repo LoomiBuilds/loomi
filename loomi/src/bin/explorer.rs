@@ -110,6 +110,39 @@ fn coin_in_words(place: &str, text: &str) -> Result<()> {
     Ok(())
 }
 
+fn market(place: &str, text: &str) -> Result<()> {
+    let reading = read(Path::new(place), PATIENCE)?;
+    let coin = coin_finder::pick(&reading.books.coins, text).map_err(wrong)?;
+    let market = card(&reading, coin)?.market.ok_or_else(|| wrong("this coin has no market".to_string()))?;
+    println!("coin {}", coin_finder::title(coin));
+    coin_finder::warn(&reading.books.coins, coin).into_iter().for_each(|line| println!("  {}.", line));
+    market.explain().iter().chain(&market.draw(ROUNDS)).for_each(|line| println!("{}", line));
+    println!("  {} ever changed sides here", threads(market.threads_traded.parse::<u64>().unwrap_or(0)));
+    Ok(())
+}
+
+fn prices_in_json(place: &str) -> Result<()> {
+    let reading = read(Path::new(place), PATIENCE)?;
+    println!("{}", Prices::new(&reading.books.coins, &reading.history, &reading.invitation.name()).to_json());
+    Ok(())
+}
+
+/// Show it here, or write it to a file. That never writes over something else.
+fn picture(place: &str, text: &str, file: Option<&str>) -> Result<()> {
+    let reading = read(Path::new(place), PATIENCE)?;
+    let coin = coin_finder::pick(&reading.books.coins, text).map_err(wrong)?;
+    let picture = coin.look.as_ref().and_then(|look| look.picture());
+    let picture = picture.ok_or_else(|| wrong("this coin has no picture".to_string()))?;
+    match file {
+        None => picture.to_terminal().iter().for_each(|line| println!("{}", line)),
+        Some(file) => {
+            OpenOptions::new().write(true).create_new(true).open(file)?.write_all(&picture.to_bmp())?;
+            println!("the picture of {} is in {}", coin_finder::title(coin), file);
+        }
+    }
+    Ok(())
+}
+
 fn coin_in_json(place: &str, text: &str) -> Result<()> {
     let reading = read(Path::new(place), PATIENCE)?;
     let coin = coin_finder::pick(&reading.books.coins, text).map_err(wrong)?;
