@@ -164,10 +164,10 @@ impl AccountantStub {
         self.socket.send_to(&data, &self.addr)?;
         let mut buf = vec![0u8; 1024];
         self.socket.recv_from(&mut buf)?;
-        let resp = deserialize(&buf).expect("deserialize balance");
+        let resp = deserialize(&buf).map_err(no_answer)?;
         if let Response::Balance { key, val } = resp {
-            assert_eq!(key, *pubkey);
-            return Ok(val);
+            // The answer to another question says nothing about this one.
+            return if key == *pubkey { Ok(val) } else { Err(no_answer("it is about somebody else")) };
         }
         Ok(None)
     }
