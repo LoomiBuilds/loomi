@@ -155,7 +155,7 @@ fn tell_owner(event: &Event, owner: &PublicKey, used: u64, got: u64) -> Option<S
     };
     let to_owner = public.filter(|(to, _)| to == owner).map(|(_, tokens)| tokens);
     if used == 0 {
-        let mut parts: Vec<_> = to_owner.map(|n| format!("someone gives you {} in public", n))
+        let mut parts: Vec<_> = to_owner.map(|n| format!("someone gives you {} in public", threads(n)))
             .into_iter()
             .collect();
         if got > 0 {
