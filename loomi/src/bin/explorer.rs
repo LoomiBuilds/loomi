@@ -154,6 +154,21 @@ fn chart<T, F: Fn(&MadeCoin, &Chart, u64, &Reading) -> Option<T>>(place: &str, t
     show(coin, &chart, number, &reading).ok_or_else(|| wrong("a candle has at least one turn".to_string()))
 }
 
+/// The price as a drawing, and what all of the coin would cost at the newest one.
+fn candles_in_words(place: &str, text: &str, turns: &str) -> Result<()> {
+    let lines = chart(place, text, turns, |coin, chart, turns, reading| {
+        let candles = Candles::new(coin, chart, turns, &reading.invitation)?;
+        let market = card(reading, coin).ok()?.market?;
+        let mut lines = vec![format!("coin {}", coin_finder::title(coin))];
+        lines.extend(coin_finder::warn(&reading.books.coins, coin).map(|line| format!("  {}.", line)));
+        lines.extend(candles.draw(CANDLES));
+        lines.extend(market.explain_cap());
+        Some(lines)
+    })?;
+    lines.iter().for_each(|line| println!("{}", line));
+    Ok(())
+}
+
 fn candles_in_json(place: &str, text: &str, turns: &str) -> Result<()> {
     let candles = chart(place, text, turns, |coin, chart, turns, reading| {
         Candles::new(coin, chart, turns, &reading.invitation)
