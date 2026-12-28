@@ -17452,7 +17452,7 @@ fn a_preview_says_what_an_order_will_get() {
     let before = has(&acc);
     let acc = go_on(Some(buy(1_000)), OPENING);
     // Both orders were from the bank, and one got half of what the other did.
-    assert_eq!(has(&acc) - before, preview.gets + 495 * 1_000_000 / (FIRST_THREADS + 2 * (990 + 495)));
+    assert_eq!(has(&acc) - before, preview.gets + 495 * 1_000_000 / (FIRST_THREADS_BEFORE + 2 * (990 + 495)));
 
     // Later it is right to the last coin, also about selling again. Whoever comes near the end of a round is told to wait.
     let turn = OPENING;
