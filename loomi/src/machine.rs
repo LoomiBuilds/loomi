@@ -2035,11 +2035,28 @@ impl Machine {
             let start = self.firm.filter(|id| self.branches.contains(id));
             let start = start.unwrap_or_else(|| self.branches.root());
             let voters = self.voters_at(self.next_turn());
-            let best = self.branches.heaviest_after(&start, &self.vote_ids(), &voters);
+            let mut best = self.branches.heaviest_after(&start, &self.vote_ids(), &voters);
+            let goes_on = |id: &Hash| {
+                let path = self.branches.path(id).unwrap_or_default();
+                self.last_id() == self.branches.root() || path.iter().any(|(id, _)| *id == self.last_id())
+            };
+            let is_torn = self.torn_after == Some(start);
+            if is_torn && !goes_on(&best) {
+                let turn = self.branches.next_turn(&start).unwrap_or(0);
+                best = self.branches.heaviest_after(&start, &self.vote_ids(), &self.voters_at(turn));
+            }
             drop(voters);
             self.meter.switch(work);
             if best == self.last_id() {
                 return left;
+            }
+            if !seen.insert(best) {
+                if is_torn {
+                    return left;
+                }
+                self.torn_after = Some(start);
+                seen.clear();
+                continue;
             }
             // This can end early, at a turn that isn't allowed. That one is gone afterwards,
             // so there is something else to pick the next time.
