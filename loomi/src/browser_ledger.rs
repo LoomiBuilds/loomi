@@ -213,7 +213,24 @@ class Ledger {
     turnNow() { return Math.floor((Date.now() - this.#opening.startedAt) / this.#opening.turnMs); }
     // How many turns ago the newest thing was that this has seen. If it is many, the machine is behind, or it hides something.
     behind() { return Math.max(0, this.turnNow() - this.turns); }
-    stamp() { return stamp(this.#opening.stampName, Math.max(0, this.turnNow()), this.#opening.period); }
+    // Every payment needs one of these, and what it costs goes by it. Nobody gets one while there are rules that this doesn't know.
+    stamp(turn = Math.max(0, this.turnNow())) {
+        this.#needRules(this.#voters.rulesIn(Math.floor(turn / this.#opening.period)));
+        return stamp(this.#opening.stampName, turn, this.#opening.period);
+    }
+    // What one step costs with a stamp from this turn, in threads. A small payment is one step.
+    price(turn = Math.max(0, this.turnNow())) { return this.#voters.priceIn(Math.floor(turn / this.#opening.period)); }
+    // The machines that vote in this turn, and how much each has at stake.
+    voters() { return new Map(this.#voters.in(this.#voters.now())); }
+    // The rules that count, and if there are new ones to come, from which turn on.
+    rules() {
+        const [now, [from, version]] = [this.#voters.now(), this.#voters.starts[this.#voters.starts.length - 1]];
+        return { version: this.#voters.rulesIn(now), next: from > now ? { turn: from * this.#opening.period, version } : null };
+    }
+    #needRules(version) {
+        if (version > KNOWN_RULES) throw new Error('this network has new rules, and this wallet does not know them yet. it signs nothing now. ' +
+            'your money still belongs to you. get the new version of this page');
+    }
 
     // This purse reads along. It has to be there before the first turn is read.
     follow(purse) {
