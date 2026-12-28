@@ -17,8 +17,10 @@ use hidden_withdrawal::HiddenWithdrawal;
 use historian::Historian;
 use holding::Holdings;
 use ledger::verify_slice;
+use machine::LONGEST_ENTRY;
 use market::TradeError;
 use mint::Mint;
+use packed;
 use plan::{Plan, Witness};
 use pool::{Order, Side};
 use price::Prices;
@@ -33,7 +35,7 @@ use std::collections::{HashMap, HashSet};
 use std::result;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinBook, CoinId};
-use versions::{HIDDEN_SENDERS, MARKETS, NAMED_COINS};
+use versions::{HIDDEN_SENDERS, MARKETS, NAMED_COINS, SHORT_TURNS};
 use waiting::Backing;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -56,6 +58,8 @@ pub enum AccountingError {
     Program(ProgramError),
     /// The hashes or signatures of the history are wrong, or it doesn't start the way it should.
     BadHistory,
+    /// This turn is so long that no wallet could read it, see `versions::SHORT_TURNS`.
+    TooLong,
     /// This isn't there to take out, or this network has no stakes.
     NoSuchStake,
     /// Whoever voted has no stake, was counted already, or voted for something else. Or this liar has
@@ -149,6 +153,10 @@ impl Accountant {
 
     /// Carry out what somebody else wrote in one turn, if all of it is allowed.
     pub(crate) fn accept_entry(&mut self, entry: &Entry) -> Result<()> {
+        let has_limit = self.stakes.version_at(self.stakes.turns()) >= SHORT_TURNS;
+        if has_limit && !entry.events.is_empty() && packed::size(entry) > LONGEST_ENTRY {
+            return Err(AccountingError::TooLong);
+        }
         entry.events.iter().try_for_each(|event| self.accept_event(event))?;
         self.end_turn(entry);
         Ok(())

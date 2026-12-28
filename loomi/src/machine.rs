@@ -91,6 +91,16 @@ use wish::Wish;
 /// fit into one packet of 65,507 bytes, so this leaves room for about thirty votes.
 pub(crate) const MAX_TURN_BYTES: usize = 56 * 1024;
 
+/// How long an entry can get with that, as `packed::size` counts. It has a few numbers besides its events. From
+/// `versions::SHORT_TURNS` on, nobody accepts a longer one.
+pub(crate) const LONGEST_ENTRY: usize = MAX_TURN_BYTES + 256;
+
+/// Does this fit into a turn? If one event alone was longer, there could be no page with it that anybody can send. A
+/// private payment with eighty new coins is like that. In a turn an event has a number in front of it.
+fn fits_in_a_turn(event: &Event) -> bool {
+    serialized_size(event).map_or(false, |size| size + 4 <= MAX_TURN_BYTES as u64)
+}
+
 /// No more turns go on a page after this many bytes. One turn alone may be bigger.
 const MAX_PAGE_BYTES: usize = 16 * 1024;
 
@@ -1541,7 +1551,7 @@ impl Machine {
     /// and use up their room. So a full line is no reason to skip the check.
     fn keep_good(&mut self, mut events: Vec<Event>) -> Vec<Event> {
         // Nobody could write these down now, and this costs nothing to see.
-        events.retain(|event| self.rules.allows(event, self.now));
+        events.retain(|event| self.rules.allows(event, self.now) && fits_in_a_turn(event));
         let before = self.meter.switch(Some(Work::Checking));
         let all: Vec<&Event> = events.iter().collect();
         let answers = Self::are_good(self.old_way, &mut self.checked, &all);
@@ -1982,12 +1992,14 @@ impl Machine {
             } else {
                 packed.push(event)
             };
-            if bytes + size > MAX_TURN_BYTES && !chosen.is_empty() {
+            // One from a turn that it left can be too long for any turn.
+            let is_possible = self.rules.allows(event, self.now) && fits_in_a_turn(event);
+            if is_possible && bytes + size > MAX_TURN_BYTES && !chosen.is_empty() {
                 break;
             }
             let event = self.waiting.pop().expect("somebody is first in line");
-            if !self.rules.allows(&event, self.now) {
-                // It waited for too long, and now it can never happen.
+            if !is_possible {
+                // It waited for too long, or it is too long. It can never happen.
                 if !self.old_way {
                     packed.undo();
                 }

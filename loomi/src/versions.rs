@@ -46,7 +46,7 @@ use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::{HashMap, HashSet};
 
 /// The newest rules that this program knows.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// From this version on, no payment may show which coin it uses, if that coin could hide in a ring. The
 /// first ways to pay with hidden money did that, and anyone could follow a coin from one payment to
@@ -67,6 +67,11 @@ pub const NAMED_COINS: u32 = 3;
 /// made before go on as they are, and never get one. Whatever I change about the price or the rounds from now on
 /// needs another version, because a network may run with these rules already.
 pub const MARKETS: u32 = 4;
+
+/// From this version on, a turn may not be longer than a machine makes it by itself. Before, everybody took any length
+/// from whoever had the turn. The machines had no trouble with it, because turns travel in pieces. But a wallet reads
+/// the ledger in pages, and one has to fit in a packet. So one long turn, and no wallet could read past it any more.
+pub const SHORT_TURNS: u32 = 5;
 
 /// The new rules start this many periods after the one in which enough confirmed that they are ready. With
 /// ordinary periods, everyone knows of it for fifty minutes before.
