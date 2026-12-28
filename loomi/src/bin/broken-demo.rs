@@ -903,7 +903,8 @@ fn check_programs(
     println!("\na fifth machine comes in, with a new key and an empty folder. it only knows ann's address, and reads everything \
         from the first turn on, also what mallory wrote.");
     let (last, door) = (HONEST.len(), town.cards[0].address);
-    good(good(Home::create_near(&home_of(&programs.folder, last), door)).join_at(invitation, door));
+    let address = found(free_addresses(1).pop());
+    good(good(Home::create(&home_of(&programs.folder, last), address)).join_at(invitation, door));
     programs.start(last);
     let (began, after) = (Instant::now(), town.turn() + 3);
     while !(0..=last).all(|i| programs.sighting(i, 0).map_or(false, |seen| seen.turn > after)) {
