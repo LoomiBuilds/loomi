@@ -574,9 +574,7 @@ fn everybody_out(
     orders.iter().for_each(|order| wallet.hand_in(order));
     ann.does_aloud("wallet sell", "BOAT all");
     prove(wallet, &orders);
-    let after = town.read_until(|reading| {
-        Some(()).filter(|_| market(reading, coin).pool().coins() == 1_000_000).map(|_| town.read())
-    });
+    let after = town.read_when(|reading| market(reading, coin).pool().coins() == 1_000_000);
     let is_there = after.history.iter().any(|entry| entry.events.contains(&made_up));
     assert!(!is_there, "somebody sold what they didn't have");
     let threads_of = |key: &PublicKey| after.books.get_balance(key).unwrap_or(0) - before.books.get_balance(key).unwrap_or(0);
