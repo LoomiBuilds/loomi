@@ -16729,6 +16729,11 @@ fn whoever_comes_last_in_the_opening_pays_what_the_first_one_pays() {
         machine
     }).collect();
     let all = [0, 1, 2, 3];
+    // They have to hear in which turn it comes. One that thinks it is still the turn before would take a stamp
+    // of a new period for one from the future.
+    let hand_in = |machines: &mut Vec<Machine>, tr: Transaction, turn: u64| {
+        all.iter().for_each(|i| drop(machines[*i].receive(Message::Event(Event::Transaction(tr.clone())), turn)));
+    };
     // Four robots, one who wants too much, somebody who sees every message and always goes ahead, and ann.
     let people: Vec<KeyPair> = (0..7).map(|_| KeyPair::new()).collect();
     let (ann, picky) = (&people[6], &people[5]);
