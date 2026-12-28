@@ -1199,7 +1199,12 @@ impl Machine {
         if self.leader(now) != me {
             return vec![];
         }
-        let votes = self.newest_votes.values().filter(|vote| vote.slot + RECENT_TURNS >= now);
+        // Somebody may have voted and gone off, and only a few heard it. As long as nothing later is settled,
+        // that vote still counts. If the others never hear it, they count differently, and each side can be
+        // sure forever that it has more votes than the other.
+        let decided = self.decided.as_ref().map_or(0, |decided| decided.slot);
+        let votes = self.newest_votes.values();
+        let votes = votes.filter(|vote| vote.slot + RECENT_TURNS >= now || vote.slot > decided);
         // Many of these are the newest ones too.
         let deciding = self.deciding_votes.iter();
         let deciding = deciding.filter(|vote| self.newest_votes.get(&vote.voter) != Some(*vote));
