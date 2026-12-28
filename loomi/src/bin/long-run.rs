@@ -58,7 +58,6 @@ use solana::spelled;
 use solana::tally::{self, Run};
 use solana::threads;
 use solana::unsent::Unsent;
-use solana::user_coin::CoinAction;
 use solana::versions::VERSION;
 use solana::wallet::market_key;
 use std::collections::{BTreeMap, BTreeSet};
