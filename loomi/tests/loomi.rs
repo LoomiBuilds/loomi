@@ -17243,6 +17243,23 @@ fn a_machine_that_cuts_in_line_gains_nothing_from_whoever_is_careful() {
     // What it earns from the careless one comes out of the pool. Ben gets no less than without a cheat.
     assert!(careless.ben >= here, "{} and {}", careless.ben, here);
 
+    // In any pool and any crowd: whoever joins in and sells right after has less than before.
+    let mut dice = solana::dice::Dice::new(2_018, "joining a crowd");
+    for _ in 0..3_000 {
+        let mut pool = Pool::new(dice.between(SUPPLY.0, 10_000_000)).unwrap();
+        pool.settle(&[buy(dice.between(2, 100_000))]);
+        let mine = dice.between(2, 50_000);
+        let mut orders = vec![buy(mine)];
+        for _ in 0..dice.below(6) {
+            let outside = 1 + pool.coins() / 10;
+            orders.push(if dice.below(3) > 0 { buy(dice.between(1, 100_000)) } else { sell(dice.between(1, outside)) });
+        }
+        if let Some(coins) = pool.settle(&orders).gets[0] {
+            let back = pool.settle(&[sell(coins)]).gets[0].unwrap_or(0);
+            assert!(back < mine, "{} became {} in {:?}", mine, back, orders);
+        }
+    }
+
     // How often does one of four equal machines have the last turn of a round, and how often all of the last ones?
     let stakes: HashMap<PublicKey, i64> = (0..4).map(|_| (KeyPair::new().pubkey(), 1)).collect();
     let (schedule, cheat) = (LeaderSchedule::new(&stakes, hash(b"cutting")).unwrap(), *stakes.keys().next().unwrap());
