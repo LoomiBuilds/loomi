@@ -309,17 +309,12 @@ impl Home {
     /// The same at an address that it picks by itself: the one of this computer on the way to
     /// `door`, and a port that is free.
     pub fn create_near(folder: &Path, door: SocketAddr) -> Result<Self> {
-        let way = UdpSocket::bind(if door.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" })?;
-        // This sends nothing. It only makes the system pick the way.
-        way.connect(door)?;
-        let mut address = way.local_addr()?;
-        for port in FIRST_PORT..32_768 {
-            address.set_port(port);
-            if UdpSocket::bind(address).is_ok() {
-                return Self::create(folder, address);
-            }
-        }
-        Err(Error::new(ErrorKind::AddrInUse, "there is no free port on this computer"))
+        Self::create(folder, free_near(door)?)
+    }
+
+    /// Pick again. Something else can take the port before the machine is on, such as another new machine.
+    pub fn move_near(&mut self, door: SocketAddr) -> Result<()> {
+        self.move_to(free_near(door)?)
     }
 
     pub fn open(folder: &Path) -> Result<Self> {
@@ -532,6 +527,21 @@ impl Home {
                 .map_err(|_| wrong("the file called old-rules in this folder has no number in it")),
         }
     }
+}
+
+/// The address of this computer on the way to `door`, with a port that nobody uses right now.
+fn free_near(door: SocketAddr) -> Result<SocketAddr> {
+    let way = UdpSocket::bind(if door.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" })?;
+    // This sends nothing. It only makes the system pick the way.
+    way.connect(door)?;
+    let mut address = way.local_addr()?;
+    for port in FIRST_PORT..32_768 {
+        address.set_port(port);
+        if UdpSocket::bind(address).is_ok() {
+            return Ok(address);
+        }
+    }
+    Err(Error::new(ErrorKind::AddrInUse, "there is no free port on this computer"))
 }
 
 fn check_address(address: &SocketAddr) -> Result<()> {

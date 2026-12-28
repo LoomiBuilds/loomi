@@ -129,7 +129,8 @@ money is gone:
 
   cargo run --release --bin wallet ask my-wallet my-machine
 
-4. look at what you have, and at your own address. the one that starts with hidden- is for getting paid:
+4. look at what you have, and at your own address. the one that starts with hidden- is for getting paid. the
+one that starts with open- is for coins that people make, and everyone sees what it gets:
 
   cargo run --release --bin wallet show my-wallet my-machine
 
@@ -141,9 +142,28 @@ to stop your machine, press ctrl and c, whenever you like. to go on later from w
 
   cargo run --release --bin machine start my-machine
 
+if you like, make a coin of your own and give some to a friend. coins that people make are not private: everyone can
+see who made one, who sends it to whom and how many. all of that is tied to your open address, and that stays the same.
+
+6. make a coin. put how many there should be, a ticker and a name at the end, such as 1000 BOAT Paper Boat:
+
+  cargo run --release --bin wallet make-coin my-wallet my-machine
+
+it gets a number that nobody can choose. anyone can make another coin with the same words, so tell people the number
+too, such as BOAT-1.
+
+7. look up a coin, to see who made it and how many there are. put its ticker at the end:
+
+  cargo run --release --bin explorer coin my-machine
+
+8. send some of a coin. put its ticker and number, the open address of your friend and how many at the end, such as
+BOAT-1 open-... 25:
+
+  cargo run --release --bin wallet send-coin my-wallet my-machine
+
 what others can see: that your machine is there, and its address on the internet. the machines that it talks to
-can guess that a payment or a wish came from it, and one person runs the first four. the ledger shows that somebody
-paid, but not who, to whom or how much. each payment hides its coin among 8, and that is a small crowd.
+can guess that a payment or a wish came from it, and one person runs the first four. of a payment in secret, the ledger shows
+that somebody paid, but not who, to whom or how much. each one hides its coin among 8, and that is a small crowd.
 whoever gives the test money knows which coins they gave away. while few people are here, they can often tell when
 one of those is spent. they can't tell who had it.
 ")
