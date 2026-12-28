@@ -1067,6 +1067,11 @@ impl Machine {
         self.accountant.get_balance(owner).unwrap_or(0)
     }
 
+    /// The coins that people made, and their markets, after the newest turn that is here.
+    pub(crate) fn coins(&self) -> &CoinBook {
+        &self.accountant.coins
+    }
+
     /// How much public money went into hiding and hasn't come out. Nobody can see who has it.
     pub fn hidden_total(&self) -> u64 {
         self.accountant.hidden_total
