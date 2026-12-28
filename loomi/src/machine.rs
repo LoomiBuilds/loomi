@@ -285,6 +285,12 @@ struct Handed {
     repeats: usize,
 }
 
+/// How many turns to wait before saying again what somebody else said, if that was done so many times already.
+fn long_wait(repeats: usize) -> u64 {
+    let least = LONG_WAIT << repeats;
+    least + random_below(least + 1)
+}
+
 type Stakes = HashMap<PublicKey, i64>;
 
 /// All amounts at the end of the history whose last entry is `id`.
