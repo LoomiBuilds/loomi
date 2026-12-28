@@ -295,6 +295,10 @@ fn open(
     }
     println!("version {} of the rules counts here from the first turn on, so no payment in secret can show \
         which coin it uses, and people can give the coins that they make a name, and open a market for them.", VERSION);
+    if (tokens as u64) < FIRST_LOOMS {
+        println!("every market counts {} from the start, and that is more than there is in {}. so prices will hardly move here. \
+            to open a network with more, say the money like 1000000loom.", threads(FIRST_LOOMS), wallet.display());
+    }
     if is_old {
         println!("this wallet was there already. every payment says which network it is for, so \
             nothing that you pay in one could be used again in the other one.");
