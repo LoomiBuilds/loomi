@@ -92,11 +92,11 @@ pub struct Damage {
 pub(crate) struct Salvage {
     pub contents: Contents,
     pub damage: Vec<Damage>,
-    _file: Locked,
+    _file: File,
 }
 
 pub struct LedgerFile {
-    file: Locked,
+    file: File,
     /// Where the next turn goes.
     end: u64,
     /// Is there anything that may not be on the disk yet?
@@ -231,34 +231,9 @@ fn length_of(len: u32) -> [u8; LENGTH_BYTES] {
     bytes
 }
 
-/// A file that nobody else can open while this is around. A program that is just being started has a copy of every open
-/// file for an instant, and the lock would stay until that is closed too. So give it back on purpose.
-struct Locked(File);
-
-impl Drop for Locked {
-    fn drop(&mut self) {
-        // If this doesn't work, closing the file still does it.
-        let _ = self.0.unlock();
-    }
-}
-
-impl Deref for Locked {
-    type Target = File;
-
-    fn deref(&self) -> &File {
-        &self.0
-    }
-}
-
-impl DerefMut for Locked {
-    fn deref_mut(&mut self) -> &mut File {
-        &mut self.0
-    }
-}
-
 /// Everything in this file, which nobody else can open from now on until it is closed.
-fn read_locked(path: &Path) -> Result<(Locked, Vec<u8>)> {
-    let file = OpenOptions::new().read(true).write(true).create(true).open(path)?;
+fn read_locked(path: &Path) -> Result<(File, Vec<u8>)> {
+    let mut file = OpenOptions::new().read(true).write(true).create(true).open(path)?;
     let problem = |kind, problem: &str| Err(Error::new(kind, problem));
     if !file.metadata()?.is_file() {
         return problem(ErrorKind::InvalidInput, "this isn't an ordinary file");
@@ -270,7 +245,6 @@ fn read_locked(path: &Path) -> Result<(Locked, Vec<u8>)> {
         Err(TryLockError::Error(err)) => return Err(err),
         Ok(()) => {}
     }
-    let mut file = Locked(file);
     let mut bytes = vec![];
     file.read_to_end(&mut bytes)?;
     Ok((file, bytes))
