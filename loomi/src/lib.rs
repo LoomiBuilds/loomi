@@ -83,6 +83,7 @@ pub mod stranger;
 pub mod streamer;
 pub mod tap;
 pub mod test_network;
+pub mod totals;
 pub mod transaction;
 pub mod turn;
 pub mod two_stories;
