@@ -114,7 +114,7 @@ pub fn explain(runs: &[Run]) -> Vec<String> {
         format!("{} things were written down, and {} of them were payments in secret", all.written, all.private),
     ];
     if all.unfinished > 0 {
-        lines.push(format!("{} never got to the end, so nobody checked them, and they aren't in these numbers",
+        lines.push(format!("{} never got to the end, so nobody checked them, and what happened in them isn't counted here",
             all.unfinished));
     }
     lines.extend(runs.iter().filter_map(Run::explain_problem));
