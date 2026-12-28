@@ -16,6 +16,7 @@
 use browser_ledger;
 use browser_math;
 use browser_voters;
+use browser_words;
 
 /// All of it. It puts one thing on the page, called loom.
 pub fn script() -> String {
