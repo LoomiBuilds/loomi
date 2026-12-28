@@ -186,5 +186,5 @@ fn tell_owner(event: &Event, owner: &PublicKey, used: u64, got: u64) -> Option<S
     }
     let and = if parts.is_empty() { "" } else { "and " };
     parts.push(format!("{}you get {} back", and, threads(got)));
-    Some(format!("you use {}. {}", used, parts.join(", ")))
+    Some(format!("you use {}. {}", threads(used), parts.join(", ")))
 }
