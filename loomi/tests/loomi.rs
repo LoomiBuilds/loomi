@@ -15000,9 +15000,10 @@ fn a_long_ledger_with_a_side_road_opens_fast() {
         live_through(&mut machines, &all, turn);
         turn += 1;
     }
-    let old = machines.remove(0);
-    assert!(old.history().iter().all(|entry| entry.id != side), "the others followed it");
-    assert!(old.history().len() > 100 && old.history() == machines[0].history());
+    let (history, settled) = (machines[0].history().to_vec(), machines[0].certain().map(|vote| vote.slot - 1));
+    assert!(history.iter().all(|entry| entry.id != side), "the others followed it");
+    assert!(history.len() > 100 && history == machines[1].history());
+    drop(machines);
 
     // What is cut off comes first in its ledger, and the rest goes past it. Those are more than twenty periods, and in
     // each of them other machines could have a say. Going over to the real road once is enough to know that.
