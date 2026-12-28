@@ -15734,7 +15734,7 @@ fn a_wallet_tells_only_its_own_machine() {
     // The bank has a machine of its own, and names its folder. Everything goes through that one,
     // so the spy doesn't even hear that there is a wallet.
     for (args, line) in &[
-        (vec!["hide", bank, own, "800"], "800 is hidden now"),
+        (vec!["hide", bank, own, "800"], "you hid 800 threads"),
         (vec!["pay", bank, own, to_bob, "35"], "you paid 35 threads in secret"),
         (vec!["show", bank, own], "in secret: 765"),
     ] {
