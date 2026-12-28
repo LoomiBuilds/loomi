@@ -389,7 +389,7 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
             match new_say {
                 0 => println!("it has no say any more, so you can switch it off."),
                 stake if stake < say => println!("its stake went down to {}. a machine that is off \
-                    for long loses a little, and so does one that asks for some of it.", stake),
+                    for long loses a little, and so does one that asks for some of it.", threads(stake)),
                 stake => println!("it has a say, with a stake of {}. leave it on, because it loses a \
                     little when it is off for long.", stake),
             }
