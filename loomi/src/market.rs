@@ -231,7 +231,9 @@ impl MarketBook {
     pub(crate) fn open(&mut self, coin: CoinId, maker: PublicKey, supply: u64, turn: u64) -> bool {
         match Pool::new(supply) {
             Some(pool) if !self.markets.contains_key(&coin) => {
-                self.markets.insert(coin, Market { pool, opening_ends: turn + OPENING - 1, waiting: vec![] });
+                let opening_ends = turn + OPENING - 1;
+                let market = Market { pool, maker, maker_bought: 0, traded: 0, opening_ends, waiting: vec![] };
+                self.markets.insert(coin, market);
                 self.changed.insert(coin);
                 true
             }
