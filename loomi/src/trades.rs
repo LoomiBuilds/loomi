@@ -50,7 +50,7 @@ impl Round {
         let (buys, sells) = (count(Side::Buy), count(Side::Sell));
         Round {
             turn,
-            is_opening,
+            is_opening: closed.kind == Kind::Opening,
             price_in_threads: decimal(closed.price),
             buys,
             sells,
