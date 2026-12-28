@@ -47,6 +47,8 @@ pub enum Wrong {
     /// Something was used or made a second time.
     Twice,
     Money,
+    /// The rules of that time don't allow it, or whoever said it has no say.
+    Rules,
     /// This can't tell whether it is right.
     Unknown,
 }
