@@ -305,6 +305,7 @@ fn explain_program(
     tr: &Transaction,
     programs: &mut ProgramBook,
     clock: &Clock,
+    coins: &CoinNames,
     has_fees: bool,
 ) -> (Vec<String>, Vec<PublicKey>) {
     match tr.plan {
