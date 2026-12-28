@@ -18281,7 +18281,7 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
     let home = homes_in(&folder, &["machine"], 9_000).remove(0);
     let bank = key_file::open_or_create_locked(&folder.join("bank"), "otter").unwrap();
     let stakes = Some((home.card().key, 1_000)).into_iter().collect();
-    let network = Network::open_with_stakes(&bank, 100_000, &stakes, 2, 600, 0).with_rules(VERSION);
+    let network = Network::open_with_stakes(&bank, 100_000, &stakes, 2, 600, 0).with_rules(EVERY_TURN);
     let paper = Invitation::new(network, Duration::from_millis(200), vec![home.card().clone()]);
     home.join(&paper).unwrap();
     let place = folder.join("machine");
