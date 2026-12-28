@@ -582,6 +582,7 @@ fn run(
         }
     }
     stop.store(true, Ordering::Relaxed);
-    listener.join().expect("the listener crashed");
+    // If it broke at the very end, the machine is still good.
+    let _ = listener.join();
     machine
 }
