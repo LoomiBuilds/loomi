@@ -255,6 +255,16 @@ impl<'a> SecondBooks<'a> {
         self.voters.iter().map(|(from, voters)| (from * self.period, voters.clone())).collect()
     }
 
+    /// The turn from which on each version of the rules counts. The first one is there from the start.
+    pub fn rules(&self) -> Vec<(u64, u32)> {
+        self.rules.iter().map(|(from, version)| (from * self.period, *version)).collect()
+    }
+
+    fn rules_now(&self) -> u32 {
+        let now = self.turn / self.period;
+        self.rules.iter().filter(|(from, _)| *from <= now).map(|(_, version)| *version).max().unwrap_or(1)
+    }
+
     fn voters_in(&self, period: u64) -> &Voters {
         &self.voters.iter().rev().find(|(from, _)| *from <= period).expect("the first count from the start").1
     }
