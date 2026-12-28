@@ -20,6 +20,9 @@ extern crate bincode;
 extern crate chrono;
 extern crate solana;
 
+#[path = "testnet.rs"]
+mod testnet_program;
+
 use bincode::{deserialize, serialize};
 use chrono::prelude::*;
 use solana::agreement::SignedVote;
