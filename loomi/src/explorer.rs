@@ -7,6 +7,9 @@
 //! The ledger says who called a program, but not what the program did. A program always does the
 //! same with the same calls, so the explorer runs them again to find out.
 //!
+//! In the same way, the ledger has the orders at a `market`, but not what came out. So the explorer settles them again, see
+//! `trades`. That also only works from the beginning of the ledger, and not after an entry that doesn't add up.
+//!
 //! A coin that has a name is shown as BOAT-2 with the start of its id behind it, see `coin_finder`. The number is only
 //! there if the entries begin where the ledger does. Otherwise nobody can count the coins before.
 
