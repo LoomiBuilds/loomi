@@ -341,8 +341,9 @@ impl<'a> Gang<'a> {
             for (i, piece) in turn.cut(&self.key).unwrap_or_default().into_iter().enumerate() {
                 let message = Message::Piece(piece);
                 self.town.cards[..HONEST.len()].iter().for_each(|card| self.say(&message, card));
-                if i % 8 == 0 {
-                    sleep(Duration::from_millis(1));
+                // Too many at once would get lost.
+                if i % 4 == 0 {
+                    sleep(Duration::from_millis(2));
                 }
             }
             add(if is_first { &self.sent.long_turns } else { &self.sent.strange_turns });
