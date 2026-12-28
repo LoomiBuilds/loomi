@@ -2597,7 +2597,7 @@ fn an_auction_pays_the_seller_when_the_time_is_up() {
     // So does the explorer. If a stranger's clock reading is slipped in before the bids, it
     // isn't believed there either.
     let ending = [
-        format!("    it pays {} 50", short(&seller.pubkey())),
+        format!("    it pays {} 50 threads", short(&seller.pubkey())),
         "    it holds 0 now".to_string(),
     ];
     let lines = explain(&ledger, &mint.seed());
