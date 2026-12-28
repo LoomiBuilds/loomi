@@ -284,6 +284,18 @@ struct Pocket {
 }
 
 impl Pocket {
+    /// The same for somebody who typed this amount of money.
+    fn open_for(wallet: &str, place: &str, typed: &str) -> Result<Self> {
+        let pocket = Self::open(wallet, place)?;
+        // Whoever forgets the word hardly ever means so little that the fee is more.
+        match typed.parse::<u64>() {
+            Ok(amount) if amount > 0 && amount < pocket.invitation.network.price() => wrong(format!("a number alone is threads, \
+                and {} would be less than the fee. say {} LOOM if you mean that, or {} threads. nothing was sent", threads(amount),
+                amount, amount)),
+            _ => Ok(pocket),
+        }
+    }
+
     fn open(wallet: &str, place: &str) -> Result<Self> {
         let path = Path::new(wallet);
         let (invitation, machines, own) = find_machines(Path::new(place))?;
