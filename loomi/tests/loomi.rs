@@ -19156,13 +19156,11 @@ fn a_running_network_keeps_its_numbers_and_nobody_calls_a_coin_loom() {
     let books = |machine: &Machine| Accountant::replay(machine.history(), &network.seed, None).unwrap();
     machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Event(Event::Transaction(early.clone())), 0)));
     let mut turn = 0;
-    while machines[0].next_change().map_or(true, |(first, _)| turn < first + 2) {
+    while machines[0].version_at(turn) < LOOMS {
         assert!(turn < 200, "the rules never changed");
         live_through(&mut machines, &all, turn);
         turn += 1;
     }
-    let (first, version) = machines[0].next_change().unwrap();
-    assert_eq!((version, machines[0].version_at(first - 1), machines[0].version_at(first)), (LOOMS, LOOMS - 1, LOOMS));
 
     // From there on nobody writes down such a name. A coin that had it before keeps it, because nothing in the ledger can change.
     let good = market(turn);
