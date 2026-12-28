@@ -3956,7 +3956,7 @@ fn a_person_can_be_looked_up_in_the_whole_history() {
         format!("  {} calls the program {} with 50 threads", c, p),
         format!("    it pays {} 30 threads", b),
         "    it holds 50 threads now".to_string(),
-        format!("  {} pays 10 for the offer {}", c, offer),
+        format!("  {} pays 10 threads for the offer {}", c, offer),
     ]);
 
     // Dave gets his money when the bank signs. The seller gets hers when Dave ends the auction,
