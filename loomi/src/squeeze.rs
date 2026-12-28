@@ -105,7 +105,7 @@ fn gains(pool: &Pool, order: &Order, brings: u64, cheat: &Cheat) -> (u64, u64) {
     let ((threads, coins), mut pool) = (pool.price(), *pool);
     let got = first(&mut pool, Order { side: order.side, brings, least: 1 });
     if got == 0 || first(&mut pool, *order) == 0 {
-        return 0;
+        return (0, 0);
     }
     let other = if order.side == Side::Buy { Side::Sell } else { Side::Buy };
     let back = PARTS.iter().map(|parts| {
