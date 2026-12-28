@@ -572,7 +572,7 @@ fn unstake(wallet: &str, place: &str, amount: &str) -> Result<()> {
         return wrong("nobody else has a stake, so the network would stop. leave some of it there");
     }
     pocket.send_for(own, own.take(&pocket.wallet, amount))?;
-    println!("your machine asked for {}. it still counts for two or three periods of {} turns, so leave \
+    println!("your machine asked for {} back. it still counts for two or three periods of {} turns, so leave \
         your machine on until then. after that the money stays locked for {} more periods, in case \
         somebody can show that your machine lied. then say collect.", amount, pocket.period(), LOCKED);
     Ok(())
