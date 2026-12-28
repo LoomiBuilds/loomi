@@ -660,7 +660,7 @@ impl<'a> Person<'a> {
             let jar = self.town.jar.lock().unwrap().clone();
             let (what, more, words) = match choice {
                 _ if !self.has_asked => ("ask", vec![], "asks for test money".to_string()),
-                0..=34 => ("pay", vec![&hidden[..], &amount[..]], format!("pays {} {} in secret", friend, amount)),
+                0..=34 => ("pay", vec![&hidden[..], &money[..]], format!("pays {} {} in secret", friend, money)),
                 35..=46 => ("pay-openly", vec![&open[..], &amount[..]], format!("pays {} {} openly", friend, amount)),
                 47..=57 => ("unhide", vec![&more_open[..]], format!("takes {} out of hiding", more_open)),
                 58..=64 => ("hide", vec![&amount[..]], format!("hides {}", amount)),
