@@ -11367,7 +11367,7 @@ fn everything_costs_a_little_and_a_flood_runs_out_of_money() {
     let open: i64 = reader.balances.values().sum();
     assert_eq!(open as u64 + reader.hidden_total + reader.burned(), 10_000);
     let known = explain_to_stranger(machine.history(), &network.seed).join("\n");
-    assert!(known.contains("the new coins hold 97 at most together"), "{}", known);
+    assert!(known.contains("the new coins hold 97 threads at most together"), "{}", known);
 
     // The price is in the opening, so it is part of what makes this network this one. A leader
     // can't make up another one later, and nobody can write the opening without it.
