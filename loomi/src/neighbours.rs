@@ -181,6 +181,17 @@ impl Neighbour {
     }
 }
 
+/// Could a machine be here? Whoever says something else is wrong or lies.
+fn can_be_at(address: &SocketAddr) -> bool {
+    let ip = address.ip();
+    let is_nowhere = match ip {
+        // These all mean this computer itself, and 255.255.255.255 means everyone (RFC 1122).
+        IpAddr::V4(ip) => ip.octets()[0] == 0 || ip.is_broadcast(),
+        IpAddr::V6(ip) => ip.is_unspecified(),
+    };
+    address.port() > 0 && !is_nowhere && !ip.is_multicast()
+}
+
 /// What to send, and to whom.
 pub type Letters = Vec<(Message, SocketAddr)>;
 
