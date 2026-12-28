@@ -198,7 +198,7 @@ impl Pool {
                 threads -= drop_last(&mut buys, |limit| limit.threads) * 2;
             }
             if is_too_low {
-                coins -= drop_last(&mut sells, |limit| limit.coins);
+                coins -= drop_last(&mut sells, |limit| limit.coins) * 2;
             }
         }
 
