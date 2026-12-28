@@ -161,7 +161,7 @@ fn tell_owner(event: &Event, owner: &PublicKey, used: u64, got: u64) -> Option<S
         if got > 0 {
             parts.push(format!(
                 "someone sends you {} in secret. nobody else can see how much, or that it is you",
-                got
+                threads(got)
             ));
         }
         return Some(parts.join(", and ")).filter(|line| !line.is_empty());
