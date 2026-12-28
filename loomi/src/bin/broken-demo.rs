@@ -217,7 +217,6 @@ struct Gang<'a> {
     events: Vec<Event>,
     messages: Vec<Vec<Vec<u8>>>,
     strange_date: Vec<u8>,
-    impossible: Message,
 }
 
 impl<'a> Gang<'a> {
