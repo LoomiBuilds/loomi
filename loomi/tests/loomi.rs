@@ -17483,7 +17483,7 @@ fn a_wallet_opens_a_market_and_nobody_sees_who_buys() {
     let stakes = Some((home.card().key, 1_000)).into_iter().collect();
     let network = Network::open_with_stakes(&keys[0], 100_000, &stakes, 2, 600, 0).with_rules(VERSION);
     // The turns are long, so that all these wallets are done while the opening still runs.
-    let paper = Invitation::new(network, Duration::from_millis(700), vec![home.card().clone()]);
+    let paper = Invitation::new(network, Duration::from_millis(500), vec![home.card().clone()]);
     home.join(&paper).unwrap();
     let place = folder.join("machine");
     let machine = OnItsOwn::start(&place, folder.join("said"));
