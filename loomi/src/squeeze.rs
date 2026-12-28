@@ -99,8 +99,9 @@ fn is_settled_after(pool: &Pool, order: &Order, brings: u64) -> bool {
     first(&mut pool, *order) > 0
 }
 
-/// The threads that are left for a machine that brings so much, one turn before this order.
-fn gains(pool: &Pool, order: &Order, brings: u64) -> u64 {
+/// In how many parts a machine should go out again that brings so much, one turn before this order, and the threads that are
+/// left for it then.
+fn gains(pool: &Pool, order: &Order, brings: u64, cheat: &Cheat) -> (u64, u64) {
     let ((threads, coins), mut pool) = (pool.price(), *pool);
     let got = first(&mut pool, Order { side: order.side, brings, least: 1 });
     if got == 0 || first(&mut pool, *order) == 0 {
