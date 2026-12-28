@@ -2066,11 +2066,17 @@ impl Machine {
             }
             // From the opening on, it would take any side road that nobody follows any more, because the votes
             // are for turns that it doesn't have.
-            let start = self.firm.filter(|id| self.branches.contains(id));
+            // After a restart it may only know what settled its turns before that one.
+            let settled = self.certain.iter().chain(&self.proven_here).map(|vote| vote.id);
+            let start = self.firm.into_iter().chain(settled).find(|id| self.branches.contains(id));
             let start = start.unwrap_or_else(|| self.branches.root());
-            let voters = self.voters_at(self.next_turn());
+            // Who counts is up to that place, and not to where this machine is now. A stake can change on
+            // one side only, and then each side could point to the other one, and it would never stop.
+            // Ethereum counts by the stakes of the last justified block for the same reason.
+            let next = self.branches.next_turn(&start).expect("it was just found");
+            let voters = self.voters_after(&start, next);
+            let voters = voters.unwrap_or_else(|| self.voters_at(next).into_owned());
             let best = self.branches.heaviest_after(&start, &self.vote_ids(), &voters);
-            drop(voters);
             self.meter.switch(work);
             if best == self.last_id() {
                 return left;
