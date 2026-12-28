@@ -2201,6 +2201,7 @@ impl Machine {
             let mut who: Vec<_> = ids.iter().map(|(k, id)| (voters.get(k).cloned().unwrap_or(0), k[0], self.newest_votes[k].slot,
                 self.branches.contains(id), t.map_or(false, |t| self.branches.path(id).map_or(false, |p| p.iter().any(|(i, _)| *i == t))))).collect();
             who.sort();
+            eprintln!("firm {:?}", self.firm.map(|id| (id[0], self.branches.turn(&id).map(|t| t.number), self.is_in_history(&id), self.branches.path(&self.last_id()).unwrap().iter().any(|(i, _)| *i == id))));
             eprintln!("m{} stake {} turn {} vote {:?} agree {} pledge {} back {:?} wrapped {:?} sup {:?} who {:?} tower {:?}", self.keypair.pubkey()[0],
                 voters[&self.keypair.pubkey()], self.next_turn() - 1, vote.as_ref().map(|v| v.slot),
                 self.others_agree(&tower), self.keeps_pledge(), v.map(|v| (v.slot, v.id[0])), t.map(|t| t[0]), sup, who,
