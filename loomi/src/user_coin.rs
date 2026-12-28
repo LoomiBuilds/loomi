@@ -139,6 +139,11 @@ impl CoinBook {
         self.made.iter().filter(has_it).collect()
     }
 
+    /// How many of this coin are in offers now.
+    pub fn in_offers(&self, coin: &CoinId) -> u64 {
+        self.offers.values().filter(|offer| offer.coin == *coin).map(|offer| offer.amount).sum()
+    }
+
     pub fn markets(&self) -> &MarketBook {
         &self.markets
     }

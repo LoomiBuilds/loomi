@@ -23,6 +23,7 @@ use key_file;
 use machine::Message;
 use network_file::Network;
 use one_time_address::{Address, ReceiverKeys};
+use plan::Plan;
 use pool::Order;
 use price::period_in;
 use program::{Op, SomeCoins, Value};
@@ -41,10 +42,31 @@ use std::time::{Duration, Instant};
 use stamp::{Stamps, PERIOD};
 use transaction::Transaction;
 use two_views::explain_to_owner;
-use user_coin::CoinId;
+use user_coin::{CoinAction, CoinId};
 use versions::{rules_in, VERSION};
 use visitor::Visitor;
 use wish::{Wish, LEAST_WORK};
+
+/// The key that whoever has this key uses at the market of one coin. See `Wallet::market_key`.
+pub fn market_key(keypair: &KeyPair, coin: &CoinId) -> KeyPair {
+    // Whoever has this signature has all of these keys, so never sign it for anyone.
+    let secret = keypair.sign(b"loomi market keys, never sign this for anyone");
+    let seed = hash(&serialize(&("loomi market key", secret.as_ref(), coin)).unwrap());
+    let mut bytes = [0; 32];
+    bytes.copy_from_slice(&seed);
+    from_secret(&bytes)
+}
+
+/// The last turn of an order at a market, as its owner signed it. None if this is something else.
+pub fn order_ends(event: &Event) -> Option<u64> {
+    match *event {
+        Event::Transaction(ref tr) => match tr.plan {
+            Plan::Coin(CoinAction::MarketBuy { last, .. }) | Plan::Coin(CoinAction::MarketSell { last, .. }) => Some(last),
+            _ => None,
+        },
+        _ => None,
+    }
+}
 
 pub struct Wallet {
     keypair: KeyPair,
@@ -166,8 +188,11 @@ impl Wallet {
 
     /// Can this never be written down any more, if it wasn't until now? Only right in a network that
     /// asks for stamps. It goes by what is settled, so there is no turn left where it could turn up.
+    ///
+    /// An order at a market has a last turn of its own, and that is mostly sooner. No machine writes it down later.
     pub fn is_too_late(&self, event: &Event) -> bool {
-        event.last_id().map_or(false, |id| self.visitor.turns() > self.stamps.last_turn(id))
+        let own = order_ends(event).unwrap_or(u64::max_value());
+        event.last_id().map_or(false, |id| self.visitor.turns() > self.stamps.last_turn(id).min(own))
     }
 
     /// Which of these are in the history that is settled? None if nobody could show it in time.
@@ -273,12 +298,7 @@ impl Wallet {
     /// everyone could see what somebody buys next to everything else that they do. Nobody else can tell that
     /// this one belongs to the same person. It always comes out the same, so there is nothing more to keep.
     pub fn market_key(&self, coin: &CoinId) -> KeyPair {
-        // Whoever has this signature has all of these keys, so never sign it for anyone.
-        let secret = self.keypair.sign(b"loomi market keys, never sign this for anyone");
-        let seed = hash(&serialize(&("loomi market key", secret.as_ref(), coin)).unwrap());
-        let mut bytes = [0; 32];
-        bytes.copy_from_slice(&seed);
-        from_secret(&bytes)
+        market_key(&self.keypair, coin)
     }
 
     /// Buy or sell at the market of a coin, with one of the keys of this wallet. None is the ordinary one.

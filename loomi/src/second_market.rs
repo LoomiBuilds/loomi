@@ -63,6 +63,18 @@ impl SecondMarket {
         Some(SecondMarket { threads, coins, opened, maker, traded: 0, maker_got: 0, waiting: vec![] })
     }
 
+    /// The threads that are really here, also the ones that buyers brought and that aren't settled yet. Below zero if it
+    /// paid out more than it got.
+    pub fn threads_here(&self) -> i128 {
+        let waits: u128 = self.waiting.iter().filter(|wish| wish.is_buy).map(|wish| wish.brings).sum();
+        self.threads as i128 + waits as i128 - NOT_THERE as i128
+    }
+
+    /// The same for coins.
+    pub fn coins_here(&self) -> u128 {
+        self.coins + self.waiting.iter().filter(|wish| !wish.is_buy).map(|wish| wish.brings).sum::<u128>()
+    }
+
     /// Is this the last turn of the opening, or of a round after it?
     pub fn is_over(&self, turn: u64) -> bool {
         let turns = turn + 1 - self.opened;

@@ -11,7 +11,11 @@
 //! without warning, and so are some wallets while they pay. Every machine has a bad line, see `weather`.
 //!
 //! People pay in secret and openly, make coins of their own, and keep money in a jar, which is a program in the
-//! ledger. Whoever has a machine can put up money for it, and then it gets a say. If a run is long enough for that to
+//! ledger. In a run of 150 turns or more they also open markets for coins of their own and trade there, see `market`. Some orders
+//! want too much, some come too late because of a crash, and some wallets are closed right after they ordered. What a
+//! wallet has at a market belongs to another key for each coin, and the checker looks at all of those too.
+//!
+//! Whoever has a machine can put up money for it, and then it gets a say. If a run is long enough for that to
 //! count, two more machines come while it goes on. They know one address and the name of the network, like any
 //! stranger. There is also a fifth first machine then, and it belongs to somebody who lies: once, it signs its turn
 //! twice, and pays Ann and Bob with the same money. See `liar`.
@@ -36,14 +40,16 @@ mod testnet_program;
 mod wallet_program;
 
 use bincode::serialize;
+use solana::coin_finder;
 use solana::dice::Dice;
 use solana::event::Event;
 use solana::hard_day::Plan;
 use solana::home::{Home, Invitation, OLD_RULES};
 use solana::jar;
-use solana::judge::{judge, who_counts, Claim, Evidence, Sighting};
+use solana::judge::{coins_in, judge, who_counts, Claim, Evidence, Sighting};
 use solana::key_file;
 use solana::liar::{lie_once, Lie};
+use solana::market::{OPENING, ROUND};
 use solana::network_file::Network;
 use solana::node::Clock;
 use solana::one_time_address::ReceiverKeys;
@@ -53,6 +59,7 @@ use solana::tally::{self, Run};
 use solana::threads;
 use solana::unsent::Unsent;
 use solana::versions::VERSION;
+use solana::wallet::{market_key, order_ends};
 use std::collections::{BTreeMap, BTreeSet};
 use std::env::{args, args_os, current_exe, temp_dir};
 use std::ffi::OsString;
@@ -111,6 +118,16 @@ const QUIET: u64 = 15;
 /// This is no mistake if the wallet was closed for long. The machines lose no money by it, but somebody has to look
 /// why it happened, so the folder stays.
 const RAN_OUT: &str = "payments ran out before they were settled";
+
+/// An order says itself until when it may be settled, and that is soon. If the network stood still for that long, nothing
+/// happened, and whoever ordered still has what they wanted to bring. So this is no mistake.
+const TOO_LATE: &str = "orders came too late for their round, and nothing happened";
+
+/// Nobody makes more markets than this on purpose. If several people do it in the same moment, there are a few more.
+const MARKETS: usize = 3;
+
+/// A market needs this many turns, so that everything in it is settled before people count their money.
+const OPEN_FOR: u64 = OPENING + 2 * ROUND;
 
 const PASSWORD: &str = "seven otters";
 
@@ -381,12 +398,23 @@ struct Town<'a> {
     people: Vec<(&'static str, String, String)>,
     /// The last program that somebody published, by its name.
     jar: Mutex<Option<String>>,
+    /// The coins that have a market, such as BOAT-1, and a file with what to say about a new one.
+    markets: Mutex<Vec<String>>,
+    look: String,
     counts: Mutex<BTreeMap<String, usize>>,
 }
 
 impl<'a> Town<'a> {
     fn turn(&self) -> u64 {
         self.clock.turn().unwrap_or(0)
+    }
+
+    /// This coin has a market.
+    fn hear_of(&self, label: &str) {
+        let mut markets = self.markets.lock().unwrap();
+        if !markets.iter().any(|other| other == label) {
+            markets.push(label.to_string());
+        }
     }
 
     fn count(&self, what: String) {
@@ -416,6 +444,13 @@ struct Person<'a> {
     coins: Vec<(String, u64)>,
     /// How much its owner's machine had at stake then, also what is on its way back.
     stake: u64,
+    /// What it had at each market then: the coin, how much of it, and threads that came back.
+    traded: Vec<(String, u64, u64)>,
+    /// The last turn in which one of its orders is settled.
+    waits_until: u64,
+    /// What it bought at least once.
+    bought: Vec<String>,
+    trader: Dice,
 }
 
 impl<'a> Person<'a> {
@@ -430,6 +465,10 @@ impl<'a> Person<'a> {
             says: None,
             coins: vec![],
             stake: 0,
+            traded: vec![],
+            waits_until: 0,
+            bought: vec![],
+            trader: Dice::new(number, &format!("{} at the market", NAMES[i])),
         }
     }
 
@@ -486,7 +525,9 @@ impl<'a> Person<'a> {
         for i in 0..gone.min(self.pending.len()) {
             let events = self.pending.remove(0);
             // Only the ones from the last time can run out.
-            if i == 0 && text.contains("can never happen any more") {
+            if i == 0 && text.contains("can never happen any more") && events.iter().any(|event| order_ends(event).is_some()) {
+                self.town.count(TOO_LATE.to_string());
+            } else if i == 0 && text.contains("can never happen any more") {
                 self.town.count(RAN_OUT.to_string());
                 // Whoever wants to know why finds it here.
                 let name = format!("{}.ran-out-{}", NAMES[self.i], self.town.turn());
@@ -521,13 +562,71 @@ impl<'a> Person<'a> {
                     let rest = text.lines().filter_map(|line| line.strip_prefix(start)).next()?;
                     threads::read(rest)
                 };
+                self.traded = read_traded(text);
+                let waits = text.lines().filter(|line| line.starts_with("an order of yours waits at the market of "));
+                let turns = waits.filter_map(|line| line.split(" it is settled after turn ").nth(1)?.parse().ok());
+                self.waits_until = turns.max().unwrap_or(0);
                 self.stake = after("your machine has a stake of ").unwrap_or(0) + after("on its way back: ").unwrap_or(0);
             }
             // How many there are doesn't matter here. The next look at the wallet says it.
             ("make-coin", Some(coin)) => self.coins.push((coin, 1)),
+            ("open-market", _) => {
+                let label = text.lines().filter_map(|line| line.split("tell people the number too: ").nth(1)).next();
+                label.into_iter().for_each(|label| self.town.hear_of(label));
+            }
+            ("find-coin", _) => {
+                let mut label = "";
+                for line in text.lines() {
+                    if let Some(title) = line.strip_prefix("coin ") {
+                        label = title.split(',').next().unwrap_or(title);
+                    } else if line.starts_with("  its market is opening") || line.starts_with("  it has a market") {
+                        self.town.hear_of(label);
+                    }
+                }
+            }
             ("publish", Some(program)) => *self.town.jar.lock().unwrap() = Some(program),
             _ => {}
         }
+    }
+
+    /// What somebody wants at a market now, if they want anything there: what to say to the wallet, and the same in plain
+    /// words. It always takes as many dice.
+    fn trade(&mut self, friend: &str, open: &str) -> Option<(&'static str, Vec<String>, String)> {
+        let (wants, what) = (self.trader.below(100), self.trader.below(100));
+        let (pick, amount) = (self.trader.below(1_000) as usize, self.trader.between(5, 120).to_string());
+        let markets = self.town.markets.lock().unwrap().clone();
+        if wants >= 45 || !self.has_asked {
+            return None;
+        }
+        let words = |all: &[&str]| all.iter().map(|word| word.to_string()).collect::<Vec<String>>();
+        let has_time = self.town.turn() + OPEN_FOR <= self.town.turns;
+        if markets.is_empty() || (markets.len() < MARKETS && what < 12) {
+            let more = ["1000000", "BOAT", "Paper", "Boat", "about", &self.town.look];
+            if has_time && what < 50 {
+                return Some(("open-market", words(&more), "opens a market for a new coin".to_string()));
+            }
+            // Whoever opened one may have closed the wallet before it said the number.
+            return Some(("find-coin", words(&["BOAT"]), "looks for a market".to_string()));
+        }
+        let coin = &markets[pick % markets.len()][..];
+        let has_some = self.bought.iter().any(|bought| bought == coin);
+        Some(match what {
+            // Out of the opening, and in it too: then it is a bet on how many others buy.
+            45..=59 if has_some => ("sell", words(&[coin, "all"]), format!("sells all of {}", coin)),
+            60..=74 if has_some => {
+                let some = (amount.parse::<u64>().unwrap_or(1) * 200).to_string();
+                ("sell", words(&[coin, &some]), format!("sells {} of {}", some, coin))
+            }
+            75..=79 if has_some => {
+                ("send-coin", words(&[coin, open, &amount]), format!("sends {} {} of {}", friend, amount, coin))
+            }
+            80..=87 => {
+                ("buy", words(&[coin, &amount, "900000"]), format!("wants nearly all of {} for {}", coin, amount))
+            }
+            88..=91 => ("price", words(&[coin, "buy", &amount]), format!("asks what {} costs", coin)),
+            92..=99 => ("take-home", vec![], "takes home what came back from markets".to_string()),
+            _ => ("buy", words(&[coin, &amount]), format!("buys {} for {}", coin, amount)),
+        })
     }
 
     /// One thing after the other, until the hard days are over.
@@ -579,6 +678,12 @@ impl<'a> Person<'a> {
                 97 if self.machine().is_some() => ("collect", vec![], "hides what the machine earned".to_string()),
                 _ => ("show", vec![], "looks at the wallet".to_string()),
             };
+            let (friend, open) = (friend.to_string(), open.to_string());
+            let trade = self.trade(&friend, &open);
+            let (what, more, words) = match trade {
+                Some((what, ref more, ref words)) => (what, more.iter().map(|word| &word[..]).collect(), words.clone()),
+                None => (what, more, words),
+            };
             let left = Duration::from_secs(self.town.turns.saturating_sub(self.town.turn()) + 20);
             let patience = if is_hasty { Duration::from_millis(haste) } else { left };
             let from = self.town.turn();
@@ -587,6 +692,9 @@ impl<'a> Person<'a> {
                 Ending::Done(text) => {
                     self.learn(what, &text);
                     self.has_asked |= what == "ask";
+                    if what == "buy" {
+                        self.bought.push(more[0].to_string());
+                    }
                     self.town.count(format!("{} worked", what));
                     "that worked".to_string()
                 }
@@ -632,6 +740,20 @@ impl<'a> Person<'a> {
     fn key(&self) -> KeyPair {
         good(key_file::open_locked(&self.wallet(), PASSWORD))
     }
+}
+
+/// What a wallet says that it has at markets: which coin, how much of it, and how many threads.
+fn read_traded(text: &str) -> Vec<(String, u64, u64)> {
+    let mut all: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    let label = |title: &str| title.split(',').next().unwrap_or(title).to_string();
+    for line in text.lines() {
+        if let Some((title, amount)) = line.strip_prefix("from the market of ").and_then(|rest| rest.split_once(": ")) {
+            all.entry(label(title)).or_insert((0, 0)).0 = threads::read(amount).unwrap_or(0);
+        } else if let Some((tokens, title)) = line.split_once(" came back from the market of ") {
+            all.entry(label(title)).or_insert((0, 0)).1 = threads::read(tokens).unwrap_or(0);
+        }
+    }
+    all.into_iter().map(|(label, (coins, tokens))| (label, coins, tokens)).collect()
 }
 
 /// Let all of them do this at once, while the machines go on.
@@ -690,6 +812,9 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     }
 
     good(write(folder.join("jar.txt"), jar::text()));
+    let look = folder.join("look.txt");
+    let rows: Vec<String> = (0..32).map(|i| format!("{:x}", i / 2).repeat(32)).collect();
+    good(write(&look, format!("It's only paper, but it floats.\n\n{}\n", rows.join("\n"))));
 
     let clock = invitation.clock();
     let mut machines = Machines {
@@ -722,6 +847,8 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         owners: GUESTS + newcomers,
         people,
         jar: Mutex::default(),
+        markets: Mutex::default(),
+        look: look.display().to_string(),
         counts: Mutex::default(),
     };
     let mut people: Vec<Person> = (0..NAMES.len()).map(|i| Person::new(i, &town, number)).collect();
@@ -731,7 +858,8 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     // A gift could still come in while somebody counts, so the first machine goes on without giving any.
     machines.has_tap = false;
     machines.kill(0);
-    let quiet = town.turn() + QUIET;
+    let settled = people.iter().map(|person| person.waits_until).max().unwrap_or(0);
+    let quiet = town.turn().max(settled) + QUIET;
     // At the end of a period machines earn something, or lose a little. Nobody should count just then.
     let is_calm = |turn: u64| !is_long || (turn % PERIOD >= 5 && turn % PERIOD <= PERIOD / 2);
     machines.step_until(|machines| {
@@ -745,7 +873,8 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     let ledgers: Vec<_> =
         (0..count).map(|i| (format!("machine {}", i + 1), machines.home(i).join("ledger"))).collect();
     let mut problems = machines.problems.clone();
-    let claims = people.iter().filter_map(|person| {
+    let made = coins_in(&invitation.network, &ledgers);
+    let mut claims = people.iter().filter_map(|person| {
         let key = person.key();
         let (owner, keys) = (key.pubkey(), ReceiverKeys::from_keypair(&key));
         let (open, secret) = person.says?;
@@ -754,6 +883,23 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     }).collect::<Vec<_>>();
     if claims.len() < people.len() {
         problems.push(format!("{} people couldn't get at their wallet at the end", people.len() - claims.len()));
+    }
+    // The keys that they only use at a market. One that the wallet says nothing about has to be empty.
+    let with_market: Vec<_> = made.iter().filter(|coin| coin.look.is_some()).collect();
+    for person in &people {
+        let (key, secret) = (person.key(), person.says.map(|(_, secret)| secret));
+        claims.extend(with_market.iter().filter_map(|coin| {
+            let label = coin_finder::label(coin);
+            let (_, amount, open) = person.traded.iter().find(|(other, _, _)| *other == label).cloned().unwrap_or_default();
+            Some(Claim {
+                who: format!("{} at the market of {}", NAMES[person.i], label),
+                owner: market_key(&key, &coin.id).pubkey(),
+                keys: ReceiverKeys::from_keypair(&key),
+                open,
+                secret: secret?,
+                coins: vec![(coin.id, amount)],
+            })
+        }));
     }
     let proven = people.iter()
         .flat_map(|person| person.proven.iter().map(move |seal| (NAMES[person.i].to_string(), seal.clone())))

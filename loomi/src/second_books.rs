@@ -90,6 +90,15 @@ pub struct Rings<'a> {
     pub members: Vec<Vec<Member>>,
 }
 
+/// How busy the markets were.
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
+pub struct Traded {
+    pub markets: usize,
+    /// How often orders were settled together, at one price.
+    pub rounds: usize,
+    pub orders: usize,
+}
+
 pub struct SecondBooks<'a> {
     /// How much there was at the start, the first stakes too.
     pub opened: i128,
@@ -101,6 +110,7 @@ pub struct SecondBooks<'a> {
     /// In the pools, and what buyers brought that isn't settled yet.
     pub in_markets: i128,
     markets: BTreeMap<Signature, SecondMarket>,
+    pub traded: Traded,
     pub hidden: i128,
     pub fees: i128,
     pub destroyed: i128,
@@ -161,6 +171,7 @@ impl<'a> SecondBooks<'a> {
             in_programs: 0,
             in_markets: 0,
             markets: BTreeMap::new(),
+            traded: Traded::default(),
             hidden: 0,
             fees: 0,
             destroyed: 0,
@@ -250,6 +261,34 @@ impl<'a> SecondBooks<'a> {
     /// What this one put up and didn't get back yet, also if it asked for it.
     pub fn staked_by(&self, owner: &PublicKey) -> i128 {
         self.lumps.iter().filter(|lump| lump.owner == *owner).map(|lump| lump.tokens).sum()
+    }
+
+    /// Did a market pay out more than came in, and are there as many of each of their coins as were made? Coins can be
+    /// with somebody, in the market, in an offer or in a program.
+    pub fn look_into_markets(&self) -> Vec<String> {
+        let mut problems = vec![];
+        let mut there: HashMap<Signature, u128> = HashMap::new();
+        for (coin, _, amount) in self.coins.iter() {
+            *there.entry(coin).or_insert(0) += u128::from(amount);
+        }
+        for (coin, market) in &self.markets {
+            if market.threads_here() < 0 {
+                problems.push(format!("the market of the coin {} paid out {} more than anybody brought", short(coin),
+                    -market.threads_here()));
+            }
+            let in_programs: u128 = self.programs.iter().map(|(_, program)| program.coins(coin) as u128).sum();
+            let all = there.get(coin).cloned().unwrap_or(0) + market.coins_here() + in_programs
+                + u128::from(self.coins.in_offers(coin));
+            let made = self.coins.about(coin).map_or(0, |coin| u128::from(coin.supply));
+            if all != made {
+                problems.push(format!("there are {} of the coin {}, and {} were made", all, short(coin), made));
+            }
+        }
+        let inside: i128 = self.markets.values().map(SecondMarket::threads_here).sum();
+        if inside != self.in_markets {
+            problems.push(format!("there should be {} in the markets, and {} are there", self.in_markets, inside));
+        }
+        problems
     }
 
     /// Everything that can be found, wherever it is.
@@ -424,7 +463,10 @@ impl<'a> SecondBooks<'a> {
                 let is_open = self.coins
                     .open_market(tr.sig, tr.from, supply, name.clone(), look.clone(), self.turn);
                 match market {
-                    Some(market) if is_open => drop(self.markets.insert(tr.sig, market)),
+                    Some(market) if is_open => {
+                        self.markets.insert(tr.sig, market);
+                        self.traded.markets += 1;
+                    }
                     _ => self.wrong(Wrong::Money, "somebody makes a market that can't be"),
                 }
             }
@@ -529,6 +571,9 @@ impl<'a> SecondBooks<'a> {
             .map(|(coin, market)| (*coin, market.settle()))
             .filter(|(_, paid)| !paid.is_empty())
             .collect();
+        self.traded.rounds += mine.len();
+        // The last one of each is the maker.
+        self.traded.orders += mine.values().map(|paid| paid.len() - 1).sum::<usize>();
         for &(owner, threads, _) in mine.values().flat_map(|paid| paid) {
             self.in_markets -= threads as i128;
             self.give(owner, threads as i128);

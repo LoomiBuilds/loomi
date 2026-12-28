@@ -2,6 +2,30 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 176. People trade while machines crash, and a late order lets go
+
+2026-12-28 12:58 UTC, `src/wallet.rs`, 311 tests passing
+
+An order that came too late for its round kept the wallet busy for up to two minutes, though it could never happen. I mended that and let people trade for 51 minutes while machines crashed and one lied.
+
+Test: `an_order_that_came_too_late_does_not_hold_up_the_wallet`
+
+What Loomi said while working:
+
+> Next, made-up people start trading in the long run, where machines crash and one of them lies. First I'll read how those people live today.
+
+> It failed as I expected. Now the fix, the checker's side, and the traders.
+
+> It builds. I'll let real runs start in the background, 200 seconds and more each, and write the checker's test meanwhile.
+
+> Cat's wallet was closed right after it opened a market, so nobody in the town ever hears of that market. People need to be able to look for one. First, why my checker test failed.
+
+> The checker does notice; I only guessed the wrong number for it. I'll fix the expectation and start a second batch with people who look for markets.
+
+> Both came out good: 14 orders at three markets, wallets closed halfway, and the checker agrees on every key. Now longer ones with a liar in them, and one where the rules change on the way.
+
+> Seven runs, all good: 108 orders, 190 killed machines, a liar caught in each long one, and one network that learned about markets halfway. Now every test.
+
 ## 175. Anyone can see how a price came about, without a wallet
 
 2026-12-28 12:21 UTC, `src/trades.rs`, 309 tests passing

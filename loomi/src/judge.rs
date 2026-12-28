@@ -26,7 +26,7 @@ use network_file::Network;
 use one_time_address::ReceiverKeys;
 use rayon::prelude::*;
 use ring_signature::KeyImage;
-use second_books::{SecondBooks, Voters, Wrong};
+use second_books::{SecondBooks, Traded, Voters, Wrong};
 use settled::SettledFile;
 use sha2::{Digest, Sha256};
 use signature::PublicKey;
@@ -36,7 +36,7 @@ use std::fs::{read, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use turn::Turn;
-use user_coin::CoinId;
+use user_coin::{CoinId, MadeCoin};
 
 /// The first bytes of a ledger file, before the name of the ledger.
 const MARK_BYTES: usize = 15;
@@ -106,7 +106,8 @@ impl Sighting {
     }
 }
 
-/// What a wallet says that it has.
+/// What a wallet says that it has. At a market it uses another key for each coin, see `Wallet::market_key`. Each of those
+/// needs a claim of its own.
 pub struct Claim {
     pub who: String,
     pub owner: PublicKey,
@@ -161,6 +162,7 @@ pub struct Verdict {
     pub caught: Vec<Punished>,
     /// From which turn on each version of the rules counts.
     pub rules: Vec<(u64, u32)>,
+    pub traded: Traded,
 }
 
 /// In this turn it was written down that this machine told two stories, and who showed it.
@@ -200,6 +202,10 @@ impl Verdict {
             up as stake, {} in programs, {} in markets and {} waiting. {} was paid in fees and {} destroyed, and nobody has that any \
             more", money.opened, money.earned, money.open, money.hidden, money.staked, money.in_programs,
             money.in_markets, money.waiting, money.fees, money.destroyed));
+        if self.traded.markets > 0 {
+            lines.push(format!("{} orders were settled at {} markets, in {} rounds", self.traded.orders, self.traded.markets,
+                self.traded.rounds));
+        }
         lines
     }
 }
@@ -228,7 +234,7 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         None => {
             problems.push((Question::Whole, "there is no ledger to go by".to_string()));
             return Verdict { problems, money: Money::default(), settled: None, written: 0, private: 0,
-                stakes: BTreeMap::new(), caught: vec![], rules: vec![] };
+                stakes: BTreeMap::new(), caught: vec![], rules: vec![], traded: Traded::default() };
         }
     };
     for copy in &copies {
@@ -257,6 +263,7 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         (Question::Whole, format!("turn {}: nobody who owns one of the coins signed this private payment", turn))
     }));
     problems.extend(compare_with_vote(&books, &best.vote).into_iter().map(|line| (Question::MoneyAddsUp, line)));
+    problems.extend(books.look_into_markets().into_iter().map(|line| (Question::MoneyAddsUp, line)));
     problems.extend(look_for_lost(evidence, &best.history).into_iter().map(|line| (Question::NothingLost, line)));
     for claim in &evidence.claims {
         problems.extend(check_claim(claim, &books, &best.history).map(|line| (Question::WalletsAgree, line)));
@@ -294,15 +301,25 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         stakes: books.owners().into_iter().map(|owner| (owner, books.staked_by(&owner))).collect(),
         caught,
         rules: books.rules(),
+        traded: books.traded,
     }
 }
 
 /// Whose stake counted from which turn on, as the ledger that got furthest says. Nobody has to be believed for that.
 /// Whoever knows which machines were on needs this to tell when that was enough, see `Evidence::awake`.
 pub fn who_counts(network: &Network, ledgers: &[(String, PathBuf)]) -> Vec<(u64, Voters)> {
+    SecondBooks::count(&longest(network, ledgers), &network.stakes()).changes()
+}
+
+/// All coins that people made, as the same ledger says.
+pub fn coins_in(network: &Network, ledgers: &[(String, PathBuf)]) -> Vec<MadeCoin> {
+    SecondBooks::count(&longest(network, ledgers), &network.stakes()).coins.made().to_vec()
+}
+
+/// The settled history of whoever got furthest.
+fn longest(network: &Network, ledgers: &[(String, PathBuf)]) -> Vec<Entry> {
     let copies = ledgers.iter().filter_map(|(who, path)| read_copy(network, who, path).0);
-    let history = copies.map(|copy| copy.history).max_by_key(|history| history.len());
-    SecondBooks::count(history.as_ref().unwrap_or(&network.opening), &network.stakes()).changes()
+    copies.map(|copy| copy.history).max_by_key(|history| history.len()).unwrap_or_else(|| network.opening.clone())
 }
 
 /// Find the history that enough voters pledged themselves to, by going back from there. Nothing in the file is

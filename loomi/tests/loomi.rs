@@ -49,7 +49,7 @@ use solana::home::{Card, Home, Invitation};
 use solana::inbox::{Inbox, MAX_PILE_BYTES};
 use solana::jar;
 use solana::liar::lie_once;
-use solana::judge::{judge, who_counts, Claim, Evidence, Question, Sighting, Verdict};
+use solana::judge::{coins_in, judge, who_counts, Claim, Evidence, Question, Sighting, Verdict};
 use solana::key_file;
 use solana::leader_schedule::LeaderSchedule;
 use solana::ledger::{next_ticks, verify_hashes, verify_slice};
@@ -110,7 +110,7 @@ use solana::versions::{self, Ready, MARKETS, NAMED_COINS, NOTICE, VERSION};
 use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::waiting::Waiting;
-use solana::wallet::Wallet;
+use solana::wallet::{market_key, Wallet};
 use solana::weather::Weather;
 use solana::wish::{Wish, LEAST_WORK};
 use solana::wire::{Lines, Packets, Sender, Wire, MAX_STRANGERS, RENEW};
@@ -17763,6 +17763,124 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
     assert!(!explorer(&["market", "machine", "1"]).0 && !explorer(&["picture", "machine", "1"]).0);
     drop(machine);
     fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn the_checker_counts_every_coin_at_a_market() {
+    let folder = std::env::temp_dir().join(format!("loomi-traders-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let bank = KeyPair::new();
+    let mints: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank, 10_000, &stakes, 2, 10, 0).with_rules(VERSION);
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let made = Transaction::new_coin_with_market(&bank, 1_000_000, CoinName::new("Paper Boat", "BOAT").unwrap(), stamps.make(0));
+    let coin = made.sig;
+    // Ann and rex buy with keys that only belong to this market, and rex sells a part of it later.
+    let (ann, rex) = (KeyPair::new(), KeyPair::new());
+    let keys = [market_key(&ann, &coin), market_key(&rex, &coin)];
+    assert!(keys[0].pubkey() == market_key(&ann, &coin).pubkey() && keys[0].pubkey() != keys[1].pubkey());
+    let money = |key: &KeyPair, turn| Transaction::new(&bank, key.pubkey(), 200, stamps.make(turn));
+    let order = |key: &KeyPair, order, turn| Transaction::new_trade(key, coin, order, 5_000, stamps.make(turn));
+    let mut turns: Vec<Vec<Transaction>> = vec![vec![]; (OPENING + 2 * ROUND) as usize];
+    turns[0] = vec![made, money(&keys[0], 0), money(&keys[1], 0)];
+    turns[2] = vec![order(&keys[0], buy(100), 2), order(&keys[1], buy(100), 2)];
+    turns[OPENING as usize + 1] = vec![order(&keys[1], sell(1_000), OPENING + 1)];
+    // Here is an order that nobody settles any more. It has to be found too.
+    turns[(OPENING + ROUND) as usize + 5] = vec![order(&keys[0], sell(500), OPENING + ROUND + 5),
+        order(&keys[1], buy(7), OPENING + ROUND + 5)];
+    turns.truncate((OPENING + ROUND) as usize + 7);
+
+    let write = |name: &str, turns: &[Vec<Transaction>]| {
+        let mut history = network.opening.clone();
+        for turn in turns {
+            let events: Vec<Event> = turn.iter().cloned().map(Event::Transaction).collect();
+            let (num_hashes, last) = (network.hashes_per_turn, history[history.len() - 1].id);
+            history.push(Entry { num_hashes, id: next_hash(&last, num_hashes, &events), events });
+        }
+        let (path, ledger) = (folder.join(name), hash(name.as_bytes()));
+        let mut file = LedgerFile::open(&path, &ledger).unwrap().0;
+        for (i, entry) in history.iter().enumerate().skip(2) {
+            let turn = Turn::new(&mints[0].keypair(), i as u64 - 2, history[i - 1].id, vec![entry.clone()]);
+            file.add(&SavedTurn { turn, needed: 1, cut_sig: Signature::default() }).unwrap();
+        }
+        file.sync().unwrap();
+        let proving = mints.iter().map(|mint| {
+            let mut tower = Tower::new(network.seed, network.hashes_per_turn);
+            SignedVote::new(&mut tower, &mint.keypair(), &history).unwrap().pledge(&mint.keypair())
+        }).collect();
+        SettledFile::new(&path).write(&Settled { ledger, deciding: vec![], proving, caught: vec![] }).unwrap();
+        (path, history)
+    };
+    let (path, history) = write("good", &turns);
+    let mut all = evidence(&network, &[("ann", &path)]);
+    let found = coins_in(&network, &all.ledgers);
+    assert_eq!(found.iter().map(|coin| coin.id).collect::<Vec<_>>(), vec![coin]);
+    let acc = Accountant::replay(&history, &network.seed, None).unwrap();
+    let claim = |i: usize, more: u64| Claim {
+        who: format!("{} at the market of BOAT-1", ["ann", "rex"][i]),
+        owner: keys[i].pubkey(),
+        keys: ReceiverKeys::from_keypair([&ann, &rex][i]),
+        open: acc.get_balance(&keys[i].pubkey()).unwrap() as u64,
+        secret: 0,
+        coins: vec![(coin, acc.coins.balance(&coin, &keys[i].pubkey()) + more)],
+    };
+    let share = 99 * 1_000_000 / (FIRST_THREADS + 2 * 198);
+    assert_eq!(claim(0, 0).coins[0].1, share - 500);
+    all.claims = vec![claim(0, 0), claim(1, 0)];
+    let verdict = judge(&all);
+    assert!(verdict.is_good(), "{:?}", verdict.explain());
+    assert_eq!((verdict.traded.markets, verdict.traded.rounds, verdict.traded.orders), (1, 2, 3));
+    assert!(verdict.explain().contains(&"3 orders were settled at 1 markets, in 2 rounds".to_string()));
+    // Many runs are added up from what each of them printed.
+    let run = Run::read(&format!("the number of this run is 7. to play it again: long-run 7 200\n  {}\nnothing went wrong in \
+        this run\n", verdict.explain().join("\n  "))).unwrap();
+    assert_eq!((run.counts.good, run.counts.orders), (1, 3));
+    assert!(tally::explain(&[run.clone(), run]).contains(&"6 orders were settled at markets".to_string()));
+    all.claims = vec![claim(0, 0), claim(1, 1)];
+    let verdict = judge(&all);
+    let wrong = verdict.about(Question::WalletsAgree);
+    assert!(wrong.len() == 1 && wrong[0].starts_with("rex at the market of BOAT-1 says"), "{:?}", verdict.explain());
+
+    // It counts the coins wherever they are, in an offer too. One that is made up is noticed, and so is a missing thread.
+    turns[OPENING as usize + 3] = vec![Transaction::new_offer(&keys[0], coin, 300, 5, stamps.make(OPENING + 3))];
+    let history = write("offer", &turns).1;
+    let mut books = SecondBooks::count(&history, &network.stakes());
+    assert_eq!((books.problems.len(), books.coins.in_offers(&coin)), (0, 300));
+    assert_eq!(books.look_into_markets(), Vec::<String>::new());
+    books.in_markets += 1;
+    assert_eq!(books.look_into_markets().len(), 1);
+    assert!(books.coins.apply(&keys[0].pubkey(), &coin, &CoinAction::Create { supply: 1 }));
+    // Now there is one with ann in place of all that she had.
+    let problems = books.look_into_markets();
+    assert!(problems.len() == 2 && problems[0].contains(&format!("there are {} of", 1_000_001 - (share - 800))), "{:?}", problems);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn an_order_that_came_too_late_does_not_hold_up_the_wallet() {
+    // The stamp of this order is good for two minutes, and its last turn is much sooner. After that, no machine can write it
+    // down any more. A wallet that goes by the stamp sends it again and again until then, and does nothing else.
+    let bank = KeyPair::new();
+    let network = open_with_stakes(&bank, &[1_000]).0.with_rules(MARKETS);
+    let mut wallet = Wallet::new(bank, network.seed, network.stakes(), &[]).unwrap();
+    wallet.only_sign();
+    wallet.read_opening(&network.opening);
+    wallet.it_is(5);
+    let (coin, last) = (Signature::default(), 8);
+    let orders = [wallet.trade(None, coin, buy(10), last), wallet.trade(None, coin, sell(10), last)];
+    let paid = wallet.pay(KeyPair::new().pubkey(), 1);
+    let ends = Stamps::with_period(&network.seed, &network.stakes(), 10).last_turn(paid.last_id().unwrap());
+    assert_eq!(ends, 19);
+    // It has proof of the turns up to the last one, so that one was the last chance.
+    wallet.has_seen(last);
+    assert!(orders.iter().all(|order| !wallet.is_too_late(order)));
+    wallet.has_seen(last + 1);
+    assert!(orders.iter().all(|order| wallet.is_too_late(order)) && !wallet.is_too_late(&paid));
+    // An order for a turn that is far away still ends with its stamp.
+    let far = wallet.trade(None, coin, buy(10), 5_000);
+    wallet.has_seen(ends + 1);
+    assert!(wallet.is_too_late(&far) && wallet.is_too_late(&paid));
 }
 
 #[test]

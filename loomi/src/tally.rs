@@ -19,6 +19,8 @@ pub struct Counts {
     /// How many things are written down in the ledgers, and how many of those are private payments.
     pub written: u64,
     pub private: u64,
+    /// How many orders were settled at markets.
+    pub orders: u64,
 }
 
 impl Add for Counts {
@@ -34,6 +36,7 @@ impl Add for Counts {
             cuts: self.cuts + other.cuts,
             written: self.written + other.written,
             private: self.private + other.private,
+            orders: self.orders + other.orders,
         }
     }
 }
@@ -70,7 +73,7 @@ impl Run {
         let is_over = is_good || text.lines().any(|line| line.starts_with("something went wrong in this run"));
         let mut counts = Counts { runs: 1, good: is_good as u64, unfinished: !is_over as u64, ..Counts::default() };
         for line in text.lines() {
-            // Only these two lines start like this, and people have no way to write anything in here.
+            // Only these lines look like this, and people have no way to write anything in here.
             match (line.starts_with("machines were killed "), &numbers(line)[..]) {
                 (true, [kills, cuts, _, turns]) => {
                     counts.kills = *kills;
@@ -81,6 +84,7 @@ impl Run {
                     counts.written = *written;
                     counts.private = *private;
                 }
+                (false, [orders, _, _]) if line.contains(" orders were settled at ") => counts.orders = *orders,
                 _ => {}
             }
         }
@@ -113,6 +117,9 @@ pub fn explain(runs: &[Run]) -> Vec<String> {
         format!("machines were killed {} times, and networks were cut in two {} times", all.kills, all.cuts),
         format!("{} things were written down, and {} of them were payments in secret", all.written, all.private),
     ];
+    if all.orders > 0 {
+        lines.push(format!("{} orders were settled at markets", all.orders));
+    }
     if all.unfinished > 0 {
         lines.push(format!("{} never got to the end, so nobody checked them, and what happened in them isn't counted here",
             all.unfinished));
