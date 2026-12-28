@@ -418,7 +418,7 @@ impl<'a> SecondBooks<'a> {
                     self.wrong(Wrong::Money, "somebody takes back an offer that isn't there");
                 }
             }
-            Plan::Coin(CoinAction::CreateWithMarket { supply, ref name }) => {
+            Plan::Coin(CoinAction::CreateWithMarket { supply, ref name, ref look }) => {
                 self.market_rules();
                 let market = SecondMarket::open(supply, self.turn);
                 let is_open = self.coins.open_market(tr.sig, tr.from, supply, name.clone(), self.turn);
