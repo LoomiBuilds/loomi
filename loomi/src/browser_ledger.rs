@@ -282,6 +282,8 @@ class Ledger {
             this.#digits[kind]++;
             answer = await this.#ask('/' + kind + '/' + key.slice(0, this.#digits[kind]));
         }
+        // Who votes that far ahead is in turns that it hasn't read.
+        if (!this.#voters.for(answer.up_to_turn + 1)) await this.catchUp();
         return believe('an amount without proof', () => {
             const vote = this.#decided(answer.votes);
             for (const group of answer.groups) {
