@@ -179,6 +179,11 @@ impl Market {
         (self.traded * u128::from(MAKER_PART) / 1_000) as u64
     }
 
+    /// All threads that ever changed sides here.
+    pub(crate) fn traded(&self) -> u128 {
+        self.traded
+    }
+
     /// Settle all orders that wait.
     fn close(&mut self, coin: CoinId, turn: u64) -> Closed {
         let waiting = replace(&mut self.waiting, vec![]);

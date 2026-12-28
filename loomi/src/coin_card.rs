@@ -5,13 +5,17 @@
 //! helps whoever copies one. Names can only have plain letters, numbers and spaces in them, see `coin_name`, so they
 //! can't break a page.
 //!
-//! What it leaves out is who has how much. Everyone can work that out from the ledger, but there is no need to
+//! If the coin has a market, its price is in here too, see `market_card`, with the newest rounds.
+//!
+//! What it leaves out is who has how much, and who traded. Everyone can work that out from the ledger, but there is no need to
 //! put a list of people next to each coin.
 
 use coin_finder;
 use entry::Entry;
+use market_card::{rounds_of, MarketCard};
 use serde_json;
 use spelled;
+use trades::Trades;
 use user_coin::{CoinBook, MadeCoin};
 
 #[derive(Serialize, Debug, PartialEq, Eq, Clone)]
@@ -32,6 +36,10 @@ pub struct CoinCard {
     pub made_in_turn: u64,
     /// The labels of all other coins with the same ticker or name.
     pub like: Vec<String>,
+    /// A link with the whole picture inside, see `Picture::to_link`. A page can put it where the address of a picture goes.
+    pub picture: Option<String>,
+    /// Coins that somebody made without a market have none.
+    pub market: Option<MarketCard>,
     /// Which network this is in, and the last turn that this knows of.
     pub network: String,
     pub up_to_turn: u64,
@@ -43,6 +51,10 @@ impl CoinCard {
     pub fn new(coin: &MadeCoin, book: &CoinBook, history: &[Entry], network: &[u8; 16]) -> Option<Self> {
         let is_it = |entry: &Entry| entry.events.iter().any(|event| event.seal() == coin.id.to_vec());
         let place = history.iter().position(is_it)?;
+        let turns = history.len().checked_sub(2)? as u64;
+        let market = book.markets().get(&coin.id).map(|market| {
+            MarketCard::new(market, turns, &rounds_of(&Trades::read(history), &coin.id))
+        });
         Some(CoinCard {
             label: coin_finder::label(coin),
             number: coin.number,
@@ -54,8 +66,10 @@ impl CoinCard {
             supply: coin.supply.to_string(),
             made_in_turn: place.checked_sub(2)? as u64,
             like: coin_finder::like(book, coin).into_iter().map(coin_finder::label).collect(),
+            picture: coin.look.as_ref().and_then(|look| look.picture()).map(|picture| picture.to_link()),
+            market,
             network: spelled::network(network),
-            up_to_turn: history.len().checked_sub(3)? as u64,
+            up_to_turn: turns.checked_sub(1)?,
         })
     }
 
@@ -79,6 +93,10 @@ impl CoinCard {
             lines.push(format!("  don't mix it up with {}. anyone can use the same words, and nobody checked who is who",
                 self.like.join(", ")));
         }
+        if self.picture.is_some() {
+            lines.push(format!("  it has a picture. to see it, say: picture <machine> {}", self.label));
+        }
+        lines.extend(self.market.iter().flat_map(|market| market.explain()));
         lines.push(format!("  its id is {}", self.id));
         lines
     }

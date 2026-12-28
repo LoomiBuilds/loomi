@@ -56,6 +56,7 @@ use solana::ledger::{next_ticks, verify_hashes, verify_slice};
 use solana::ledger_file::{LedgerFile, SavedTurn};
 use solana::machine::{Machine, Message};
 use solana::market::{Market, MarketPart, TradeError, OPENING, ROUND, SPARE};
+use solana::market_card::Prices;
 use solana::members;
 use solana::meter::{Meter, Work, ALL_WORK};
 use solana::mint::Mint;
@@ -97,6 +98,7 @@ use solana::tally::{self, Run};
 use solana::tap::Tap;
 use solana::test_network::guide;
 use solana::threads::{self, test_threads, threads};
+use solana::trades::{decimal, Trades};
 use solana::transaction::Transaction;
 use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use solana::two_stories::TwoStories;
@@ -17571,6 +17573,195 @@ fn a_wallet_opens_a_market_and_nobody_sees_who_buys() {
     assert_eq!(keys.iter().map(is_there).collect::<Vec<_>>(), vec![true, true, false, false, true]);
     let verdict = judge(&evidence(&paper.network, &[("machine", &ledger)]));
     assert!(verdict.is_good(), "{:?}", verdict.explain());
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn the_explorer_shows_how_a_price_came_about() {
+    assert_eq!((decimal((1, 4)), decimal((12, 4)), decimal((1_000, 1_000_000_000_000_000)), decimal((2, 3))),
+        ("0.25".to_string(), "3".to_string(), "0.000000000001".to_string(), "0.666666666666666".to_string()));
+    let bank = KeyPair::new();
+    let network = open_with_stakes(&bank, &[1_000]).0.with_rules(MARKETS);
+    let seed = network.seed;
+    let stamps = Stamps::with_period(&seed, &network.stakes(), 10);
+    let (mia, ann, rex, max) = (KeyPair::new(), KeyPair::new(), KeyPair::new(), KeyPair::new());
+    let look = CoinLook::new("It floats", Some(Picture::read(&"cccccccccccccccc4444444444444444\n".repeat(32)).unwrap())).unwrap();
+    let made = Transaction::new_coin_with_look(&mia, 1_000_000, CoinName::new("Paper Boat", "BOAT").unwrap(), look, stamps.make(0));
+    let coin = made.sig;
+    let mut ledger = network.opening.clone();
+    // One turn with these in it, and then empty ones until this many turns are over.
+    let turn = |ledger: &mut Vec<Entry>, wishes: Vec<Transaction>, until: u64| {
+        let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+        wishes.into_iter().for_each(|tr| acc.process_transaction(tr).unwrap());
+        record(acc, ledger);
+        while (ledger.len() as u64) < until + 2 {
+            let id = ledger[ledger.len() - 1].id;
+            ledger.push(create_entry(&id, 0, vec![]));
+        }
+    };
+    let mut start: Vec<Transaction> = [&mia, &ann, &rex, &max].iter()
+        .map(|who| Transaction::new(&bank, who.pubkey(), 2_000, stamps.make(0))).collect();
+    start.push(made);
+    turn(&mut ledger, start, 1);
+    let order = |who: &KeyPair, order: Order, now: u64| Transaction::new_trade(who, coin, order, 5_000, stamps.make(now));
+    let picky = Order { least: 900_000, ..buy(1_000) };
+    turn(&mut ledger, vec![order(&ann, buy(1_000), 1), order(&max, picky, 1), order(&rex, buy(1_000), 1)], OPENING);
+    turn(&mut ledger, vec![order(&ann, sell(100_000), OPENING), order(&rex, buy(200), OPENING)], OPENING + 3 * ROUND);
+    turn(&mut ledger, vec![order(&rex, buy(40), OPENING + 3 * ROUND)], 0);
+
+    // Two rounds are settled, and the empty ones between them aren't listed. Everybody got what the accountant gave them.
+    let acc = Accountant::replay(&ledger, &seed, None).unwrap();
+    let rounds = Trades::read(&ledger).remove(&coin).unwrap();
+    let share = 990 * 1_000_000 / (FIRST_THREADS + 2 * 1_980);
+    let (threads_in, coins_in) = (FIRST_THREADS + 2_000 - 10, 1_000_000 - 2 * share);
+    let later = (u128::from(threads_in + 2 * 198), u128::from(coins_in + 200_000));
+    let counted: Vec<_> = rounds.iter().map(|round| {
+        (round.turn, round.is_opening, round.price, (round.buys, round.sells, round.refused))
+    }).collect();
+    assert_eq!(counted, vec![
+        (OPENING - 1, true, (4_960, 1_000_000), (2, 0, 1)),
+        (OPENING + ROUND - 1, false, later, (1, 1, 0)),
+    ]);
+    let worth = 100_000 * later.0 / later.1;
+    assert_eq!((&rounds[0].price_in_threads[..], &rounds[0].threads_traded[..], rounds[0].maker_got), ("0.00496", "2000", 10));
+    assert_eq!(rounds[1].threads_traded, (200 + worth).to_string());
+    let has = |who: &KeyPair| (acc.get_balance(&who.pubkey()).unwrap(), acc.coins.balance(&coin, &who.pubkey()));
+    let (got, bought) = (worth as i64 * 99 / 100, (198 * later.1 / later.0) as u64);
+    assert_eq!((has(&ann), has(&rex).1, has(&max)), ((1_000 + got, share - 100_000), share + bought, (2_000, 0)));
+    let makers: u64 = rounds.iter().map(|round| round.maker_got).sum();
+    assert_eq!(has(&mia).0, 2_000 + makers as i64);
+
+    // The history says it in the turn in which it happened, also if nothing was written there.
+    let short_of = |who: &KeyPair| short(&who.pubkey());
+    let label = format!("BOAT-1 ({})", short(&coin));
+    let told = explain(&ledger, &seed);
+    let place = told.iter().position(|line| line == &format!("entry {}:", OPENING + 1)).unwrap();
+    assert_eq!(&told[place + 1..place + 7], &[
+        format!("  the opening of the market of {} is over, with one price for all: one thread is worth about 202 of it", label),
+        format!("    {} gets {} of it for 1000 threads", short_of(&ann), share),
+        format!("    {} wanted more for that, and has 1000 threads back", short_of(&max)),
+        format!("    {} gets {} of it for 1000 threads", short_of(&rex), share),
+        format!("    {} made this coin, and gets 10 threads for it", short_of(&mia)),
+        format!("entry {}:", OPENING + 2),
+    ]);
+    let hers = explain_person(&ledger, &seed, &ann.pubkey()).join("\n");
+    assert!(hers.contains(&format!("{} gets {} threads for 100000 of it", short_of(&ann), got)), "{}", hers);
+    assert!(!hers.contains(&short_of(&rex)) && !hers.contains("wanted more"), "{}", hers);
+    // It doesn't guess when it can't know: from the middle, after a change, or if somebody sells more than there is.
+    let knows = |lines: Vec<String>| lines.iter().filter(|line| line.contains("one price for all")).count();
+    assert_eq!((knows(explain(&ledger, &seed)), knows(explain(&ledger[2..], &ledger[1].id))), (2, 0));
+    let mut changed = ledger.clone();
+    changed[OPENING as usize + 5].num_hashes += 1;
+    assert_eq!(knows(explain(&changed, &seed)), 1);
+    let mut wild = ledger.clone();
+    for who in &[&ann, &rex] {
+        wild[4].events.push(Event::Transaction(order(who, sell(u64::max_value()), 2)));
+        wild[4].events.push(Event::Transaction(order(who, buy(i64::max_value() as u64), 2)));
+    }
+    assert_eq!(Trades::read(&wild).remove(&coin), Some(rounds.clone()));
+
+    // For a website: the price with what is behind it, the picture itself, and nobody who traded.
+    let about = acc.coins.about(&coin).unwrap();
+    let card = CoinCard::new(about, &acc.coins, &ledger, &[0; 16]).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&card.to_json()).unwrap();
+    let market = &json["market"];
+    let price = decimal((acc.coins.markets().get(&coin).unwrap().pool().price().0.into(),
+        acc.coins.markets().get(&coin).unwrap().pool().price().1.into()));
+    assert_eq!((&market["price_in_threads"], &market["is_opening"], &market["rounds"]), (&price[..].into(), &false.into(), &2.into()));
+    assert_eq!((&market["waiting_threads"], &market["maker_got"]), (&"40".into(), &makers.to_string()[..].into()));
+    assert_eq!(market["newest_rounds"][0]["turn"], OPENING - 1);
+    let link = json["picture"].as_str().unwrap();
+    assert!(link.starts_with("data:image/bmp;base64,Qk12Ag") && link.len() == 22 + 840, "{}", link);
+    let list = Prices::new(&acc.coins, &ledger, &[0; 16]);
+    assert_eq!((list.coins[0].price_in_threads.clone(), list.coins[0].last_settled), (Some(price), Some(OPENING + ROUND - 1)));
+    assert_eq!(list.up_to_turn, OPENING + 3 * ROUND);
+    for who in &[&ann, &rex, &max] {
+        for text in &[card.to_json(), list.to_json()] {
+            assert!(!text.contains(&spelled::open(&who.pubkey())) && !text.contains(&short_of(who)));
+        }
+    }
+    // In the opening nobody paid anything yet, so there is no price that could fool somebody.
+    let early = &ledger[..OPENING as usize - 5];
+    let then = Accountant::replay(early, &seed, None).unwrap();
+    let list = Prices::new(&then.coins, early, &[0; 16]);
+    assert_eq!((list.coins[0].is_opening, list.coins[0].price_in_threads.clone(), list.coins[0].last_settled), (true, None, None));
+    // The dearest round has the longest bar.
+    let drawn = card.market.as_ref().unwrap().draw(20);
+    let bars: Vec<usize> = drawn[1..3].iter().map(|line| line.matches('#').count()).collect();
+    assert!(bars[0] == 30 && bars[1] < 30 && bars[1] > 0, "{}", drawn.join("\n"));
+    assert!(drawn[1].contains("the opening") && drawn[1].contains("2 bought, 0 sold, 1 wanted more"), "{}", drawn[1]);
+    assert!(card.market.unwrap().draw(1)[0].contains("the newest 1 of 2 rounds"));
+}
+
+#[test]
+fn anyone_can_look_at_a_market_without_a_wallet() {
+    let folder = std::env::temp_dir().join(format!("loomi-look-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = homes_in(&folder, &["machine"], 9_000).remove(0);
+    let bank = key_file::open_or_create_locked(&folder.join("bank"), "otter").unwrap();
+    let stakes = Some((home.card().key, 1_000)).into_iter().collect();
+    let network = Network::open_with_stakes(&bank, 100_000, &stakes, 2, 600, 0).with_rules(VERSION);
+    let paper = Invitation::new(network, Duration::from_millis(200), vec![home.card().clone()]);
+    home.join(&paper).unwrap();
+    let place = folder.join("machine");
+    let machine = OnItsOwn::start(&place, folder.join("said"));
+    machine.wait_until_it_says("settled up to turn");
+    let wallet = |what: &str, more: &[&str]| {
+        let wallet = folder.join("bank");
+        let mut words = vec![what, wallet.to_str().unwrap(), place.to_str().unwrap()];
+        words.extend(more);
+        let (is_done, text) = wallet_says("otter", &words);
+        assert!(is_done, "{}", text);
+    };
+    let explorer = |words: &[&str]| {
+        let done = Command::new(env!("CARGO_BIN_EXE_explorer")).args(words).current_dir(&folder).output().unwrap();
+        let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+        (done.status.success(), text(done.stdout), text(done.stderr))
+    };
+    let about = folder.join("about");
+    let dots = "cccccccccccccccc4444444444444444\n".repeat(32);
+    fs::write(&about, format!("It floats\n\n{}", dots)).unwrap();
+    wallet("hide", &["5000"]);
+    wallet("make-coin", &["7"]);
+    wallet("open-market", &["1000000", "BOAT", "Paper", "Boat", "about", about.to_str().unwrap()]);
+    wallet("buy", &["BOAT", "1000"]);
+    // Whoever looks waits until the opening is over.
+    let mut tries = 0;
+    let json = loop {
+        let (is_done, json, problem) = explorer(&["coin-json", "machine", "BOAT"]);
+        assert!(is_done && problem.is_empty(), "{}", problem);
+        let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+        if json["market"]["rounds"] == 1 {
+            break json;
+        }
+        tries += 1;
+        assert!(tries < 200, "{}", json);
+        sleep(Duration::from_millis(500));
+    };
+    assert_eq!(json["market"]["newest_rounds"][0]["price_in_threads"], "0.00298");
+    let (is_done, text, _) = explorer(&["market", "machine", "BOAT"]);
+    for line in &["coin BOAT-2, Paper Boat", "it has a market", "every round so far", "##############################  turn",
+        "one thread is worth about 336 of it. 1 bought, 0 sold", "1000 threads ever changed sides here"]
+    {
+        assert!(is_done && text.contains(line), "{:?} is missing in\n{}", line, text);
+    }
+    let (_, prices, _) = explorer(&["prices-json", "machine"]);
+    let prices: serde_json::Value = serde_json::from_str(&prices).unwrap();
+    assert_eq!((prices["coins"].as_array().unwrap().len(), &prices["coins"][0]["label"]), (1, &"BOAT-2".into()));
+    let (_, text, _) = explorer(&["coins", "machine"]);
+    assert!(text.contains("Paper Boat. there are 1000000 of it. one thread is worth about"), "{}", text);
+
+    // The picture in the terminal has two dots in each sign, and the file is never written over something else.
+    let (_, text, _) = explorer(&["picture", "machine", "BOAT"]);
+    assert_eq!((text.lines().count(), text.matches('\u{2580}').count()), (16, 512));
+    assert!(text.starts_with("\u{1b}[38;2;160;220;240;48;2;160;220;240m\u{2580}"), "{:?}", &text[..60]);
+    assert!(explorer(&["picture", "machine", "BOAT", "boat.bmp"]).0);
+    assert_eq!(fs::read(folder.join("boat.bmp")).unwrap(), Picture::read(&dots).unwrap().to_bmp());
+    fs::write(folder.join("mine"), "mine").unwrap();
+    assert!(!explorer(&["picture", "machine", "BOAT", "mine"]).0);
+    assert_eq!(fs::read(folder.join("mine")).unwrap(), b"mine");
+    assert!(!explorer(&["market", "machine", "1"]).0 && !explorer(&["picture", "machine", "1"]).0);
+    drop(machine);
     fs::remove_dir_all(&folder).unwrap();
 }
 

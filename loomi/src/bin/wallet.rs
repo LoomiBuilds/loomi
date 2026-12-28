@@ -75,7 +75,8 @@ use solana::key_file;
 use solana::one_time_address::ReceiverKeys;
 use solana::owner::Owned;
 use solana::password;
-use solana::market::{Market, MarketPart, OPENING};
+use solana::market::{Market, OPENING};
+use solana::market_card::MarketCard;
 use solana::plan::Plan;
 use solana::pool::{Order, Side, SUPPLY};
 use solana::preview::{self, Preview};
@@ -838,17 +839,7 @@ fn find_coin(wallet: &str, place: &str, text: &str) -> Result<()> {
 }
 
 fn show_market(market: &Market, now: u64) {
-    if now <= market.opening_ends() {
-        println!("  its market is opening. everybody who buys until the end of turn {} pays the same price. it is turn {} \
-            now", market.opening_ends(), now);
-    } else {
-        println!("  it has a market. {}", preview::price(market.pool()));
-    }
-    println!("  {} and {} of the coin are in there. nobody can take them out without a trade", threads(market.pool().threads()),
-        market.pool().coins());
-    let bought = market.part(MarketPart::MakerBought);
-    println!("  its maker bought {} of it in the opening with the key that made it, and got {} from the trades of \
-        everybody. nobody can see what they bought with another key", bought, threads(market.maker_got()));
+    MarketCard::new(market, now, &[]).explain().iter().for_each(|line| println!("{}", line));
 }
 
 fn open_market(wallet: &str, place: &str, amount: &str, ticker: &str, words: &[&str]) -> Result<()> {

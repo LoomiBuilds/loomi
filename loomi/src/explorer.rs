@@ -7,6 +7,9 @@
 //! The ledger says who called a program, but not what the program did. A program always does the
 //! same with the same calls, so the explorer runs them again to find out.
 //!
+//! In the same way, the ledger has the orders at a `market`, but not what came out. So the explorer settles them again, see
+//! `trades`. That also only works from the beginning of the ledger, and not after an entry that doesn't add up.
+//!
 //! A coin that has a name is shown as BOAT-2 with the start of its id behind it, see `coin_finder`. The number is only
 //! there if the entries begin where the ledger does. Otherwise nobody can count the coins before.
 
@@ -28,6 +31,7 @@ use signature::PublicKey;
 use stake_book::StakeAction;
 use std::collections::HashMap;
 use threads::threads;
+use trades::{self, Trades};
 use transaction::Transaction;
 use two_stories::TwoStories;
 use user_coin::{CoinAction, CoinId};
@@ -114,16 +118,23 @@ fn explain_from(entries: &[Entry], start: &Hash, first_turn: Option<u64>) -> Vec
             Some(turn) => (i + 2, format!("turn {}:", turn + i as u64)),
             None => (i, format!("entry {}:", i)),
         };
-        if entry.events.is_empty() {
+        let is_good = entry.verify(&last_id);
+        if !is_good {
+            story.trades = None;
+        }
+        let mut told = vec![];
+        for event in &entry.events {
+            told.extend(story.tell(event, i).0);
+        }
+        told.extend(story.end_entry(i, None));
+        if told.is_empty() {
             heading += " nothing happened";
         }
-        if !entry.verify(&last_id) {
+        if !is_good {
             heading += " (this doesn't add up)";
         }
         lines.push(heading);
-        for event in &entry.events {
-            lines.extend(story.tell(event, i).0);
-        }
+        lines.extend(told);
         last_id = entry.id;
     }
     lines
@@ -145,6 +156,7 @@ pub fn explain_person(entries: &[Entry], start: &Hash, person: &PublicKey) -> Ve
         let is_good = entry.verify(&last_id);
         if !is_good {
             heading += " (this doesn't add up)";
+            story.trades = None;
         }
         let mut found = vec![];
         for event in &entry.events {
@@ -154,6 +166,7 @@ pub fn explain_person(entries: &[Entry], start: &Hash, person: &PublicKey) -> Ve
                 found.extend(told);
             }
         }
+        found.extend(story.end_entry(i, Some(person)));
         if !found.is_empty() || !is_good {
             lines.push(heading);
             lines.extend(found);
@@ -170,11 +183,14 @@ struct Story {
     coins: CoinNames,
     /// Does anything cost a fee here?
     has_fees: bool,
+    /// None if these entries don't show everything that ever came to a market.
+    trades: Option<Trades>,
 }
 
 impl Story {
     fn new(entries: &[Entry]) -> Self {
         Story {
+            trades: Clock::new(entries).source.map(|_| Trades::default()),
             programs: ProgramBook::default(),
             clock: Clock::new(entries),
             coins: CoinNames {
@@ -189,6 +205,9 @@ impl Story {
     fn tell(&mut self, event: &Event, entry_index: usize) -> (Vec<String>, Vec<PublicKey>) {
         if let Event::Transaction(ref tr) = *event {
             self.coins.hear(tr);
+            if let (Some(trades), Some(turn)) = (self.trades.as_mut(), entry_index.checked_sub(2)) {
+                trades.hear(tr, turn as u64);
+            }
         }
         let mut lines = vec![format!("  {}", explain_event(event, entry_index, &self.coins))];
         let mut paid = vec![];
@@ -202,6 +221,17 @@ impl Story {
             _ => {}
         }
         (lines, paid)
+    }
+
+    /// All events of this entry were told. What was settled at the markets now? With `only`, just what that person got.
+    fn end_entry(&mut self, entry_index: usize, only: Option<&PublicKey>) -> Vec<String> {
+        let done = match (self.trades.as_mut(), entry_index.checked_sub(2)) {
+            (Some(trades), Some(turn)) => trades.end_turn(turn as u64),
+            _ => return vec![],
+        };
+        done.iter().flat_map(|(closed, is_opening)| {
+            trades::tell(closed, *is_opening, &self.coins.show(&closed.coin), only, short)
+        }).collect()
     }
 }
 

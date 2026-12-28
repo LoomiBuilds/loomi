@@ -1,0 +1,173 @@
+//! The `trades` crate goes through a ledger and finds out what happened at the markets in it: when orders were settled,
+//! at which price, and who got what.
+//!
+//! The ledger only has the orders. The price comes out of a rule that everybody knows, see `pool`, so writing it down as
+//! well would only be a second place where it could be wrong. A machine keeps what a `market` has now, and forgets
+//! the rounds before. Whoever wants to see them works them out again with this, and no machine has to do it for them.
+//!
+//! This doesn't look at who had the money. The accountant does that. It only leaves out what can't be, so that a
+//! ledger that somebody made up can't break the sums.
+
+use entry::Entry;
+use market::{Closed, MarketBook};
+use plan::Plan;
+use pool::{Order, Side};
+use preview::price_in_words;
+use signature::PublicKey;
+use std::collections::HashMap;
+use threads::threads;
+use transaction::Transaction;
+use user_coin::{CoinAction, CoinId};
+
+/// What came out when the orders of one market were settled together. It says how many orders there were, and
+/// not whose. Everybody can look that up, see `explorer`, but a page about a coin doesn't have to be a list of people.
+///
+/// Threads and coins are text here, because a browser rounds big numbers.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Round {
+    /// It was settled at the end of this turn.
+    pub turn: u64,
+    pub is_opening: bool,
+    /// What one coin cost, for everybody in this round.
+    pub price_in_threads: String,
+    pub buys: usize,
+    pub sells: usize,
+    /// So many wanted more than that, and got back what they brought.
+    pub refused: usize,
+    pub threads_traded: String,
+    pub maker_got: u64,
+    /// So many threads for so many coins.
+    #[serde(skip_serializing)]
+    pub price: (u128, u128),
+}
+
+impl Round {
+    fn new(closed: &Closed, turn: u64, is_opening: bool, traded: u64) -> Self {
+        let count = |side: Side| closed.orders.iter()
+            .filter(|settled| settled.gets.is_some() && settled.order.side == side).count();
+        let (buys, sells) = (count(Side::Buy), count(Side::Sell));
+        Round {
+            turn,
+            is_opening,
+            price_in_threads: decimal(closed.price),
+            buys,
+            sells,
+            refused: closed.orders.len() - buys - sells,
+            threads_traded: traded.to_string(),
+            maker_got: closed.maker_part,
+            price: closed.price,
+        }
+    }
+}
+
+/// What one coin costs, such as 0.25. A coin can be worth very little, so there are 15 places, cut off and not rounded.
+pub fn decimal((threads, coins): (u128, u128)) -> String {
+    let places = 1_000_000_000_000_000;
+    let all = threads * places / coins;
+    let text = format!("{}.{:015}", all / places, all % places);
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// The markets in a ledger, one turn after the other from its beginning.
+#[derive(Default)]
+pub struct Trades {
+    markets: MarketBook,
+    supplies: HashMap<CoinId, u64>,
+}
+
+impl Trades {
+    /// This was written in `turn`. Everything that isn't about a market is left out.
+    pub fn hear(&mut self, tr: &Transaction, turn: u64) {
+        let (coin, order, last) = match tr.plan {
+            Plan::Coin(CoinAction::CreateWithMarket { supply, .. }) => {
+                if self.markets.open(tr.sig, tr.from, supply, turn) {
+                    self.supplies.insert(tr.sig, supply);
+                }
+                return;
+            }
+            Plan::Coin(CoinAction::MarketBuy { coin, least, last }) => {
+                (coin, Order { side: Side::Buy, brings: tr.tokens.max(0) as u64, least }, last)
+            }
+            Plan::Coin(CoinAction::MarketSell { coin, amount, least, last }) => {
+                (coin, Order { side: Side::Sell, brings: amount, least }, last)
+            }
+            _ => return,
+        };
+        // There can't be more coins than were made, or more threads than anybody can count.
+        let (there, most) = match (order.side, self.markets.get(&coin)) {
+            (Side::Buy, _) => (self.markets.threads(), i64::max_value() as u64),
+            (Side::Sell, Some(market)) => {
+                let waits = market.waiting().iter().filter(|(_, order)| order.side == Side::Sell);
+                (market.pool().coins() + waits.map(|(_, order)| order.brings).sum::<u64>(), self.supplies[&coin])
+            }
+            (Side::Sell, None) => return,
+        };
+        if order.brings <= most.saturating_sub(there) {
+            // An order that comes too late isn't there either.
+            let _ = self.markets.add(coin, tr.from, order, last, turn);
+        }
+    }
+
+    /// Everything that is settled at the end of this turn, and whether that was the opening.
+    pub fn end_turn(&mut self, turn: u64) -> Vec<(Closed, bool)> {
+        let done = self.markets.end_turn(turn);
+        done.into_iter().map(|closed| {
+            let is_opening = self.markets.get(&closed.coin).map_or(false, |market| market.opening_ends() == turn);
+            (closed, is_opening)
+        }).collect()
+    }
+
+    /// Everything that was ever settled in a whole ledger, for each coin, and the oldest first. A round without orders
+    /// isn't in there.
+    pub fn read(history: &[Entry]) -> HashMap<CoinId, Vec<Round>> {
+        let mut trades = Trades::default();
+        let mut rounds: HashMap<CoinId, Vec<Round>> = HashMap::new();
+        let mut traded: HashMap<CoinId, u128> = HashMap::new();
+        for (turn, entry) in history.iter().skip(2).enumerate() {
+            let turn = turn as u64;
+            for event in &entry.events {
+                if let ::event::Event::Transaction(ref tr) = *event {
+                    trades.hear(tr, turn);
+                }
+            }
+            for (closed, is_opening) in trades.end_turn(turn) {
+                let now = trades.markets.get(&closed.coin).map_or(0, |market| market.traded());
+                let before = traded.insert(closed.coin, now).unwrap_or(0);
+                let round = Round::new(&closed, turn, is_opening, (now - before) as u64);
+                rounds.entry(closed.coin).or_insert_with(Vec::new).push(round);
+            }
+        }
+        rounds
+    }
+}
+
+/// Tell in plain words how a round ended. `name` is what to call the coin, and `short` what to call somebody. With
+/// `only`, it leaves out everybody else, and there is nothing to tell if that one had no part in it.
+pub fn tell(
+    closed: &Closed,
+    is_opening: bool,
+    name: &str,
+    only: Option<&PublicKey>,
+    short: fn(&[u8]) -> String,
+) -> Vec<String> {
+    let is_told = |person: &PublicKey| only.map_or(true, |only| only == person);
+    let mut lines = vec![];
+    for settled in closed.orders.iter().filter(|settled| is_told(&settled.owner)) {
+        let (who, brought) = (short(&settled.owner), settled.order.brings);
+        lines.push(match (settled.order.side, settled.gets) {
+            (Side::Buy, Some(gets)) => format!("    {} gets {} of it for {}", who, gets, threads(brought)),
+            (Side::Sell, Some(gets)) => format!("    {} gets {} for {} of it", who, threads(gets), brought),
+            (Side::Buy, None) => format!("    {} wanted more for that, and has {} back", who, threads(brought)),
+            (Side::Sell, None) => format!("    {} wanted more for that, and has {} of it back", who, brought),
+        });
+    }
+    if closed.maker_part > 0 && is_told(&closed.maker) {
+        lines.push(format!("    {} made this coin, and gets {} for it", short(&closed.maker), threads(closed.maker_part)));
+    }
+    if !lines.is_empty() {
+        let what = if is_opening { "the opening" } else { "a round" };
+        lines.insert(0, format!("  {} of the market of {} is over, with one price for all: {}", what, name,
+            price_in_words(closed.price)));
+    }
+    lines
+}
