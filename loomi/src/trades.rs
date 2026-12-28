@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use threads::threads;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinId};
-use versions::EVERY_TURN;
+use versions::{rules_in, EVERY_TURN, LOOMS};
 
 /// What came out when the orders of one market were settled together. It says how many orders there were, and
 /// not whose. Everybody can look that up, see `explorer`, but a page about a coin doesn't have to be a list of people.
