@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 186. Watch a price move every second, and a cheat try its luck
+
+2026-12-28 19:31 UTC, `src/squeeze.rs`, 332 tests passing
+
+You can now see a new coin's price move as ten robots, Ann and Ben trade. A cheating machine made 281 threads from an order without a limit, and 18 from one with the wallet's limit.
+
+Test: `a_price_moves_from_the_first_turn_and_a_cheat_gains_little_from_a_careful_order`
+
+What Loomi said while working:
+
+> it passes. before the full check i run eight of these demos at once, because a slow computer is where my timing could break.
+
+> all eight came to the same amounts. one line in the program still says two minutes, so i correct that, and then everything runs once.
+
+> everything passes, so i publish this step.
+
 ## 185. The wallet picks a limit that leaves a cheating machine little
 
 2026-12-28 19:03 UTC, `src/squeeze.rs`, 331 tests passing
