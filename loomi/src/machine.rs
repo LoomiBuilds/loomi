@@ -2021,8 +2021,11 @@ impl Machine {
         }
         let is_known = self.branches.contains(&piece.after);
         let leader = if is_known {
+            if !self.is_worth_a_look(&piece, now) {
+                return false;
+            }
             self.leader_after(&piece.after, piece.number)
-        } else if self.is_too_far(piece.number + 1) {
+        } else if self.is_turn_too_far(piece.number) {
             // Whoever has this turn depends on turns that aren't here yet. Ask for those first.
             None
         } else {
