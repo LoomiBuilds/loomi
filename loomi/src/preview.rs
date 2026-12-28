@@ -68,9 +68,9 @@ impl Preview {
         ((u128::from(self.gets) * part / 100) as u64).max(1)
     }
 
-    /// The last turn to sign for. One round more, in case the way through the network takes long.
+    /// The last turn to sign for. That is a little more, in case the way through the network takes long.
     pub fn last(&self) -> u64 {
-        self.end + ROUND
+        self.end + if self.is_quick { ON_ITS_WAY } else { ROUND }
     }
 
     pub fn explain(&self, coin: &str) -> Vec<String> {
