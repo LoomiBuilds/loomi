@@ -265,7 +265,10 @@ impl<'a> Gang<'a> {
             _ => {
                 let signed = if signs { self.breaker.change_message(one, other, &self.key) } else { None };
                 // If nobody can read it any more, there is nothing to sign. Then she sends it as it is.
-                let bytes = signed.map_or_else(|| self.breaker.change(one, other), |message| good(serialize(&message)));
+                let bytes = match signed {
+                    Some(message) => good(serialize(&message)),
+                    None => self.breaker.change(one, other),
+                };
                 self.own.send(&bytes, to.address, Some(to.key))
             }
         };
