@@ -17222,9 +17222,13 @@ fn a_machine_that_cuts_in_line_gains_nothing_from_whoever_is_careful() {
     // Later, elsewhere: buy before ben, and sell after him.
     let (threads, coins) = careful.pool.price();
     let mut pool = Elsewhere { threads: threads.into(), coins: coins.into() };
-    let gets = pool.trade(&buy(2_000));
-    pool.trade(&buy(2_000));
+    let alone = Elsewhere { threads: pool.threads, coins: pool.coins }.trade(&buy(2_000));
+    let gets = pool.trade(&buy(CUT));
+    let ben = pool.trade(&buy(2_000));
     let back = pool.trade(&sell(gets));
+    let here = careful.pool.clone().settle(&[buy(2_000)]).gets[0].unwrap();
+    println!("ben gets {} elsewhere, or {} without a cheat. here it is {} or {}, and {} without one", ben, alone,
+        careless.ben, careful.ben, here);
     println!("cutting in before ben: elsewhere {}, here {} if he comes in the last turn, {} if he waits",
         back as i64 - 2_000, careless.cheat, careful.cheat);
     assert!(back > 2_300);
