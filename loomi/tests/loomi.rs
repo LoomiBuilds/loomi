@@ -16200,7 +16200,7 @@ fn a_running_network_goes_over_to_coins_with_names() {
     let history = machines[3].history();
     let wrong = |history: &[Entry]| {
         let books = SecondBooks::count(history, &network.stakes());
-        books.wrong.iter().any(|(_, _, problem)| problem.contains("before the rules have names"))
+        books.problems.iter().any(|(_, problem)| problem.contains("before the rules have names"))
     };
     assert!(!wrong(history));
     let mut early = history.to_vec();
