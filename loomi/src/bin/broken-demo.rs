@@ -669,6 +669,7 @@ fn show(folder: Option<&Path>) {
         give_up("the first payments weren't written down");
     }
     let baker_keys = ReceiverKeys::from_keypair(&baker);
+    let eve_keys = ReceiverKeys::from_keypair(&eve);
     let mut wallet = town.wallet(eve, honest);
     let hidden: Vec<Event> = (0..9).map(|_| wallet.hide(20)).collect();
     if !hidden.iter().all(|event| wallet.prove(event, PATIENCE).is_some()) {
