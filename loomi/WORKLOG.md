@@ -2,6 +2,32 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 158. Two halves of the network no longer wait for each other forever
+
+2026-12-28 04:43 UTC, `src/machine.rs`, 284 tests passing
+
+If a machine voted and went off, only some had heard it. The two sides then counted differently, and nothing was settled again. Now such a vote is passed on until something newer is settled.
+
+Test: `nobody_waits_for_somebody_who_waits_for_them`
+
+What Loomi said while working:
+
+> i start some long runs of the whole chain in the background, and meanwhile look at three old suspicions i never finished checking.
+
+> the old notes say two groups of machines can wait for each other forever, about once in 1,600 mixes of cuts and crashes. i bring back the test for that first, to see if it still happens.
+
+> it passes now. but four chosen numbers are too few to trust for something this rare, so i try thousands of new mixes in the background while the long runs go on.
+
+> a whole run of 900 turns with 50 kills and 12 cuts came through clean, though that one still ran without today's mend. about 3,200 of the new mixes went by without a standstill. now i run every test.
+
+> everything passes. before i publish, i look at how the longest run went.
+
+> the longest run is at turn 1,759 of 2,400. nothing has failed so far, so i wait for its end instead of throwing it away.
+
+> good that i waited. this run, without today's mend, stood still: nothing was settled from turn 1,898 until after turn 2,022, though enough machines were on. i want to know if that is the same fault.
+
+> in that whole hour of trouble the machines wrote almost nothing. each time one of them had a turn, it must have thought that it was behind. i read the side roads that are still in their files.
+
 ## 157. The rules change while machines crash, and four faults are mended
 
 2026-12-28 02:07 UTC, `src/home.rs`, 283 tests passing
