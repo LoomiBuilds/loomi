@@ -15015,6 +15015,39 @@ fn a_long_ledger_with_a_side_road_opens_fast() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn a_ledger_is_free_as_soon_as_its_machine_is_gone() {
+    use std::os::unix::process::CommandExt;
+    let folder = std::env::temp_dir().join(format!("loomi-free-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("ledger");
+    let mint = Mint::new(1_000);
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
+    let network = Network::new(mint.seed(), mint.create_entries(), &stakes, 50);
+    let new_machine = || network.machine(mint.keypair()).unwrap();
+    let mut machine = new_machine();
+    machine.keep_ledger(&path).unwrap();
+    assert_eq!(new_machine().keep_ledger(&path).unwrap_err().kind(), ErrorKind::WouldBlock);
+
+    // A program that is just starting has a copy of every open file for an instant. This one takes three seconds.
+    let starting = std::thread::spawn(|| {
+        let mut other = Command::new("true");
+        unsafe {
+            other.pre_exec(|| {
+                sleep(Duration::from_secs(3));
+                Ok(())
+            });
+        }
+        other.status().unwrap();
+    });
+    sleep(Duration::from_secs(1));
+    drop(machine);
+    new_machine().keep_ledger(&path).unwrap();
+    starting.join().unwrap();
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn a_ledger_that_was_broken_on_purpose_is_always_caught() {
     let folder = std::env::temp_dir().join(format!("loomi-broken-{}", std::process::id()));
