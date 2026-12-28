@@ -19078,6 +19078,11 @@ fn nobody_can_write_a_turn_that_a_wallet_cannot_read() {
     (now..now + 9).for_each(|turn| live_through(&mut machines, &honest, turn));
     let fullest = machines[0].history().iter().map(packed::size).max().unwrap();
     assert!(fullest > 57_000 && longest_page(&machines[0], &network) <= PACKET, "{} bytes in a turn", fullest);
+    for turn in now..now + 9 {
+        let who = mints.iter().position(|mint| mint.pubkey() == machines[0].leader(turn));
+        let count: Vec<_> = honest.iter().map(|i| machines[*i].history().get(turn as usize + 2).map(|entry| entry.events.len())).collect();
+        println!("turn {} of {:?}: {:?}", turn, who, count);
+    }
     for i in &honest {
         assert_eq!(machines[*i].balance(&dave), 1_000);
         assert!(machines[*i].history() == machines[0].history());
