@@ -171,6 +171,7 @@ impl Pool {
         let limits = |side: Side| {
             let mut limits: Vec<Limit> = orders.iter().enumerate()
                 .filter(|(_, order)| order.side == side && order.brings > 0 && order.least > 0)
+                .filter(|(_, order)| side == Side::Sell || order.least <= SUPPLY.1)
                 .map(|(place, order)| Limit::new(place, order))
                 .collect();
             limits.sort_by(|one, other| match side {
