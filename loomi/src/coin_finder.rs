@@ -113,6 +113,11 @@ pub fn warn(book: &CoinBook, coin: &MadeCoin) -> Option<String> {
     if like.is_empty() {
         return None;
     }
-    Some(format!("don't mix it up with {}. anyone can use the same words, or some that look the same, and nobody \
-        checked who is who", like.join(", ")))
+    Some(warn_of(&like))
+}
+
+/// The same for the labels of some coins that look like it.
+pub fn warn_of(like: &[String]) -> String {
+    format!("don't mix it up with {}. anyone can use the same words, or some that look the same, and nobody checked \
+        who is who", like.join(", "))
 }
