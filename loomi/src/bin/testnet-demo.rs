@@ -365,8 +365,8 @@ fn show(folder: &Path) {
     drop(mias);
     let mut mias = mia.switch_on("machine start", "second-screen");
     println!("  {}", mias.wait_for("turns in its ledger"));
-    println!("  mia still has {}.", mia.secret());
-    assert_eq!(mia.secret(), 63);
+    println!("  mia still has {}.", threads(mia.secret()));
+    assert_eq!(mia.secret(), 64_500_000);
 
     let rex = Person::new(folder, "rex", &page);
     println!("\nnow rex comes. he wants everything. he joins like the others, and then his own program makes \
