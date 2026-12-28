@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 172. Selling first after the opening no longer takes others' money
+
+2026-12-28 11:11 UTC, `src/cutter.rs`, 304 tests passing
+
+I let a machine cheat, and it won even against a careful buyer. My price was too low, so the first to sell took money from the rest. Now a round has the price that the pool has afterwards.
+
+Test: `a_machine_that_cuts_in_line_gains_nothing_from_whoever_is_careful`
+
+What Loomi said while working:
+
+> one more check, so that this doesn't rest on a single example: thousands of random crowds, where somebody buys with them and sells right after.
+
+> none of 3000 random crowds paid off for whoever joined in and sold right after. now everything.
+
 ## 171. Makers earn from trades, and their picture never changes
 
 2026-12-28 10:54 UTC, `src/coin_look.rs`, 303 tests passing
