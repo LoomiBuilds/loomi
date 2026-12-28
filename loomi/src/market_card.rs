@@ -5,6 +5,7 @@
 //! are really in there, and how many ever changed sides. The price is always the one that the pool has after the newest
 //! turn. Only a market with the old rules has none in its opening, because nobody paid one yet.
 
+use chart::{cap, reached, Reached};
 use coin_finder;
 use entry::Entry;
 use market::{Market, MarketPart};
