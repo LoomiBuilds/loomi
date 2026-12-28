@@ -74,7 +74,8 @@ const readOpeningEvent = (reader, found) => {
     else if (kind === 9) found.period = reader.size();
     else if (kind === 10) {
         reader.list((r) => [key32(r), r.u64()]);
-        reader.u64();
+        found.reward = reader.u64();
+        found.isOpen = true;
     } else if (kind === 14) found.rules = reader.u32();
     else throw new Error('this opening has something in it that this wallet does not know');
     found.events.push(reader.since(start));
