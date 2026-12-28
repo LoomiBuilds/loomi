@@ -39,6 +39,18 @@ impl Proof {
     }
 }
 
+/// Everything that is needed to show what anybody has at the end of a history that is certain, for somebody who
+/// shows it to many, such as a `shelf`.
+#[derive(Clone)]
+pub struct Sure {
+    /// How many turns that history has.
+    pub turns: u64,
+    /// The pledges for it.
+    pub votes: Vec<SignedVote>,
+    pub balances: BalanceTree,
+    pub holdings: BalanceTree,
+}
+
 /// What someone has at the end of a history that enough of the stake voted for. It was true
 /// then, and says nothing about what came later. It can also be about a `Holding`.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
