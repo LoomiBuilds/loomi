@@ -4,6 +4,7 @@
 //! `Payment`, the payment is executed.
 
 use chrono::prelude::*;
+use date;
 use program_book::ProgramAction;
 use signature::PublicKey;
 use stake_book::StakeAction;
@@ -17,7 +18,7 @@ pub enum Witness {
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum Condition {
-    Timestamp(DateTime<Utc>),
+    Timestamp(#[serde(with = "date")] DateTime<Utc>),
     Signature(PublicKey),
 }
 

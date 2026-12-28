@@ -216,7 +216,8 @@ pub fn unpack(data: &[u8]) -> Option<Vec<Entry>> {
 /// The same with another limit on how many turns there can be that were left out.
 pub fn unpack_up_to(data: &[u8], most: u64) -> Option<Vec<Entry>> {
     let kept: Vec<PackedEntry> = deserialize(data).ok()?;
-    let rest = &data[serialized_size(&kept).ok()? as usize..];
+    // Something can be read from fewer bytes than it takes when it is written again.
+    let rest = data.get(serialized_size(&kept).ok()? as usize..)?;
     let gaps: Vec<Gap> = if rest.is_empty() { vec![] } else { deserialize(rest).ok()? };
     fill_in(kept, gaps, most)
 }

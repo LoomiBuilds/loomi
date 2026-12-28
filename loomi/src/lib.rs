@@ -21,6 +21,7 @@ pub mod coin_ring;
 pub mod commitment;
 pub mod crowd;
 pub mod cutter;
+pub mod date;
 pub mod dice;
 pub mod entry;
 pub mod event;

@@ -44,6 +44,7 @@ use neighbours::{Letters, Neighbours, News};
 use road::Road;
 use signature::PublicKey;
 use std::io;
+use std::mem;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
@@ -216,6 +217,12 @@ impl Node {
     /// From now on, give this invitation to anyone who asks for it.
     pub fn show(&self, paper: Vec<u8>) {
         self.link.neighbours.write().unwrap().show(paper);
+    }
+
+    /// False if something broke that it can't mend by itself. It does nothing any more then, so whoever
+    /// started it should say so instead of waiting.
+    pub fn is_running(&self) -> bool {
+        !self.thread.is_finished()
     }
 
     fn enter(&self) -> MutexGuard<Machine> {
@@ -496,11 +503,12 @@ fn run(
     clock: Clock,
 ) -> Arc<Mutex<Machine>> {
     let (inbox, stop) = (Arc::new(Inbox::new(&link.members())), Arc::new(AtomicBool::new(false)));
-    let listener = {
+    let start_listening = || {
         let link = link.clone();
         let (inbox, stop) = (inbox.clone(), stop.clone());
         spawn(move || listen(&link, &inbox, &stop))
     };
+    let mut listener = start_listening();
     let (mut last_turn, mut ways) = (None, Ways::default());
     while Arc::strong_count(&machine) > 1 {
         // In a flood there is always a next message. Without this, nobody else would get in.
@@ -508,6 +516,11 @@ fn run(
             sleep(STEP_ASIDE);
         }
         let turn = clock.turn();
+        // Nobody told it to stop. A machine that hears nothing would look like one that is off.
+        if listener.is_finished() {
+            let _ = mem::replace(&mut listener, start_listening()).join();
+            link.report(vec![Finding::Deaf], None, turn.unwrap_or(0));
+        }
         if let Some(now) = turn {
             if turn != last_turn {
                 last_turn = turn;
@@ -576,6 +589,7 @@ fn run(
         }
     }
     stop.store(true, Ordering::Relaxed);
-    listener.join().expect("the listener crashed");
+    // If it broke at the very end, the machine is still good.
+    let _ = listener.join();
     machine
 }

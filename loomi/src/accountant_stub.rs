@@ -34,6 +34,11 @@ const MAX_TIMEOUT_MS: u64 = 2_400;
 /// Give up on everything after this many silences in a row. That takes about 45 seconds.
 const MAX_SILENCES: usize = 20;
 
+/// Whoever is at that address can send anything.
+fn no_answer<E: ToString>(why: E) -> io::Error {
+    io::Error::new(ErrorKind::InvalidData, why.to_string())
+}
+
 pub struct AccountantStub {
     pub addr: String,
     pub socket: UdpSocket,
@@ -164,10 +169,10 @@ impl AccountantStub {
         self.socket.send_to(&data, &self.addr)?;
         let mut buf = vec![0u8; 1024];
         self.socket.recv_from(&mut buf)?;
-        let resp = deserialize(&buf).expect("deserialize balance");
+        let resp = deserialize(&buf).map_err(no_answer)?;
         if let Response::Balance { key, val } = resp {
-            assert_eq!(key, *pubkey);
-            return Ok(val);
+            // The answer to another question says nothing about this one.
+            return if key == *pubkey { Ok(val) } else { Err(no_answer("it is about somebody else")) };
         }
         Ok(None)
     }
@@ -178,7 +183,7 @@ impl AccountantStub {
         self.socket.send_to(&data, &self.addr)?;
         let mut buf = vec![0u8; 1024];
         self.socket.recv_from(&mut buf)?;
-        let resp = deserialize(&buf).expect("deserialize Id");
+        let resp = deserialize(&buf).map_err(no_answer)?;
         if let Response::Id { id, .. } = resp {
             return Ok(id);
         }
@@ -200,7 +205,7 @@ impl AccountantStub {
         let mut found = false;
         if let Ok(_bytes) = self.stream.read(&mut buf) {
             loop {
-                match deserialize::<Entry>(&buf[buf_offset..]) {
+                match deserialize::<Entry>(buf.get(buf_offset..).unwrap_or(&[])) {
                     Ok(entry) => {
                         buf_offset += serialized_size(&entry).unwrap() as usize;
                         last_id = entry.id;

@@ -91,6 +91,9 @@ const FILL_AGAIN: u64 = 30;
 /// it is no use to try again.
 pub const TOO_OLD: i32 = 3;
 
+/// And this when something in it broke that it can't mend by itself.
+const BROKEN: i32 = 4;
+
 #[allow(dead_code)]
 fn main() {
     run(&args_os().skip(1).collect::<Vec<_>>());
@@ -377,6 +380,11 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
                 println!("it has {} left to give.", test_threads(left.unwrap_or(0)));
                 told_left = left;
             }
+        }
+        if !node.is_running() {
+            eprintln!("something in this machine broke, so it stops here. what it saved is still in {}. start it \
+                again, and please tell whoever makes this program.", folder.display());
+            exit(BROKEN);
         }
         let (known, change, stopped) = node.look(|machine| {
             (machine.knows_version(), machine.settled_change(), machine.too_old())

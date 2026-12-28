@@ -4,6 +4,7 @@ use addressed_payment::AddressedPayment;
 use agreement::SignedVote;
 use bincode::serialize;
 use chrono::prelude::*;
+use date;
 use hash::{hash, Hash};
 use hidden_deposit::HiddenDeposit;
 use hidden_payment::{Coin, HiddenPayment};
@@ -24,6 +25,7 @@ pub enum Event {
     },
     Timestamp {
         from: PublicKey,
+        #[serde(with = "date")]
         dt: DateTime<Utc>,
         sig: Signature,
     },

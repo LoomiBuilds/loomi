@@ -2,6 +2,30 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 178. One strange date can't make a machine deaf any more
+
+2026-12-28 13:49 UTC, `src/date.rs`, 315 tests passing
+
+Anyone could send a date that broke the part of a machine that listens, before any signature was looked at. It heard nothing from then on, and nobody was told.
+
+Test: `a_date_in_a_message_cannot_stop_a_machine`
+
+What Loomi said while working:
+
+> Somebody tried to crash my machines and managed it. I'll start with the dates, and look at every place where one comes in.
+
+> Before changing anything I want to see it break. I'll check what a road looks like, how findings are told, and where else data is cut without looking.
+
+> The first fault is in how dates are read, so I'm writing the tests first, to see for myself whether one message really does this.
+
+> Confirmed: one date I would never write myself panics whoever reads it, before any signature is checked. Now the other two.
+
+> All three fail the way it was described: a crash on a date, a cut past the end, and a machine that hears nothing any more and never says so. Now I'm mending them.
+
+> All three pass, and the dates I wrote before stay the same to the last byte, so old signatures still fit. Now every test, once.
+
+> All 315 tests pass, so I'm publishing this step.
+
 ## 177. Robots and a cheat rush in, and Ann pays the same
 
 2026-12-28 13:36 UTC, `src/waiting.rs`, 312 tests passing

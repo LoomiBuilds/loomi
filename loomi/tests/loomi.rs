@@ -17990,3 +17990,135 @@ fn the_networks_own_money_is_called_threads() {
     assert!(page.contains("get 100 test threads."), "{}", page);
     fs::remove_dir_all(&folder).unwrap();
 }
+
+/// The same bytes with another date in them. A text has its length in front.
+fn with_date(bytes: &[u8], old: &str, new: &str) -> Vec<u8> {
+    let (old, new) = (serialize(old).unwrap(), serialize(new).unwrap());
+    let place = bytes.windows(old.len()).position(|part| part == &old[..]).expect("the date is in there");
+    [&bytes[..place], &new, &bytes[place + old.len()..]].concat()
+}
+
+/// The library that reads dates stops the whole thread at this one.
+const DATE_THAT_BREAKS: &str = "+262143-12-31T23:59:59-23:59";
+/// It reads this one, and writes it longer than it was.
+const SHORT_DATE: &str = "2014-1-4T8:9:1Z";
+
+/// One machine that is on by itself, and a wallet that can ask it something.
+fn alone_on(road: Arc<dyn Road>, others: &[SocketAddr]) -> (Node, Wallet) {
+    let (mint, key) = (Mint::new(1_000), Mint::new(10));
+    let stakes: HashMap<_, _> = vec![(key.pubkey(), 10)].into_iter().collect();
+    let machine = Machine::new(key.keypair(), &mint.create_entries(), &mint.seed(), &stakes, 50).unwrap();
+    let clock = Clock::new(SystemTime::now(), Duration::from_millis(200));
+    let node = Node::start_open_on(machine, road, others, clock).unwrap();
+    let wallet = Wallet::new(mint.keypair(), mint.seed(), stakes, &[node.addr()]).unwrap();
+    (node, wallet)
+}
+
+#[test]
+fn a_date_in_a_message_cannot_stop_a_machine() {
+    let key = KeyPair::new();
+    let date = "2014-11-14T08:09:10Z";
+    let noon = Utc.ymd(2014, 11, 14).and_hms(8, 9, 10);
+    let event = Event::new_timestamp(&key, noon);
+    let plan = Plan::new_future_payment(noon, 3, key.pubkey());
+    let (events, plans) = (serialize(&event).unwrap(), serialize(&plan).unwrap());
+    let wrong = [
+        DATE_THAT_BREAKS, SHORT_DATE, "", "noon", "2014-11-14T08:09:10+00:00", "2014-11-14t08:09:10z",
+        "2014-11-14 08:09:10Z", "2014-02-30T08:09:10Z", "2014-11-14T24:00:00Z", "2014-11-14T08:09:60Z",
+        "2014-11-14T08:09:10.000Z", "2014-11-14T08:09:10.5Z", "1969-12-31T23:59:59Z", "+2014-11-14T08:09:10Z",
+        "+10000-01-01T00:00:00Z", "-0014-11-14T08:09:10Z", "2014-11-14T08:09:+1Z", "2014-11-14T08:09:1\u{e9}Z",
+    ];
+    for text in &wrong {
+        assert!(deserialize::<Event>(&with_date(&events, date, text)).is_err(), "{:?} was taken", text);
+        assert!(deserialize::<Plan>(&with_date(&plans, date, text)).is_err(), "{:?} was taken", text);
+    }
+    // What was written before stays as it was, to the last byte, because signatures are over it.
+    for nanos in &[0, 5_000_000, 5_000, 5, 999_999_999] {
+        let exact = noon.with_nanosecond(*nanos).unwrap();
+        let bytes = serialize(&Event::new_timestamp(&key, exact)).unwrap();
+        with_date(&bytes, &exact.to_rfc3339_opts(SecondsFormat::AutoSi, true), date);
+        let read: Event = deserialize(&bytes).unwrap();
+        assert!(read.verify() && read == Event::new_timestamp(&key, exact));
+    }
+
+    // A stranger sends one of those to a machine that runs. Nobody signed it, and it doesn't matter.
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket.set_read_timeout(Some(Duration::from_millis(10))).unwrap();
+    let (node, wallet) = alone_on(Arc::new(socket), &[]);
+    let (bank, patience) = (wallet.pubkey(), Duration::from_secs(10));
+    assert_eq!(wallet.balance_of(&bank, patience), Some(1_000));
+    let stranger = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let message = serialize(&Message::Event(event)).unwrap();
+    stranger.send_to(&with_date(&message, date, DATE_THAT_BREAKS), node.addr()).unwrap();
+    assert_eq!(wallet.balance_of(&bank, patience), Some(1_000), "it doesn't listen any more");
+    node.stop();
+}
+
+#[test]
+fn a_turn_with_a_short_date_is_not_cut_past_its_end() {
+    let noon = Utc.ymd(2014, 11, 14).and_hms(8, 9, 10);
+    let entry = create_entry(&Hash::default(), 5, vec![Event::new_timestamp(&KeyPair::new(), noon)]);
+    let data = pack(&[entry.clone()]);
+    assert_eq!(unpack(&data), Some(vec![entry]));
+    assert_eq!(unpack(&with_date(&data, "2014-11-14T08:09:10Z", SHORT_DATE)), None);
+}
+
+/// A road that breaks whoever listens, or whoever sends.
+struct Fragile {
+    socket: UdpSocket,
+    breaks_sender: bool,
+}
+
+const BREAKS: &[u8] = b"this one breaks you";
+
+impl Road for Fragile {
+    fn send_to(&self, packet: &[u8], to: SocketAddr) -> std::io::Result<usize> {
+        assert!(!self.breaks_sender, "this is only a test");
+        self.socket.send_to(packet, to)
+    }
+
+    fn recv_from(&self, buffer: &mut [u8]) -> std::io::Result<(usize, SocketAddr)> {
+        let (len, from) = self.socket.recv_from(buffer)?;
+        assert!(&buffer[..len] != BREAKS, "this is only a test");
+        Ok((len, from))
+    }
+
+    fn has_more(&self) -> bool {
+        false
+    }
+
+    fn local_addr(&self) -> std::io::Result<SocketAddr> {
+        self.socket.local_addr()
+    }
+}
+
+#[test]
+fn a_machine_that_went_deaf_notices_and_listens_again() {
+    let fragile = |breaks_sender| {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_read_timeout(Some(Duration::from_millis(10))).unwrap();
+        Arc::new(Fragile { socket, breaks_sender })
+    };
+    let (node, wallet) = alone_on(fragile(false), &[]);
+    let (bank, patience) = (wallet.pubkey(), Duration::from_secs(10));
+    let stranger = UdpSocket::bind("127.0.0.1:0").unwrap();
+    for _ in 0..3 {
+        stranger.send_to(BREAKS, node.addr()).unwrap();
+        assert_eq!(wallet.balance_of(&bank, patience), Some(1_000), "it doesn't listen any more");
+    }
+    // Its owner hears of it, once, and nobody is blamed.
+    let told = node.take_findings();
+    assert_eq!(told.len(), 1);
+    let told = finding::explain(&told[0].0, &told[0].1);
+    assert!(told.contains("the part of it that listens broke"), "{}", told);
+    assert!(node.is_running());
+    node.stop();
+
+    // If what breaks is more than that, whoever started it can see it.
+    let (node, _) = alone_on(fragile(true), &[stranger.local_addr().unwrap()]);
+    let start = Instant::now();
+    while node.is_running() {
+        assert!(start.elapsed() < Duration::from_secs(20), "it should have stopped");
+        sleep(Duration::from_millis(10));
+    }
+}
