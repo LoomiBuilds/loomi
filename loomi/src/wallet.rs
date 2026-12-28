@@ -291,11 +291,6 @@ impl Wallet {
         self.submit(Transaction::new_coin_payment(key, coin, to, amount, self.new_id()))
     }
 
-    /// The ordinary key again, for whoever has to pick one of them.
-    pub fn is_ordinary(&self, key: &PublicKey) -> bool {
-        self.pubkey() == *key
-    }
-
     /// Put a program in the ledger. The signature of this event is its address.
     pub fn publish(&self, code: Vec<Op>) -> Event {
         self.submit(Transaction::new_program(&self.keypair, code, self.new_id()))
