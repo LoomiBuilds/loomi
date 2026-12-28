@@ -13782,10 +13782,9 @@ fn a_whole_test_network_opens_with_one_command() {
     let lines: Vec<Vec<String>> = page.lines()
         .filter_map(|line| line.trim().strip_prefix("cargo run --release --bin "))
         .map(|line| line.split_whitespace().map(String::from).collect()).collect();
-    assert_eq!(lines.len(), 10);
+    assert_eq!(lines.len(), 6);
     let program = |name: &str| match name {
         "machine" => env!("CARGO_BIN_EXE_machine"),
-        "explorer" => env!("CARGO_BIN_EXE_explorer"),
         "wallet" => env!("CARGO_BIN_EXE_wallet"),
         _ => panic!("there is no program called {}", name),
     };
@@ -13844,6 +13843,77 @@ fn a_whole_test_network_opens_with_one_command() {
     assert!(finish(3, &[]).contains("in secret: 63"));
     assert!(finish(2, &[]).contains("this wallet has 163 threads in secret"));
     drop((machine, network));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_stranger_makes_a_coin_with_the_lines_on_the_page() {
+    let folder = std::env::temp_dir().join(format!("loomi-coin-page-{}", std::process::id()));
+    ["mia", "ben"].iter().for_each(|name| fs::create_dir_all(&folder.join(name)).unwrap());
+    let home = homes_in(&folder, &["door"], 5_000).remove(0);
+    let bank = key_file::open_or_create_locked(&folder.join("bank"), "otter").unwrap();
+    let stakes = Some((home.card().key, 1_000)).into_iter().collect();
+    let network = Network::open_with_stakes(&bank, 10_000, &stakes, 2, 600, 0).with_rules(VERSION);
+    let paper = Invitation::new(network, Duration::from_millis(200), vec![home.card().clone()]).with_gift(50).unwrap();
+    home.join(&paper).unwrap();
+    let door = folder.join("door");
+    let machine = OnItsOwn::start(&door, folder.join("said"));
+    machine.wait_until_it_says("settled up to turn");
+
+    // Mia and ben have nothing but the page. What it leaves for them to say comes at the end of a line.
+    let page = guide(&home.card().address, &paper);
+    let line = |start: &str| -> Vec<String> {
+        let lines = page.lines().filter_map(|line| line.trim().strip_prefix("cargo run --release --bin "));
+        let found: Vec<&str> = lines.filter(|line| line.starts_with(start)).collect();
+        assert_eq!(found.len(), 1, "{:?} should be there once in\n{}", start, page);
+        found[0].split_whitespace().map(String::from).collect()
+    };
+    let types = |who: &str, start: &str, more: &str| {
+        let line = line(start);
+        let program = match &line[0][..] {
+            "machine" => env!("CARGO_BIN_EXE_machine"),
+            "wallet" => env!("CARGO_BIN_EXE_wallet"),
+            "explorer" => env!("CARGO_BIN_EXE_explorer"),
+            _ => panic!("there is no program called {}", line[0]),
+        };
+        let words: Vec<&str> = line[1..].iter().map(|word| &word[..]).chain(more.split_whitespace()).collect();
+        start_in(&folder.join(who), program, &words, "kettle", &format!("said-{}", line[1]))
+    };
+    let does = |who: &str, start: &str, more: &str, expected: &[&str]| {
+        let mut done = types(who, start, more);
+        let status = done.0.wait().unwrap();
+        let text = fs::read_to_string(&done.1).unwrap();
+        assert!(status.success(), "{} {}\n{}", start, more, text);
+        expected.iter().for_each(|line| assert!(text.contains(line), "{:?} is missing in\n{}", line, text));
+        text
+    };
+    let word = |text: &str, start: &str| -> String {
+        text.split_whitespace().find(|word| word.starts_with(start)).unwrap().to_string()
+    };
+    let (mias, bens) = (types("mia", "machine join", ""), types("ben", "machine join", ""));
+    let mia = does("mia", "wallet new", "", &[]);
+    let ben = word(&does("ben", "wallet new", "", &[]), "open-");
+
+    // She gets some money in secret, as from the tap, and has none in the open.
+    let (bank, door) = (folder.join("bank"), door.to_str().unwrap());
+    let bank = bank.to_str().unwrap();
+    assert!(wallet_says("otter", &["hide", bank, door, "800"]).0);
+    assert!(wallet_says("otter", &["pay", bank, door, &word(&mia, "hidden-"), "50"]).0);
+    [&mias, &bens].iter().for_each(|machine| machine.wait_until_it_says("settled up to turn"));
+
+    // The page gives an example for each, and those are what she types.
+    ["1000 BOAT Paper Boat", "BOAT-1 open-... 25"].iter().for_each(|example| assert!(page.contains(example), "{}", page));
+    does("mia", "wallet make-coin", "1000 BOAT Paper Boat", &["you made BOAT-1, Paper Boat. there are 1000 of it"]);
+    does("mia", "wallet send-coin", &format!("BOAT-1 {} 25", ben), &["you sent 25 of BOAT-1, Paper Boat"]);
+    does("ben", "explorer coin", "BOAT",
+        &["coin BOAT-1, Paper Boat", &format!("made by {}", word(&mia, "open-")), "there are 1000 of it"]);
+    let text = does("ben", "wallet show", "", &["coin BOAT-1, Paper Boat"]);
+    assert!(text.lines().any(|line| line.starts_with("of the coin coin-") && line.ends_with(": 25")), "{}", text);
+
+    // Coins aren't private like payments are, and the page says so before anybody makes one.
+    let warning = page.find("coins that people make are not private").expect("the page doesn't say what others see");
+    assert!(warning < page.find("wallet make-coin").unwrap());
+    drop((mias, bens, machine));
     fs::remove_dir_all(&folder).unwrap();
 }
 
