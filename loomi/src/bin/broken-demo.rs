@@ -299,6 +299,8 @@ struct Gang<'a> {
     events: Vec<Event>,
     messages: Vec<Vec<Vec<u8>>>,
     strange_date: Vec<u8>,
+    /// The payments for the turn that is too long. Signing them takes a while, so she does it before she has a turn.
+    too_many: Vec<Event>,
 }
 
 impl<'a> Gang<'a> {
