@@ -12323,7 +12323,8 @@ fn a_new_network_opens_with_the_newest_rules() {
         assert!(!events.any(|event| match *event { Event::Ready(_) => true, _ => false }));
         assert_eq!((machine.next_version(), machine.too_old()), (None, None));
         let words = explain(machine.history(), &network.seed).join("\n");
-        assert!(words.contains("version 3 of the rules counts here from the first turn on"), "{}", words);
+        let says = format!("version {} of the rules counts here from the first turn on", VERSION);
+        assert!(words.contains(&says), "{}", words);
 
         // A program that only knows the first rules doesn't write or follow a single turn.
         let mut old = network.machine(mint.keypair()).unwrap();
