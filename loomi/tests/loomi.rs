@@ -12343,7 +12343,7 @@ fn a_new_network_opens_with_the_newest_rules() {
         let paper = folder.join(format!("newer-{}", i));
         Invitation::new(newer, Duration::from_secs(1), cards.clone()).write(&paper).unwrap();
         let problem = Invitation::read(&paper).unwrap_err().to_string();
-        assert!(problem.contains("version 4") && problem.contains("get the new version"), "{}", problem);
+        assert!(problem.contains(&format!("version {}", VERSION + 1)) && problem.contains("get the new version"), "{}", problem);
         // Saying the same twice changes nothing.
         assert!(network.clone().with_rules(VERSION) == *network);
     }
