@@ -712,6 +712,9 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     }
 
     good(write(folder.join("jar.txt"), jar::text()));
+    let look = folder.join("look.txt");
+    let rows: Vec<String> = (0..32).map(|i| format!("{:x}", i / 2).repeat(32)).collect();
+    good(write(&look, format!("It's only paper, but it floats.\n\n{}\n", rows.join("\n"))));
 
     let clock = invitation.clock();
     let mut machines = Machines {
