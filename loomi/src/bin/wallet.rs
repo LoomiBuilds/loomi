@@ -382,7 +382,7 @@ impl Pocket {
     /// Can open money pay this, and the fee for writing down so many things?
     fn check_open(&self, amount: u64, things: usize) -> Result<()> {
         if amount > self.open {
-            return wrong(format!("this wallet only has {} in the open", self.open));
+            return wrong(format!("this wallet only has {} in the open", threads(self.open)));
         }
         let fee = self.secret.price().saturating_mul(things as u64);
         if amount.saturating_add(fee) > self.open {
