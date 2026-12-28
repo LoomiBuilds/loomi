@@ -1110,6 +1110,54 @@ impl Machine {
         self.elsewhere[&key].as_ref().map(|voters| self.draw(voters, turn))
     }
 
+    /// How many turns does the history that ends with `id` have in common with the one that it follows?
+    fn shared_with(&self, id: &Hash) -> Option<u64> {
+        let mut id = *id;
+        loop {
+            let next = self.branches.next_turn(&id)?;
+            // Every turn is one entry, and there are two before the first.
+            if self.history.get(next as usize + 1).map_or(false, |entry| entry.id == id) {
+                return Some(next);
+            }
+            id = self.branches.turn(&id)?.after;
+        }
+    }
+
+    /// The last entry of the first `count` turns on the way to `end`, or `end` if it isn't that far.
+    fn last_before(&self, end: &Hash, count: u64) -> Option<Hash> {
+        let mut id = *end;
+        while self.branches.next_turn(&id)? > count {
+            let turn = self.branches.turn(&id)?;
+            let missing = count.saturating_sub(self.branches.next_turn(&turn.after)?);
+            // The turns that nobody took come first in the next one, so it can end in there.
+            if missing > 0 {
+                return turn.entries.get(missing as usize - 1).map(|entry| entry.id);
+            }
+            id = turn.after;
+        }
+        Some(id)
+    }
+
+    /// While it reads a ledger, there may be a road in it that ended long ago, and it is still there. The real one goes
+    /// on next to it, and to see who has a say on that, it would have to go through all of it again in each period.
+    /// So go over to the real one the first time. Then every turn that follows only adds a little.
+    fn go_over_to(&mut self, after: &Hash, turn: u64) -> Option<()> {
+        let needed = self.accountant.stakes.turns_before(turn);
+        if !self.accountant.stakes.is_open() || self.shared_with(after)? >= needed {
+            return Some(());
+        }
+        // Two roads can take turns in a ledger. It goes no more than once to each in a period.
+        let key = (self.last_before(after, needed)?, needed);
+        if !self.elsewhere.contains_key(&key) {
+            self.go_to(after);
+            if self.last_id() == *after {
+                let voters = self.voters_at(turn).into_owned();
+                self.elsewhere.insert(key, Some(voters));
+            }
+        }
+        Some(())
+    }
+
     /// The furthest history that more than two thirds of the stake voted for, as far as this
     /// machine has heard. Until it is `certain`, it can still be undone.
     pub fn decided(&self) -> Option<&SignedVote> {
