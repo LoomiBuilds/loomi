@@ -21,6 +21,10 @@
 //! by itself when enough are ready. The forgotten machine stops then, says why, gets the new program and goes on. The
 //! wallets here are new from the start.
 //!
+//! To add up many runs, keep what each of them prints in a file, and name all of the files:
+//!
+//!     cargo run --release --bin long-run totals run-7.txt run-8.txt
+//!
 //! If the checker finds something, or if a payment ran out before it was settled, the folder stays where it is, and this ends with an error.
 
 extern crate bincode;
