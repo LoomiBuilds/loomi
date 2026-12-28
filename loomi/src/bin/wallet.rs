@@ -501,9 +501,14 @@ impl Pocket {
         if let Some(Event::RingPayment { ref payment, last_id }) = gift {
             let taken = self.books.process_ring_payment(payment.clone(), last_id);
             taken.or_else(|err| wrong(format!("the fee for this can't come out of hiding ({:?})", err)))?;
-            println!("there isn't enough in the open for the fee, so {} come out of hiding first. everyone can see \
-                that your open address gets that, but not from where.", threads(payment.payout.as_ref()
-                .map_or(0, |payout| payout.tokens)));
+            let tokens = threads(payment.payout.as_ref().map_or(0, |payout| payout.tokens));
+            if tr.from == self.wallet.pubkey() {
+                println!("there isn't enough in the open for the fee, so {} come out of hiding first. everyone can see \
+                    that your open address gets that, but not from where.", tokens);
+            } else {
+                println!("{} come out of hiding for this, to a key that this wallet only uses for this coin. everyone can \
+                    see that, but not whose key it is.", tokens);
+            }
         }
         self.books.process_transaction(tr).or_else(|err| match (err, plan) {
             (AccountingError::Program(ProgramError::NoSuchProgram), _) => wrong("there is no program with this name"),
