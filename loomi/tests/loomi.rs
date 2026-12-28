@@ -16160,7 +16160,8 @@ fn a_running_network_goes_over_to_coins_with_names() {
     };
     let has = |machine: &Machine, event: &Event| machine.history().iter().any(|entry| entry.events.contains(event));
 
-    // Ann makes a coin like people always did. A name is too early, and no machine even keeps it in line.
+    // Ann makes a coin like people always did. A name is too early. No machine passes it on for a wallet, and if
+    // somebody puts it in line everywhere, nobody writes it down.
     let old_coin = Transaction::new_coin(&ann, 7, stamps.make(0));
     machines[0].submit(Event::Transaction(old_coin.clone())).unwrap();
     assert!(machines.iter_mut().all(|machine| machine.submit(boat(0)).is_none()));
