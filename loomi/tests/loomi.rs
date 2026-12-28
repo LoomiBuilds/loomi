@@ -13782,7 +13782,8 @@ fn a_whole_test_network_opens_with_one_command() {
     let lines: Vec<Vec<String>> = page.lines()
         .filter_map(|line| line.trim().strip_prefix("cargo run --release --bin "))
         .map(|line| line.split_whitespace().map(String::from).collect()).collect();
-    assert_eq!(lines.len(), 6);
+    // The last three are about coins, see `a_stranger_makes_a_coin_with_the_lines_on_the_page`.
+    assert_eq!(lines.len(), 9);
     let program = |name: &str| match name {
         "machine" => env!("CARGO_BIN_EXE_machine"),
         "wallet" => env!("CARGO_BIN_EXE_wallet"),
