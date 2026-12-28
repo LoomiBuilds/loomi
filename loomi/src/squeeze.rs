@@ -88,19 +88,10 @@ fn gains(pool: &Pool, order: &Order, brings: u64) -> u64 {
         let part = got / PARTS + (i < got % PARTS) as u64;
         first(&mut pool, Order { side: other, brings: part, least: 1 })
     }).sum();
-    // What it has left, in threads, and what changed sides on the way there and back.
+    let more = i128::from(back) - i128::from(brings);
     let (left, traded) = match order.side {
-        Side::Buy => (back.saturating_sub(brings), brings + back),
-        Side::Sell => {
-            let more = u128::from(back.saturating_sub(brings)) * u128::from(threads) / u128::from(coins);
-            (more as u64, got * 2)
-        }
+        Side::Buy => (more, brings + back),
+        Side::Sell => (more * i128::from(threads) / i128::from(coins), got * 2),
     };
-    let makers = traded * MAKER_PART / 1_000;
-    match order.side {
-        // Here it can happen that the maker's part is all there is.
-        Side::Buy => (back + makers).saturating_sub(brings),
-        Side::Sell if back >= brings => left + makers,
-        Side::Sell => 0,
-    }
+    (left + i128::from(traded * MAKER_PART / 1_000)).max(0) as u64
 }
