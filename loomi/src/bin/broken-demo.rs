@@ -341,7 +341,7 @@ fn add(count: &AtomicUsize) {
 /// Everything that mallory and the strangers use.
 struct Gang<'a> {
     town: &'a Town,
-    nodes: &'a [Node],
+    machines: &'a Machines,
     sent: &'a Sent,
     findings: &'a Mutex<Vec<Finding>>,
     key: KeyPair,
