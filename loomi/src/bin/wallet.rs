@@ -207,6 +207,13 @@ fn read_amount(text: &str) -> Result<u64> {
     amount.map_or_else(|| wrong("an amount has to be a number above 0"), Ok)
 }
 
+/// The same for the network's own money. That can be 2.5 LOOM too.
+fn read_money(text: &str) -> Result<u64> {
+    let amount = threads::typed(text).filter(|amount| *amount > 0 && *amount <= i64::max_value() as u64);
+    amount.map_or_else(|| wrong(format!("{} isn't an amount above 0. say it like 2.5 LOOM, with six places after the point at \
+        most, or as a whole number of threads", text)), Ok)
+}
+
 fn ask_password(wallet: &Path, is_new: bool) -> Result<String> {
     println!("{} for {}. it can be seen while you type:",
         if is_new { "choose a password" } else { "the password" }, wallet.display());
