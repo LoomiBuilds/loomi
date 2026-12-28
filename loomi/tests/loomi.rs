@@ -17559,7 +17559,7 @@ fn a_wallet_opens_a_market_and_nobody_sees_who_buys() {
     let mine = |who: &str| number(&does(who, "show", &[], &[]), "from the market of BOAT-1, Paper Boat:");
     let has = mine("ann");
     assert_eq!((has, mine("rob")), (expected, expected));
-    assert_eq!(has, 990 * 1_000_000 / (FIRST_THREADS + 2 * 2 * 990));
+    assert_eq!(has, 990 * 1_000_000 / (FIRST_THREADS_BEFORE + 2 * 2 * 990));
 
     // She sells half of it. The wallet waits until it is settled, and hides what she got.
     fails("ann", "sell", &["BOAT", "999999"], "doesn't have that much of BOAT-1");
