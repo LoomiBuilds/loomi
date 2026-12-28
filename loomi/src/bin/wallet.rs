@@ -266,7 +266,9 @@ impl Pocket {
         let unsent = Unsent::next_to(path);
         // What is left from the last time comes first, or this would count money that is gone.
         let mut left = unsent.read(&seed, &password)?;
-        if left.as_ref().map_or(Ok(false), |events| Self::is_over(&wallet, &invitation, events))? {
+        let late = || Error::new(ErrorKind::TimedOut, "the machines didn't show their ledger");
+        let is_over = |events: &Vec<Event>| wallet.are_over(events, &invitation.network, PATIENCE).ok_or_else(late);
+        if left.as_ref().map_or(Ok(false), is_over)? {
             println!("the last time this wallet stopped before it had proof. what isn't in the \
                 ledger by now ran out, so it can never happen any more.");
             seen.note(&seed, wallet.turns_seen())?;
