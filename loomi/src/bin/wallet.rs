@@ -820,6 +820,17 @@ fn find_coin(wallet: &str, place: &str, text: &str) -> Result<()> {
         println!("  there are {} of it, and there will never be more. you have {}", coin.supply,
             coins.balance(&coin.id, &pocket.wallet.pubkey()));
         coin_finder::warn(coins, coin).into_iter().for_each(|line| println!("  {}.", line));
+        if let Some(ref look) = coin.look {
+            if !look.text().is_empty() {
+                println!("  its maker says: {}", look.text());
+            }
+            if look.picture().is_some() {
+                println!("  it has a picture");
+            }
+        }
+        if let Some(market) = coins.markets().get(&coin.id) {
+            show_market(market, pocket.now());
+        }
         println!("  its id is {}", spelled::coin(&coin.id));
     }
     Ok(())
