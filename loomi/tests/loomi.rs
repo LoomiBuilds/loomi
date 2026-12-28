@@ -10110,6 +10110,41 @@ fn a_damaged_ledger_is_made_whole_again() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn a_closed_ledger_is_free_while_another_program_starts() {
+    use std::os::unix::net::UnixStream;
+    use std::os::unix::process::CommandExt;
+    let folder = std::env::temp_dir().join(format!("loomi-free-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (path, name) = (folder.join("ledger"), Hash::default());
+    let ledger = LedgerFile::open(&path, &name).unwrap();
+    let in_use = |path| LedgerFile::open(path, &name).err().map(|err| err.kind());
+    assert_eq!(in_use(&path), Some(ErrorKind::WouldBlock));
+
+    // A new process has a copy of every open file at first, and gives them up when its program begins. This one
+    // stops between the two, says so, and goes on when it hears something.
+    let (mut here, there) = UnixStream::pair().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_testnet"));
+    command.stderr(std::process::Stdio::null());
+    let pause = move || {
+        std::io::Write::write_all(&mut &there, b"x")?;
+        std::io::Read::read_exact(&mut &there, &mut [0])
+    };
+    unsafe { command.pre_exec(pause) };
+    let starting = spawn(move || command.status().unwrap());
+    std::io::Read::read_exact(&mut here, &mut [0]).unwrap();
+
+    // It is still in use, until it is closed.
+    assert_eq!(in_use(&path), Some(ErrorKind::WouldBlock));
+    drop(ledger);
+    let after = in_use(&path);
+    std::io::Write::write_all(&mut here, b"x").unwrap();
+    starting.join().unwrap();
+    assert_eq!(after, None);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn a_damaged_ledger_does_not_look_like_a_short_one() {
     let folder = std::env::temp_dir().join(format!("loomi-damage-{}", std::process::id()));
