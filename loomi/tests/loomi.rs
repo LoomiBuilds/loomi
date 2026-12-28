@@ -15030,6 +15030,41 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
 }
 
 #[test]
+fn a_payment_from_the_last_time_goes_out_before_anything_is_read() {
+    let bank = Mint::new(10);
+    let (network, mints) = open_with_stakes(&bank.keypair(), &[1_000]);
+    let mut machine = network.machine(mints[0].keypair()).unwrap();
+    (0..30).for_each(|turn| drop(machine.take_turn(turn)));
+
+    // This machine shows the newest turns, but the way is bad, and the older ones never arrive.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let addr = answer_with(move |message| match message {
+        Message::Read(Some(_)) => vec![],
+        Message::Quiet(event) => {
+            sender.send(event).unwrap();
+            vec![]
+        }
+        message => machine.receive(message, 29),
+    });
+    let open = |turn| {
+        let mut wallet = Wallet::new(bank.keypair(), network.seed, network.stakes(), &[addr]).unwrap();
+        wallet.only_sign();
+        wallet.read_opening(&network.opening);
+        wallet.it_is(turn);
+        assert_eq!(wallet.hand_to_one(Duration::from_secs(20)), Some(addr));
+        wallet
+    };
+    // It was signed the last time, and there are ten turns left for it. If the wallet read everything first, this
+    // would take too long.
+    let wallet = open(29);
+    let event = wallet.pay(KeyPair::new().pubkey(), 7);
+    assert!(receiver.try_recv().is_err());
+    assert_eq!(wallet.are_over(&[event.clone()], &network, Duration::from_millis(300)), None);
+    let heard = receiver.recv_timeout(Duration::from_secs(10));
+    assert_eq!(heard.expect("nobody heard of the payment again"), event);
+}
+
+#[test]
 fn a_payment_isnt_lost_with_the_machine_that_looked_after_it() {
     let bank = Mint::new(10_000);
     let mints: Vec<Mint> = (0..6).map(|_| Mint::new(10)).collect();
