@@ -136,7 +136,10 @@ impl Trades {
     /// Everything that was ever settled in a whole ledger, for each coin, and the oldest first. A turn without orders
     /// isn't in there.
     pub fn read(history: &[Entry]) -> HashMap<CoinId, Vec<Round>> {
-        let mut trades = Trades::default();
+        let mut trades = match history.get(1) {
+            Some(opening) => Trades::new(opening),
+            None => return HashMap::new(),
+        };
         let mut rounds: HashMap<CoinId, Vec<Round>> = HashMap::new();
         let mut traded: HashMap<CoinId, u128> = HashMap::new();
         for (turn, entry) in history.iter().skip(2).enumerate() {
