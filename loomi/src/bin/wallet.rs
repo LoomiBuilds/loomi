@@ -962,11 +962,12 @@ fn trade(wallet: &str, place: &str, coin: &str, side: Side, amount: &str, limit:
     }
     let preview = Preview::new(pocket.market(&coin)?, side, amount, pocket.now()).map_or_else(too_little, Ok)?;
     preview.explain(&label).into_iter().for_each(|line| println!("{}.", line));
-    let least = least.unwrap_or_else(|| preview.least());
-    println!("if it comes to less than {}, you get back what you brought.", match side {
-        Side::Buy => format!("{} of {}", least, label),
-        Side::Sell => threads(least),
-    });
+    let least = match limit {
+        Limit::Usual => preview.least(),
+        Limit::Fewest(least) => least,
+        Limit::Percent(percent) => preview.within(percent),
+    };
+    preview.explain_limit(&label, least).into_iter().for_each(|line| println!("{}.", line));
 
     // Nobody hears of this order before that, see `Market::best_turn`.
     if preview.start > pocket.now() {
