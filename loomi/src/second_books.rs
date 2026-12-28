@@ -170,6 +170,8 @@ impl<'a> SecondBooks<'a> {
             here: HashSet::new(),
             missed: HashSet::new(),
             culprits: vec![],
+            rules: vec![(0, 1)],
+            knows: BTreeMap::new(),
             turn: 0,
             has_leak: false,
             problems: vec![],
