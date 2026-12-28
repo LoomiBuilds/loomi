@@ -2267,6 +2267,11 @@ impl Machine {
         }
         Self::make_room_for(&mut self.pledges, &pledge.voter);
         self.pledges.push(pledge);
+        self.make_certain();
+    }
+
+    /// Are there enough pledges for one of them?
+    fn make_certain(&mut self) {
         if let Some(certain) = self.agreed(&self.pledges) {
             let (old, new) = mem::replace(&mut self.pledges, vec![])
                 .into_iter()
