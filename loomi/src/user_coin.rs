@@ -145,10 +145,18 @@ impl CoinBook {
 
     /// Make a coin together with its market. The caller checks that the signature `id` hasn't been used
     /// before. Returns false, and changes nothing, if there can't be a market for so many.
-    pub fn open_market(&mut self, id: CoinId, maker: PublicKey, supply: u64, name: CoinName, turn: u64) -> bool {
-        let is_open = self.markets.open(id, supply, turn);
+    pub fn open_market(
+        &mut self,
+        id: CoinId,
+        maker: PublicKey,
+        supply: u64,
+        name: CoinName,
+        look: CoinLook,
+        turn: u64,
+    ) -> bool {
+        let is_open = self.markets.open(id, maker, supply, turn);
         if is_open {
-            self.note(id, maker, supply, Some(name));
+            self.note(id, maker, supply, Some(name), Some(look));
         }
         is_open
     }
