@@ -345,6 +345,10 @@ impl<'a> SecondBooks<'a> {
                 self.take(deposit.from, tokens + fee);
                 self.fees += fee;
                 self.hidden += tokens;
+                if deposit.note.is_none() && self.rules_now() >= NO_BARE_COINS {
+                    self.wrong(Wrong::Rules, "somebody makes a hidden coin that can't hide among others. the rules \
+                        don't allow any more that this happens");
+                }
                 self.make(&deposit.coin, deposit.note.as_ref().map(|note| note.to));
             }
             Event::RingPayment { ref payment, ref last_id } => self.pay_in_secret(event, payment, last_id),
