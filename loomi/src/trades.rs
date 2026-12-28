@@ -149,7 +149,7 @@ impl Trades {
                     trades.hear(tr, turn);
                 }
             }
-            for (closed, is_opening) in trades.end_turn(turn) {
+            for closed in trades.end_turn(turn, entry) {
                 let now = trades.markets.get(&closed.coin).map_or(0, |market| market.traded());
                 let before = traded.insert(closed.coin, now).unwrap_or(0);
                 let round = Round::new(&closed, turn, is_opening, (now - before) as u64);
