@@ -31,7 +31,7 @@ use solana::ring_payment::RING_SIZE;
 use solana::signature::{KeyPair, KeyPairUtil};
 use solana::tap::EVERY;
 use solana::test_network::{TestNetwork, MACHINES};
-use solana::threads;
+use solana::threads::{self, threads, LOOM};
 use solana::two_views::explain_to_stranger;
 use solana::wallet::Wallet;
 use solana::wish::{Wish, LEAST_WORK};
