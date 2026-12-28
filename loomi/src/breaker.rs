@@ -272,7 +272,7 @@ pub fn every_message(
         messages.push(Message::Caught(TwoStories::Pledges([vote.pledge(key), other.pledge(key)])));
         messages.push(Message::Vote(vote));
     }
-    let two = [&turn, &Turn::with_events(key, now, last, vec![], 50)];
+    let two = [&turn, &Turn::with_events(key, now, last, vec![], num_hashes)];
     let two: Vec<_> = two.iter().filter_map(|turn| Some(turn.cut(key)?.first()?.signed())).collect();
     messages.extend(TwoStories::from_turns(me, &two[0], &two[1]).map(Message::Caught));
     let known: Vec<Hash> = machine.history().iter().rev().take(5).map(|entry| entry.id).collect();
