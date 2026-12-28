@@ -908,12 +908,53 @@ fn check_programs(
     let end = town.turn();
     sightings.extend((0..=last).filter_map(|i| programs.sighting(i, end)));
 
-    // What the wallets say.
-    let baker_keys = ReceiverKeys::from_keypair(baker);
-    let bakers = town.wallet(good(KeyPair::from_pkcs8_of(baker)), &town.cards[..last]);
-    let claims: Vec<Claim> = vec![];
+    // What the wallets say, for the checker to compare.
+    let claims: Vec<Claim> = people.into_iter().map(|(who, wallet, keys)| Claim {
+        who: who.to_string(),
+        owner: wallet.pubkey(),
+        keys,
+        open: found(wallet.balance_of(&wallet.pubkey(), PATIENCE)) as u64,
+        secret: found(wallet.purse(&town.network.opening, town.network.hashes_per_turn, PATIENCE)).total(),
+        coins: vec![],
+    }).collect();
     if !programs.are_on() || broke(last).is_some() {
         give_up("a machine stopped by itself");
+    }
+    (0..=last).for_each(|i| programs.kill(i));
+    println!("\nall five are killed. from here on only the files in their folders count. a checker that believes no machine reads \
+        all five ledgers. it also knows {} payments that eve had proof of, and what was settled at {} moments:", proven.len(),
+        sightings.len());
+
+    let ledgers: Vec<(String, PathBuf)> =
+        (0..=last).map(|i| (name(i).to_string(), home_of(&programs.folder, i).join("ledger"))).collect();
+    let patience = (PATIENCE.as_millis() / TURN.as_millis()) as u64;
+    let (network, bakers) = (&town.network, (claims[1].open as i64, claims[1].secret));
+    let verdict = judge(&Evidence {
+        network, ledgers: ledgers.clone(), sightings, proven, claims, awake: vec![(0, end)], patience,
+    });
+    verdict.explain().iter().for_each(|line| println!("  {}", line));
+    if !verdict.is_good() {
+        give_up(&format!("the checker found something. the folders are still in {}", programs.folder.display()));
+    }
+    // The checker shares as little with the machines as it can. This one does it like the machines, and looks at what isn't
+    // settled too.
+    for (who, ledger) in &ledgers {
+        let reader = network.machine(KeyPair::new()).unwrap_or_else(|_| give_up("the opening isn't valid"));
+        let check_up = good(reader.check_ledger(ledger));
+        if !check_up.is_whole() {
+            give_up(&format!("the ledger of {} isn't whole: {}", who, check_up.explain().join(". ")));
+        }
+    }
+    println!("\nthe files hold {} turns with {} things in them. check-ledger says that each of the five is whole.",
+        verdict.settled.map_or(0, |turn| turn + 1), verdict.written);
+    if bakers != (paid.0, paid.1) {
+        give_up("the baker has something else than what eve paid");
+    }
+    println!("the baker has {} in the open and {} in secret. eve paid exactly that, in {} payments.", bakers.0, bakers.1, paid.2);
+    if verdict.caught.iter().any(|one| one.liar == town.cards[last].key) {
+        println!("mallory signed two things that can't both be true. that is in the ledger, and her stake is gone.");
+    } else {
+        give_up("mallory got away with it");
     }
 }
 
