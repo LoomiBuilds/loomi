@@ -92,7 +92,32 @@ pub struct Damage {
 pub(crate) struct Salvage {
     pub contents: Contents,
     pub damage: Vec<Damage>,
-    _file: File,
+    _file: Locked,
+}
+
+/// A file that nobody else can open until this is gone. When a program starts another one, that has a copy of
+/// every open file for a moment, and closing ours doesn't end the lock then. So this gives it back first.
+struct Locked(File);
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        // If this goes wrong, the lock ends with the last copy.
+        let _ = self.0.unlock();
+    }
+}
+
+impl Deref for Locked {
+    type Target = File;
+
+    fn deref(&self) -> &File {
+        &self.0
+    }
+}
+
+impl DerefMut for Locked {
+    fn deref_mut(&mut self) -> &mut File {
+        &mut self.0
+    }
 }
 
 pub struct LedgerFile {
