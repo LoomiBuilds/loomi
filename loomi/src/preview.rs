@@ -15,6 +15,7 @@
 
 use market::Market;
 use pool::{Order, Pool, Side};
+use squeeze::squeeze;
 use threads::threads;
 
 /// An order may take so many turns longer than it should. It goes through a few machines quietly first, some of them may be
