@@ -14985,6 +14985,43 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
 }
 
 #[test]
+fn a_payment_isnt_lost_with_the_machine_that_looked_after_it() {
+    let bank = Mint::new(10_000);
+    let mints: Vec<Mint> = (0..6).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = mints[..4].iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::new(bank.seed(), bank.create_entries(), &stakes, 50);
+    let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let all = [0, 1, 2, 3, 4, 5];
+    (0..3).for_each(|turn| live_through(&mut machines, &all, turn));
+
+    // The network is cut in two. The payment came to machine 4, and that told everyone it could reach: only the two
+    // guests. They have no turns of their own. Then it is killed, and forgets it.
+    let (bob, poor) = (KeyPair::new().pubkey(), KeyPair::new());
+    let paid = Event::Transaction(Transaction::new(&bank.keypair(), bob, 40, network.seed));
+    let unpaid = Event::Transaction(Transaction::new(&poor, bob, 7, network.seed));
+    for i in 4..6 {
+        for event in &[&paid, &unpaid] {
+            assert!(machines[i].receive(Message::Event((*event).clone()), 3).is_empty());
+        }
+    }
+    // What the guests say again, and when.
+    let mut said = vec![];
+    for turn in 3..60 {
+        for (i, message) in live_and_listen(&mut machines, &all, turn) {
+            if let Message::Event(event) = message {
+                assert!(event == paid, "it says something again that nobody can pay");
+                said.push((i, turn));
+            }
+        }
+    }
+    assert_eq!(machines[0].balance(&bob), 40, "nobody ever wrote it down");
+    // It isn't said at once, or it would show who had it first. When one of them said it, everyone had it. Both can
+    // pick the same turn.
+    println!("the guests said it again: {:?}", said);
+    assert!(said.len() >= 1 && said.len() <= 2 && said.iter().all(|(i, turn)| *i >= 4 && *turn >= 8), "{:?}", said);
+}
+
+#[test]
 fn a_turn_that_got_lost_doesnt_make_a_machine_slow_to_start() {
     let folder = std::env::temp_dir().join(format!("loomi-slow-start-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
