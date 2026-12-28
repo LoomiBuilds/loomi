@@ -608,8 +608,7 @@ impl<'a> Person<'a> {
             match self.wallet_does("show", &[], LAST) {
                 Ending::Done(text) => {
                     let after = |what: &str| {
-                        let line = text.lines().filter_map(|line| line.strip_prefix(what)).next()?;
-                        line.parse().ok()
+                        threads::read(text.lines().filter_map(|line| line.strip_prefix(what)).next()?)
                     };
                     self.says = after("in the open: ").and_then(|open| Some((open, after("in secret: ")?)));
                     self.learn("show", &text);
