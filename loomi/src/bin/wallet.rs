@@ -23,6 +23,7 @@
 //!     cargo run --bin wallet open-market <wallet> <machine> <how many> <ticker> <name> [about <file>]
 //!     cargo run --bin wallet price <wallet> <machine> <coin> [buy or sell] [<amount>]     only look
 //!     cargo run --bin wallet buy <wallet> <machine> <coin> <threads> [<the fewest you take>]
+//!     cargo run --bin wallet buy <wallet> <machine> <coin> <threads> within <percent>
 //!     cargo run --bin wallet sell <wallet> <machine> <coin> <how many or all> [<the fewest threads you take>]
 //!     cargo run --bin wallet take-home <wallet> <machine>                   hide what came back from markets
 //!
