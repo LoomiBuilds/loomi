@@ -14683,7 +14683,8 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
             if std::env::var("LOOMI_LINES").is_ok() {
                 let leader = machines[0].leader(back + waited - 1);
                 let l: Vec<_> = machines.iter().map(|m| m.history().len()).collect();
-                eprintln!("w{} turn {} leader {} {:?} {:?}", waited, back + waited - 1, leader[0], l, machines.iter_mut().map(|m| m.take_findings()).collect::<Vec<_>>());
+                let who = keys().position(|key| key.pubkey() == leader);
+                eprintln!("w{} turn {} leader {:?} {:?} {:?} {:?}", waited, back + waited - 1, who, l, machines.iter().map(|m| m.caught().len()).collect::<Vec<_>>(), machines.iter_mut().map(|m| m.take_findings()).collect::<Vec<_>>());
             }
             if waited == 45 { std::env::set_var("LOOMI_DEBUG", "1"); eprintln!("number {} back {}", number, back);
                 for m in &machines { eprintln!("  decided {:?} certain {:?} tail {:?}", m.decided().map(|v| (v.slot, v.id[0], m.history().iter().any(|e| e.id == v.id))),
