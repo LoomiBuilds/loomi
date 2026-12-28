@@ -1302,7 +1302,7 @@ fn the_history_can_be_read_in_plain_words() {
         format!("  {} signs for {}", a, short(&buy.sig)),
         format!("  {} says it is 2018-03-28 12:00:00 UTC", a),
         "entry 5:".to_string(),
-        format!("  {} turns 60 into a hidden coin, {}", a, name(&old)),
+        format!("  {} turns 60 threads into a hidden coin, {}", a, name(&old)),
         // Neither 45 nor 15 is in here, because the ledger doesn't say.
         format!(
             "  someone turns hidden coins {} into {}, {}, and the amounts are hidden",
