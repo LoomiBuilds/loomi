@@ -790,7 +790,14 @@ fn send_coin(wallet: &str, place: &str, coin: &str, to: &str, amount: &str) -> R
     let mut pocket = Pocket::open(wallet, place)?;
     // From here on it is the id that counts. Nobody can slip in another coin with the same ticker.
     let coin = coin_finder::pick(&pocket.books.coins, coin).or_else(wrong)?.clone();
-    let event = pocket.wallet.send_coin(coin.id, to, amount);
+    let has = pocket.books.coins.balance(&coin.id, &pocket.wallet.pubkey());
+    let event = match pocket.key_with(&coin.id, amount) {
+        // Without a market there can't be any on the other key.
+        Some(ref key) if has < amount && pocket.market(&coin).is_ok() => {
+            pocket.wallet.send_coin_from(key, coin.id, to, amount)
+        }
+        _ => pocket.wallet.send_coin(coin.id, to, amount),
+    };
     pocket.try_and_send(event)?;
     println!("you sent {} of {}, to {}", amount, coin_finder::title(&coin), spelled::open(&to));
     println!("everyone can see who sent them, who got them and how many. the id of the coin is {}",
