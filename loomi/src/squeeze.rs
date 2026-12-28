@@ -61,7 +61,7 @@ fn best(pool: &Pool, order: &Order, cheat: &Cheat) -> Squeeze {
     let most = match order.side {
         Side::Buy => order.brings.saturating_mul(4).max(threads),
         Side::Sell => coins,
-    };
+    }.min(cheat.has);
     // The more it brings, the less the order gets. Find where that is too little.
     let (mut fine, mut too_much) = (0, most.saturating_add(1));
     while too_much - fine > 1 {
