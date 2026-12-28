@@ -15,7 +15,7 @@ use entry::Entry;
 use market_card::{rounds_of, MarketCard};
 use serde_json;
 use spelled;
-use trades::Trades;
+use trades::{Round, Trades};
 use user_coin::{CoinBook, MadeCoin};
 
 #[derive(Serialize, Debug, PartialEq, Eq, Clone)]
@@ -79,7 +79,7 @@ impl CoinCard {
             id: spelled::coin(&coin.id),
             maker: spelled::open(&coin.maker),
             supply: coin.supply.to_string(),
-            made_in_turn: place.checked_sub(2)? as u64,
+            made_in_turn: made_in,
             like: coin_finder::like(book, coin).into_iter().map(coin_finder::label).collect(),
             picture: coin.look.as_ref().and_then(|look| look.picture()).map(|picture| picture.to_link()),
             market,
