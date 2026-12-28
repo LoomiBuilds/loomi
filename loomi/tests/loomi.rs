@@ -18275,6 +18275,7 @@ fn the_candles_of_a_coin_add_up_trade_by_trade() {
 
 #[test]
 fn anyone_can_look_at_a_market_without_a_wallet() {
+    // This is a network from before there were looms.
     let folder = std::env::temp_dir().join(format!("loomi-look-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
     let home = homes_in(&folder, &["machine"], 9_000).remove(0);
