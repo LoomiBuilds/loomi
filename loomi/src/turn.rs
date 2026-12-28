@@ -196,6 +196,13 @@ impl TurnPiece {
         self.signed().verify_with(leader, signatures) && self.piece.verify_with(leader, signatures)
     }
 
+    /// Sign this as it is now, as if there were no other pieces. Only for the `breaker`.
+    pub(crate) fn sign_again(&mut self, leader: &KeyPair) {
+        self.piece.sign(leader);
+        let signed = sign_data(self.number, &self.after, &self.id, &self.piece.batch);
+        self.sig = Signature::clone_from_slice(leader.sign(&signed).as_ref());
+    }
+
     /// The part that the leader signed for the turn as a whole.
     pub fn signed(&self) -> SignedTurn {
         SignedTurn {
