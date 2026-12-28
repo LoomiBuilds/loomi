@@ -93,6 +93,9 @@ impl Trades {
     pub fn new(opening: &Entry) -> Self {
         let (markets, supplies) = (MarketBook::default(), HashMap::new());
         let mut trades = Trades { markets, voters: StakeBook::new(opening), supplies };
+        if rules_in(opening) >= LOOMS {
+            trades.markets.count_in_looms();
+        }
         trades.look_at_the_rules(0);
         trades
     }
