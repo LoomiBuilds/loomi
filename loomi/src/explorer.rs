@@ -229,8 +229,8 @@ impl Story {
             (Some(trades), Some(turn)) => trades.end_turn(turn as u64, entry),
             _ => return vec![],
         };
-        done.iter().flat_map(|(closed, is_opening)| {
-            trades::tell(closed, *is_opening, &self.coins.show(&closed.coin), only, short)
+        done.iter().flat_map(|closed| {
+            trades::tell(closed, &self.coins.show(&closed.coin), only, short)
         }).collect()
     }
 }
