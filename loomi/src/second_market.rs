@@ -12,6 +12,7 @@ const NOT_THERE_BEFORE: u128 = 1_000;
 /// So many of a coin have to be there for a market, at least and at most.
 const SUPPLY: (u128, u128) = (1_000, 1_000_000_000_000_000);
 
+/// Now every turn is settled by itself. Before, there was one price for the first turns, and then one for every few.
 const OPENING: u64 = 120;
 const ROUND: u64 = 10;
 
