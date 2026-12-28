@@ -474,6 +474,7 @@ impl Machine {
             rules: TurnRules::new(schedule, hashes_per_turn),
             stakes: stakes.clone(),
             elsewhere: HashMap::new(),
+            sides_worked_out: 0,
             heard_ahead: None,
             branches: Branches::new(opening.to_vec()),
             history: opening.to_vec(),
