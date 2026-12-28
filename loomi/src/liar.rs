@@ -49,7 +49,8 @@ pub struct Lie {
 }
 
 /// Switch this machine on, and lie in its first good turn from `from` on. `before` hears of it before anybody else
-/// does. If that fails, nothing happens. When this comes back, the machine is off again and that turn is over.
+/// does. If that fails, nothing happens. When this comes back, the machine is off again and that turn is over. The error
+/// is `TimedOut` if one of the two versions wasn't heard by anybody.
 pub fn lie_once<F, G>(home: &Home, from: u64, to: [PublicKey; 2], before: F, tell: G) -> Result<Lie>
 where
     F: FnOnce(&Lie) -> Result<()>,
