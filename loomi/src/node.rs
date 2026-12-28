@@ -605,6 +605,15 @@ fn run(
             }
         }
 
+        // What a guest handed in goes the same quiet way as if a wallet had sent it.
+        let events = mem::replace(&mut *handed.lock().unwrap(), vec![]);
+        for event in events {
+            let now = turn.unwrap_or(0);
+            ways.pick(now, &link.members());
+            let messages = machine.lock().unwrap().hand_on(event, true, now);
+            link.send(ways.send(link, messages, false));
+        }
+
         // Handle one message, or none, and then look at the clock again.
         if let Some((message, from)) = inbox.take(PAUSE) {
             let now = clock.turn().unwrap_or(0);
