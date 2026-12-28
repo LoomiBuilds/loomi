@@ -35,6 +35,12 @@ use user_coin::{CoinAction, CoinBook};
 /// How long stake stays locked, in periods.
 const LOCKED: u64 = 20;
 
+/// So many periods after the one in which enough confirmed it, new rules begin to count.
+const NOTICE: u64 = 6;
+
+/// From this version on, nobody may make a hidden coin without an address, or show which one they use.
+const NO_BARE_COINS: u32 = 2;
+
 /// What kind of thing went wrong.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Wrong {
