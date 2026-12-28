@@ -194,7 +194,7 @@ impl<'a> Rules<'a> {
 /// None if nobody said it.
 fn read_number(text: Option<&str>, problem: &str) -> Result<Option<u64>> {
     let read = |text: &str| {
-        let number = text.parse().ok().filter(|number| *number <= i64::max_value() as u64);
+        let number = threads::typed(text).filter(|number| *number <= i64::max_value() as u64);
         number.ok_or_else(|| Error::new(ErrorKind::InvalidInput, problem))
     };
     text.map(read).transpose()
@@ -236,9 +236,9 @@ fn open(
         let problem = "there is a file with the name of the invitation already";
         return Err(Error::new(ErrorKind::AlreadyExists, problem));
     }
-    let tokens = tokens.parse().ok().filter(|tokens| *tokens > 0).ok_or_else(|| {
-        Error::new(ErrorKind::InvalidInput, "how much money there is has to be a number above 0")
-    })?;
+    let problem = "how much money there is has to be a number above 0";
+    let tokens = read_number(Some(tokens), problem)?.filter(|tokens| *tokens > 0)
+        .ok_or_else(|| Error::new(ErrorKind::InvalidInput, problem))? as i64;
     let price = read_number(rules.price, "the fee has to be a number, or 0 for none")?.unwrap_or(0);
     let stake = read_number(rules.stake, "what each machine puts up has to be a number")?;
     let reward = read_number(rules.reward, "the reward has to be a number, or 0 for none")?;
