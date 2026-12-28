@@ -1,7 +1,8 @@
 //! The `preview` crate says what an order at a `market` would do, before anybody signs it.
 //!
-//! It takes the pool and the orders that wait as they are now, and settles them with this one added, on a copy. What
-//! others bring until the round is over isn't in there, because nobody can know that. So an order needs a limit too.
+//! It takes the pool as it is after the newest turn, and settles this order on a copy. The price can move in every turn,
+//! so until the order has its own turn, what it gets can change. Nobody can know that before. So an order needs a limit too.
+//! In a market that still goes by the old rules, the orders that wait already are settled together with it.
 //!
 //! A big order moves the price a lot, see `pool`. People find that out too late if nobody tells them. So this says two
 //! things in plain numbers: how much worse the price is than the one that stands there now, and what would be
