@@ -44,7 +44,7 @@ pub enum CoinAction {
     /// Make a new coin that has a name. This is the last one here, so that the others are still written like before.
     /// It counts from `versions::NAMED_COINS` on.
     CreateNamed { supply: u64, name: CoinName },
-    /// Make a new coin, and its `market` with all of it inside. This one and the next two count from
+    /// Make a new coin, and its `market` with all of it inside. The maker can say and show something about it. This one and the next two count from
     /// `versions::MARKETS` on.
     CreateWithMarket { supply: u64, name: CoinName },
     /// Bring the transaction's `tokens` to the market of a coin, and get coins. Whoever signs wants at least
