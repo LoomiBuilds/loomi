@@ -6,6 +6,9 @@
 //! the first machines hear one version, and the other half the other. Both have a good signature, so whoever hears
 //! only one can't tell. See `two_stories` for how they find out.
 //!
+//! It goes on after the turn is over until somebody on each side has answered. If one side never hears its version,
+//! there is only one story, and nobody could find anything.
+//!
 //! What it tells them goes straight there, also if it has a bad line otherwise, see `weather`.
 
 use bincode::serialize;
