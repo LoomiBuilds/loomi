@@ -24,7 +24,7 @@
 //!
 //! Being first in a turn is worth nothing. Being a round earlier is. If an order comes in the last turn of a round, the
 //! machine that has that turn can leave it out and buy for itself, and sell again when that order has made the coin
-//! dearer. No rule can stop that, because nobody can prove that it had heard of the order. But whoever orders can: they
+//! dearer. What it earns comes out of the pool. No rule can stop that, because nobody can prove that it had heard of the order. But whoever orders can: they
 //! wait for the next round when this one has fewer than `SPARE` turns left, see `best_turn`. Then the machines of all those
 //! turns would have to cheat together. The least that somebody wants holds in any case.
 //!
