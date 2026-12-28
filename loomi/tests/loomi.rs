@@ -13209,16 +13209,20 @@ fn a_machine_that_took_a_wrong_turn_does_not_ask_the_same_for_ever() {
     for turn in 0..58 {
         live_and_be_heard(&mut machines, turn).into_iter().for_each(|message| drop(guest.receive(message, turn)));
     }
-    // Nobody but the guest hears this one, and then the guest is gone for a while. The others go on without that turn.
-    for machine in &mut machines {
-        machine.take_turn(58).into_iter().for_each(|message| drop(guest.receive(message, 58)));
+    // Then the guest only hears the first machine, and that one hears nobody. The other three go on without them.
+    let (alone, others) = machines.split_at_mut(1);
+    for turn in 58..200 {
+        live_and_be_heard(alone, turn).into_iter().for_each(|message| drop(guest.receive(message, turn)));
+        live_and_be_heard(others, turn);
     }
-    assert!(!machines.iter().all(|machine| machine.history().contains(guest.history().last().unwrap())));
-    (59..120).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    let mut machines = others;
+    let is_there = |entry: &&Entry| machines[0].history().contains(entry);
+    let shared = guest.history().iter().take_while(is_there).count();
+    assert!(shared > 50 && shared < 65 && guest.history().len() > shared + 32);
 
     // It has the turns up to 57 and names some of them, but not the last one that the others have too. So the first
     // answer is full of turns that it knows.
-    for turn in 120..124 {
+    for turn in 200..206 {
         let mut asks = guest.take_turn(turn);
         let said = live_and_be_heard(&mut machines, turn);
         said.into_iter().for_each(|message| asks.extend(guest.receive(message, turn)));
