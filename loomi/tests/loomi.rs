@@ -18175,6 +18175,19 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
     assert!(!explorer(&["picture", "machine", "BOAT", "mine"]).0);
     assert_eq!(fs::read(folder.join("mine")).unwrap(), b"mine");
     assert!(!explorer(&["market", "machine", "1"]).0 && !explorer(&["picture", "machine", "1"]).0);
+
+    // A wallet says what a machine that cheats could make of an order, and lets its owner choose the limit.
+    let (bank, place) = (folder.join("bank"), place.to_str().unwrap());
+    let trade = |words: &[&str]| {
+        let all: Vec<&str> = [words[0], bank.to_str().unwrap(), place].iter().chain(&words[1..]).map(|word| *word).collect();
+        let (is_done, text) = wallet_says("otter", &all);
+        assert!(is_done, "{}", text);
+        text
+    };
+    let text = trade(&["price", "BOAT", "buy", "400"]);
+    assert!(text.contains("a machine that cheats could buy one turn before you") && text.contains("percent below"), "{}", text);
+    let text = trade(&["sell", "BOAT", "5000", "within", "30"]);
+    assert!(text.contains("you sold 5000 of BOAT-2") && text.contains("could sell one turn before you"), "{}", text);
     drop(machine);
     fs::remove_dir_all(&folder).unwrap();
 }
