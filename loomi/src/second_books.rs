@@ -497,6 +497,46 @@ impl<'a> SecondBooks<'a> {
         }
     }
 
+    fn market_rules(&mut self) {
+        if self.rules_now() < MARKETS {
+            self.wrong(Wrong::Rules, "somebody uses a market before the rules have markets");
+        }
+    }
+
+    fn trade(&mut self, tr: &Transaction, coin: Signature, order: Order, last: u64) {
+        self.market_rules();
+        let is_kept = self.coins.trade(&tr.from, coin, order, last, self.turn).is_ok();
+        let turn = self.turn;
+        match self.markets.get_mut(&coin) {
+            Some(ref mut market) if is_kept && market.is_in_time(turn, last) => {
+                market.add(tr.from, order.side == Side::Buy, order.brings, order.least);
+            }
+            _ => self.wrong(Wrong::Money, format!("{} brings something to a market that can't take it", short(&tr.from))),
+        }
+    }
+
+    /// Work out what the markets pay at the end of this turn, and look whether the machines' own way comes to the same.
+    fn settle_markets(&mut self) {
+        let mut theirs: BTreeMap<Signature, Vec<Paid>> = BTreeMap::new();
+        for settled in self.coins.end_turn(self.turn) {
+            let paid = (settled.owner, settled.threads(), settled.coins());
+            theirs.entry(settled.coin).or_insert_with(Vec::new).push(paid);
+        }
+        let turn = self.turn;
+        let mine: BTreeMap<Signature, Vec<Paid>> = self.markets.iter_mut()
+            .filter(|(_, market)| market.is_over(turn))
+            .map(|(coin, market)| (*coin, market.settle()))
+            .filter(|(_, paid)| !paid.is_empty())
+            .collect();
+        for &(owner, threads, _) in mine.values().flat_map(|paid| paid) {
+            self.in_markets -= threads as i128;
+            self.give(owner, threads as i128);
+        }
+        if mine != theirs {
+            self.wrong(Wrong::Money, "a market comes to other amounts when they are worked out a second time");
+        }
+    }
+
     /// Somebody signed, or the clock moved on. Pay what waited for that, of one payment or of all of them.
     fn witness(&mut self, witness: &Witness, only: Option<Signature>) {
         let mut done = vec![];
