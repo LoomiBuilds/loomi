@@ -152,7 +152,7 @@ impl Trades {
             for closed in trades.end_turn(turn, entry) {
                 let now = trades.markets.get(&closed.coin).map_or(0, |market| market.traded());
                 let before = traded.insert(closed.coin, now).unwrap_or(0);
-                let round = Round::new(&closed, turn, is_opening, (now - before) as u64);
+                let round = Round::new(&closed, turn, (now - before) as u64);
                 rounds.entry(closed.coin).or_insert_with(Vec::new).push(round);
             }
         }
