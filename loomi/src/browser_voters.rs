@@ -80,7 +80,7 @@ class Voters {
     }
 
     // Changes in a copy don't count until all of it was checked.
-    copy() { return Object.assign(Object.create(Voters.prototype), structuredClone({ ...this })); }
+    copy() { return Object.assign(new Voters(), structuredClone({ ...this })); }
 
     now() { return Math.floor(this.turns / this.period); }
     in(period) { return this.fixed.findLast(([from]) => from <= period)[1]; }
