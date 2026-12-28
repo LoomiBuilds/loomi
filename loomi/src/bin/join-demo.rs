@@ -28,6 +28,7 @@ use solana::one_time_address::ReceiverKeys;
 use solana::signature::{KeyPair, KeyPairUtil};
 use solana::spelled;
 use solana::stamp::Stamps;
+use solana::threads;
 use solana::transaction::Transaction;
 use solana::turn::Turn;
 use solana::two_views::explain_to_stranger;
@@ -284,7 +285,7 @@ impl Demo {
     fn secret_in(&self, name: &str, place: &str) -> u64 {
         let text = self.run(&format!("wallet show {}-wallet {}", name, place));
         let line = found(text.lines().find(|line| line.starts_with("in secret: ")));
-        good(line["in secret: ".len()..].parse())
+        found(threads::read(&line["in secret: ".len()..]))
     }
 }
 

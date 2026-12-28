@@ -16,6 +16,7 @@ use purse::Purse;
 use ring_payment::RingPayment;
 use signature::PublicKey;
 use stranger::Stranger;
+use threads::threads;
 
 /// What anyone can find out about the hidden money in a whole history that starts at `start`.
 pub fn explain_to_stranger(entries: &[Entry], start: &Hash) -> Vec<String> {
@@ -80,7 +81,7 @@ fn tell_stranger(event: &Event, stranger: &Stranger) -> Option<String> {
     };
     Some(match *event {
         Event::HiddenDeposit(ref deposit) => {
-            format!("{} hides {}", short(&deposit.from), deposit.tokens)
+            format!("{} hides {}", short(&deposit.from), threads(deposit.tokens))
         }
         Event::RingPayment { ref payment, .. } => {
             let what = match payment.payout {
@@ -89,7 +90,7 @@ fn tell_stranger(event: &Event, stranger: &Stranger) -> Option<String> {
                     let who = short(&payout.to);
                     let others = payment.hidden.payment.outputs.len() > 1;
                     let more = if others { ", and someone may get more in secret" } else { "" };
-                    format!("{} gets {} out of hiding{}", who, payout.tokens, more)
+                    format!("{} gets {} out of hiding{}", who, threads(payout.tokens), more)
                 }
             };
             let from = where_from(payment, stranger);
@@ -97,7 +98,7 @@ fn tell_stranger(event: &Event, stranger: &Stranger) -> Option<String> {
         }
         Event::HiddenWithdrawal(ref taken) => {
             let (who, from) = (short(&taken.to), named(&taken.payment.payment));
-            format!("{} gets {} out of hiding. {}", who, taken.tokens, from)
+            format!("{} gets {} out of hiding. {}", who, threads(taken.tokens), from)
         }
         Event::AddressedPayment { ref payment, .. } => {
             format!("someone pays someone in secret. {}", named(&payment.payment))
@@ -125,8 +126,8 @@ fn limit(payment: &HiddenPayment, stranger: &Stranger) -> String {
     // They all have the same limit, since any of them may have got everything.
     let most = payment.outputs.first().and_then(|output| stranger.most(&output.amount));
     match (payment.outputs.len(), most) {
-        (1, Some(most)) => format!("the new coin holds {} at most", most),
-        (_, Some(most)) => format!("the new coins hold {} at most together", most),
+        (1, Some(most)) => format!("the new coin holds {} at most", threads(most)),
+        (_, Some(most)) => format!("the new coins hold {} at most together", threads(most)),
         (_, None) => "there is no new coin".to_string(),
     }
 }
@@ -137,12 +138,12 @@ fn tell_owner(event: &Event, owner: &PublicKey, used: u64, got: u64) -> Option<S
     let public = match *event {
         Event::HiddenDeposit(ref deposit) => {
             return match (deposit.from == *owner, got) {
-                (true, 0) => Some(format!("you hide {} for someone", deposit.tokens)),
-                (true, _) => Some(format!("you hide {}. everyone can see that", got)),
+                (true, 0) => Some(format!("you hide {} for someone", threads(deposit.tokens))),
+                (true, _) => Some(format!("you hide {}. everyone can see that", threads(got))),
                 (false, 0) => None,
                 (false, _) => {
                     let from = short(&deposit.from);
-                    Some(format!("{} hides {} for you. everyone sees the amount", from, got))
+                    Some(format!("{} hides {} for you. everyone sees the amount", from, threads(got)))
                 }
             };
         }
@@ -154,13 +155,13 @@ fn tell_owner(event: &Event, owner: &PublicKey, used: u64, got: u64) -> Option<S
     };
     let to_owner = public.filter(|(to, _)| to == owner).map(|(_, tokens)| tokens);
     if used == 0 {
-        let mut parts: Vec<_> = to_owner.map(|n| format!("someone gives you {} in public", n))
+        let mut parts: Vec<_> = to_owner.map(|n| format!("someone gives you {} in public", threads(n)))
             .into_iter()
             .collect();
         if got > 0 {
             parts.push(format!(
                 "someone sends you {} in secret. nobody else can see how much, or that it is you",
-                got
+                threads(got)
             ));
         }
         return Some(parts.join(", and ")).filter(|line| !line.is_empty());
@@ -175,15 +176,15 @@ fn tell_owner(event: &Event, owner: &PublicKey, used: u64, got: u64) -> Option<S
     let mut parts = vec![];
     if let Some((to, tokens)) = public {
         let who = if to == *owner { "you get".to_string() } else { format!("{} gets", short(&to)) };
-        parts.push(format!("{} {} of it in public", who, tokens));
+        parts.push(format!("{} {} of it in public", who, threads(tokens)));
     }
     if given > 0 {
-        parts.push(format!("{} goes to someone in secret", given));
+        parts.push(format!("someone gets {} in secret", threads(given)));
     }
     if fee > 0 {
-        parts.push(format!("{} is the fee, the same as for anyone", fee));
+        parts.push(format!("the fee is {}, the same as for anyone", threads(fee)));
     }
     let and = if parts.is_empty() { "" } else { "and " };
-    parts.push(format!("{}{} comes back to you", and, got));
-    Some(format!("you use {}. {}", used, parts.join(", ")))
+    parts.push(format!("{}you get {} back", and, threads(got)));
+    Some(format!("you use {}. {}", threads(used), parts.join(", ")))
 }

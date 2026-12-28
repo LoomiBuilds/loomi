@@ -23,6 +23,9 @@
 //!     cargo run --bin wallet unstake <wallet> <machine> <amount or all>     ask to get it back
 //!     cargo run --bin wallet collect <wallet> <machine>                     hide what it earned
 //!
+//! The money of the network is called threads, and every <amount> or <money> is a number of those. A coin that
+//! somebody made is never called that, so nobody can mistake one for the other.
+//!
 //! For <machine>, give the folder of your own machine. The wallet then talks to that one and to
 //! nobody else, and the machine hands payments on quietly, see `quiet`. If you have none, give the
 //! invitation. Then the wallet reads the ledger from every machine, because one that isn't yours
@@ -63,6 +66,7 @@ use solana::signature::{KeyPair, KeyPairUtil, Signature};
 use solana::spelled;
 use solana::stake_book::{stakes_in, LOCKED};
 use solana::stamp::PERIOD;
+use solana::threads::{test_threads, threads};
 use solana::unsent::Unsent;
 use solana::user_coin::CoinAction;
 use solana::versions::{explain_wallet_change, explain_wallet_stop, VERSION};
@@ -323,8 +327,8 @@ impl Pocket {
     }
 
     fn show(&self) -> Result<()> {
-        println!("in secret: {}", self.secret.total());
-        println!("in the open: {}", self.open);
+        println!("in secret: {}", threads(self.secret.total()));
+        println!("in the open: {}", threads(self.open));
         let owner = self.wallet.pubkey();
         let coins = self.books.coins.iter().filter(|(_, who, amount)| *who == owner && *amount > 0);
         let mut coins: Vec<String> =
@@ -335,14 +339,14 @@ impl Pocket {
             that is a small crowd.", self.secret.crowd(), RING_SIZE);
         if self.secret.price() > 0 {
             println!("a payment costs {} now, for everyone the same. one that needs more than two of your \
-                coins costs more. it goes up a little while the network is full. nobody gets the fee.", self.secret.price());
+                coins costs more. it goes up a little while the network is full. nobody gets the fee.", threads(self.secret.price()));
         }
         if let Ok(own) = self.machine() {
-            println!("your machine has a stake of {}. {} of its stake counts now.", own.stake, own.counts);
+            println!("your machine has a stake of {}. what counts of it now: {}", threads(own.stake), threads(own.counts));
             if own.leaving > 0 {
-                println!("on its way back: {}. a machine that lied or was off gets less.", own.leaving);
+                println!("on its way back: {}. a machine that lied or was off gets less.", threads(own.leaving));
             }
-            println!("it has earned or got back {}. say collect to hide that in here.", own.open);
+            println!("it has earned or got back {}. say collect to hide that in here.", threads(own.open));
             if !own.can_put {
                 println!("it signed two different stories, so it can never have a say again.");
             }
@@ -357,12 +361,12 @@ impl Pocket {
         let total = self.secret.total();
         if amount > total {
             let more = if self.open > 0 {
-                format!(". there is {} in the open, so hide some first, and not right before you \
-                    pay, because everyone sees when and how much", self.open)
+                format!(". it has {} in the open, so hide some first, and not right before you \
+                    pay, because everyone sees when and how much", threads(self.open))
             } else {
                 String::new()
             };
-            return wrong(format!("this wallet only has {} in secret{}", total, more));
+            return wrong(format!("this wallet only has {} in secret{}", threads(total), more));
         }
         if self.secret.crowd() < RING_SIZE {
             return wrong(format!("there are only {} secret coins in the ledger, and it takes {} \
@@ -370,7 +374,7 @@ impl Pocket {
         }
         if self.secret.pick_with_fee(amount, 1).is_none() {
             return wrong(format!("this wallet has {} in secret, and that isn't enough for {} and \
-                the fee", total, amount));
+                the fee", threads(total), threads(amount)));
         }
         Ok(())
     }
@@ -378,12 +382,12 @@ impl Pocket {
     /// Can open money pay this, and the fee for writing down so many things?
     fn check_open(&self, amount: u64, things: usize) -> Result<()> {
         if amount > self.open {
-            return wrong(format!("this wallet only has {} in the open", self.open));
+            return wrong(format!("this wallet only has {} in the open", threads(self.open)));
         }
         let fee = self.secret.price().saturating_mul(things as u64);
         if amount.saturating_add(fee) > self.open {
             return wrong(format!("this wallet has {} in the open, and that isn't enough for {} and \
-                the fee of {}", self.open, amount, fee));
+                the fee of {}", threads(self.open), threads(amount), threads(fee)));
         }
         Ok(())
     }
@@ -401,7 +405,7 @@ impl Pocket {
             (AccountingError::Program(ProgramError::NoSuchProgram), _) => wrong("there is no program with this name"),
             (AccountingError::Program(ProgramError::TooExpensive), _) => {
                 wrong(format!("this wallet has {} in the open, and that isn't enough for how long the program runs",
-                    self.open))
+                    threads(self.open)))
             }
             (AccountingError::Program(err), _) => {
                 wrong(format!("the program refuses this ({:?}). nothing was sent", err))
@@ -412,7 +416,8 @@ impl Pocket {
                 wrong("this wallet doesn't have that much of this coin")
             }
             (AccountingError::InsufficientFunds, _) => {
-                wrong(format!("this wallet has {} in the open, and that isn't enough for this and the fee", self.open))
+                wrong(format!("this wallet has {} in the open, and that isn't enough for this and the fee",
+                    threads(self.open)))
             }
             (err, _) => wrong(format!("the network wouldn't take this ({:?})", err)),
         })?;
@@ -424,7 +429,7 @@ impl Pocket {
     fn tell_fee(&self, events: &[Event]) {
         let fee: u64 = events.iter().map(|event| self.secret.fee_of(event)).sum();
         if fee > 0 {
-            println!("the fee was {}. nobody gets it, and everyone pays the same for this.", fee);
+            println!("the fee was {}. nobody gets it, and everyone pays the same for this.", threads(fee));
         }
     }
 
@@ -466,9 +471,9 @@ fn pay(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
         Some(event) => pocket.send(&[event])?,
         None => return wrong("this payment can't be made with the coins in here"),
     }
-    println!("{} is paid in secret. the ledger shows that somebody paid somebody, but not who, to \
+    println!("you paid {} in secret. the ledger shows that somebody paid somebody, but not who, to \
         whom or how much. it can be any of {} coins, so when few people have hidden money, \
-        a stranger can still make a good guess at who paid.", amount, RING_SIZE);
+        a stranger can still make a good guess at who paid.", threads(amount), RING_SIZE);
     Ok(())
 }
 
@@ -482,7 +487,7 @@ fn ask(wallet: &str, place: &str) -> Result<()> {
     };
     println!("your computer has to work for it a little, so that nobody can take all of it at once.");
     let mut wish = wallet.wish(gift, LEAST_WORK);
-    println!("it asks for {} now. the wish says which new coin to pay into, but not whose it is.", gift);
+    println!("it asks for {} now. the wish says which new coin to pay into, but not whose it is.", test_threads(gift));
     let start = Instant::now();
     while start.elapsed() < WAIT_FOR_GIFT {
         // The machine passes the same one on only once.
@@ -498,7 +503,7 @@ fn ask(wallet: &str, place: &str) -> Result<()> {
         let purse = wallet.purse(&network.opening, network.hashes_per_turn, PATIENCE);
         if let Some(purse) = purse.filter(|purse| wallet.is_granted(&wish, purse)) {
             println!("{} came in, and this wallet has {} in secret now. whoever gave it doesn't know who you \
-                are. they do know which coin in the ledger it is.", gift, purse.total());
+                are. they do know which coin in the ledger it is.", test_threads(gift), threads(purse.total()));
             return Ok(());
         }
         // A wish holds for two periods at most. Whoever hands out the money can be off for longer than that.
@@ -519,8 +524,8 @@ fn hide(wallet: &str, place: &str, amount: &str) -> Result<()> {
     // Nothing was sent yet.
     pocket.check_open(amount, events.len())?;
     pocket.send(&events)?;
-    println!("{} is hidden now, in {} coins. everyone can see that you did this and how much it \
-        was, but not what happens to it from here on.", amount, events.len());
+    println!("you hid {}, in {} coins. everyone can see that you did this and how much it \
+        was, but not what happens to it from here on.", threads(amount), events.len());
     Ok(())
 }
 
@@ -532,8 +537,8 @@ fn unhide(wallet: &str, place: &str, amount: &str) -> Result<()> {
         Some(event) => pocket.send(&[event])?,
         None => return wrong("this can't be done with the coins in here"),
     }
-    println!("{} is in the open now. everyone can see that you got it, but not what is left.",
-        amount);
+    println!("you took {} into the open. everyone can see that you got it, but not what is left.",
+        threads(amount));
     Ok(())
 }
 
@@ -545,8 +550,8 @@ fn stake(wallet: &str, place: &str, amount: &str) -> Result<()> {
         return wrong("this machine signed two different stories, so it can never have a say again");
     }
     pocket.send_for(own, own.put(&pocket.wallet, amount))?;
-    println!("{} is put up for your machine. the others confirm that first, so it counts in two or three \
-        periods of {} turns. the machine says so then.", amount, pocket.period());
+    println!("you put up {} for your machine. the others confirm that first, so it counts in two or three \
+        periods of {} turns. the machine says so then.", threads(amount), pocket.period());
     println!("leave it on from then on. it earns a little for being there, and loses a little when it is off \
         for long. never start a second one with the same key, because that looks like a lie, and costs \
         a big part of the stake or all of it.");
@@ -561,15 +566,15 @@ fn unstake(wallet: &str, place: &str, amount: &str) -> Result<()> {
     let own = pocket.machine()?;
     let amount = asked.unwrap_or(own.stake);
     if amount == 0 || amount > own.stake {
-        return wrong(format!("your machine only has {} at stake that it didn't ask back yet", own.stake));
+        return wrong(format!("your machine only has {} at stake that it didn't ask back yet", threads(own.stake)));
     }
     if amount == own.stake && !own.can_leave {
         return wrong("nobody else has a stake, so the network would stop. leave some of it there");
     }
     pocket.send_for(own, own.take(&pocket.wallet, amount))?;
-    println!("your machine asked for {}. it still counts for two or three periods of {} turns, so leave \
+    println!("your machine asked for {} back. it still counts for two or three periods of {} turns, so leave \
         your machine on until then. after that the money stays locked for {} more periods, in case \
-        somebody can show that your machine lied. then say collect.", amount, pocket.period(), LOCKED);
+        somebody can show that your machine lied. then say collect.", threads(amount), pocket.period(), LOCKED);
     Ok(())
 }
 
@@ -579,12 +584,12 @@ fn collect(wallet: &str, place: &str) -> Result<()> {
     match own.collect(&pocket.wallet, &pocket.secret) {
         Some((event, tokens)) => {
             pocket.send(&[event])?;
-            println!("{} is hidden in your wallet now. everyone can see that your machine sent it into \
-                hiding, but not to whom. if you pay somebody the same amount right after, they can \
-                guess.", tokens);
+            println!("your machine's {} went to your wallet. that is in your wallet now, and it is hidden there. everyone \
+                can see that your machine sent it into hiding, but not to whom. if you pay somebody the same \
+                amount right after, they can guess.", threads(tokens));
             Ok(())
         }
-        None => wrong(format!("your machine has {}, and that isn't more than the fee", own.open)),
+        None => wrong(format!("your machine has {}, and that isn't more than the fee", threads(own.open))),
     }
 }
 
@@ -627,7 +632,8 @@ fn call(wallet: &str, place: &str, program: &str, tokens: &str, input: &[&str]) 
     let mut pocket = Pocket::open(wallet, place)?;
     let event = pocket.wallet.call(program, tokens as i64, input);
     pocket.try_and_send(event)?;
-    println!("the program did it, and {} went into it. everyone can see who called it and what they said to it.", tokens);
+    println!("the program did it, with {} from you. everyone can see who called it and what they said to it.",
+        threads(tokens));
     Ok(())
 }
 
@@ -652,6 +658,6 @@ fn pay_openly(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
     let pocket = Pocket::open(wallet, place)?;
     pocket.check_open(amount, 1)?;
     pocket.send(&[pocket.wallet.pay(to, amount as i64)])?;
-    println!("{} is paid. everyone can see who paid, who got it and how much it was.", amount);
+    println!("you paid {}. everyone can see who paid, who got it and how much it was.", threads(amount));
     Ok(())
 }

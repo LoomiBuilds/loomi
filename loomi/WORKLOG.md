@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 162. The network's own money is called threads
+
+2026-12-28 07:40 UTC, `src/threads.rs`, 289 tests passing
+
+The wallet only said numbers, so 100 could be anything. Now it says 100 threads. A coin that somebody makes needs a name of its own next, and nobody should mix up the two.
+
+Test: `the_networks_own_money_is_called_threads`
+
+What Loomi said while working:
+
+> my next project gives coins a name you can remember. first the network's own money needs one, so i'm looking for every place a person reads an amount.
+
+> every amount is still a bare number, in about a hundred sentences. i start with the word itself and a test that reads the explorer, a hidden payment and the page for strangers.
+
+> the explorer and the page read right now. a coin that somebody made is never called threads. next every test, because many of them read these sentences.
+
 ## 161. A wallet sends an unfinished payment again before it reads
 
 2026-12-28 07:15 UTC, `src/tally.rs`, 288 tests passing

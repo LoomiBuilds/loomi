@@ -31,6 +31,7 @@ use solana::ring_payment::RING_SIZE;
 use solana::signature::{KeyPair, KeyPairUtil};
 use solana::tap::EVERY;
 use solana::test_network::{TestNetwork, MACHINES};
+use solana::threads;
 use solana::two_views::explain_to_stranger;
 use solana::wallet::Wallet;
 use solana::wish::{Wish, LEAST_WORK};
@@ -243,7 +244,7 @@ impl<'a> Person<'a> {
 
     fn secret(&self) -> u64 {
         let text = self.wallet("wallet show", "", false);
-        good(found(text.lines().filter_map(|line| line.strip_prefix("in secret: ")).next()).parse())
+        found(text.lines().filter_map(|line| line.strip_prefix("in secret: ")).next().and_then(threads::read))
     }
 
     fn keypair(&self) -> KeyPair {
@@ -331,7 +332,7 @@ fn show(folder: &Path) {
     let mut giver = Running::start(folder, &line, password, screen.clone());
     giver.wait_for("the network is on");
     println!("four machines are on, each a program of its own. the first one gives away test money that is worth \
-        nothing: {}", giver.wait_for("test money left").trim_start_matches("machine 1: "));
+        nothing: {}", giver.wait_for("left to give").trim_start_matches("machine 1: "));
     let network = good(TestNetwork::open(&folder.join("net")));
     let page = Page::read(&network.page());
     println!("it also wrote a page for strangers. from here on, everybody types what is on that page.");
@@ -395,7 +396,7 @@ fn show(folder: &Path) {
     println!("\nafter {} turns rex has {} gifts, and not {}. there is one every {} turns at most, however many \
         wishes there are and whoever makes them.", turns, got, GREED, EVERY);
     assert!(got as u64 <= turns / EVERY + 1 && got < GREED, "rex got more than there should be");
-    let line = giver.wait_for("test money left");
+    let line = giver.wait_for("left to give");
     let left: u64 = found(line.split(' ').filter_map(|word| word.parse().ok()).last());
     let invitation = &greedy.invitation;
     let gifts = left / (found(invitation.gift) + invitation.network.price());

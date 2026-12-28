@@ -64,6 +64,7 @@ use solana::signature::KeyPair;
 use solana::stake_book::stakes_in;
 use solana::stamp::PERIOD;
 use solana::tap::EVERY;
+use solana::threads::{test_threads, threads};
 use solana::versions::{explain_change, explain_stop, VERSION};
 use std::env::args_os;
 use std::ffi::OsString;
@@ -239,21 +240,21 @@ fn open(
         invitation.machines.len(), invitation.needed());
     if let Some(stake) = stake {
         println!("{} has {}. if that file or its password is lost, so is the money.",
-            wallet.display(), tokens);
+            wallet.display(), threads(tokens));
         println!("each machine puts up {} besides that. one that lies loses it, and those that are on \
-            share up to {} new tokens every {} turns. others can put up money later, and get a say \
-            too.", stake, reward, PERIOD);
+            share up to {} every {} turns, and those are new. others can put up money later, and get a say \
+            too.", threads(stake), threads(reward), PERIOD);
     } else {
         println!("all the money there will ever be is {}, and it is in {}. if that file or its \
-            password is lost, so is the money.", tokens, wallet.display());
+            password is lost, so is the money.", threads(tokens), wallet.display());
     }
     if price > 0 {
         println!("a payment costs {} here, open or in secret, and more if it is big or while the network \
-            is full. nobody gets that money, it is gone. so nobody can fill this network up for free.", price);
+            is full. nobody gets that money, it is gone. so nobody can fill this network up for free.", threads(price));
     }
     if let Some(gift) = gift {
         println!("somebody can hand out test money here, {} to each who asks. to give away what is in {}, say \
-            start <folder> tap {}. the money is worth nothing.", gift, wallet.display(), wallet.display());
+            start <folder> tap {}. the money is worth nothing.", test_threads(gift), wallet.display(), wallet.display());
     }
     println!("version {} of the rules counts here from the first turn on, so no payment in secret can show \
         which coin it uses.", VERSION);
@@ -329,7 +330,7 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
     });
     let mut say = if is_open { look() } else { 0 };
     if say > 0 {
-        println!("it has a say, with a stake of {}.", say);
+        println!("it has a say, with a stake of {}.", threads(say));
     } else if is_open || !invitation.has_stake(home.card()) {
         println!("it has no stake, so it can't write or vote. it checks everything, and your wallet \
             can use it.");
@@ -340,7 +341,7 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
     }
     if tap.is_some() {
         println!("it hands out test money, {} at a time, and one gift every {} turns at most. it isn't told \
-            who gets one, and keeps no list.", invitation.gift.unwrap_or(0), EVERY);
+            who gets one, and keeps no list.", test_threads(invitation.gift.unwrap_or(0)), EVERY);
     }
     println!("anyone who should join can say: join <folder> {} {}",
         node.addr(), spelled::network(&invitation.name()));
@@ -361,7 +362,7 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
             let left = node.look(|machine| machine.tap().map(|tap| tap.total()));
             // While it is hiding its money, nothing is there yet. That isn't the end of it.
             if left != told_left && (left > Some(0) || told_left.is_some()) {
-                println!("there is {} of test money left to give.", left.unwrap_or(0));
+                println!("it has {} left to give.", test_threads(left.unwrap_or(0)));
                 told_left = left;
             }
         }
@@ -388,9 +389,9 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
             match new_say {
                 0 => println!("it has no say any more, so you can switch it off."),
                 stake if stake < say => println!("its stake went down to {}. a machine that is off \
-                    for long loses a little, and so does one that asks for some of it.", stake),
+                    for long loses a little, and so does one that asks for some of it.", threads(stake)),
                 stake => println!("it has a say, with a stake of {}. leave it on, because it loses a \
-                    little when it is off for long.", stake),
+                    little when it is off for long.", threads(stake)),
             }
             say = new_say;
         }

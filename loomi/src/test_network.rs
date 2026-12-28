@@ -14,6 +14,7 @@
 use home::{Home, Invitation};
 use key_file;
 use signature::KeyPair;
+use threads::test_threads;
 use spelled;
 use std::fs::{create_dir, rename, write};
 use std::io::{Error, ErrorKind, Result};
@@ -105,11 +106,11 @@ impl TestNetwork {
 /// Everything that somebody has to do who wants to join, in the order in which they do it.
 pub fn guide(door: &SocketAddr, invitation: &Invitation) -> String {
     let name = spelled::network(&invitation.name());
-    let gift = invitation.gift.unwrap_or(0);
+    let gift = test_threads(invitation.gift.unwrap_or(0));
     format!("\
 how to join this test network
 
-the money in here is worth nothing. this is a prototype that no expert has checked, so don't use it for
+the money in here is called threads, and it is worth nothing. this is a prototype that no expert has checked, so don't use it for
 anything that matters. what you need is rust and the folder with this code. say all of this in that folder.
 
 1. switch on a machine of your own. it gets the whole history from the others and checks it:
@@ -124,7 +125,7 @@ money is gone:
 
   cargo run --release --bin wallet new my-wallet
 
-3. get {gift} of test money. that takes a few seconds, or longer if many people ask:
+3. get {gift}. that takes a few seconds, or longer if many people ask:
 
   cargo run --release --bin wallet ask my-wallet my-machine
 

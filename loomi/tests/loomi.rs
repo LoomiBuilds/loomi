@@ -89,6 +89,8 @@ use solana::stranger::Stranger;
 use solana::streamer::{self, PACKET_SIZE};
 use solana::tally::{self, Run};
 use solana::tap::Tap;
+use solana::test_network::guide;
+use solana::threads::{self, test_threads, threads};
 use solana::transaction::Transaction;
 use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use solana::two_stories::TwoStories;
@@ -1283,16 +1285,16 @@ fn the_history_can_be_read_in_plain_words() {
     let expected = vec![
         "entry 0: nothing happened".to_string(),
         "entry 1:".to_string(),
-        format!("  {} starts with all the money, 1000", a),
+        format!("  {} starts with all the money, 1000 threads", a),
         "entry 2:".to_string(),
-        format!("  {} pays {} 30", a, b),
+        format!("  {} pays {} 30 threads", a, b),
         format!(
-            "  {} sets 40 aside as {}: {} gets 40 once {} signs, or {} gets 40 once {} signs",
+            "  {} sets 40 threads aside as {}: {} gets 40 threads once {} signs, or {} gets 40 threads once {} signs",
             a, short(&buy.sig), b, a, a, b
         ),
         format!(
-            "  {} sets 50 aside as {}: {} gets 50 once {} and {} sign, \
-             or {} gets 50 from 2018-03-28 12:00:00 UTC",
+            "  {} sets 50 threads aside as {}: {} gets 50 threads once {} and {} sign, \
+             or {} gets 50 threads from 2018-03-28 12:00:00 UTC",
             a, short(&joint.sig), c, b, c, a
         ),
         "entry 3: nothing happened".to_string(),
@@ -1302,7 +1304,7 @@ fn the_history_can_be_read_in_plain_words() {
         format!("  {} signs for {}", a, short(&buy.sig)),
         format!("  {} says it is 2018-03-28 12:00:00 UTC", a),
         "entry 5:".to_string(),
-        format!("  {} turns 60 into a hidden coin, {}", a, name(&old)),
+        format!("  {} turns 60 threads into a hidden coin, {}", a, name(&old)),
         // Neither 45 nor 15 is in here, because the ledger doesn't say.
         format!(
             "  someone turns hidden coins {} into {}, {}, and the amounts are hidden",
@@ -1328,7 +1330,7 @@ fn the_history_can_be_read_in_plain_words() {
     }
     let mut changed = expected.clone();
     changed[3] = "entry 2: (this doesn't add up)".to_string();
-    changed[4] = format!("  {} pays {} 31", a, b);
+    changed[4] = format!("  {} pays {} 31 threads", a, b);
     assert_eq!(explain(&ledger, &seed), changed);
 }
 
@@ -1550,8 +1552,8 @@ fn a_coin_can_be_traded_without_trusting_anyone() {
     let story = explain(&ledger, &seed).join("\n");
     let offer_name = short(&offer_id);
     for line in vec![
-        format!("{} offers 20 of the coin {} for 300, as {}", short(&b), short(&id), offer_name),
-        format!("{} pays 300 for the offer {}", short(&a), offer_name),
+        format!("{} offers 20 of the coin {} for 300 threads, as {}", short(&b), short(&id), offer_name),
+        format!("{} pays 300 threads for the offer {}", short(&a), offer_name),
         format!("{} takes back the offer {}", short(&b), short(&second_id)),
     ] {
         assert!(story.contains(&line), "{} is missing from:\n{}", line, story);
@@ -2523,11 +2525,11 @@ fn the_explorer_shows_what_a_program_did() {
     let text: String = steps.iter().map(|line| format!("{}\n", line)).collect();
     assert_eq!(program_text::parse(&text).unwrap(), auction());
 
-    let first = find(format!("  {} calls the program {} with 30", b, p));
-    assert_eq!(lines[first + 1], "    it holds 30 now");
-    let second = find(format!("  {} calls the program {} with 50 and says -7, {}", a, p, b));
-    assert_eq!(lines[second + 1], format!("    it pays {} 30", b));
-    assert_eq!(lines[second + 2], "    it holds 50 now");
+    let first = find(format!("  {} calls the program {} with 30 threads", b, p));
+    assert_eq!(lines[first + 1], "    it holds 30 threads now");
+    let second = find(format!("  {} calls the program {} with 50 threads and says -7, {}", a, p, b));
+    assert_eq!(lines[second + 1], format!("    it pays {} 30 threads", b));
+    assert_eq!(lines[second + 2], "    it holds 50 threads now");
 
     // A call that could never have worked gives itself away, whoever wrote it down.
     let made_up = Event::Transaction(bid(&bob, 40, vec![]));
@@ -2597,8 +2599,8 @@ fn an_auction_pays_the_seller_when_the_time_is_up() {
     // So does the explorer. If a stranger's clock reading is slipped in before the bids, it
     // isn't believed there either.
     let ending = [
-        format!("    it pays {} 50", short(&seller.pubkey())),
-        "    it holds 0 now".to_string(),
+        format!("    it pays {} 50 threads", short(&seller.pubkey())),
+        "    it holds 0 threads now".to_string(),
     ];
     let lines = explain(&ledger, &mint.seed());
     assert_eq!(lines[lines.len() - 2..], ending);
@@ -3945,18 +3947,18 @@ fn a_person_can_be_looked_up_in_the_whole_history() {
     let (p, coin, offer) = (short(&publish.sig), short(&coin.sig), short(&offer.sig));
     assert_eq!(explain_person(&history, &seed, &bob.pubkey()), vec![
         "turn 0:".to_string(),
-        format!("  {} pays {} 100", m, b),
+        format!("  {} pays {} 100 threads", m, b),
         "turn 1:".to_string(),
         format!("  {} makes a new coin, {}, and has all 7 of it", b, coin),
         "turn 2:".to_string(),
-        format!("  {} calls the program {} with 30", b, p),
-        "    it holds 30 now".to_string(),
-        format!("  {} offers 2 of the coin {} for 10, as {}", b, coin, offer),
+        format!("  {} calls the program {} with 30 threads", b, p),
+        "    it holds 30 threads now".to_string(),
+        format!("  {} offers 2 of the coin {} for 10 threads, as {}", b, coin, offer),
         "turn 3:".to_string(),
-        format!("  {} calls the program {} with 50", c, p),
-        format!("    it pays {} 30", b),
-        "    it holds 50 now".to_string(),
-        format!("  {} pays 10 for the offer {}", c, offer),
+        format!("  {} calls the program {} with 50 threads", c, p),
+        format!("    it pays {} 30 threads", b),
+        "    it holds 50 threads now".to_string(),
+        format!("  {} pays 10 threads for the offer {}", c, offer),
     ]);
 
     // Dave gets his money when the bank signs. The seller gets hers when Dave ends the auction,
@@ -3964,18 +3966,18 @@ fn a_person_can_be_looked_up_in_the_whole_history() {
     let purchase = short(&purchase.sig);
     let lines = explain_person(&history, &seed, &dave.pubkey());
     assert_eq!(lines[2], "turn 2:");
-    assert!(lines[3].starts_with(&format!("  {} sets 4 aside as {}: ", m, purchase)), "{:?}", lines);
+    assert!(lines[3].starts_with(&format!("  {} sets 4 threads aside as {}: ", m, purchase)), "{:?}", lines);
     assert_eq!(lines[4..6], ["turn 4:".to_string(), format!("  {} signs for {}", m, purchase)]);
     let lines = explain_person(&history, &seed, &seller.pubkey());
     assert_eq!(lines[1], format!("  {} publishes a program with {} steps, {}", m, code.len(), p));
     assert_eq!(lines[lines.len() - 4..], [
         "turn 6:".to_string(),
-        format!("  {} calls the program {} with 0", d, p),
-        format!("    it pays {} 50", s),
-        "    it holds 0 now".to_string(),
+        format!("  {} calls the program {} with 0 threads", d, p),
+        format!("    it pays {} 50 threads", s),
+        "    it holds 0 threads now".to_string(),
     ]);
     let lines = explain_person(&history, &seed, &bank.pubkey());
-    let first = format!("  {} starts with all the money, 1000", m);
+    let first = format!("  {} starts with all the money, 1000 threads", m);
     assert_eq!(lines[..2], ["at the start:".to_string(), first]);
 
     // Nothing is said about a stranger, unless somebody changed the history.
@@ -4537,7 +4539,7 @@ fn hidden_money_can_become_public_again() {
 
     // The explorer shows both to anyone, and to Bob too, but not how much was left.
     let name = short(&serialize(&coin.commitment()).unwrap());
-    let line = format!("  someone takes 30 out of hidden coins {} for {}, ", name, short(&bob));
+    let line = format!("  someone takes 30 threads out of hidden coins {} for {}, ", name, short(&bob));
     let lines = explain_person(&ledger, &seed, &bob);
     assert!(lines[1].starts_with(&line), "{:?}", lines);
     assert!(lines.iter().all(|line| !line.contains("add up")), "{:?}", lines);
@@ -4640,8 +4642,8 @@ fn a_stranger_and_an_owner_read_the_same_ledger() {
     assert_eq!((stranger.most(&mine), stranger.most(&created)), (Some(30), Some(34)));
     let last = |lines: Vec<String>| lines.last().unwrap().clone();
     let seen = last(explain_to_stranger(&ledger, &seed));
-    let whole = format!("  {} gets 3 out of hiding, and someone may get more in secret. it comes \
-                         from one of 8 coins, and the new coins hold 34 at most together", short(&carol));
+    let whole = format!("  {} gets 3 threads out of hiding, and someone may get more in secret. it comes \
+                         from one of 8 coins, and the new coins hold 34 threads at most together", short(&carol));
     assert_eq!(seen, whole);
 
     // Everybody in it can read their own part of the same line, and nobody else can.
@@ -4649,12 +4651,12 @@ fn a_stranger_and_an_owner_read_the_same_ledger() {
     let read = |person, keys| explain_to_owner(&ledger, &seed, person, keys);
     let hers = read(&nobody, alice);
     assert_eq!(hers.len(), 4, "{:?}", hers);
-    assert!(hers[1].starts_with(&format!("  {} hides 30 for you", short(&mint.pubkey()))));
-    assert_eq!(hers[3], format!("  you use 30. {} gets 3 of it in public, 12 goes to someone \
-                                 in secret, and 15 comes back to you", short(&carol)));
-    let his = "  someone sends you 12 in secret. nobody else can see how much, or that it is you";
+    assert!(hers[1].starts_with(&format!("  {} hides 30 threads for you", short(&mint.pubkey()))));
+    assert_eq!(hers[3], format!("  you use 30 threads. {} gets 3 threads of it in public, someone gets \
+                                 12 threads in secret, and you get 15 threads back", short(&carol)));
+    let his = "  someone sends you 12 threads in secret. nobody else can see how much, or that it is you";
     assert_eq!(last(read(&nobody, &bob)), his);
-    assert_eq!(last(read(&carol, &no_keys)), "  someone gives you 3 in public");
+    assert_eq!(last(read(&carol, &no_keys)), "  someone gives you 3 threads in public");
     assert!(read(&nobody, &no_keys).is_empty());
 
     // Then the seven others all name their coins. That leaves only hers, and a stranger can work
@@ -4754,8 +4756,8 @@ fn a_wallet_never_names_the_coin_it_spends() {
     assert_eq!(bob.balance_of(&carol, patience), Some(3));
     assert_eq!((purse(&bob).total(), purse(&bob).crowd()), (5, 11));
     let read = |wallet: &Wallet| wallet.hidden_story(&opening, 50, patience).unwrap().join("\n");
-    assert!(read(&alice).contains("8 goes to someone in secret, and 12 comes back to you"));
-    assert!(read(&bob).contains("someone sends you 8 in secret"));
+    assert!(read(&alice).contains("someone gets 8 threads in secret, and you get 12 threads back"));
+    assert!(read(&bob).contains("someone sends you 8 threads in secret"));
 
     // Nobody can change what is taken out, or for whom.
     let (payment, last_id) = match taken.clone() {
@@ -4801,7 +4803,7 @@ fn a_wallet_never_names_the_coin_it_spends() {
     assert_eq!(public as u64 + acc.hidden_total, 1_000);
     let lines = explain_person(machine.history(), &seed, &carol);
     assert_eq!(lines.len(), 2);
-    assert!(lines[1].contains(&format!("gives {} 3 in public", short(&carol))), "{:?}", lines);
+    assert!(lines[1].contains(&format!("gives {} 3 threads in public", short(&carol))), "{:?}", lines);
 }
 
 #[test]
@@ -5088,9 +5090,9 @@ fn the_private_payment_demo_runs_from_start_to_finish() {
         "the real one: 5 of 5 machines say it is valid",
         "with 900 instead of 25: 0 of 5 machines say it is valid",
         "a stranger: someone pays someone in secret. it comes from one of 8 coins",
-        "alice: you use 40. 35 goes to someone in secret, and 5 comes back to you",
-        "dave: someone sends you 35 in secret",
-        "a stranger: carol gets 25 out of hiding",
+        "alice: you use 40 threads. someone gets 35 threads in secret, and you get 5 threads back",
+        "dave: someone sends you 35 threads in secret",
+        "a stranger: carol gets 25 threads out of hiding",
         "dave isn't in there",
         "alice 35, bob 37, carol 40, dave 23",
         "what can still be seen",
@@ -5254,7 +5256,7 @@ fn a_program_can_hold_and_pay_out_coins_that_people_made() {
     let told = explain_person(machine.history(), &seed, &bob.pubkey()).join("\n");
     for line in &[
         format!("it pays {} 30 of the coin {}", short(&bob.pubkey()), short(&share)),
-        format!("with 0 and 10 of the coin {}", short(&share)),
+        format!("with 0 threads and 10 of the coin {}", short(&share)),
         format!("it holds 20 of the coin {} now", short(&share)),
     ] {
         assert!(told.contains(line), "{:?} is missing in\n{}", line, told);
@@ -5353,10 +5355,10 @@ fn a_program_can_call_another_one() {
     let carol = short(&carol.pubkey());
     let mut rest = &told[..];
     for line in &[
-        format!("it calls the program {} with 0 and says {}, 20", short(&t), carol),
-        "it holds 0 now".to_string(),
-        format!("the program {} pays {} 20", short(&t), carol),
-        format!("the program {} holds 40 now", short(&t)),
+        format!("it calls the program {} with 0 threads and says {}, 20", short(&t), carol),
+        "it holds 0 threads now".to_string(),
+        format!("the program {} pays {} 20 threads", short(&t), carol),
+        format!("the program {} holds 40 threads now", short(&t)),
     ] {
         let place = rest.find(&line[..]);
         let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, told));
@@ -5856,24 +5858,24 @@ fn the_explorer_tells_orders_and_votes_in_plain_words() {
     for line in &[
         format!("this is a shop that {} looks after. late orders can be paid back after 60 seconds",
             keeper),
-        "the shop sells item 1 for 5 now, and has 2 more. that makes 2".to_string(),
+        "the shop sells item 1 for 5 threads now, and has 2 more. that makes 2".to_string(),
         format!("this is the members' vote of the shop {}. it takes more than half of 100 shares",
             shop_id),
         format!("the shop belongs to the program {} now", members_id),
-        format!("{} orders item 1. it is order 1, and 5 is set aside until it arrives", a),
-        "the buyer says that order 1 arrived, so the shop has earned 5".to_string(),
-        "the shop sells item 1 for 6 now, and has 4 more. that makes 4".to_string(),
-        format!("{} orders item 1. it is order 6, and 6 is set aside until it arrives", b),
-        "the buyer says that order 3 arrived, so the shop has earned 6".to_string(),
-        format!("the shop gives {} the 6 for order 4 back", b),
-        format!("the buyer says that order 5 didn't arrive, so {} gets the 6 back", b),
-        "nobody asked for order 6 any more, so the shop has earned 6".to_string(),
+        format!("{} orders item 1. it is order 1, with 5 threads set aside until it arrives", a),
+        "the buyer says that order 1 arrived, so the shop has earned 5 threads".to_string(),
+        "the shop sells item 1 for 6 threads now, and has 4 more. that makes 4".to_string(),
+        format!("{} orders item 1. it is order 6, with 6 threads set aside until it arrives", b),
+        "the buyer says that order 3 arrived, so the shop has earned 6 threads".to_string(),
+        format!("the shop gives {} the 6 threads for order 4 back", b),
+        format!("the buyer says that order 5 didn't arrive, so {} gets the 6 threads back", b),
+        "nobody asked for order 6 any more, so the shop has earned 6 threads".to_string(),
         format!("{} puts in 40 shares, and has 40 in there now", a),
         format!("{} puts in 10 shares, and has 60 in there now", b),
-        format!("{} makes proposal 1: the shop should pay {} 7", a, c),
+        format!("{} makes proposal 1: the shop should pay {} 7 threads", a, c),
         format!("{} says yes to proposal 1. that makes 40 of 100 shares", a),
         format!("{} says yes to proposal 1. that makes 100 of 100 shares, so it is decided", b),
-        format!("the shop spends 7 of its earnings on {}", c),
+        format!("the shop spends 7 threads of its earnings on {}", c),
         format!("{} takes 40 shares out", a),
     ] {
         let place = rest.find(&line[..]);
@@ -5893,7 +5895,7 @@ fn the_explorer_tells_orders_and_votes_in_plain_words() {
 
     // The fake one gets no kind words. It is only shown as it is.
     assert_eq!(told.matches("this is a shop").count(), 1);
-    assert!(rest.contains(&format!("calls the program {} with 0 and says 1, 1, 1, 9", short(&fake_id))));
+    assert!(rest.contains(&format!("calls the program {} with 0 threads and says 1, 1, 1, 9", short(&fake_id))));
     assert!(!rest.contains("the shop sells"), "{}", rest);
 }
 
@@ -5930,10 +5932,10 @@ fn the_shop_demo_runs_from_start_to_finish() {
         "the baker has 10",
         "the shop holds 7. 7 of it is earned, and 0 is set aside",
         "what happened to ben",
-        "ben orders item 2. it is order 2, and 12 is set aside until it arrives",
-        "the buyer says that order 2 didn't arrive, so ben gets the 12 back",
+        "ben orders item 2. it is order 2, with 12 threads set aside until it arrives",
+        "the buyer says that order 2 didn't arrive, so ben gets the 12 threads back",
         "ben says yes to proposal 1. that makes 75 of 100 shares, so it is decided",
-        "the shop spends 10 of its earnings on the baker",
+        "the shop spends 10 threads of its earnings on the baker",
         "laid side by side",
     ] {
         let place = rest.find(line);
@@ -10581,7 +10583,7 @@ fn a_wallet_pays_in_private_unless_told_otherwise() {
     refuses("teapot", &["show", "/no/such/wallet", paper], "there is no wallet");
 
     // The bank has only open money at first. It isn't used in secret behind somebody's back.
-    does("otter", &["show", bank_file, paper], &["in secret: 0", "in the open: 1000"]);
+    does("otter", &["show", bank_file, paper], &["in secret: 0 threads", "in the open: 1000 threads"]);
     refuses("otter", &["pay", bank_file, paper, &hidden, "35"], "hide some first");
     refuses("otter", &["hide", bank_file, paper, "1001"], "only has 1000");
     // Nobody has hidden anything yet, so it makes all eight coins of the first crowd.
@@ -10589,7 +10591,7 @@ fn a_wallet_pays_in_private_unless_told_otherwise() {
     does("otter", &["show", bank_file, paper], &["in secret: 800", "in the open: 200"]);
 
     // Now it pays bob. Nobody who reads the ledger can find him there.
-    does("otter", &["pay", bank_file, paper, &hidden, "35"], &["35 is paid in secret"]);
+    does("otter", &["pay", bank_file, paper, &hidden, "35"], &["you paid 35 threads in secret"]);
     does("teapot", &["show", bob_file, paper], &["in secret: 35", "in the open: 0"]);
     does("otter", &["show", bank_file, paper], &["in secret: 765", "in the open: 200"]);
     let visitor = Visitor::new(network.stakes(), &addrs).unwrap();
@@ -11184,7 +11186,7 @@ fn a_stranger_gets_past_a_liar_and_pays_in_private() {
         "in those the liar has 0",
         "in secret: 50",
         "wallet pay eve-wallet eve hidden-",
-        "12 is paid in secret",
+        "you paid 12 threads in secret",
         "eve has 38 left. the baker looks through ann's machine, and finds 12",
         "neither eve nor the baker is anywhere in the ledger",
         "says that it is good. one of this network says that it is worth nothing",
@@ -11367,7 +11369,7 @@ fn everything_costs_a_little_and_a_flood_runs_out_of_money() {
     let open: i64 = reader.balances.values().sum();
     assert_eq!(open as u64 + reader.hidden_total + reader.burned(), 10_000);
     let known = explain_to_stranger(machine.history(), &network.seed).join("\n");
-    assert!(known.contains("the new coins hold 97 at most together"), "{}", known);
+    assert!(known.contains("the new coins hold 97 threads at most together"), "{}", known);
 
     // The price is in the opening, so it is part of what makes this network this one. A leader
     // can't make up another one later, and nobody can write the opening without it.
@@ -11745,7 +11747,7 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
     let again = Event::FirstStakes { stakes: vec![(ann, 5)], reward: 1 };
     assert_eq!(with(history, &again), Err(AccountingError::BadHistory));
     let words = explain(history, &network.seed).join("\n");
-    assert!(words.contains("puts up 300 as its stake"), "{}", words);
+    assert!(words.contains("puts up 300 threads as its stake"), "{}", words);
 }
 
 /// Machines whose stakes are in the ledger, in periods of 10 turns.
@@ -12920,7 +12922,7 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     let (is_done, text) = open("paper", &["fee", "2", "gift", "2"]);
     assert!(!is_done && text.contains("more than what a payment costs") && !home("paper").exists(), "{}", text);
     let (is_done, text) = open("paper", &["fee", "2", "gift", "100"]);
-    assert!(is_done && text.contains("100 to each who asks"), "{}", text);
+    assert!(is_done && text.contains("100 test threads to each who asks"), "{}", text);
     let paper = Invitation::read(&home("paper")).unwrap();
     assert_eq!(paper.gift, Some(100));
     // How much it is belongs to the name, and a network without gifts keeps the one it had.
@@ -12947,8 +12949,8 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     let tap = start_tap("said-ann", "otter");
     let others: Vec<_> = names[1..].iter()
         .map(|name| OnItsOwn::start(&home(name), home(&format!("said-{}", name)))).collect();
-    tap.wait_until_it_says("it hands out test money, 100 at a time");
-    tap.wait_until_it_says("there is 9968 of test money left to give");
+    tap.wait_until_it_says("it hands out test money, 100 test threads at a time");
+    tap.wait_until_it_says("it has 9968 test threads left to give");
 
     // Dan is a stranger. All he has is an address and the name of the network, and that is how his machine
     // learns how much to ask for.
@@ -12967,7 +12969,7 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     };
     says(&["new", &file]);
     let text = says(&["ask", &file, &dan]);
-    assert!(text.contains("100 came in, and this wallet has 100 in secret"), "{}", text);
+    assert!(text.contains("100 test threads came in, and this wallet has 100 threads in secret"), "{}", text);
 
     // It is money like any other, so he pays eve with it in secret.
     let eve = ReceiverKeys::new();
@@ -12978,9 +12980,9 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     // left on the disk or said has anything of dan in it.
     drop(tap);
     let tap = start_tap("said-again", "otter");
-    tap.wait_until_it_says("there is 9866 of test money left to give");
+    tap.wait_until_it_says("it has 9866 test threads left to give");
     let text = says(&["ask", &file, &dan]);
-    assert!(text.contains("this wallet has 163 in secret"), "{}", text);
+    assert!(text.contains("this wallet has 163 threads in secret"), "{}", text);
     let key = key_file::open_locked(std::path::Path::new(&file), "kettle").unwrap();
     let address = serialize(&ReceiverKeys::from_keypair(&key).address()).unwrap();
     let mut secrets: Vec<Vec<u8>> = address.chunks(32).map(|half| half.to_vec()).collect();
@@ -13031,7 +13033,7 @@ fn a_wish_that_ran_out_is_made_again() {
     let turn = || paper.clock().turn().unwrap();
     assert!(wallet_says("kettle", &["new", folder.join("dan").to_str().unwrap()]).0);
     let mut dan = start_in(&folder, env!("CARGO_BIN_EXE_wallet"), &["ask", "dan", "ben"], "kettle", "said-dan");
-    dan.wait_until_it_says("it asks for 100 now");
+    dan.wait_until_it_says("it asks for 100 test threads now");
     let asked = turn();
     while turn() < asked + 28 {
         sleep(Duration::from_millis(50));
@@ -13039,14 +13041,14 @@ fn a_wish_that_ran_out_is_made_again() {
     drop(machines.remove(0));
     let args = ["start", "ann", "tap", "bank"];
     let tap = start_in(&folder, env!("CARGO_BIN_EXE_machine"), &args, "otter", "said-tap");
-    tap.wait_until_it_says("of test money left to give");
+    tap.wait_until_it_says("test threads left to give");
 
     let start = Instant::now();
     while dan.0.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(40) {
         sleep(Duration::from_millis(50));
     }
     let text = fs::read_to_string(&dan.1).unwrap();
-    assert!(text.contains("that wish ran out") && text.contains("100 came in"), "{}", text);
+    assert!(text.contains("that wish ran out") && text.contains("100 test threads came in"), "{}", text);
     drop((dan, tap, machines));
     fs::remove_dir_all(&folder).unwrap();
 }
@@ -13113,7 +13115,7 @@ fn a_wallet_makes_a_coin_and_keeps_money_in_a_program() {
     assert!(!folder.join("bob.unsent").exists());
     does("bob", "call", &[&jar, "0", "15"]);
     let text = does("bob", "show", &[]);
-    assert!(text.contains(&format!("in the open: {}\n", 50 - 20 - 2 - 2 + 15)), "{}", text);
+    assert!(text.contains(&format!("in the open: {} threads\n", 50 - 20 - 2 - 2 + 15)), "{}", text);
     fails("bob", "call", &[&jar, "1", "a word"], "isn't a number");
     fails("bob", "call", &[&coin.replace("coin-", "program-"), "1"], "typing mistake");
 
@@ -13587,7 +13589,7 @@ fn a_whole_test_network_opens_with_one_command() {
     let address = format!("127.0.0.1:{}", port);
     let network = start_in(&folder, testnet, &["net", &address], "otter", "said-net");
     network.wait_until_it_says("the network is on. give net/how-to-join.txt to whoever should join");
-    network.wait_until_it_says("machine 1: it hands out test money, 100 at a time");
+    network.wait_until_it_says("machine 1: it hands out test money, 100 test threads at a time");
 
     // All that a stranger does is what is on that page. These are its lines, word for word.
     let page = fs::read_to_string(folder.join("net").join("how-to-join.txt")).unwrap();
@@ -13616,11 +13618,11 @@ fn a_whole_test_network_opens_with_one_command() {
     let machine = follow(0, "said-machine");
     machine.wait_until_it_says("settled up to turn");
     finish(1, &[]);
-    assert!(finish(2, &[]).contains("100 came in"));
+    assert!(finish(2, &[]).contains("100 test threads came in"));
     let text = finish(3, &[]);
     assert!(text.contains("in secret: 100") && text.contains("hidden-"), "{}", text);
     let friend = spelled::hidden(&ReceiverKeys::new().address());
-    assert!(finish(4, &[&friend, "35"]).contains("35 is paid in secret"));
+    assert!(finish(4, &[&friend, "35"]).contains("you paid 35 threads in secret"));
 
     // With every gift there is, somebody would have less than a third of the stake.
     let paper = Invitation::read(&folder.join("net").join("invitation")).unwrap();
@@ -13653,7 +13655,7 @@ fn a_whole_test_network_opens_with_one_command() {
     let machine = follow(5, "said-machine-again");
     machine.wait_until_it_says("settled up to turn");
     assert!(finish(3, &[]).contains("in secret: 63"));
-    assert!(finish(2, &[]).contains("this wallet has 163 in secret"));
+    assert!(finish(2, &[]).contains("this wallet has 163 threads in secret"));
     drop((machine, network));
     fs::remove_dir_all(&folder).unwrap();
 }
@@ -13852,7 +13854,7 @@ fn a_rented_server_can_run_a_network_at_an_address_it_does_not_have() {
     // ever comes back here.
     network.wait_until_it_says("192.0.2.1 isn't an address of this computer");
     network.wait_until_it_says("the network is on");
-    network.wait_until_it_says("machine 1: there is 999999968 of test money left to give");
+    network.wait_until_it_says("machine 1: it has 999999968 test threads left to give");
     let page = fs::read_to_string(folder.join("net").join("how-to-join.txt")).unwrap();
     assert!(page.contains(&format!("join my-machine {}", at(1))), "{}", page);
 
@@ -13865,7 +13867,7 @@ fn a_rented_server_can_run_a_network_at_an_address_it_does_not_have() {
         text
     };
     says(&["new", "wallet"]);
-    assert!(says(&["ask", "wallet", "net/machine-2"]).contains("100 came in"));
+    assert!(says(&["ask", "wallet", "net/machine-2"]).contains("100 test threads came in"));
 
     // Somebody far away joins. They hear of all four at the address that they can reach, and not at one that only
     // works on the server.
@@ -15414,7 +15416,7 @@ fn a_stranger_joins_with_one_line() {
     let to_bob = text.split_whitespace().find(|word| word.starts_with("hidden-")).unwrap();
     let (is_done, text) =
         wallet_says("otter", &["pay", bank, stranger.to_str().unwrap(), to_bob, "35"]);
-    assert!(is_done && text.contains("35 is paid in secret"), "{}", text);
+    assert!(is_done && text.contains("you paid 35 threads in secret"), "{}", text);
     assert!(!text.contains("no machine of your own"), "{}", text);
 
     // The next stranger can come in through this one. And it starts again like any other.
@@ -15490,7 +15492,7 @@ fn a_machine_gets_a_say_and_nobody_sees_whose_it_is() {
     machines[3].wait_until_it_says("it has no stake");
     machines[3].wait_until_it_says("settled up to turn");
     let text = says(&["stake", &bank, dan_home, "1000"]);
-    assert!(text.contains("1000 is put up for your machine"), "{}", text);
+    assert!(text.contains("you put up 1000 threads for your machine"), "{}", text);
     assert!(says(&["show", &bank, dan_home]).contains("your machine has a stake of 1000"));
     let (is_done, text) = wallet_says("otter", &["stake", &bank, dan_home, "5000"]);
     assert!(!is_done && text.contains("in secret"), "{}", text);
@@ -15512,7 +15514,7 @@ fn a_machine_gets_a_say_and_nobody_sees_whose_it_is() {
     };
     assert_eq!(earned % 10, 0);
     let text = says(&["collect", &bank, dan_home]);
-    assert!(text.contains("is hidden in your wallet now"), "{}", text);
+    assert!(text.contains("in your wallet now, and it is hidden there"), "{}", text);
     let (is_done, text) = wallet_says("otter", &["unstake", &bank, dan_home, "1001"]);
     assert!(!is_done && text.contains("only has 1000"), "{}", text);
     assert!(says(&["unstake", &bank, dan_home, "all"]).contains("leave your machine on"));
@@ -15734,8 +15736,8 @@ fn a_wallet_tells_only_its_own_machine() {
     // The bank has a machine of its own, and names its folder. Everything goes through that one,
     // so the spy doesn't even hear that there is a wallet.
     for (args, line) in &[
-        (vec!["hide", bank, own, "800"], "800 is hidden now"),
-        (vec!["pay", bank, own, to_bob, "35"], "35 is paid in secret"),
+        (vec!["hide", bank, own, "800"], "you hid 800 threads"),
+        (vec!["pay", bank, own, to_bob, "35"], "you paid 35 threads in secret"),
         (vec!["show", bank, own], "in secret: 765"),
     ] {
         let (is_done, text) = wallet_says("otter", args);
@@ -16040,4 +16042,54 @@ fn the_speed_demo_runs_from_start_to_finish() {
     assert_eq!(text.matches("a second. what took longest was ").count(), 4, "{}", text);
     let same = "the people have 2000000, the bank 7999760, and 240 is hidden";
     assert_eq!(text.matches(same).count(), 10, "{}", text);
+}
+
+#[test]
+fn the_networks_own_money_is_called_threads() {
+    assert_eq!((threads(1u64), threads(0i64), test_threads(100)),
+        ("1 thread".to_string(), "0 threads".to_string(), "100 test threads".to_string()));
+    assert_eq!((threads::read("35 threads"), threads::read("7"), threads::read("some")), (Some(35), Some(7), None));
+
+    // Alice pays bob one, hides forty for herself, and makes a coin.
+    let (alice, bob) = (Mint::new(1_000), KeyPair::new().pubkey());
+    let (seed, key) = (alice.seed(), alice.keypair());
+    let keys = ReceiverKeys::from_keypair(&key);
+    let mut ledger = alice.create_entries();
+    let before = serialize(&ledger).unwrap();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    acc.process_transaction(Transaction::new(&key, bob, 1, seed)).unwrap();
+    let (coin, note) = CoinNote::new(&keys.address(), 40).unwrap();
+    acc.process_hidden_deposit(HiddenDeposit::with_note(&key, &coin, Some(note), seed)).unwrap();
+    let made = Transaction::new_coin(&key, 7, seed);
+    let id = short(&made.sig);
+    acc.process_transaction(made).unwrap();
+    record(acc, &mut ledger);
+
+    // Whoever reads it reads threads, with the keys or without. The coin isn't called that.
+    let (a, b) = (short(&alice.pubkey()), short(&bob));
+    let told = explain(&ledger, &seed).join("\n");
+    for line in &[
+        format!("{} starts with all the money, 1000 threads", a),
+        format!("{} pays {} 1 thread\n", a, b),
+        format!("{} turns 40 threads into a hidden coin", a),
+        format!("{} makes a new coin, {}, and has all 7 of it", a, id),
+    ] {
+        assert!(told.contains(line), "{:?} is missing in\n{}", line, told);
+    }
+    let hers = explain_to_owner(&ledger, &seed, &alice.pubkey(), &keys).join("\n");
+    assert!(hers.contains("you hide 40 threads. everyone can see that"), "{}", hers);
+    // These are only words. The ledger has none of them in it, and what it had stays as it was.
+    let bytes = serialize(&ledger).unwrap();
+    assert!(bytes.windows(6).all(|part| part != b"thread"));
+    assert_eq!(serialize(&ledger[..2].to_vec()).unwrap(), before);
+
+    // The page for strangers says it too, and that it is worth nothing.
+    let folder = std::env::temp_dir().join(format!("loomi-threads-{}", std::process::id()));
+    let door = SocketAddr::from(([127, 0, 0, 1], 4_001));
+    let card = Home::create(&folder, door).unwrap().card().clone();
+    let paper = Invitation::open_with_price(&key, 1_000, vec![card], 2).unwrap().with_gift(100).unwrap();
+    let page = guide(&door, &paper);
+    assert!(page.contains("the money in here is called threads, and it is worth nothing"), "{}", page);
+    assert!(page.contains("get 100 test threads."), "{}", page);
+    fs::remove_dir_all(&folder).unwrap();
 }

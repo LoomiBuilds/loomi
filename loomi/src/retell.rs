@@ -12,6 +12,7 @@ use program::{SomeCoins, Value};
 use program_book::Program;
 use shop;
 use signature::PublicKey;
+use threads::threads;
 
 /// A call that a person made, before it is carried out.
 pub struct Told<'a> {
@@ -58,34 +59,34 @@ pub fn retell(program: &Program, told: &Told) -> Option<String> {
             let left = number(Some(&recall(shop::left_of(item))))?.checked_add(more)?;
             format!(
                 "the shop sells item {} for {} now, and has {} more. that makes {}",
-                item, price, more, left
+                item, threads(price), more, left
             )
         }
         shop::ORDER => format!(
-            "{} orders item {}. it is order {}, and {} is set aside until it arrives",
+            "{} orders item {}. it is order {}, with {} set aside until it arrives",
             short(told.caller),
             order?,
             number(program.memory.get(shop::ORDERS as usize))?.checked_add(1)?,
-            told.tokens
+            threads(told.tokens)
         ),
         shop::ARRIVED if is_buyer => format!(
             "the buyer says that order {} arrived, so the shop has earned {}",
-            order?, paid?
+            order?, threads(paid?)
         ),
         shop::ARRIVED => format!(
             "nobody asked for order {} any more, so the shop has earned {}",
-            order?, paid?
+            order?, threads(paid?)
         ),
         shop::MONEY_BACK if is_buyer => format!(
             "the buyer says that order {} didn't arrive, so {} gets the {} back",
             order?,
             short(told.caller),
-            paid?
+            threads(paid?)
         ),
         shop::MONEY_BACK => format!(
             "the shop gives {} the {} for order {} back",
             name(buyer.as_ref())?,
-            paid?,
+            threads(paid?),
             order?
         ),
         shop::BELONG => {
@@ -103,7 +104,7 @@ pub fn retell_spending(program: &Program, input: &[Value]) -> Option<String> {
         return None;
     }
     let (to, tokens) = (name(input.get(1))?, number(input.get(2))?);
-    Some(format!("the shop spends {} of its earnings on {}", tokens, to))
+    Some(format!("the shop spends {} of its earnings on {}", threads(tokens), to))
 }
 
 fn retell_to_members(program: &Program, told: &Told, rules: &members::Rules) -> Option<String> {
@@ -120,7 +121,7 @@ fn retell_to_members(program: &Program, told: &Told, rules: &members::Rules) -> 
             who,
             number(program.memory.get(0))?.checked_add(1)?,
             name(told.input.get(1))?,
-            number(told.input.get(2))?
+            threads(number(told.input.get(2))?)
         ),
         members::YES => {
             let proposal = number(told.input.get(1))?;

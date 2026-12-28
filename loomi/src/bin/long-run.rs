@@ -50,6 +50,7 @@ use solana::one_time_address::ReceiverKeys;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::spelled;
 use solana::tally::{self, Run};
+use solana::threads;
 use solana::unsent::Unsent;
 use solana::versions::VERSION;
 use std::collections::{BTreeMap, BTreeSet};
@@ -518,7 +519,7 @@ impl<'a> Person<'a> {
                 }).collect();
                 let after = |start: &str| -> Option<u64> {
                     let rest = text.lines().filter_map(|line| line.strip_prefix(start)).next()?;
-                    rest.split('.').next()?.parse().ok()
+                    threads::read(rest)
                 };
                 self.stake = after("your machine has a stake of ").unwrap_or(0) + after("on its way back: ").unwrap_or(0);
             }
@@ -608,8 +609,7 @@ impl<'a> Person<'a> {
             match self.wallet_does("show", &[], LAST) {
                 Ending::Done(text) => {
                     let after = |what: &str| {
-                        let line = text.lines().filter_map(|line| line.strip_prefix(what)).next()?;
-                        line.parse().ok()
+                        threads::read(text.lines().filter_map(|line| line.strip_prefix(what)).next()?)
                     };
                     self.says = after("in the open: ").and_then(|open| Some((open, after("in secret: ")?)));
                     self.learn("show", &text);

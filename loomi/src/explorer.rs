@@ -23,6 +23,7 @@ use program_text;
 use retell::{introduce, retell, retell_spending, Told};
 use signature::PublicKey;
 use stake_book::StakeAction;
+use threads::threads;
 use transaction::Transaction;
 use two_stories::TwoStories;
 use user_coin::{CoinAction, CoinId};
@@ -171,7 +172,7 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
         Event::HiddenDeposit(ref deposit) => format!(
             "{} turns {} into a hidden coin, {}",
             short(&deposit.from),
-            deposit.tokens,
+            threads(deposit.tokens),
             coin_names(&[deposit.coin])
         ),
         Event::HiddenWithdrawal(ref withdrawal) => {
@@ -179,7 +180,7 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
             let left: Vec<_> = payment.outputs.iter().map(|output| output.amount).collect();
             format!(
                 "someone takes {} out of hidden coins {} for {}, and what is left in {} is hidden",
-                withdrawal.tokens,
+                threads(withdrawal.tokens),
                 coin_names(&payment.inputs),
                 short(&withdrawal.to),
                 coin_names(&left)
@@ -192,11 +193,11 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
             let outputs = payment.hidden.payment.outputs.iter();
             let created: Vec<_> = outputs.map(|output| output.amount).collect();
             let payout = payment.payout.as_ref().map(|payout| {
-                format!(", and gives {} {} in public", short(&payout.to), payout.tokens)
+                format!(", and gives {} {} in public", short(&payout.to), threads(payout.tokens))
             });
             let fee = match payment.fee {
                 0 => String::new(),
-                fee => format!(", for a fee of {}", fee),
+                fee => format!(", for a fee of {}", threads(fee)),
             };
             format!(
                 "someone uses {}, and makes {}{}{}. which one it was and the amounts are hidden",
@@ -209,19 +210,19 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
         Event::Price(price) => format!(
             "everything that is written after this costs {}, or more if it is big or if the turns \
              are getting full. nobody gets that",
-            price
+            threads(price)
         ),
         Event::Period(turns) => format!("what it costs can only change every {} turns", turns),
         Event::FirstStakes { ref stakes, reward } => {
             let stakes: Vec<_> = stakes
                 .iter()
-                .map(|(owner, tokens)| format!("{} puts up {}", short(owner), tokens))
+                .map(|(owner, tokens)| format!("{} puts up {}", short(owner), threads(*tokens)))
                 .collect();
             format!(
-                "so that others can believe them, {}. the ones that are there share up to {} new \
-                 tokens in each period",
+                "so that others can believe them, {}. the ones that are there share up to {} \
+                 in each period, and those are new",
                 stakes.join(", "),
-                reward
+                threads(reward)
             )
         }
         Event::Rules(version) => {
@@ -355,7 +356,7 @@ fn explain_work(
 ) -> Vec<String> {
     let mut lines = vec![];
     for payment in &work.payments {
-        lines.push(format!("{} pays {} {}", name, short(&payment.to), payment.tokens));
+        lines.push(format!("{} pays {} {}", name, short(&payment.to), threads(payment.tokens)));
     }
     for payment in &work.coin_payments {
         let (to, coin) = (short(&payment.to), short(&payment.coin));
@@ -367,9 +368,9 @@ fn explain_work(
     }
     for call in &work.calls {
         let (program, said) = (short(&call.program), explain_input(&call.input));
-        lines.push(format!("{} calls the program {} with {}{}", name, program, call.tokens, said));
+        lines.push(format!("{} calls the program {} with {}{}", name, program, threads(call.tokens), said));
     }
-    lines.push(format!("{} holds {} now", name, work.held));
+    lines.push(format!("{} holds {} now", name, threads(work.held)));
     let program = programs.get(&work.program).expect("it was just called");
     for coin in &moved {
         let (held, coin) = (program.coins(coin), short(coin));
@@ -414,10 +415,10 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
     let ways = match tr.plan {
         // The second entry is where the money comes from. See `Accountant::new_from_entries`.
         Plan::Pay(ref payment) if is_first_deposit(tr, entry_index) => {
-            return format!("{} starts with all the money, {}", from, payment.tokens);
+            return format!("{} starts with all the money, {}", from, threads(payment.tokens));
         }
         Plan::Pay(ref payment) => {
-            return format!("{} pays {} {}", from, short(&payment.to), payment.tokens);
+            return format!("{} pays {} {}", from, short(&payment.to), threads(payment.tokens));
         }
         Plan::Coin(CoinAction::Create { supply }) => {
             let coin = short(&tr.sig);
@@ -435,20 +436,20 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             let (coin, offer) = (short(&coin), short(&tr.sig));
             return format!(
                 "{} offers {} of the coin {} for {}, as {}",
-                from, amount, coin, price, offer
+                from, amount, coin, threads(price), offer
             );
         }
         Plan::Coin(CoinAction::Buy { offer }) => {
-            return format!("{} pays {} for the offer {}", from, tr.tokens, short(&offer));
+            return format!("{} pays {} for the offer {}", from, threads(tr.tokens), short(&offer));
         }
         Plan::Coin(CoinAction::Withdraw { offer }) => {
             return format!("{} takes back the offer {}", from, short(&offer));
         }
         Plan::Stake(StakeAction::Put) => {
-            return format!("{} puts up {} as its stake", from, tr.tokens);
+            return format!("{} puts up {} as its stake", from, threads(tr.tokens));
         }
         Plan::Stake(StakeAction::Take(tokens)) => {
-            return format!("{} asks to get {} of its stake back", from, tokens);
+            return format!("{} asks to get {} of its stake back", from, threads(tokens));
         }
         Plan::Program(ProgramAction::Publish { ref code }) => {
             let id = short(&tr.sig);
@@ -474,7 +475,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             let program = short(program);
             return format!(
                 "{} calls the program {} with {}{}{}",
-                from, program, tr.tokens, brought, said
+                from, program, threads(tr.tokens), brought, said
             );
         }
         Plan::After(ref condition, ref payment) => explain_way(condition, payment),
@@ -488,13 +489,13 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
         } => format!(
             "{} gets {} once {} and {} sign, or {}",
             short(&payment.to),
-            payment.tokens,
+            threads(payment.tokens),
             short(&signers.0),
             short(&signers.1),
             explain_way(&otherwise.0, &otherwise.1)
         ),
     };
-    format!("{} sets {} aside as {}: {}", from, tr.tokens, short(&tr.sig), ways)
+    format!("{} sets {} aside as {}: {}", from, threads(tr.tokens), short(&tr.sig), ways)
 }
 
 /// One way for a waiting payment to end.
@@ -503,7 +504,7 @@ fn explain_way(condition: &Condition, payment: &Payment) -> String {
         Condition::Signature(ref from) => format!("once {} signs", short(from)),
         Condition::Timestamp(ref dt) => format!("from {}", dt),
     };
-    format!("{} gets {} {}", short(&payment.to), payment.tokens, when)
+    format!("{} gets {} {}", short(&payment.to), threads(payment.tokens), when)
 }
 
 fn explain_hidden(payment: &HiddenPayment) -> String {
