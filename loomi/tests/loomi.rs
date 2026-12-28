@@ -13882,9 +13882,9 @@ fn a_whole_test_network_opens_with_one_command() {
     let machine = follow(0, "said-machine");
     machine.wait_until_it_says("settled up to turn");
     finish(1, &[]);
-    assert!(finish(2, &[]).contains("100 test threads came in"));
+    assert!(finish(2, &[]).contains("100 test LOOM came in"));
     let text = finish(3, &[]);
-    assert!(text.contains("in secret: 100") && text.contains("hidden-"), "{}", text);
+    assert!(text.contains("in secret: 100 LOOM\n") && text.contains("hidden-"), "{}", text);
     let friend = spelled::hidden(&ReceiverKeys::new().address());
     assert!(finish(4, &[&friend, "35"]).contains("you paid 35 threads in secret"));
 
