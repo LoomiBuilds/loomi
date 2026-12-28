@@ -824,6 +824,9 @@ impl Machine {
     pub fn check_ledger(mut self, path: &Path) -> io::Result<CheckUp> {
         self.check_no_ledger()?;
         let name = self.ledger_name();
+        // The machine may be on, and settle more turns while this looks. So its votes come first. The other way around they
+        // could be for turns that weren't in the ledger yet when it was read, and then a good one looks as if some were missing.
+        let (votes, old) = SettledFile::new(path).look(&name)?;
         let (contents, mut damage) = LedgerFile::look(path, &name)?;
         let numbers: Vec<u64> = contents.turns.iter().map(|(_, saved)| saved.turn.number).collect();
         let (mut untrue, mut loose) = (vec![], 0);
