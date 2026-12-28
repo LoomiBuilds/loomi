@@ -13336,6 +13336,17 @@ fn machines_that_were_all_alone_vote_together_again() {
     }
     assert!((1..4).all(|i| machines[i].history() != machines[0].history()));
 
+    // All of them end up on the first one's road. Nobody has the other three any more, and each of those had a vote.
+    drop(machines);
+    let mut machines: Vec<Machine> = (0..4).map(|i| {
+        let ledger = folder.join(format!("ann-{}", i));
+        fs::copy(folder.join("ann"), &ledger).unwrap();
+        fs::copy(folder.join("ann.votes"), folder.join(format!("ann-{}.votes", i))).unwrap();
+        let mut machine = network.machine(mints[i].keypair()).unwrap();
+        machine.keep_ledger(&ledger).unwrap();
+        machine.keep_promises(&promises(i)).unwrap();
+        machine
+    }).collect();
     (90..130).for_each(|turn| live_and_ask_one(&mut machines, turn));
     for machine in &machines {
         let now = machine.certain().unwrap().slot;
