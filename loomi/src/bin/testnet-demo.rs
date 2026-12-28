@@ -401,7 +401,7 @@ fn show(folder: &Path) {
     let invitation = &greedy.invitation;
     let gifts = left / (found(invitation.gift) + invitation.network.price());
     println!("there is still {} left. for all of it he has to beat everyone else {} times in a row. that takes \
-        {} days at least.", left, gifts, gifts * EVERY / 86_400);
+        {} days at least.", threads(left), gifts, gifts * EVERY / 86_400);
 
     // Everybody stops. The machines of the network notice that it is gone, and let go of their files.
     let spies = [&mia, &ben, &rex].iter().map(|one| one.home().card().address).collect::<Vec<_>>();
