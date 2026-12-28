@@ -13410,7 +13410,34 @@ fn a_machine_that_took_a_wrong_turn_does_not_ask_the_same_for_ever() {
         }
     }
     let turns = guest.history().len();
-    assert_eq!(guest.history(), machines[0].history(), "it never gets past turn {}", turns - 3);
+    // This doesn't print the two histories. They are long.
+    assert!(guest.history() == machines[0].history(), "it never gets past turn {}", turns - 3);
+}
+
+#[test]
+fn a_machine_goes_on_asking_while_new_votes_come_in() {
+    let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 10)).collect();
+    let network = Network::open(&bank.keypair(), 10_000, &stakes);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let mut guest = network.machine(KeyPair::new()).unwrap();
+    // It comes back after 300 turns, and nobody ever skips one. So in every turn all the newest votes are for the turn
+    // that is running, and they come in before the first answer does.
+    (0..300).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    for turn in 300..303 {
+        let mut asks = guest.take_turn(turn);
+        let said = live_and_be_heard(&mut machines, turn);
+        said.into_iter().for_each(|message| asks.extend(guest.receive(message, turn)));
+        while !asks.is_empty() {
+            let answers: Vec<Message> = asks.drain(..)
+                .filter(|message| if let Message::Ask(_) = *message { true } else { false })
+                .flat_map(|ask| machines[turn as usize % 4].receive(ask, turn)).collect();
+            answers.into_iter().for_each(|message| asks.extend(guest.receive(message, turn)));
+        }
+    }
+    let turns = guest.history().len() - 2;
+    assert!(guest.history() == machines[0].history(), "after three turns it has {} of 303", turns);
 }
 
 /// This one votes for two versions of the last turn in here.
