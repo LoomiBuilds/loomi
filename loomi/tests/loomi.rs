@@ -5356,7 +5356,7 @@ fn a_program_can_call_another_one() {
         format!("it calls the program {} with 0 threads and says {}, 20", short(&t), carol),
         "it holds 0 threads now".to_string(),
         format!("the program {} pays {} 20 threads", short(&t), carol),
-        format!("the program {} holds 40 now", short(&t)),
+        format!("the program {} holds 40 threads now", short(&t)),
     ] {
         let place = rest.find(&line[..]);
         let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, told));
