@@ -8,6 +8,8 @@
 
 use accountant::Accountant;
 use addressed_payment::AddressedPayment;
+use bincode::serialize;
+use coin_look::CoinLook;
 use coin_name::CoinName;
 use coin_note::CoinNote;
 use entry::Entry;
