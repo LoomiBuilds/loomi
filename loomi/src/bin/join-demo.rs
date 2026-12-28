@@ -284,7 +284,7 @@ impl Demo {
     fn secret_in(&self, name: &str, place: &str) -> u64 {
         let text = self.run(&format!("wallet show {}-wallet {}", name, place));
         let line = found(text.lines().find(|line| line.starts_with("in secret: ")));
-        good(line["in secret: ".len()..].parse())
+        found(threads::read(&line["in secret: ".len()..]))
     }
 }
 
