@@ -155,8 +155,14 @@ impl Accountant {
     }
 
     /// This entry is over, and its events were carried out. How full it was can change the price,
-    /// and at the end of a period the machines get what they earned.
+    /// and at the end of a period the machines get what they earned. Orders at a market that are due
+    /// now are settled, and nobody can come between them any more.
     pub(crate) fn end_turn(&mut self, entry: &Entry) {
+        for settled in self.coins.end_turn(self.stakes.turns()) {
+            if settled.threads() > 0 {
+                self.balances.give(settled.owner, settled.threads() as i64);
+            }
+        }
         self.prices.end_turn(entry);
         for (owner, tokens) in self.stakes.end_turn(entry) {
             self.balances.give(owner, tokens as i64);
