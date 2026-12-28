@@ -11,6 +11,7 @@ pub mod balances;
 pub mod branches;
 pub mod check_up;
 pub mod checked;
+pub mod coin_card;
 pub mod coin_finder;
 pub mod coin_name;
 pub mod coin_note;
