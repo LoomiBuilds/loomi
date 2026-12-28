@@ -204,6 +204,12 @@ impl Node {
         self.link.findings.lock().unwrap().take()
     }
 
+    /// How many messages came in that made no sense, or that whoever sent them may not say here. It is only a number.
+    /// Who they were from isn't kept.
+    pub fn skipped(&self) -> usize {
+        self.link.skipped.load(Ordering::Relaxed)
+    }
+
     /// Say whose machine should be at an address that was given to `start`. If it moved since then, this
     /// is how it is found, and nothing more is sent to where it was.
     pub fn expect(&self, key: PublicKey, address: &SocketAddr) {
