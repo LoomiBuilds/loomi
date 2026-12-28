@@ -300,7 +300,7 @@ impl<'a> Gang<'a> {
     /// three, with broken events in them that have a good signature.
     fn write_turns(&mut self, now: u64) {
         let last = found(self.nodes[0].look(|machine| machine.history().last().map(|entry| entry.id)));
-        let is_first = !self.sent.is_long_refused.load(Ordering::Relaxed);
+        let is_first = !self.is_refused();
         let mut turns: Vec<Vec<Event>> = vec![];
         if is_first {
             turns.push((0..TOO_MANY).map(|_| {
