@@ -476,6 +476,14 @@ impl Pocket {
         self.wallet.unhide(&self.secret, self.wallet.pubkey(), missing)
     }
 
+    /// The books again, with what was sent just now in them.
+    fn read_again(&self) -> Result<Accountant> {
+        let network = &self.invitation.network;
+        let found = self.wallet.with_books(&network.opening, network.hashes_per_turn, PATIENCE);
+        let late = "it is written down, but the machines didn't show their ledger again. say find-coin to see its number";
+        found.map(|(_, books)| books).ok_or_else(|| Error::new(ErrorKind::TimedOut, late))
+    }
+
     /// Say what these cost, if they did.
     fn tell_fee(&self, events: &[Event]) {
         let fee: u64 = events.iter().map(|event| self.secret.fee_of(event)).sum();
