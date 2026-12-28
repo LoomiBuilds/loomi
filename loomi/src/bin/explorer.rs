@@ -54,9 +54,14 @@ pub fn run(args: &[String]) {
         ["coins", place] => coins(place),
         ["coin", place, coin] => coin_in_words(place, coin),
         ["coin-json", place, coin] => coin_in_json(place, coin),
+        ["market", place, coin] => market(place, coin),
+        ["prices-json", place] => prices_in_json(place),
+        ["picture", place, coin] => picture(place, coin, None),
+        ["picture", place, coin, file] => picture(place, coin, Some(file)),
         _ => {
-            eprintln!("say one of these: history <machine>, coins <machine>, coin <machine> <coin>, or coin-json \
-                <machine> <coin>. for <machine>, give the folder of your own machine, or the invitation if you have \
+            eprintln!("say one of these: history <machine>, coins <machine>, coin <machine> <coin>, coin-json \
+                <machine> <coin>, market <machine> <coin>, prices-json <machine>, or picture <machine> <coin>, with the \
+                name of a new file after it if you want one. for <machine>, give the folder of your own machine, or the invitation if you have \
                 none. for <coin>, say its ticker, such as BOAT, or BOAT-2 if there are more of them.");
             exit(2);
         }
