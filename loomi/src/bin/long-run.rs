@@ -875,6 +875,23 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     if claims.len() < people.len() {
         problems.push(format!("{} people couldn't get at their wallet at the end", people.len() - claims.len()));
     }
+    // The keys that they only use at a market. One that the wallet says nothing about has to be empty.
+    let with_market: Vec<_> = made.iter().filter(|coin| coin.look.is_some()).collect();
+    for person in &people {
+        let (key, secret) = (person.key(), person.says.map(|(_, secret)| secret));
+        claims.extend(with_market.iter().filter_map(|coin| {
+            let label = coin_finder::label(coin);
+            let (_, amount, open) = person.traded.iter().find(|(other, _, _)| *other == label).cloned().unwrap_or_default();
+            Some(Claim {
+                who: format!("{} at the market of {}", NAMES[person.i], label),
+                owner: market_key(&key, &coin.id).pubkey(),
+                keys: ReceiverKeys::from_keypair(&key),
+                open,
+                secret: secret?,
+                coins: vec![(coin.id, amount)],
+            })
+        }));
+    }
     let proven = people.iter()
         .flat_map(|person| person.proven.iter().map(move |seal| (NAMES[person.i].to_string(), seal.clone())))
         .collect::<Vec<_>>();
