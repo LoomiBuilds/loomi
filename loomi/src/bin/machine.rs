@@ -84,6 +84,9 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// If nothing is written, it still shows that it is alive after this many turns.
 const QUIET_TURNS: usize = 30;
 
+/// It says again how many messages it skipped when there are so many more.
+const SKIPPED_AGAIN: usize = 500;
+
 /// If the open money of the tap is still there after this many turns, hide it again.
 const FILL_AGAIN: u64 = 30;
 
