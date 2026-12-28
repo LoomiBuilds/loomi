@@ -191,7 +191,6 @@ impl CoinBook {
             let number = self.made.len() as u64 + 1;
             self.made.push(MadeCoin { id, number, maker, supply, name });
         }
-        self.set(id, maker, supply);
     }
 
     /// What may have changed since the last time that somebody asked.
