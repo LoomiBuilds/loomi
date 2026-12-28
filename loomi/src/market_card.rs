@@ -1,0 +1,188 @@
+//! The `market_card` crate has what anyone can say about the `market` of one coin, for people to read or for a website.
+//!
+//! A price alone can fool people. One small order in an empty market makes a price too, and it says nothing about what
+//! somebody would get who wants to sell a lot. So the price never comes alone: next to it is how many threads
+//! are really in there, and how many ever changed sides. In the opening there is no price yet, because
+//! nobody paid one.
+
+use coin_finder;
+use entry::Entry;
+use market::{Market, MarketPart};
+use preview::price_in_words;
+use serde_json;
+use spelled;
+use std::collections::HashMap;
+use threads::threads;
+use trades::{decimal, Round, Trades};
+use user_coin::{CoinBook, CoinId};
+
+/// A card has the newest rounds, up to so many. A market that runs for years has millions.
+pub const NEWEST: usize = 100;
+
+/// How long the longest bar of a drawing is.
+const BAR: usize = 30;
+
+/// Threads and coins are text, because a browser rounds big numbers.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct MarketCard {
+    /// Everybody who buys until the end of this turn pays the same price.
+    pub opening_until_turn: u64,
+    pub is_opening: bool,
+    /// What one coin costs now, for somebody who wants very little of it. It is missing in the opening.
+    pub price_in_threads: Option<String>,
+    /// What is in the market, without the orders that wait.
+    pub threads: String,
+    pub coins: String,
+    pub waiting_threads: String,
+    pub waiting_coins: String,
+    pub threads_traded: String,
+    /// With the key that made the coin. Nobody can see what they bought with another key.
+    pub maker_bought_in_opening: String,
+    pub maker_got: String,
+    /// In how many rounds anybody ordered something.
+    pub rounds: usize,
+    /// The oldest of these comes first.
+    pub newest_rounds: Vec<Round>,
+    #[serde(skip_serializing)]
+    price: (u128, u128),
+    #[serde(skip_serializing)]
+    now: u64,
+}
+
+impl MarketCard {
+    /// `now` is the turn after the last one that is settled, and `rounds` come from `Trades::read`.
+    pub fn new(market: &Market, now: u64, rounds: &[Round]) -> Self {
+        let part = |part: MarketPart| market.part(part).to_string();
+        let price = market.pool().price();
+        let price = (u128::from(price.0), u128::from(price.1));
+        let is_opening = now <= market.opening_ends();
+        MarketCard {
+            opening_until_turn: market.opening_ends(),
+            is_opening,
+            price_in_threads: if is_opening { None } else { Some(decimal(price)) },
+            threads: part(MarketPart::Threads),
+            coins: part(MarketPart::Coins),
+            waiting_threads: part(MarketPart::WaitingThreads),
+            waiting_coins: part(MarketPart::WaitingCoins),
+            threads_traded: part(MarketPart::Traded),
+            maker_bought_in_opening: part(MarketPart::MakerBought),
+            maker_got: market.maker_got().to_string(),
+            rounds: rounds.len(),
+            newest_rounds: rounds[rounds.len().saturating_sub(NEWEST)..].to_vec(),
+            price,
+            now,
+        }
+    }
+
+    pub fn explain(&self) -> Vec<String> {
+        let count = |text: &str| threads(text.parse::<u64>().unwrap_or(0));
+        vec![
+            if self.is_opening {
+                format!("  its market is opening. everybody who buys until the end of turn {} pays the same price. it is \
+                    turn {} now", self.opening_until_turn, self.now)
+            } else {
+                format!("  it has a market. {}", price_in_words(self.price))
+            },
+            format!("  {} and {} of the coin are in there. nobody can take them out without a trade", count(&self.threads),
+                self.coins),
+            format!("  its maker bought {} of it in the opening with the key that made it, and got {} from the trades of \
+                everybody. nobody can see what they bought with another key", self.maker_bought_in_opening,
+                count(&self.maker_got)),
+        ]
+    }
+
+    /// The newest rounds, one on each line, with a bar for the price. The longest bar is the dearest of them.
+    pub fn draw(&self, most: usize) -> Vec<String> {
+        let shown = &self.newest_rounds[self.newest_rounds.len().saturating_sub(most)..];
+        let price = |round: &Round| round.price.0 as f64 / round.price.1 as f64;
+        let highest = shown.iter().map(price).fold(0.0, f64::max);
+        let mut lines = vec![match shown.len() {
+            0 => "  nothing was settled here so far".to_string(),
+            count if count < self.rounds => format!("  the newest {} of {} rounds. a longer bar is a dearer coin:", count, self.rounds),
+            _ => "  every round so far. a longer bar is a dearer coin:".to_string(),
+        }];
+        lines.extend(shown.iter().map(|round| {
+            let bar = "#".repeat(((price(round) / highest * BAR as f64).round() as usize).max(1));
+            let what = if round.is_opening { ", the opening" } else { "" };
+            let refused = match round.refused {
+                0 => String::new(),
+                count => format!(", {} wanted more and got nothing", count),
+            };
+            format!("  {:<bar$}  turn {}{}: {}. {} bought, {} sold{}", bar, round.turn, what, price_in_words(round.price),
+                round.buys, round.sells, refused, bar = BAR)
+        }));
+        let waiting = |text: &str| text != "0";
+        if waiting(&self.waiting_threads) || waiting(&self.waiting_coins) {
+            lines.push(format!("  {} and {} of the coin wait to be settled now", threads(self.waiting_threads.parse::<u64>()
+                .unwrap_or(0)), self.waiting_coins));
+        }
+        lines
+    }
+}
+
+/// One line in a list of prices.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Quote {
+    pub label: String,
+    pub id: String,
+    pub ticker: Option<String>,
+    pub name: Option<String>,
+    /// Other coins with the same ticker or name. A page that leaves this out helps whoever copies a coin.
+    pub like: Vec<String>,
+    pub is_opening: bool,
+    pub price_in_threads: Option<String>,
+    pub threads: String,
+    pub threads_traded: String,
+    /// The last turn in which anything was settled here.
+    pub last_settled: Option<u64>,
+}
+
+/// All coins that have a market, in the order in which they were made. It isn't sorted by price or by how much people
+/// trade, because then it would pay to make a coin look busy.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Prices {
+    pub network: String,
+    pub up_to_turn: u64,
+    /// The money of a test network is worth nothing, and so are these prices.
+    pub note: &'static str,
+    pub coins: Vec<Quote>,
+}
+
+impl Prices {
+    /// `history` is the whole ledger, `book` has its coins, and `network` is the `Invitation::name`.
+    pub fn new(book: &CoinBook, history: &[Entry], network: &[u8; 16]) -> Self {
+        let rounds = Trades::read(history);
+        let turns = history.len().saturating_sub(2) as u64;
+        let coins = book.made().iter().filter_map(|coin| {
+            let rounds: &[Round] = rounds.get(&coin.id).map_or(&[], |rounds| rounds);
+            let card = MarketCard::new(book.markets().get(&coin.id)?, turns, rounds);
+            Some(Quote {
+                label: coin_finder::label(coin),
+                id: spelled::coin(&coin.id),
+                ticker: coin.name.as_ref().map(|name| name.ticker().to_string()),
+                name: coin.name.as_ref().map(|name| name.name().to_string()),
+                like: coin_finder::like(book, coin).into_iter().map(coin_finder::label).collect(),
+                is_opening: card.is_opening,
+                price_in_threads: card.price_in_threads,
+                threads: card.threads,
+                threads_traded: card.threads_traded,
+                last_settled: rounds.last().map(|round| round.turn),
+            })
+        }).collect();
+        Prices {
+            network: spelled::network(network),
+            up_to_turn: turns.saturating_sub(1),
+            note: "prices are in test threads, which are worth nothing",
+            coins,
+        }
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).expect("this is only text and numbers")
+    }
+}
+
+/// The rounds of one coin, or none.
+pub fn rounds_of(rounds: &HashMap<CoinId, Vec<Round>>, coin: &CoinId) -> Vec<Round> {
+    rounds.get(coin).cloned().unwrap_or_default()
+}
