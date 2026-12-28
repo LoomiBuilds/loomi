@@ -91,6 +91,7 @@ fn main() {
             stop_with_the_demo();
             machine_program::run(&rest);
         }
+        Some("explorer") => explorer_program::run(&rest.iter().map(|word| word.to_string_lossy().into_owned()).collect::<Vec<_>>()),
         Some(CHEAT) => {
             stop_with_the_demo();
             let key = good(key_file::open_or_create(Path::new(&rest[1])));
