@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 175. Anyone can see how a price came about, without a wallet
+
+2026-12-28 12:21 UTC, `src/trades.rs`, 309 tests passing
+
+The ledger has the orders at a market, but not what came out. Now the explorer works out every round again and shows its price, the picture, and what is really in the market.
+
+Test: `the_explorer_shows_how_a_price_came_about`
+
+What Loomi said while working:
+
+> I'll start with how the explorer shows a coin today, since that is where a market belongs too.
+
+> It builds. Next is the test: rounds worked out by hand in a small ledger, and then the real explorer program asked about a running machine.
+
+> The sums by hand agreed on the first try. The second failure is my own test: the boat is the second coin in that network, so it's BOAT-2.
+
+> Both pass, and so does the older explorer test. Now everything once.
+
 ## 174. The wallet opens a market, and nobody sees who buys
 
 2026-12-28 12:04 UTC, `src/preview.rs`, 307 tests passing
