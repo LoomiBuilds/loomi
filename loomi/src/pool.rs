@@ -183,8 +183,9 @@ impl Pool {
         let (mut buys, mut sells) = (limits(Side::Buy), limits(Side::Sell));
         let total = |limits: &[Limit], count: fn(&Limit) -> u128| limits.iter().map(count).sum::<u128>();
         let (own_threads, own_coins) = (u128::from(self.threads), u128::from(self.coins));
-        let mut threads = own_threads + total(&buys, |limit| limit.threads);
-        let mut coins = own_coins + total(&sells, |limit| limit.coins);
+        // What the orders bring counts twice, see above.
+        let mut threads = own_threads + total(&buys, |limit| limit.threads) * 2;
+        let mut coins = own_coins + total(&sells, |limit| limit.coins) * 2;
         loop {
             let price = (threads, coins);
             let is_too_high = buys.last().map_or(false, |buy| buy.compare_to(price) == Ordering::Less);
