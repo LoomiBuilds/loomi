@@ -18319,6 +18319,27 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
     {
         assert!(is_done && text.contains(line), "{:?} is missing in\n{}", line, text);
     }
+    // The same as candles, and as what is new since some turn. A website can work out the time of each turn.
+    let turn = json["market"]["newest_rounds"][0]["turn"].as_u64().unwrap();
+    let (is_done, text, problem) = explorer(&["candles-json", "machine", "BOAT", "5"]);
+    assert!(is_done && problem.is_empty(), "{}", problem);
+    let drawn: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let candle = &drawn["candles"][0];
+    assert_eq!((&drawn["label"], &drawn["turn_ms"], &drawn["turns_in_each"]), (&"BOAT-2".into(), &200.into(), &5.into()));
+    assert_eq!(drawn["first_turn_at_ms"], paper.started_at());
+    assert_eq!((&candle["first_turn"], &candle["open"]), (&(turn / 5 * 5).into(), &"0.005".into()));
+    assert_eq!((&candle["close"], &candle["high"], &candle["low"]), (&candle["high"], &json["market"]["price_in_threads"], &candle["open"]));
+    let (is_done, text, _) = explorer(&["since-json", "machine", "BOAT", &turn.to_string()]);
+    let since: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(is_done && since["prices"].as_array().unwrap().len() == 1 && since["prices"][0]["turn"] == turn, "{}", text);
+    let next = since["ask_next_from_turn"].to_string();
+    let (_, text, _) = explorer(&["since-json", "machine", "BOAT", &next]);
+    let since: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(since["prices"].as_array().unwrap().is_empty() && since["ask_next_from_turn"].as_u64() >= next.parse().ok(), "{}", text);
+    for words in &[["candles-json", "machine", "BOAT", "0"], ["candles-json", "machine", "BOAT", "x"], ["since-json", "machine", "1", "0"]] {
+        let (is_done, text, problem) = explorer(words);
+        assert!(!is_done && text.is_empty() && !problem.is_empty(), "{:?}", words);
+    }
     let (_, prices, _) = explorer(&["prices-json", "machine"]);
     let prices: serde_json::Value = serde_json::from_str(&prices).unwrap();
     assert_eq!((prices["coins"].as_array().unwrap().len(), &prices["coins"][0]["label"]), (1, &"BOAT-2".into()));
