@@ -4537,7 +4537,7 @@ fn hidden_money_can_become_public_again() {
 
     // The explorer shows both to anyone, and to Bob too, but not how much was left.
     let name = short(&serialize(&coin.commitment()).unwrap());
-    let line = format!("  someone takes 30 out of hidden coins {} for {}, ", name, short(&bob));
+    let line = format!("  someone takes 30 threads out of hidden coins {} for {}, ", name, short(&bob));
     let lines = explain_person(&ledger, &seed, &bob);
     assert!(lines[1].starts_with(&line), "{:?}", lines);
     assert!(lines.iter().all(|line| !line.contains("add up")), "{:?}", lines);
