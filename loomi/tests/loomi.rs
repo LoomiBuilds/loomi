@@ -17232,7 +17232,7 @@ fn a_machine_that_cuts_in_line_gains_nothing_from_whoever_is_careful() {
     let mut crowd = vec![buy(1_000); 2];
     crowd.extend(vec![buy(50); 20]);
     crowd.push(buy(1_000));
-    let mut pool = Elsewhere::new(1_000_000);
+    let mut pool = Elsewhere::like(&Pool::counting(1_000_000, FIRST_THREADS_BEFORE).unwrap());
     let elsewhere: Vec<u64> = crowd.iter().map(|order| pool.trade(order)).collect();
     let (first, last) = (elsewhere[0], elsewhere[22]);
     println!("one after another, the first gets {} and ann {}. here both get {}", first, last, ann);
