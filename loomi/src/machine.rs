@@ -1992,12 +1992,14 @@ impl Machine {
             } else {
                 packed.push(event)
             };
-            if bytes + size > MAX_TURN_BYTES && !chosen.is_empty() {
+            // One from a turn that it left can be too long for any turn.
+            let is_possible = self.rules.allows(event, self.now) && fits_in_a_turn(event);
+            if is_possible && bytes + size > MAX_TURN_BYTES && !chosen.is_empty() {
                 break;
             }
             let event = self.waiting.pop().expect("somebody is first in line");
-            if !self.rules.allows(&event, self.now) {
-                // It waited for too long, and now it can never happen.
+            if !is_possible {
+                // It waited for too long, or it is too long. It can never happen.
                 if !self.old_way {
                     packed.undo();
                 }
