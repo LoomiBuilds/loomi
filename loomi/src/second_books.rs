@@ -184,6 +184,7 @@ impl<'a> SecondBooks<'a> {
             in_programs: 0,
             in_markets: 0,
             markets: BTreeMap::new(),
+            has_rounds: true,
             traded: Traded::default(),
             hidden: 0,
             fees: 0,
