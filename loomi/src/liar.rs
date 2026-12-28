@@ -34,6 +34,11 @@ use wire::Wire;
 /// it has no line to.
 const SAY_AGAIN: Duration = Duration::from_millis(150);
 
+/// Whoever answers has a line to it, and heard it once this many more times were said. And it gives up if one side is
+/// silent for so many turns.
+const TIMES: usize = 4;
+const LONGEST: u64 = 40;
+
 /// What it did.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub struct Lie {
