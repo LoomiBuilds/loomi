@@ -13655,7 +13655,7 @@ fn a_whole_test_network_opens_with_one_command() {
     let machine = follow(5, "said-machine-again");
     machine.wait_until_it_says("settled up to turn");
     assert!(finish(3, &[]).contains("in secret: 63"));
-    assert!(finish(2, &[]).contains("this wallet has 163 in secret"));
+    assert!(finish(2, &[]).contains("this wallet has 163 threads in secret"));
     drop((machine, network));
     fs::remove_dir_all(&folder).unwrap();
 }
