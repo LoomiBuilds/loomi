@@ -295,6 +295,7 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         stakes: books.owners().into_iter().map(|owner| (owner, books.staked_by(&owner))).collect(),
         caught,
         rules: books.rules(),
+        traded: books.traded,
     }
 }
 
