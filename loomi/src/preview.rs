@@ -42,6 +42,8 @@ pub struct Preview {
     /// The first turn in which it's good to send it, and the one at whose end it is settled.
     pub start: u64,
     pub end: u64,
+    /// What is in the market when this order comes, with those that wait already.
+    pool: Pool,
 }
 
 impl Preview {
