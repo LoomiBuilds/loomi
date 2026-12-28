@@ -35,7 +35,7 @@ use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::test_network::guide;
 use solana::threads::{self, threads};
 use solana::user_coin::{CoinAction, CoinId};
-use solana::versions::VERSION;
+use solana::versions::SHORT_TURNS;
 use solana::wallet::{market_key, Wallet};
 use std::env::{args, args_os, current_exe, temp_dir};
 use std::ffi::OsString;
