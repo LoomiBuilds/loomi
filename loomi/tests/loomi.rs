@@ -11745,7 +11745,7 @@ fn machines_put_up_money_and_earn_some_for_being_there() {
     let again = Event::FirstStakes { stakes: vec![(ann, 5)], reward: 1 };
     assert_eq!(with(history, &again), Err(AccountingError::BadHistory));
     let words = explain(history, &network.seed).join("\n");
-    assert!(words.contains("puts up 300 as its stake"), "{}", words);
+    assert!(words.contains("puts up 300 threads as its stake"), "{}", words);
 }
 
 /// Machines whose stakes are in the ledger, in periods of 10 turns.
