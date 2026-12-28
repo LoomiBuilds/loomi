@@ -23,6 +23,7 @@ use pool::FIRST_LOOMS;
 use serde_json;
 use spelled;
 use std::borrow::Cow;
+use threads::LOOM;
 use trades::{decimal, Round, Trades};
 use user_coin::{CoinBook, MadeCoin};
 
