@@ -13364,6 +13364,34 @@ fn machines_that_were_all_alone_vote_together_again() {
 }
 
 #[test]
+fn a_machine_remembers_votes_of_those_who_joined_later() {
+    let folder = std::env::temp_dir().join(format!("loomi-later-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (bank, mints) = (Mint::new(1), (0..5).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints[..4].iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank.keypair(), 10_000, &stakes, 0, 10, 0);
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    machines[0].keep_ledger(&folder.join("ann")).unwrap();
+    let eve = mints[4].keypair();
+    let gift = Transaction::new(&bank.keypair(), eve.pubkey(), 3_000, stamps.make(0));
+    machines[0].submit(Event::Transaction(gift));
+    (0..5).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
+    machines[0].submit(Event::Transaction(Transaction::new_stake(&eve, 3_000, stamps.make(5))));
+    (5..55).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
+    assert_eq!(machines[0].stake(&eve.pubkey()), 3_000);
+    let settled = machines[0].certain().unwrap().slot - 1;
+    assert!(settled > 50);
+    drop(machines);
+
+    // The first four alone aren't enough for this. That eve has a say is only written in the ledger.
+    let mut again = network.machine(mints[0].keypair()).unwrap();
+    assert_eq!(again.keep_ledger(&folder.join("ann")).unwrap().settled, Some(settled));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_machine_does_not_jump_between_two_roads_for_ever() {
     let (bank, mints) = (Mint::new(1), (0..5).map(|_| Mint::new(1)).collect::<Vec<_>>());
     let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
