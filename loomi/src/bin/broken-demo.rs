@@ -51,7 +51,7 @@ use std::thread::{scope, sleep};
 use std::time::{Duration, Instant, SystemTime};
 
 const HONEST: [&str; 4] = ["ann", "ben", "cat", "dan"];
-const TURN: Duration = Duration::from_millis(500);
+const TURN: Duration = Duration::from_millis(700);
 const PERIOD: u64 = 10;
 const STAKE: i64 = 1_000;
 const BANK: i64 = 100_000;
