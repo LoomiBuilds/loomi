@@ -386,8 +386,13 @@ impl StakeBook {
 
     /// The caller takes the tokens from the owner. False if this network has no stakes, or if the
     /// owner lied before.
+    ///
+    /// Also if there would be more in here than anybody can count. No ledger with real money in it gets there. But
+    /// `read` is for turns that nobody checked yet, and a liar can write any number into those. The sums in here
+    /// ran over then, and that stopped the wallet that read them.
     pub(crate) fn put(&mut self, owner: PublicKey, tokens: u64) -> bool {
-        let may_put = self.can_put(&owner);
+        let is_countable = self.total().checked_add(tokens).map_or(false, |all| all <= i64::max_value() as u64);
+        let may_put = is_countable && self.can_put(&owner);
         if may_put {
             let put = Some(self.now());
             self.parts.push(Part { owner, tokens, put, taken: NEVER, free: NEVER, was: 0 });
