@@ -108,6 +108,21 @@ impl Transaction {
         Self::new_coin_action(from_keypair, CoinAction::CreateNamed { supply, name }, 0, last_id)
     }
 
+    /// Make a coin that is all in its own market. Nobody has any of it yet, also whoever signs this.
+    pub fn new_coin_with_market(from_keypair: &KeyPair, supply: u64, name: CoinName, last_id: Hash) -> Self {
+        Self::new_coin_action(from_keypair, CoinAction::CreateWithMarket { supply, name }, 0, last_id)
+    }
+
+    /// Buy or sell some of a coin at its market. It has to be settled in the turn `last` or before.
+    pub fn new_trade(from_keypair: &KeyPair, coin: CoinId, order: Order, last: u64, last_id: Hash) -> Self {
+        let Order { side, brings, least } = order;
+        let (action, tokens) = match side {
+            Side::Buy => (CoinAction::MarketBuy { coin, least, last }, brings as i64),
+            Side::Sell => (CoinAction::MarketSell { coin, amount: brings, least, last }, 0),
+        };
+        Self::new_coin_action(from_keypair, action, tokens, last_id)
+    }
+
     /// Send some of a coin that somebody made.
     pub fn new_coin_payment(
         from_keypair: &KeyPair,
