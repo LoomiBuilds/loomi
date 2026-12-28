@@ -208,6 +208,6 @@ impl Pool {
                 Side::Sell => self.threads -= amount.unwrap_or(0),
             }
         }
-        Round { price: (threads, coins), gets }
+        Round { price: (threads, coins), gets, traded }
     }
 }
