@@ -79,6 +79,20 @@ pub struct Trades {
 }
 
 impl Trades {
+    /// `opening` is the entry that says who has all the money.
+    pub fn new(opening: &Entry) -> Self {
+        let (markets, supplies) = (MarketBook::default(), HashMap::new());
+        let mut trades = Trades { markets, voters: StakeBook::new(opening), supplies };
+        trades.look_at_the_rules(0);
+        trades
+    }
+
+    fn look_at_the_rules(&mut self, turn: u64) {
+        if self.voters.version_at(turn) >= EVERY_TURN {
+            self.markets.settle_every_turn();
+        }
+    }
+
     /// This was written in `turn`. Everything that isn't about a market is left out.
     pub fn hear(&mut self, tr: &Transaction, turn: u64) {
         let (coin, order, last) = match tr.plan {
