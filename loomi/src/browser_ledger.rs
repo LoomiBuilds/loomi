@@ -327,7 +327,10 @@ class Ledger {
             if (this.#votes.size > 4) this.#votes.clear();
             this.#votes.set(said, vote);
         }
-        const vote = this.#votes.get(said);
+        return this.#notOlder(this.#votes.get(said));
+    }
+
+    #notOlder(vote) {
         if (vote.turns < this.turns) throw caught('something older than what this wallet has seen');
         return vote;
     }
