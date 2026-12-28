@@ -16,6 +16,7 @@ use purse::Purse;
 use ring_payment::RingPayment;
 use signature::PublicKey;
 use stranger::Stranger;
+use threads::threads;
 
 /// What anyone can find out about the hidden money in a whole history that starts at `start`.
 pub fn explain_to_stranger(entries: &[Entry], start: &Hash) -> Vec<String> {
