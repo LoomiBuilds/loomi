@@ -13229,7 +13229,7 @@ fn a_machine_that_took_a_wrong_turn_does_not_ask_the_same_for_ever() {
         while !asks.is_empty() {
             let answers: Vec<Message> = asks.drain(..)
                 .filter(|message| if let Message::Ask(_) = *message { true } else { false })
-                .flat_map(|ask| machines[turn as usize % 4].receive(ask, turn)).collect();
+                .flat_map(|ask| machines[turn as usize % 3].receive(ask, turn)).collect();
             answers.into_iter().for_each(|message| asks.extend(guest.receive(message, turn)));
         }
     }
