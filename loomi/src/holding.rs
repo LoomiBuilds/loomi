@@ -107,6 +107,12 @@ impl Holdings {
 pub fn tree(coins: &CoinBook, programs: &ProgramBook) -> BalanceTree {
     // There can be more of a coin than fits in an i64. The bits are the same either way, and
     // `Statement::verify_holding` turns them back.
+    let markets = coins.markets().iter().flat_map(|(coin, market)| {
+        PARTS.iter().map(move |part| {
+            let holding = Holding::Market { coin: *coin, part: *part };
+            (holding.key(), Value::Number(market.part(*part) as i64))
+        })
+    });
     let coins = coins
         .iter()
         .map(|(coin, owner, amount)| {
