@@ -45,6 +45,10 @@ pub struct SecondMarket {
     threads: u128,
     coins: u128,
     opened: u64,
+    maker: PublicKey,
+    /// The maker gets one of every 200 threads that change sides, and got so many.
+    traded: u128,
+    maker_got: u128,
     waiting: Vec<Wish>,
 }
 
