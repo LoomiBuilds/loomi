@@ -222,7 +222,8 @@ impl Node {
             link,
             machine,
             visitors,
-            thread: spawn(move || run(own_machine, &own_visitors, &own_link, clock)),
+            handed,
+            thread: spawn(move || run(own_machine, &own_visitors, &own_handed, &own_link, clock)),
         })
     }
 
