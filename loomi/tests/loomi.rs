@@ -16181,7 +16181,7 @@ fn a_running_network_goes_over_to_coins_with_names() {
     machines[0].submit(named.clone()).unwrap();
     let send = Transaction::new_coin_payment(&ann, old_coin.sig, bob, 3, stamps.make(first));
     machines[0].submit(Event::Transaction(send)).unwrap();
-    (first..first + 15).for_each(|turn| live_through(&mut machines, &all, turn));
+    (first + 1..first + 15).for_each(|turn| live_through(&mut machines, &all, turn));
     assert!(machines[..3].iter().all(|machine| has(machine, &named)));
     // The fourth stopped before that, and can say why. It didn't have to read what it doesn't know.
     assert_eq!(machines[3].too_old(), Some((first, NAMED_COINS)));
