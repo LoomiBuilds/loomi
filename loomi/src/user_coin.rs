@@ -136,8 +136,55 @@ impl CoinBook {
         self.made.iter().filter(has_it).collect()
     }
 
+    pub fn markets(&self) -> &MarketBook {
+        &self.markets
+    }
+
+    /// Make a coin together with its market. The caller checks that the signature `id` hasn't been used
+    /// before. Returns false, and changes nothing, if there can't be a market for so many.
+    pub fn open_market(&mut self, id: CoinId, maker: PublicKey, supply: u64, name: CoinName, turn: u64) -> bool {
+        let is_open = self.markets.open(id, supply, turn);
+        if is_open {
+            self.note(id, maker, supply, Some(name));
+        }
+        is_open
+    }
+
+    /// Bring something to a market. If these are threads, the caller takes them away from `from`.
+    pub fn trade(
+        &mut self,
+        from: &PublicKey,
+        coin: CoinId,
+        order: Order,
+        last: u64,
+        turn: u64,
+    ) -> Result<(), TradeError> {
+        if order.side == Side::Sell && self.balance(&coin, from) < order.brings {
+            return Err(TradeError::NotEnough);
+        }
+        self.markets.add(coin, *from, order, last, turn)?;
+        if order.side == Side::Sell {
+            self.take(coin, from, order.brings);
+        }
+        Ok(())
+    }
+
+    /// Settle what is due in the markets, and hand out the coins. The threads are for the caller to hand out.
+    pub fn end_turn(&mut self, turn: u64) -> Vec<Settled> {
+        let done = self.markets.end_turn(turn);
+        for settled in done.iter().filter(|settled| settled.coins() > 0) {
+            self.give(settled.coin, settled.owner, settled.coins());
+        }
+        done
+    }
+
     /// Everything of a new coin goes to whoever made it.
     fn make(&mut self, id: CoinId, maker: PublicKey, supply: u64, name: Option<CoinName>) {
+        self.note(id, maker, supply, name);
+        self.set(id, maker, supply);
+    }
+
+    fn note(&mut self, id: CoinId, maker: PublicKey, supply: u64, name: Option<CoinName>) {
         // The accountant never does this twice. A checker that reads a broken ledger might.
         if !self.places.contains_key(&id) {
             self.places.insert(id, self.made.len());
