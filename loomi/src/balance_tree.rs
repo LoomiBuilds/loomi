@@ -136,6 +136,15 @@ impl Node {
         }
     }
 
+    /// Everybody in here, in order. It stops when there are more than `most`.
+    fn collect(&self, accounts: &mut Vec<Account>, most: usize) {
+        match *self {
+            _ if accounts.len() > most => {}
+            Node::Leaf(ref account, _) => accounts.push(account.clone()),
+            Node::Fork { ref sides, .. } => sides.iter().for_each(|side| side.collect(accounts, most)),
+        }
+    }
+
     /// Worked out when somebody asks for it, and only once. So many accounts can change before
     /// anything above them is hashed.
     fn hash(&self) -> Hash {
