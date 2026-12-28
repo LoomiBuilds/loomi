@@ -133,6 +133,7 @@ fn main() {
 
 /// Do what these words say. `spy-demo` uses this too.
 pub fn run(args: &[String]) {
+    let args = threads::join_words(args);
     let args: Vec<&str> = args.iter().map(|arg| &arg[..]).collect();
     let done = match args[..] {
         ["new", wallet] => new(Path::new(wallet)),
