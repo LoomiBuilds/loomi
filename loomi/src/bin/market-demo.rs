@@ -391,7 +391,8 @@ impl Town {
 
 /// Somebody has ten robots. They watch the ledger, and buy as soon as there is a market. Returns the coin and all orders.
 fn rush(town: &Town, wallet: &mut Wallet, robots: &[KeyPair]) -> (CoinId, Vec<Event>) {
-    let coin = town.read_until(|reading| reading.books.coins.markets().iter().next().map(|(coin, _)| *coin));
+    let open = |reading: &Reading| reading.books.coins.markets().iter().next().map(|(coin, _)| *coin);
+    let coin = found(open(&town.read_when(|reading| open(reading).is_some())));
     // They shoot when mallory's machine has the next turn, so that it sees all of them before anybody writes them down. That is
     // the worst that can happen to them.
     let schedule = good(town.invitation.network.machine(KeyPair::new()).map_err(|err| format!("{:?}", err)));
