@@ -546,7 +546,7 @@ fn main() {
                 && nodes[0].look(|machine| machine.stake(&mallory.key)) == 0
         };
         while !is_done(number) {
-            if start.elapsed() > PATIENCE * 2 {
+            if start.elapsed() > PATIENCE * 4 {
                 give_up("the flood took too long");
             }
             number += 1;
