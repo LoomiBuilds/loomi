@@ -45,6 +45,27 @@ impl Branches {
         *id == self.root() || self.turns.contains_key(id)
     }
 
+    /// Everyone who put up a stake in one of the turns, on any branch. Those from the opening aren't in here.
+    pub fn stakers(&self) -> impl Iterator<Item = &PublicKey> {
+        self.stakers.iter()
+    }
+
+    /// The last entry among the first `count` turns of the history that ends with `end`, or `end` if it doesn't
+    /// have more than that. None if it isn't known.
+    pub fn last_before(&self, end: &Hash, count: u64) -> Option<Hash> {
+        let mut id = *end;
+        while let Some(turn) = self.turns.get(&id) {
+            // Its last entry is the one with its number. The others are for turns that were missed.
+            let first = (turn.number + 1).checked_sub(turn.entries.len() as u64)?;
+            if count > first {
+                let wanted = (count - first).min(turn.entries.len() as u64) as usize;
+                return turn.entries.get(wanted - 1).map(|entry| entry.id);
+            }
+            id = turn.after;
+        }
+        Some(id).filter(|id| *id == self.root())
+    }
+
     /// Is this entry in any turn, also in the middle of one? See `turn_with` for when that matters.
     pub fn has_entry(&self, id: &Hash) -> bool {
         let mut entries = self.turns.values().flat_map(|turn| &turn.entries);
