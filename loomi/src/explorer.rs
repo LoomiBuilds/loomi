@@ -219,8 +219,8 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
                 .map(|(owner, tokens)| format!("{} puts up {}", short(owner), threads(*tokens)))
                 .collect();
             format!(
-                "so that others can believe them, {}. the ones that are there share up to {} new \
-                 tokens in each period",
+                "so that others can believe them, {}. the ones that are there share up to {} \
+                 in each period, and those are new",
                 stakes.join(", "),
                 reward
             )
