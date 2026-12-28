@@ -3,7 +3,11 @@
 //!     cargo run --bin explorer history <machine>            everything that ever happened, in plain words
 //!     cargo run --bin explorer coins <machine>              all coins that people made, in the order they were made
 //!     cargo run --bin explorer coin <machine> <coin>        who made it, and how many there are
-//!     cargo run --bin explorer coin-json <machine> <coin>   the same for a website
+//!     cargo run --bin explorer coin-json <machine> <coin>   the same for a website, with the picture in it
+//!     cargo run --bin explorer market <machine> <coin>      what it costs, and how that changed
+//!     cargo run --bin explorer prices-json <machine>        every coin that has a market, for a website that lists them
+//!     cargo run --bin explorer picture <machine> <coin>     its picture, here in the terminal
+//!     cargo run --bin explorer picture <machine> <coin> <file>   the same as a new BMP file
 //!
 //! For <machine>, give the folder of your own machine, or the invitation if you have none. For <coin>, say its ticker,
 //! such as BOAT. If there are more with that ticker, `coin` shows all of them. `coin-json` prints one coin or none, so it
