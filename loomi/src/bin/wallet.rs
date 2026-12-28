@@ -113,6 +113,9 @@ const PATIENCE: Duration = Duration::from_secs(60);
 const WAIT_FOR_GIFT: Duration = Duration::from_secs(300);
 const TRIES: u64 = 500_000;
 
+/// If an order is settled in so many turns or fewer, wait for it.
+const SOON: u64 = 30;
+
 /// How long to look for one that is on.
 const HELLO: Duration = Duration::from_secs(15);
 
