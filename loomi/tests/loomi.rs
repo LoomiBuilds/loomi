@@ -13357,6 +13357,53 @@ fn machines_that_were_all_alone_vote_together_again() {
 }
 
 #[test]
+fn a_machine_does_not_jump_between_two_roads_for_ever() {
+    let (bank, mints) = (Mint::new(1), (0..5).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank.keypair(), 10_000, &stakes, 0, 10, 0);
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let dan = mints[3].keypair();
+    let gift = Transaction::new(&bank.keypair(), dan.pubkey(), 5_000, stamps.make(0));
+    machines[0].submit(Event::Transaction(gift));
+    (0..13).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
+
+    // Machine 5 told two stories and is gone, and dan's machine is cut off. On the side of the other three it is written
+    // down that dan puts up a lot more. So there he has more than those three together, and on his own side he doesn't.
+    let mallory = mints[4].keypair();
+    let after = machines[0].history().last().unwrap().id;
+    let turns = [b"one", b"two"].iter().map(|text| {
+        let entries = vec![Entry { num_hashes: network.hashes_per_turn, id: hash(&text[..]), events: vec![] }];
+        Turn::new(&mallory, 12, after, entries).cut(&mallory).unwrap()[0].signed()
+    }).collect::<Vec<_>>();
+    let stories = TwoStories::from_turns(mints[4].pubkey(), &turns[0], &turns[1]).unwrap();
+    machines.truncate(4);
+    machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Caught(stories.clone()), 13)));
+    let put = Transaction::new_stake(&dan, StakeAction::Put, 5_000, stamps.make(13));
+    machines[0].submit(Event::Transaction(put));
+    let lonely = Transaction::new(&bank.keypair(), dan.pubkey(), 1, stamps.make(13));
+    machines[3].submit(Event::Transaction(lonely));
+    for turn in 13..50 {
+        live_through(&mut machines, &[0, 1, 2], turn);
+        live_through(&mut machines, &[3], turn);
+    }
+    assert_eq!((machines[0].stake(&dan.pubkey()), machines[3].stake(&dan.pubkey())), (6_000, 1_000));
+
+    // Now all hear of both roads. By the stakes on each of them, the other one is better.
+    let (done, wait) = channel();
+    spawn(move || {
+        (50..75).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+        done.send(machines).unwrap();
+    });
+    let machines = wait.recv_timeout(Duration::from_secs(60)).expect("a machine never gets to the end of this");
+    for machine in &machines {
+        assert_eq!(machine.history(), machines[0].history());
+        assert!(machine.certain().unwrap().slot > 65);
+    }
+}
+
+#[test]
 fn a_machine_that_only_heard_the_votes_can_still_prove_what_it_has() {
     let folder = std::env::temp_dir().join(format!("loomi-only-votes-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
