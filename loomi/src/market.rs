@@ -357,6 +357,7 @@ impl MarketBook {
         for coin in self.due.remove(&turn).unwrap_or_default() {
             let market = self.markets.get_mut(&coin).expect("a market never goes away");
             let closed = market.close(coin, turn);
+            market.is_quick = self.every_turn;
             self.threads -= closed.orders.iter().map(Settled::threads).sum::<u64>() + closed.maker_part;
             done.push(closed);
             self.changed.insert(coin);
