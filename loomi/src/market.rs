@@ -302,6 +302,11 @@ impl MarketBook {
         }
     }
 
+    /// The network opened with the rules of `versions::LOOMS`. This has to be said before any market is there.
+    pub(crate) fn count_in_looms(&mut self) {
+        self.in_looms = true;
+    }
+
     /// Returns false, and does nothing, if a coin of this size can't have one, or has one already.
     pub(crate) fn open(&mut self, coin: CoinId, maker: PublicKey, supply: u64, turn: u64) -> bool {
         let is_quick = self.every_turn;
