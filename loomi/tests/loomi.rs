@@ -121,6 +121,7 @@ use solana::waiting::Waiting;
 use solana::wallet::{market_key, Wallet};
 use solana::weather::Weather;
 use solana::wish::{Wish, LEAST_WORK};
+use solana::words;
 use solana::wire::{Lines, Packets, Sender, Wire, MAX_STRANGERS, RENEW};
 use std::collections::{HashMap, HashSet};
 use std::fs;
