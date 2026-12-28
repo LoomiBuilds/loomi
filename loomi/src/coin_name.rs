@@ -74,6 +74,16 @@ impl CoinName {
         }
         Ok(())
     }
+
+    /// Would somebody take this for a million threads? The machines only refuse that since `versions::LOOMS`, so `check` can't
+    /// do it. Only the whole word counts, because there are honest words with it inside, such as heirloom.
+    pub fn sounds_like_looms(&self) -> bool {
+        let is_it = |text: &str| {
+            let word = text.to_ascii_lowercase().replace('0', "o");
+            word == "loom" || word == "looms"
+        };
+        is_it(&self.ticker) || is_it(&self.name.replace(' ', "")) || self.name.split(' ').any(is_it)
+    }
 }
 
 /// Is the word in there, also with spaces between, or with numbers that look like letters? This also refuses a
