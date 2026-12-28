@@ -19,6 +19,7 @@
 use coin_finder;
 use entry::Entry;
 use home::Invitation;
+use pool::FIRST_LOOMS;
 use serde_json;
 use spelled;
 use std::borrow::Cow;
