@@ -327,7 +327,7 @@ impl Pocket {
     }
 
     fn show(&self) -> Result<()> {
-        println!("in secret: {}", self.secret.total());
+        println!("in secret: {}", threads(self.secret.total()));
         println!("in the open: {}", self.open);
         let owner = self.wallet.pubkey();
         let coins = self.books.coins.iter().filter(|(_, who, amount)| *who == owner && *amount > 0);
