@@ -19196,6 +19196,39 @@ fn a_running_network_keeps_its_numbers_and_nobody_calls_a_coin_loom() {
     assert!(wrong(&history));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_ledger_can_be_checked_while_its_machine_goes_on() {
+    let folder = std::env::temp_dir().join(format!("loomi-while-on-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (network, mints) = open_with_stakes(&KeyPair::new(), &[1_000; 4]);
+    let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let (ledger, votes) = (folder.join("ledger"), folder.join("ledger.votes"));
+    machines[0].keep_ledger(&ledger).unwrap();
+    let all = [0, 1, 2, 3];
+    (0..5).for_each(|turn| live_through(&mut machines, &all, turn));
+    let before = (fs::read(&ledger).unwrap(), fs::read(&votes).unwrap());
+    (5..9).for_each(|turn| live_through(&mut machines, &all, turn));
+    let newer = fs::read(&votes).unwrap();
+    drop(machines);
+
+    // Somebody checks the ledger in the moment after turn 4, and that takes a while. Before they are done, the machine
+    // settles four more turns. This file only gives its bytes away when it is read, so it can show exactly that.
+    let (slow, its_votes) = (folder.join("slow"), folder.join("slow.votes"));
+    assert!(Command::new("mkfifo").arg(&slow).status().unwrap().success());
+    fs::write(&its_votes, &before.1).unwrap();
+    let path = slow.clone();
+    let machine = std::thread::spawn(move || {
+        let mut file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        fs::write(&its_votes, &newer).unwrap();
+        std::io::Write::write_all(&mut file, &before.0).unwrap();
+    });
+    let check_up = network.machine(KeyPair::new()).unwrap().check_ledger(&slow).unwrap();
+    machine.join().unwrap();
+    assert!(check_up.is_whole() && check_up.settled.is_some(), "{}", check_up.explain().join("\n"));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 /// The same bytes with another date in them. A text has its length in front.
 fn with_date(bytes: &[u8], old: &str, new: &str) -> Vec<u8> {
     let (old, new) = (serialize(old).unwrap(), serialize(new).unwrap());
