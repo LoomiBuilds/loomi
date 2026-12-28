@@ -90,6 +90,15 @@ pub struct Rings<'a> {
     pub members: Vec<Vec<Member>>,
 }
 
+/// How busy the markets were.
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
+pub struct Traded {
+    pub markets: usize,
+    /// How often orders were settled together, at one price.
+    pub rounds: usize,
+    pub orders: usize,
+}
+
 pub struct SecondBooks<'a> {
     /// How much there was at the start, the first stakes too.
     pub opened: i128,
