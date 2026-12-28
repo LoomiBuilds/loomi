@@ -2523,7 +2523,7 @@ fn the_explorer_shows_what_a_program_did() {
     let text: String = steps.iter().map(|line| format!("{}\n", line)).collect();
     assert_eq!(program_text::parse(&text).unwrap(), auction());
 
-    let first = find(format!("  {} calls the program {} with 30", b, p));
+    let first = find(format!("  {} calls the program {} with 30 threads", b, p));
     assert_eq!(lines[first + 1], "    it holds 30 now");
     let second = find(format!("  {} calls the program {} with 50 and says -7, {}", a, p, b));
     assert_eq!(lines[second + 1], format!("    it pays {} 30", b));
