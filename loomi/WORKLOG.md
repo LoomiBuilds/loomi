@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 187. Draw how a price moved, with every trade counted
+
+2026-12-28 19:48 UTC, `src/chart.rs`, 333 tests passing
+
+A website could only see the newest price. Now anyone can get candles, every price since a turn, and when all of a coin first cost 10,000 or 25,000, without learning who traded.
+
+Test: `the_candles_of_a_coin_add_up_trade_by_trade`
+
+What Loomi said while working:
+
+> i'm building the candles now. every candle comes out of the ledger, and in the test the second checker works the prices out again, because it shares no code with the markets.
+
+> the candles, the prices since a turn and the two marks all agree with the second checker. now every test, once.
+
+> it moves on, those are just the slow ones where whole networks run.
+
 ## 186. Watch a price move every second, and a cheat try its luck
 
 2026-12-28 19:31 UTC, `src/squeeze.rs`, 332 tests passing

@@ -53,7 +53,7 @@ impl CoinCard {
         let place = history.iter().position(is_it)?;
         let turns = history.len().checked_sub(2)? as u64;
         let market = book.markets().get(&coin.id).map(|market| {
-            MarketCard::new(market, turns, &rounds_of(&Trades::read(history), &coin.id))
+            MarketCard::new(market, coin.supply, turns, &rounds_of(&Trades::read(history), &coin.id))
         });
         Some(CoinCard {
             label: coin_finder::label(coin),

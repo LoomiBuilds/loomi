@@ -5,6 +5,7 @@
 //! are really in there, and how many ever changed sides. The price is always the one that the pool has after the newest
 //! turn. Only a market with the old rules has none in its opening, because nobody paid one yet.
 
+use chart::{cap, reached, Reached};
 use coin_finder;
 use entry::Entry;
 use market::{Market, MarketPart};
@@ -30,6 +31,10 @@ pub struct MarketCard {
     pub is_opening: bool,
     /// What one coin costs now, for somebody who wants very little of it. It is missing in the opening.
     pub price_in_threads: Option<String>,
+    /// What all of the coin would cost at that price. Nobody ever paid this much, and nobody can get it out, see `chart`.
+    pub market_cap_in_threads: Option<String>,
+    /// When it first got to certain numbers.
+    pub reached: Vec<Reached>,
     /// What is in the market, without the orders that wait.
     pub threads: String,
     pub coins: String,
@@ -52,8 +57,9 @@ pub struct MarketCard {
 }
 
 impl MarketCard {
-    /// `now` is the turn after the last one that is settled, and `rounds` come from `Trades::read`.
-    pub fn new(market: &Market, now: u64, rounds: &[Round]) -> Self {
+    /// There are `supply` of the coin. `now` is the turn after the last one that is settled, and `rounds` come from
+    /// `Trades::read`.
+    pub fn new(market: &Market, supply: u64, now: u64, rounds: &[Round]) -> Self {
         let part = |part: MarketPart| market.part(part).to_string();
         let price = market.pool().price();
         let price = (u128::from(price.0), u128::from(price.1));
@@ -62,6 +68,8 @@ impl MarketCard {
             opening_until_turn: market.opening_ends(),
             is_opening,
             price_in_threads: if is_opening { None } else { Some(decimal(price)) },
+            market_cap_in_threads: if is_opening { None } else { Some(cap(market.pool().price(), supply).to_string()) },
+            reached: reached(supply, rounds),
             threads: part(MarketPart::Threads),
             coins: part(MarketPart::Coins),
             waiting_threads: part(MarketPart::WaitingThreads),
@@ -97,6 +105,21 @@ impl MarketCard {
                 everybody. nobody can see what they bought with another key", self.maker_bought_early, early,
                 count(&self.maker_got)),
         ]
+    }
+
+    /// What all of it would cost, and when it got to certain numbers.
+    pub fn explain_cap(&self) -> Vec<String> {
+        let count = |text: &str| threads(text.parse::<u64>().unwrap_or(0));
+        let mut lines: Vec<String> = self.market_cap_in_threads.iter().map(|all| {
+            format!("  all of it together would cost {} at this price. nobody could get that for it, because only {} are in \
+                there", count(all), count(&self.threads))
+        }).collect();
+        lines.extend(self.reached.iter().filter_map(|mark| {
+            let (turn, inside) = (mark.in_turn?, mark.with_threads_in_market.as_ref()?);
+            Some(format!("  that was {} for the first time in turn {}, with {} in there", count(&mark.market_cap_in_threads),
+                turn, count(inside)))
+        }));
+        lines
     }
 
     /// The newest rounds, one on each line, with a bar for the price. The longest bar is the dearest of them.
@@ -139,6 +162,8 @@ pub struct Quote {
     pub like: Vec<String>,
     pub is_opening: bool,
     pub price_in_threads: Option<String>,
+    pub market_cap_in_threads: Option<String>,
+    pub reached: Vec<Reached>,
     pub threads: String,
     pub threads_traded: String,
     /// The last turn in which anything was settled here.
@@ -163,7 +188,7 @@ impl Prices {
         let turns = history.len().saturating_sub(2) as u64;
         let coins = book.made().iter().filter_map(|coin| {
             let rounds: &[Round] = rounds.get(&coin.id).map_or(&[], |rounds| rounds);
-            let card = MarketCard::new(book.markets().get(&coin.id)?, turns, rounds);
+            let card = MarketCard::new(book.markets().get(&coin.id)?, coin.supply, turns, rounds);
             Some(Quote {
                 label: coin_finder::label(coin),
                 id: spelled::coin(&coin.id),
@@ -172,6 +197,8 @@ impl Prices {
                 like: coin_finder::like(book, coin).into_iter().map(coin_finder::label).collect(),
                 is_opening: card.is_opening,
                 price_in_threads: card.price_in_threads,
+                market_cap_in_threads: card.market_cap_in_threads,
+                reached: card.reached,
                 threads: card.threads,
                 threads_traded: card.threads_traded,
                 last_settled: rounds.last().map(|round| round.turn),

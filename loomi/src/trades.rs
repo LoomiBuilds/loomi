@@ -11,7 +11,7 @@
 use entry::Entry;
 use market::{Closed, Kind, MarketBook};
 use plan::Plan;
-use pool::{Order, Side};
+use pool::{Order, Pool, Side};
 use preview::price_in_words;
 use signature::PublicKey;
 use stake_book::StakeBook;
@@ -41,10 +41,17 @@ pub struct Round {
     /// So many threads for so many coins.
     #[serde(skip_serializing)]
     pub price: (u128, u128),
+    /// The price that the pool has after this. A `chart` is made of these.
+    #[serde(skip_serializing)]
+    pub after: (u64, u64),
+    #[serde(skip_serializing)]
+    pub threads_in_market: u64,
+    #[serde(skip_serializing)]
+    pub traded: u128,
 }
 
 impl Round {
-    fn new(closed: &Closed, turn: u64, traded: u64) -> Self {
+    fn new(closed: &Closed, turn: u64, traded: u128, pool: &Pool) -> Self {
         let count = |side: Side| closed.orders.iter()
             .filter(|settled| settled.gets.is_some() && settled.order.side == side).count();
         let (buys, sells) = (count(Side::Buy), count(Side::Sell));
@@ -58,6 +65,9 @@ impl Round {
             threads_traded: traded.to_string(),
             maker_got: closed.maker_part,
             price: closed.price,
+            after: pool.price(),
+            threads_in_market: pool.threads(),
+            traded,
         }
     }
 }
@@ -155,9 +165,9 @@ impl Trades {
                 }
             }
             for closed in trades.end_turn(turn, entry) {
-                let now = trades.markets.get(&closed.coin).map_or(0, |market| market.traded());
-                let before = traded.insert(closed.coin, now).unwrap_or(0);
-                let round = Round::new(&closed, turn, (now - before) as u64);
+                let market = trades.markets.get(&closed.coin).expect("a market never goes away");
+                let before = traded.insert(closed.coin, market.traded()).unwrap_or(0);
+                let round = Round::new(&closed, turn, market.traded() - before, market.pool());
                 rounds.entry(closed.coin).or_insert_with(Vec::new).push(round);
             }
         }

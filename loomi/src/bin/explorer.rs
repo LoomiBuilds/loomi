@@ -5,6 +5,8 @@
 //!     cargo run --bin explorer coin <machine> <coin>        who made it, and how many there are
 //!     cargo run --bin explorer coin-json <machine> <coin>   the same for a website, with the picture in it
 //!     cargo run --bin explorer market <machine> <coin>      what it costs, and how that changed
+//!     cargo run --bin explorer candles-json <machine> <coin> <turns>   the same as candles, with so many turns in each
+//!     cargo run --bin explorer since-json <machine> <coin> <turn>      every price from this turn on
 //!     cargo run --bin explorer prices-json <machine>        every coin that has a market, for a website that lists them
 //!     cargo run --bin explorer picture <machine> <coin>     its picture, here in the terminal
 //!     cargo run --bin explorer picture <machine> <coin> <file>   the same as a new BMP file
@@ -16,12 +18,16 @@
 //!
 //! `prices-json` always lists all of them, so whoever asks for it doesn't say which one they care about. See `market_card`.
 //!
+//! `candles-json` and `since-json` are for a website that draws a price, see `chart`. Everything in there is settled. The
+//! first one is for the whole picture, and the other one for what is new: it says from which turn to ask the next time.
+//!
 //! It reads the whole ledger each time and finds the coin by itself. So no machine hears which one you look for. That gets
 //! slower as the ledger grows. A website shouldn't run it for every visitor, but now and then, and keep
 //! what it printed.
 
 extern crate solana;
 
+use solana::chart::{Candles, Chart, Since};
 use solana::coin_card::CoinCard;
 use solana::coin_finder;
 use solana::explorer::explain;
@@ -57,12 +63,15 @@ pub fn run(args: &[String]) {
         ["coin", place, coin] => coin_in_words(place, coin),
         ["coin-json", place, coin] => coin_in_json(place, coin),
         ["market", place, coin] => market(place, coin),
+        ["candles-json", place, coin, turns] => candles_in_json(place, coin, turns),
+        ["since-json", place, coin, turn] => since_in_json(place, coin, turn),
         ["prices-json", place] => prices_in_json(place),
         ["picture", place, coin] => picture(place, coin, None),
         ["picture", place, coin, file] => picture(place, coin, Some(file)),
         _ => {
             eprintln!("say one of these: history <machine>, coins <machine>, coin <machine> <coin>, coin-json \
-                <machine> <coin>, market <machine> <coin>, prices-json <machine>, or picture <machine> <coin>, with the \
+                <machine> <coin>, market <machine> <coin>, candles-json <machine> <coin> <turns in each>, since-json <machine> <coin> \
+                <turn>, prices-json <machine>, or picture <machine> <coin>, with the \
                 name of a new file after it if you want one. for <machine>, give the folder of your own machine, or the invitation if you have \
                 none. for <coin>, say its ticker, such as BOAT, or BOAT-2 if there are more of them.");
             exit(2);
@@ -124,8 +133,34 @@ fn market(place: &str, text: &str) -> Result<()> {
     let market = card(&reading, coin)?.market.ok_or_else(|| wrong("this coin has no market".to_string()))?;
     println!("coin {}", coin_finder::title(coin));
     coin_finder::warn(&reading.books.coins, coin).into_iter().for_each(|line| println!("  {}.", line));
-    market.explain().iter().chain(&market.draw(ROUNDS)).for_each(|line| println!("{}", line));
+    market.explain().iter().chain(&market.explain_cap()).chain(&market.draw(ROUNDS)).for_each(|line| println!("{}", line));
     println!("  {} ever changed sides here", threads(market.threads_traded.parse::<u64>().unwrap_or(0)));
+    Ok(())
+}
+
+/// The chart of this coin, and what somebody typed after it as a number.
+fn chart<T, F: Fn(&MadeCoin, &Chart, u64, &Reading) -> Option<T>>(place: &str, text: &str, number: &str, show: F) -> Result<T> {
+    let number = number.parse::<u64>().map_err(|_| wrong(format!("{} isn't a number of turns", number)))?;
+    let reading = read(Path::new(place), PATIENCE)?;
+    let coin = coin_finder::pick(&reading.books.coins, text).map_err(wrong)?;
+    let chart = Chart::new(coin, &reading.books.coins, &reading.history);
+    let chart = chart.ok_or_else(|| wrong("this coin has no market".to_string()))?;
+    show(coin, &chart, number, &reading).ok_or_else(|| wrong("a candle has at least one turn".to_string()))
+}
+
+fn candles_in_json(place: &str, text: &str, turns: &str) -> Result<()> {
+    let candles = chart(place, text, turns, |coin, chart, turns, reading| {
+        Candles::new(coin, chart, turns, &reading.invitation)
+    })?;
+    println!("{}", candles.to_json());
+    Ok(())
+}
+
+fn since_in_json(place: &str, text: &str, turn: &str) -> Result<()> {
+    let since = chart(place, text, turn, |coin, chart, turn, reading| {
+        Some(Since::new(coin, chart, turn, &reading.invitation))
+    })?;
+    println!("{}", since.to_json());
     Ok(())
 }
 

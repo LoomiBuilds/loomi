@@ -1,0 +1,259 @@
+//! The `chart` crate has what a website needs to draw how the price of a coin moved: candles, every price since some turn,
+//! and what all of the coin would cost together.
+//!
+//! A candle sums up a few turns: the price before them, the highest and the lowest one, the price after them, and how much
+//! was traded. The price is always the one that the pool has after a turn, because that is what the next one starts from. So each
+//! candle opens where the one before it closed, and nothing can hide in between.
+//!
+//! All prices come out of the ledger, see `trades`, and only turns that are settled are in here. So what is over never
+//! changes, and a website can keep it.
+//!
+//! What all of a coin would cost at the newest price is often called its market cap. It is a big number that takes little
+//! money: nobody ever paid that much, and nobody can get it out. So the threads that are really in the market always stand next
+//! to it. Whoever wants a coin to look popular can also push it there with their own threads.
+//!
+//! Nothing in here says who traded.
+
+use coin_finder;
+use entry::Entry;
+use home::Invitation;
+use serde_json;
+use spelled;
+use trades::{decimal, Round, Trades};
+use user_coin::{CoinBook, MadeCoin};
+
+/// A page has the newest candles, or the next prices, up to so many.
+pub const MOST: usize = 1_000;
+
+/// When all of a coin costs so many threads together, a website may want to say so. A new coin starts at 5,000.
+pub const MARKS: [u64; 2] = [10_000, 25_000];
+
+/// So many threads for so many coins.
+pub type Price = (u64, u64);
+
+fn in_threads(price: Price) -> String {
+    decimal((price.0.into(), price.1.into()))
+}
+
+fn is_dearer(one: Price, other: Price) -> bool {
+    u128::from(one.0) * u128::from(other.1) > u128::from(other.0) * u128::from(one.1)
+}
+
+/// What all of a coin would cost at this price, in whole threads.
+pub fn cap(price: Price, supply: u64) -> u128 {
+    u128::from(price.0) * u128::from(supply) / u128::from(price.1)
+}
+
+/// When all of a coin first cost so much. It stays here, also if it is worth less later.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Reached {
+    pub market_cap_in_threads: String,
+    /// None if that never happened so far.
+    pub in_turn: Option<u64>,
+    /// How many threads were really in the market then.
+    pub with_threads_in_market: Option<String>,
+}
+
+/// `rounds` are all that were ever settled for this coin.
+pub fn reached(supply: u64, rounds: &[Round]) -> Vec<Reached> {
+    MARKS.iter().map(|mark| {
+        let first = rounds.iter().find(|round| cap(round.after, supply) >= u128::from(*mark));
+        Reached {
+            market_cap_in_threads: mark.to_string(),
+            in_turn: first.map(|round| round.turn),
+            with_threads_in_market: first.map(|round| round.threads_in_market.to_string()),
+        }
+    }).collect()
+}
+
+/// Threads are text, because a browser rounds big numbers.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Candle {
+    pub first_turn: u64,
+    pub last_turn: u64,
+    /// The newest one can still change, until its last turn is settled.
+    pub is_over: bool,
+    pub open: String,
+    pub high: String,
+    pub low: String,
+    pub close: String,
+    pub threads_traded: String,
+    pub buys: usize,
+    pub sells: usize,
+}
+
+/// The price after one turn in which somebody traded.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Moved {
+    pub turn: u64,
+    pub price_in_threads: String,
+    pub market_cap_in_threads: String,
+    pub threads_in_market: String,
+    pub threads_traded: String,
+    pub buys: usize,
+    pub sells: usize,
+}
+
+/// Everything that was ever traded of one coin.
+pub struct Chart {
+    supply: u64,
+    /// What it cost before anybody bought it.
+    start: Price,
+    /// Only the turns in which something changed sides.
+    rounds: Vec<Round>,
+    /// How many turns are settled.
+    turns: u64,
+}
+
+impl Chart {
+    /// `history` is the whole ledger, and `book` has its coins. None if this coin has no market.
+    pub fn new(coin: &MadeCoin, book: &CoinBook, history: &[Entry]) -> Option<Self> {
+        let market = book.markets().get(&coin.id)?;
+        let mut rounds = Trades::read(history).remove(&coin.id).unwrap_or_default();
+        rounds.retain(|round| round.buys + round.sells > 0);
+        let start = match rounds.first() {
+            // In the old rules, the opening was over before there was any price.
+            Some(first) if first.is_opening => first.after,
+            _ => (market.pool().counted(), coin.supply),
+        };
+        Some(Chart { supply: coin.supply, start, rounds, turns: history.len().saturating_sub(2) as u64 })
+    }
+
+    /// The newest candles with so many turns in each, the oldest first, and how many older ones are left out. Candles start
+    /// at turns that can be divided by `size`, so everybody gets the same ones. If one is missing in between, nobody
+    /// traded, and the price stayed where it was. None if the size is zero.
+    pub fn candles(&self, size: u64, most: usize) -> Option<(usize, Vec<Candle>)> {
+        if size == 0 {
+            return None;
+        }
+        let mut groups: Vec<&[Round]> = vec![];
+        let mut rest = &self.rounds[..];
+        while let Some(first) = rest.first() {
+            let end = rest.iter().position(|round| round.turn / size != first.turn / size).unwrap_or(rest.len());
+            groups.push(&rest[..end]);
+            rest = &rest[end..];
+        }
+        let left_out = groups.len().saturating_sub(most);
+        let mut open = self.start;
+        let candles: Vec<Candle> = groups.into_iter().map(|rounds| {
+            let candle = self.candle(size, open, rounds);
+            open = rounds[rounds.len() - 1].after;
+            candle
+        }).skip(left_out).collect();
+        Some((left_out, candles))
+    }
+
+    /// There is at least one of these rounds.
+    fn candle(&self, size: u64, open: Price, rounds: &[Round]) -> Candle {
+        let (mut high, mut low, mut close) = (open, open, open);
+        for round in rounds {
+            close = round.after;
+            if is_dearer(close, high) {
+                high = close;
+            }
+            if is_dearer(low, close) {
+                low = close;
+            }
+        }
+        let first_turn = rounds[0].turn / size * size;
+        let last_turn = first_turn.saturating_add(size - 1);
+        Candle {
+            first_turn,
+            last_turn,
+            is_over: last_turn < self.turns,
+            open: in_threads(open),
+            high: in_threads(high),
+            low: in_threads(low),
+            close: in_threads(close),
+            threads_traded: rounds.iter().map(|round| round.traded).sum::<u128>().to_string(),
+            buys: rounds.iter().map(|round| round.buys).sum(),
+            sells: rounds.iter().map(|round| round.sells).sum(),
+        }
+    }
+
+    /// Every price from this turn on, the oldest first, and the turn to ask for next time. Whoever does that never misses
+    /// one and never gets one twice. If a turn is missing in between, the price stayed where it was.
+    pub fn since(&self, turn: u64, most: usize) -> (Vec<Moved>, u64) {
+        let mut later = self.rounds.iter().skip_while(|round| round.turn < turn);
+        let moved: Vec<Moved> = later.by_ref().take(most).map(|round| Moved {
+            turn: round.turn,
+            price_in_threads: in_threads(round.after),
+            market_cap_in_threads: cap(round.after, self.supply).to_string(),
+            threads_in_market: round.threads_in_market.to_string(),
+            threads_traded: round.traded.to_string(),
+            buys: round.buys,
+            sells: round.sells,
+        }).collect();
+        let next = later.next().map_or(self.turns.max(turn), |round| round.turn);
+        (moved, next)
+    }
+}
+
+/// What this is about.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct About {
+    pub label: String,
+    pub id: String,
+    pub network: String,
+    pub up_to_turn: u64,
+    /// When turn 0 started, in milliseconds since 1970, and how long each turn takes. So a website can show the time.
+    pub first_turn_at_ms: u64,
+    pub turn_ms: u64,
+    pub note: &'static str,
+}
+
+impl About {
+    fn new(coin: &MadeCoin, turns: u64, invitation: &Invitation) -> Self {
+        About {
+            label: coin_finder::label(coin),
+            id: spelled::coin(&coin.id),
+            network: spelled::network(&invitation.name()),
+            up_to_turn: turns.saturating_sub(1),
+            first_turn_at_ms: invitation.started_at(),
+            turn_ms: invitation.turn_length(),
+            note: "prices are in test threads, which are worth nothing",
+        }
+    }
+}
+
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Candles {
+    #[serde(flatten)]
+    pub about: About,
+    pub turns_in_each: u64,
+    pub older_ones_left_out: usize,
+    pub candles: Vec<Candle>,
+}
+
+impl Candles {
+    pub fn new(coin: &MadeCoin, chart: &Chart, size: u64, invitation: &Invitation) -> Option<Self> {
+        let (older_ones_left_out, candles) = chart.candles(size, MOST)?;
+        let about = About::new(coin, chart.turns, invitation);
+        Some(Candles { about, turns_in_each: size, older_ones_left_out, candles })
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).expect("this is only text and numbers")
+    }
+}
+
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Since {
+    #[serde(flatten)]
+    pub about: About,
+    pub from_turn: u64,
+    pub ask_next_from_turn: u64,
+    pub prices: Vec<Moved>,
+}
+
+impl Since {
+    pub fn new(coin: &MadeCoin, chart: &Chart, turn: u64, invitation: &Invitation) -> Self {
+        let (prices, ask_next_from_turn) = chart.since(turn, MOST);
+        let about = About::new(coin, chart.turns, invitation);
+        Since { about, from_turn: turn, ask_next_from_turn, prices }
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).expect("this is only text and numbers")
+    }
+}

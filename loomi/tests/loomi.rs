@@ -24,6 +24,7 @@ use solana::balance_tree::BalanceTree;
 use solana::balances::Balances;
 use solana::branches::Branches;
 use solana::breaker::{every_event, every_message, Breaker};
+use solana::chart::{cap, Candle, Chart};
 use solana::checked::{Checked, Signatures};
 use solana::coin_card::CoinCard;
 use solana::coin_finder;
@@ -89,6 +90,7 @@ use solana::ring_signature::RingSignature;
 use solana::road::{BadLine, Line, Road, Router, PART_BYTES};
 use solana::sealed;
 use solana::second_books::SecondBooks;
+use solana::second_market::SecondMarket;
 use solana::settled::{Settled, SettledFile};
 use solana::shop;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
@@ -18107,6 +18109,164 @@ fn the_explorer_shows_how_a_price_came_about() {
     assert!(card.market.unwrap().draw(1)[0].contains("the newest 1 of 2 rounds"));
 }
 
+/// What the test saw itself when some orders were settled.
+struct Tick {
+    turn: u64,
+    price: (u64, u64),
+    buys: usize,
+    sells: usize,
+    traded: u64,
+}
+
+/// The candles again, worked out the slow way: for each stretch of turns, look at all trades there ever were.
+fn slow_candles(ticks: &[Tick], start: (u64, u64), size: u64, turns: u64) -> Vec<Candle> {
+    let text = |price: (u64, u64)| decimal((price.0.into(), price.1.into()));
+    let order = |one: &(u64, u64), other: &(u64, u64)| {
+        (u128::from(one.0) * u128::from(other.1)).cmp(&(u128::from(other.0) * u128::from(one.1)))
+    };
+    (0..turns / size + 1).filter_map(|i| {
+        let (first_turn, last_turn) = (i * size, i * size + size - 1);
+        let inside: Vec<&Tick> = ticks.iter().filter(|tick| tick.turn >= first_turn && tick.turn <= last_turn).collect();
+        let open = ticks.iter().filter(|tick| tick.turn < first_turn).last().map_or(start, |tick| tick.price);
+        let prices: Vec<(u64, u64)> = Some(open).into_iter().chain(inside.iter().map(|tick| tick.price)).collect();
+        inside.first()?;
+        Some(Candle {
+            first_turn,
+            last_turn,
+            is_over: last_turn < turns,
+            open: text(open),
+            high: text(*prices.iter().max_by(|one, other| order(one, other)).unwrap()),
+            low: text(*prices.iter().min_by(|one, other| order(one, other)).unwrap()),
+            close: text(prices[prices.len() - 1]),
+            threads_traded: inside.iter().map(|tick| tick.traded).sum::<u64>().to_string(),
+            buys: inside.iter().map(|tick| tick.buys).sum(),
+            sells: inside.iter().map(|tick| tick.sells).sum(),
+        })
+    }).collect()
+}
+
+#[test]
+fn the_candles_of_a_coin_add_up_trade_by_trade() {
+    let bank = KeyPair::new();
+    let mut one = OneMachine::new(&bank, EVERY_TURN);
+    let people: Vec<KeyPair> = (0..4).map(|_| KeyPair::new()).collect();
+    one.write(people.iter().map(|who| Transaction::new(&bank, who.pubkey(), 2_400, one.stamps.make(0))).collect());
+    one.rest_until(5);
+    let supply = 1_000_000;
+    let made = one.market(&bank, supply, "BOAT");
+    let coin = made.sig;
+    let mut checker = SecondMarket::open(bank.pubkey(), supply, 5, false).unwrap();
+    let mut books = one.write(vec![made]);
+    let start = books.coins.markets().get(&coin).unwrap().pool().price();
+    assert_eq!((start, cap(start, supply)), ((5_000, supply), 5_000));
+    let has = |books: &Accountant, who: &KeyPair| books.coins.balance(&coin, &who.pubkey());
+    let chart_of = |one: &OneMachine, books: &Accountant| {
+        Chart::new(books.coins.about(&coin).unwrap(), &books.coins, &one.ledger).unwrap()
+    };
+    assert_eq!(chart_of(&one, &books).candles(10, 100), Some((0, vec![])));
+
+    // First people buy and sell as the dice say, then all of them buy a lot, and in the end everybody gets out.
+    let mut dice = 7u64;
+    let mut roll = |sides: u64| {
+        dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (dice >> 33) % sides
+    };
+    let mut ticks: Vec<Tick> = vec![];
+    for step in 0..42 {
+        let turn = one.turn();
+        let mut wishes = vec![];
+        for who in &people {
+            let owns = has(&books, who);
+            let left = books.get_balance(&who.pubkey()).unwrap() as u64;
+            let wish = match step {
+                0..=29 => match roll(8) {
+                    0 if left > 90 => Some(buy(10 + roll(80))),
+                    1 if owns > 1_000 => Some(sell(1 + roll(owns))),
+                    2 if left > 90 => Some(Order { least: 900_000, ..buy(90) }),
+                    _ => None,
+                },
+                30..=39 if left > 220 => Some(buy(220)),
+                41 if owns > 0 => Some(sell(owns)),
+                _ => None,
+            };
+            if let Some(order) = wish {
+                checker.add(who.pubkey(), order.side == Side::Buy, order.brings, order.least);
+                wishes.push((who, order));
+            }
+        }
+        // The second market shares no code with the first one. Both have to come to the same price in every turn.
+        let part = |books: &Accountant, part| books.coins.markets().get(&coin).unwrap().part(part);
+        let before = part(&books, MarketPart::Traded);
+        books = one.write(wishes.iter().map(|(who, order)| one.order(who, coin, *order, 0)).collect());
+        let paid = checker.settle();
+        let price = (checker.threads_here() as u64 + 5_000, checker.coins_here() as u64);
+        assert_eq!(books.coins.markets().get(&coin).unwrap().pool().price(), price);
+        let count = |side: Side| wishes.iter().zip(&paid).filter(|((_, order), (_, threads, coins))| {
+            order.side == side && *(if side == Side::Buy { coins } else { threads }) > 0
+        }).count();
+        let (buys, sells) = (count(Side::Buy), count(Side::Sell));
+        if buys + sells > 0 {
+            ticks.push(Tick { turn, price, buys, sells, traded: part(&books, MarketPart::Traded) - before });
+        }
+    }
+    let refused = Trades::read(&one.ledger)[&coin].iter().filter(|round| round.buys + round.sells == 0).count();
+    assert!(ticks.len() > 25 && ticks.len() < 42 && refused > 0, "{} and {}", ticks.len(), refused);
+
+    // Candles of every size say the same as all trades, and each one opens where the one before it closed.
+    let chart = chart_of(&one, &books);
+    for &size in &[1, 2, 7, 10, 60, u64::max_value()] {
+        let (left_out, candles) = chart.candles(size, 1_000).unwrap();
+        if size < 100 {
+            assert_eq!((left_out, &candles), (0, &slow_candles(&ticks, start, size, one.turn())), "{}", size);
+        }
+        assert!(candles.windows(2).all(|pair| pair[0].close == pair[1].open));
+        let all: u64 = candles.iter().map(|candle| candle.threads_traded.parse::<u64>().unwrap()).sum();
+        assert_eq!(all, ticks.iter().map(|tick| tick.traded).sum::<u64>());
+        let (left_out, newest) = chart.candles(size, 2).unwrap();
+        assert_eq!((left_out + newest.len(), &newest[..]), (candles.len(), &candles[left_out..]));
+    }
+    assert_eq!(chart.candles(0, 10), None);
+
+    // Whoever asks for a few prices at a time, and goes on where they are told to, gets each of them once.
+    let (mut found, mut turn) = (vec![], 0);
+    while turn < one.turn() {
+        let (prices, next) = chart.since(turn, 4);
+        assert!(prices.len() <= 4 && next > turn);
+        found.extend(prices);
+        turn = next;
+    }
+    assert_eq!(chart.since(turn, 4), (vec![], turn));
+    let told: Vec<_> = found.iter().map(|moved| (moved.turn, moved.price_in_threads.clone(), moved.market_cap_in_threads.clone(),
+        moved.threads_in_market.clone(), moved.threads_traded.clone(), moved.buys, moved.sells)).collect();
+    let seen: Vec<_> = ticks.iter().map(|tick| (tick.turn, decimal((tick.price.0.into(), tick.price.1.into())),
+        cap(tick.price, supply).to_string(), (tick.price.0 - 5_000).to_string(), tick.traded.to_string(), tick.buys, tick.sells)).collect();
+    assert_eq!(told, seen);
+
+    // The website learns when all of the coin first cost 10,000 and 25,000. That stays, although now it is less than either again. How
+    // little money it took stands next to it. Nothing says who traded.
+    let about = books.coins.about(&coin).unwrap();
+    let card = CoinCard::new(about, &books.coins, &one.ledger, &[0; 16]).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&card.to_json()).unwrap();
+    let list: serde_json::Value = serde_json::from_str(&Prices::new(&books.coins, &one.ledger, &[0; 16]).to_json()).unwrap();
+    for (i, mark) in [10_000u64, 25_000].iter().enumerate() {
+        let first = ticks.iter().find(|tick| tick.price.0 * supply >= mark * tick.price.1).unwrap();
+        let reached = &json["market"]["reached"][i];
+        assert_eq!((&reached["market_cap_in_threads"], &reached["in_turn"]), (&mark.to_string()[..].into(), &first.turn.into()));
+        let inside = first.price.0 - 5_000;
+        assert_eq!(reached["with_threads_in_market"], inside.to_string()[..]);
+        assert!(inside < mark / 2, "{}", inside);
+        assert_eq!(&list["coins"][0]["reached"][i], reached);
+        let line = format!("  that was {} threads for the first time in turn {}, with {} threads in there", mark, first.turn, inside);
+        assert!(card.market.as_ref().unwrap().explain_cap().contains(&line), "{}", line);
+    }
+    let now = cap(ticks[ticks.len() - 1].price, supply);
+    assert_eq!((&json["market"]["market_cap_in_threads"], now < 10_000), (&now.to_string()[..].into(), true));
+    assert_eq!(list["coins"][0]["market_cap_in_threads"], json["market"]["market_cap_in_threads"]);
+    let early = Accountant::new_from_entries(one.ledger[..10].to_vec(), None);
+    let card = CoinCard::new(about, &early.coins, &one.ledger[..10], &[0; 16]).unwrap().market.unwrap();
+    assert!(card.reached.iter().all(|mark| mark.in_turn.is_none()) && card.explain_cap().len() == 1);
+}
+
 #[test]
 fn anyone_can_look_at_a_market_without_a_wallet() {
     let folder = std::env::temp_dir().join(format!("loomi-look-{}", std::process::id()));
@@ -18158,6 +18318,27 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
         "one thread is worth about 143 of it. 1 bought, 0 sold", "1000 threads ever changed sides here"]
     {
         assert!(is_done && text.contains(line), "{:?} is missing in\n{}", line, text);
+    }
+    // The same as candles, and as what is new since some turn. A website can work out the time of each turn.
+    let turn = json["market"]["newest_rounds"][0]["turn"].as_u64().unwrap();
+    let (is_done, text, problem) = explorer(&["candles-json", "machine", "BOAT", "5"]);
+    assert!(is_done && problem.is_empty(), "{}", problem);
+    let drawn: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let candle = &drawn["candles"][0];
+    assert_eq!((&drawn["label"], &drawn["turn_ms"], &drawn["turns_in_each"]), (&"BOAT-2".into(), &200.into(), &5.into()));
+    assert_eq!(drawn["first_turn_at_ms"], paper.started_at());
+    assert_eq!((&candle["first_turn"], &candle["open"]), (&(turn / 5 * 5).into(), &"0.005".into()));
+    assert_eq!((&candle["close"], &candle["high"], &candle["low"]), (&candle["high"], &json["market"]["price_in_threads"], &candle["open"]));
+    let (is_done, text, _) = explorer(&["since-json", "machine", "BOAT", &turn.to_string()]);
+    let since: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(is_done && since["prices"].as_array().unwrap().len() == 1 && since["prices"][0]["turn"] == turn, "{}", text);
+    let next = since["ask_next_from_turn"].to_string();
+    let (_, text, _) = explorer(&["since-json", "machine", "BOAT", &next]);
+    let since: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(since["prices"].as_array().unwrap().is_empty() && since["ask_next_from_turn"].as_u64() >= next.parse().ok(), "{}", text);
+    for words in &[["candles-json", "machine", "BOAT", "0"], ["candles-json", "machine", "BOAT", "x"], ["since-json", "machine", "1", "0"]] {
+        let (is_done, text, problem) = explorer(words);
+        assert!(!is_done && text.is_empty() && !problem.is_empty(), "{:?}", words);
     }
     let (_, prices, _) = explorer(&["prices-json", "machine"]);
     let prices: serde_json::Value = serde_json::from_str(&prices).unwrap();

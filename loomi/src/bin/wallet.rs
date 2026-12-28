@@ -850,15 +850,15 @@ fn find_coin(wallet: &str, place: &str, text: &str) -> Result<()> {
             }
         }
         if let Some(market) = coins.markets().get(&coin.id) {
-            show_market(market, pocket.now());
+            show_market(market, coin.supply, pocket.now());
         }
         println!("  its id is {}", spelled::coin(&coin.id));
     }
     Ok(())
 }
 
-fn show_market(market: &Market, now: u64) {
-    MarketCard::new(market, now, &[]).explain().iter().for_each(|line| println!("{}", line));
+fn show_market(market: &Market, supply: u64, now: u64) {
+    MarketCard::new(market, supply, now, &[]).explain().iter().for_each(|line| println!("{}", line));
 }
 
 fn open_market(wallet: &str, place: &str, amount: &str, ticker: &str, words: &[&str]) -> Result<()> {
@@ -909,7 +909,7 @@ fn show_price(wallet: &str, place: &str, coin: &str, order: Option<(Side, &str)>
     let coin = coin_finder::pick(&pocket.books.coins, coin).or_else(wrong)?;
     let market = pocket.market(coin)?;
     println!("coin {}", coin_finder::title(coin));
-    show_market(market, pocket.now());
+    show_market(market, coin.supply, pocket.now());
     if let Some((side, amount)) = order {
         let preview = Preview::new(market, side, amount, pocket.now()).map_or_else(too_little, Ok)?;
         let label = coin_finder::label(coin);
