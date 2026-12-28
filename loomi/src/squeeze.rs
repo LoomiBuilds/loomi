@@ -15,6 +15,7 @@
 
 use market::MAKER_PART;
 use pool::{Order, Pool, Side};
+use std::cmp::Reverse;
 
 /// In so many turns it can get out again. Selling all in one turn pushes the price back down against itself. But what each
 /// part brings is rounded down to whole threads, so with little to sell, fewer parts are better. It tries all of these.
