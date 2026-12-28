@@ -13,8 +13,7 @@
 //! What it can't notice: a machine that shows a ledger from a while ago, where all is true but the newest part is missing. So it
 //! says how far behind the clock that is, and never goes back itself.
 //!
-//! And the machines that vote are the ones from the opening here. If others have a say later, it stops and says so. It doesn't
-//! follow them yet, as the wallet in Rust does.
+//! Others can vote later than at the start. How it follows them is in browser_voters.
 
 pub const SCRIPT: &str = r###"
 // Did whoever has this key sign this? The points are compared as bytes, and there is one way to write the number.
