@@ -10,6 +10,7 @@ pub mod balance_tree;
 pub mod balances;
 pub mod branches;
 pub mod breaker;
+pub mod chart;
 pub mod check_up;
 pub mod checked;
 pub mod coin_card;
