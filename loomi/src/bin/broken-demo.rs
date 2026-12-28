@@ -22,6 +22,7 @@ use solana::event::Event;
 use solana::finding::Finding;
 use solana::hash::Hash;
 use solana::home::{Card, Invitation};
+use solana::leader_schedule::LeaderSchedule;
 use solana::machine::Message;
 use solana::network_file::Network;
 use solana::node::{Clock, Node};
