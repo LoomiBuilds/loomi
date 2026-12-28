@@ -13849,7 +13849,7 @@ fn a_whole_test_network_opens_with_one_command() {
     let address = format!("127.0.0.1:{}", port);
     let network = start_in(&folder, testnet, &["net", &address], "otter", "said-net");
     network.wait_until_it_says("the network is on. give net/how-to-join.txt to whoever should join");
-    network.wait_until_it_says("machine 1: it hands out test money, 100 test threads at a time");
+    network.wait_until_it_says("machine 1: it hands out test money, 100 test LOOM at a time");
 
     // All that a stranger does is what is on that page. These are its lines, word for word.
     let page = fs::read_to_string(folder.join("net").join("how-to-join.txt")).unwrap();
