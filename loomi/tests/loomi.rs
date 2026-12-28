@@ -17188,7 +17188,7 @@ fn cut_in(is_careful: bool) -> Cutting {
     assert_eq!(has(&after, &mallory), opening[0]);
     let second = SecondBooks::count(machines[0].history(), &stakes);
     assert!(second.problems.is_empty(), "{:?}", second.problems);
-    Cutting { opening, pool, ben: has(&after, &ben), cheat: threads(&after) - threads(&before) }
+    Cutting { opening, first_out, pool, ben: has(&after, &ben), cheat: threads(&after) - threads(&before) }
 }
 
 #[test]
