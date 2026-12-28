@@ -160,6 +160,9 @@ pub struct Shelf {
     /// In which turn each coin was made.
     made_in: Vec<u64>,
     turns: u64,
+    written: WrittenDown,
+    /// The newest turn that it has the votes for.
+    sure: Option<Sure>,
     remembered: RefCell<HashMap<String, String>>,
 }
 
