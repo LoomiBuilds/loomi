@@ -2180,7 +2180,9 @@ impl Machine {
         roots
     }
 
-    /// Did more than two thirds of the stake go along with the vote this many votes back?
+    /// Did more than two thirds of the stake go along with the vote this many votes back? Those who told two stories
+    /// count on neither side. If they did, one of them and one machine that is off could stop all votes, and then it
+    /// could never be confirmed that the liar has no say any more.
     fn others_agree(&self, tower: &Tower) -> bool {
         let votes = tower.votes();
         if votes.len() <= MAX_VOTES_ALONE {
