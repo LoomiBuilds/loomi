@@ -75,7 +75,7 @@ pub fn retell(program: &Program, told: &Told) -> Option<String> {
         ),
         shop::ARRIVED => format!(
             "nobody asked for order {} any more, so the shop has earned {}",
-            order?, paid?
+            order?, threads(paid?)
         ),
         shop::MONEY_BACK if is_buyer => format!(
             "the buyer says that order {} didn't arrive, so {} gets the {} back",
