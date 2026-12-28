@@ -616,8 +616,8 @@ fn free_addresses(count: usize) -> Vec<SocketAddr> {
     addrs.filter(|addr| UdpSocket::bind(addr).is_ok()).take(count).collect()
 }
 
-/// With a folder, the machines are programs that live in there.
-fn show(folder: Option<&Path>) {
+/// With a folder, the machines are programs that live in there. With another number, the messages break in other ways.
+fn show(folder: Option<&Path>, number: u64) {
     let (bank, eve, baker) = (KeyPair::new(), KeyPair::new(), KeyPair::new());
     let homes: Vec<Home> = folder.iter().flat_map(|folder| {
         let addrs = free_addresses(HONEST.len());
