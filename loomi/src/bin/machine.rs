@@ -124,7 +124,8 @@ pub fn run(args: &[OsString]) {
                 <invitation> <wallet> <money> <card> <card> ... to make everything cost a little there, \
                 say fee <number> after the money. to let others get a say later, say stake <number> \
                 reward <number> there. to let somebody hand out test money, say gift <number> there, and \
-                then start <folder> tap <wallet>.");
+                then start <folder> tap <wallet>. to answer websites too, say start <folder> door <address>, such as \
+                127.0.0.1:8080.");
             exit(2);
         }
     };
