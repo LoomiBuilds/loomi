@@ -64,8 +64,10 @@ impl CoinCard {
             supply: coin.supply.to_string(),
             made_in_turn: place.checked_sub(2)? as u64,
             like: coin_finder::like(book, coin).into_iter().map(coin_finder::label).collect(),
+            picture: coin.look.as_ref().and_then(|look| look.picture()).map(|picture| picture.to_link()),
+            market,
             network: spelled::network(network),
-            up_to_turn: history.len().checked_sub(3)? as u64,
+            up_to_turn: turns.checked_sub(1)?,
         })
     }
 
