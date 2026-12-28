@@ -22,9 +22,13 @@
 //! settled. An order that can't be settled by then is refused at once. If they would get less than they said, they get
 //! back what they brought, in the same turn. Until then, nobody can take an order back.
 //!
-//! What this doesn't stop: an order that comes in the last turn of a round can be left out by the machine that has
-//! that turn, and then it is settled one round later, maybe for another price. The least somebody wants still
-//! holds. And all orders are in the open: who it was, how much they brought, and the least they want. Somebody can place
+//! Being first in a turn is worth nothing. Being a round earlier is. If an order comes in the last turn of a round, the
+//! machine that has that turn can leave it out and buy for itself, and sell again when that order has made the coin
+//! dearer. What it earns comes out of the pool. No rule can stop that, because nobody can prove that it had heard of the order. But whoever orders can: they
+//! wait for the next round when this one has fewer than `SPARE` turns left, see `best_turn`. Then the machines of all those
+//! turns would have to cheat together. The least that somebody wants holds in any case.
+//!
+//! What stays: a machine that has all of those turns can still do it. And all orders are in the open: who it was, how much they brought, and the least they want. Somebody can place
 //! a big order that asks for too much, only to look like a crowd. They get everything back, except the fee.
 
 use pool::{Order, Pool, Side};
@@ -40,6 +44,10 @@ pub const OPENING: u64 = 120;
 /// After that, the orders of so many turns are settled together. If it was one, then whoever has a turn could always
 /// buy before an order that it leaves for the next one.
 pub const ROUND: u64 = 10;
+
+/// With fewer turns than this after it, an order should wait for the next round. With four equal machines, one of them
+/// has the last turn in one round of four, and the last four turns in one of 256.
+pub const SPARE: u64 = 4;
 
 /// How much of each trade the maker gets, in thousandths. This comes out of the `POOL_PART`, so nobody pays more for it,
 /// and the rest of that stays in the pool.
@@ -151,6 +159,13 @@ impl Market {
     pub fn settles_in(&self, turn: u64) -> u64 {
         let after = turn.saturating_sub(self.opening_ends);
         self.opening_ends + (after + ROUND - 1) / ROUND * ROUND
+    }
+
+    /// When should somebody hand in an order who wants to do it in `turn`? At once, or in the first turn of the next round.
+    /// Until then they shouldn't show it to anybody.
+    pub fn best_turn(&self, turn: u64) -> u64 {
+        let end = self.settles_in(turn);
+        if end - turn < SPARE { end + 1 } else { turn }
     }
 
     pub fn maker(&self) -> &PublicKey {
