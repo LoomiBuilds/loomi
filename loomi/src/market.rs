@@ -81,7 +81,7 @@ pub const PARTS: [MarketPart; 7] = [
     MarketPart::Coins,
     MarketPart::WaitingThreads,
     MarketPart::WaitingCoins,
-    MarketPart::OpeningEnds,
+    MarketPart::CountedUntil,
     MarketPart::MakerBought,
     MarketPart::Traded,
 ];
