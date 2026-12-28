@@ -659,6 +659,12 @@ impl<'a> Person<'a> {
                 97 if self.machine().is_some() => ("collect", vec![], "hides what the machine earned".to_string()),
                 _ => ("show", vec![], "looks at the wallet".to_string()),
             };
+            let (friend, open) = (friend.to_string(), open.to_string());
+            let trade = self.trade(&friend, &open);
+            let (what, more, words) = match trade {
+                Some((what, ref more, ref words)) => (what, more.iter().map(|word| &word[..]).collect(), words.clone()),
+                None => (what, more, words),
+            };
             let left = Duration::from_secs(self.town.turns.saturating_sub(self.town.turn()) + 20);
             let patience = if is_hasty { Duration::from_millis(haste) } else { left };
             let from = self.town.turn();
