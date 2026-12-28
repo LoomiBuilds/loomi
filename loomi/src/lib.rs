@@ -89,6 +89,7 @@ pub mod settled;
 pub mod shop;
 pub mod signature;
 pub mod spelled;
+pub mod squeeze;
 pub mod stake_book;
 pub mod stamp;
 pub mod stranger;
