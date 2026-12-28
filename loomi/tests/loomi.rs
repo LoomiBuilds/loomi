@@ -19077,7 +19077,7 @@ fn nobody_can_write_a_turn_that_a_wallet_cannot_read() {
     let crowd: Vec<Event> = (0..1_000).map(|_| {
         Event::Transaction(Transaction::new(&bank, dave, 1, stamps.make(now - 1)))
     }).collect();
-    machines[0].submit_all(crowd.clone());
+    assert_eq!(machines[0].submit_all(crowd.clone()).len(), 1_000);
     for i in 1..3 {
         machines[i].receive(Message::Events(crowd.clone()), now);
     }
