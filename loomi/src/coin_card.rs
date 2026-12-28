@@ -50,11 +50,26 @@ impl CoinCard {
     /// isn't in there.
     pub fn new(coin: &MadeCoin, book: &CoinBook, history: &[Entry], network: &[u8; 16]) -> Option<Self> {
         let is_it = |entry: &Entry| entry.events.iter().any(|event| event.seal() == coin.id.to_vec());
-        let place = history.iter().position(is_it)?;
+        let made_in = history.iter().position(is_it)?.checked_sub(2)? as u64;
         let turns = history.len().checked_sub(2)? as u64;
-        let market = book.markets().get(&coin.id).map(|market| {
-            MarketCard::new(market, coin.supply, turns, &rounds_of(&Trades::read(history), &coin.id))
-        });
+        let rounds = match book.markets().get(&coin.id) {
+            Some(_) => rounds_of(&Trades::read(history), &coin.id),
+            None => vec![],
+        };
+        Self::of_rounds(coin, book, made_in, &rounds, turns, network)
+    }
+
+    /// The same if somebody read the ledger already. The coin was made in the turn `made_in`, `rounds` come from a `TradeLog`,
+    /// and so many `turns` are settled.
+    pub fn of_rounds(
+        coin: &MadeCoin,
+        book: &CoinBook,
+        made_in: u64,
+        rounds: &[Round],
+        turns: u64,
+        network: &[u8; 16],
+    ) -> Option<Self> {
+        let market = book.markets().get(&coin.id).map(|market| MarketCard::new(market, coin.supply, turns, rounds));
         Some(CoinCard {
             label: coin_finder::label(coin),
             number: coin.number,
