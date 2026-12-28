@@ -151,27 +151,50 @@ impl Trades {
     /// Everything that was ever settled in a whole ledger, for each coin, and the oldest first. A turn without orders
     /// isn't in there.
     pub fn read(history: &[Entry]) -> HashMap<CoinId, Vec<Round>> {
-        let mut trades = match history.get(1) {
-            Some(opening) => Trades::new(opening),
+        let mut log = match history.get(1) {
+            Some(opening) => TradeLog::new(opening),
             None => return HashMap::new(),
         };
-        let mut rounds: HashMap<CoinId, Vec<Round>> = HashMap::new();
-        let mut traded: HashMap<CoinId, u128> = HashMap::new();
-        for (turn, entry) in history.iter().skip(2).enumerate() {
-            let turn = turn as u64;
-            for event in &entry.events {
-                if let ::event::Event::Transaction(ref tr) = *event {
-                    trades.hear(tr, turn);
-                }
-            }
-            for closed in trades.end_turn(turn, entry) {
-                let market = trades.markets.get(&closed.coin).expect("a market never goes away");
-                let before = traded.insert(closed.coin, market.traded()).unwrap_or(0);
-                let round = Round::new(&closed, turn, market.traded() - before, market.pool());
-                rounds.entry(closed.coin).or_insert_with(Vec::new).push(round);
+        history.iter().skip(2).for_each(|entry| log.read(entry));
+        log.rounds
+    }
+}
+
+/// The same, one turn after the other. Whoever watches a ledger grow doesn't have to start from its beginning each time.
+pub struct TradeLog {
+    trades: Trades,
+    rounds: HashMap<CoinId, Vec<Round>>,
+    traded: HashMap<CoinId, u128>,
+    /// How many turns it has read.
+    turns: u64,
+}
+
+impl TradeLog {
+    /// `opening` is the entry that says who has all the money.
+    pub fn new(opening: &Entry) -> Self {
+        TradeLog { trades: Trades::new(opening), rounds: HashMap::new(), traded: HashMap::new(), turns: 0 }
+    }
+
+    /// All that was written in the next turn.
+    pub fn read(&mut self, entry: &Entry) {
+        let turn = self.turns;
+        for event in &entry.events {
+            if let ::event::Event::Transaction(ref tr) = *event {
+                self.trades.hear(tr, turn);
             }
         }
-        rounds
+        for closed in self.trades.end_turn(turn, entry) {
+            let market = self.trades.markets.get(&closed.coin).expect("a market never goes away");
+            let before = self.traded.insert(closed.coin, market.traded()).unwrap_or(0);
+            let round = Round::new(&closed, turn, market.traded() - before, market.pool());
+            self.rounds.entry(closed.coin).or_insert_with(Vec::new).push(round);
+        }
+        self.turns += 1;
+    }
+
+    /// What was settled for this coin so far, the oldest first.
+    pub fn of(&self, coin: &CoinId) -> &[Round] {
+        self.rounds.get(coin).map_or(&[], |rounds| rounds)
     }
 }
 
