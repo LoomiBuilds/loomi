@@ -360,7 +360,7 @@ fn explain_program(
                 let name = format!("the program {}", short(&work.program));
                 let called = programs.get(&work.program);
                 lines.extend(called.and_then(|program| retell_spending(program, &call.input)));
-                lines.extend(explain_work(work, &name, vec![], programs));
+                lines.extend(explain_work(work, &name, vec![], programs, coins));
             }
             if has_fees && steps_of_work(&done) > 0 {
                 lines.push(explain_cost(tr, &done));
