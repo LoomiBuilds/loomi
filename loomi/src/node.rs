@@ -88,6 +88,40 @@ impl Clock {
     }
 }
 
+/// So much can wait to be taken to the machine. It takes all of it many times in a second.
+const MAX_HANDED: usize = 100;
+
+/// For something else in the same program that needs the machine now and then, such as a `door`. It doesn't keep the machine
+/// on: when the machine stops, this is of no use any more.
+#[derive(Clone)]
+pub struct Guest {
+    machine: Weak<Mutex<Machine>>,
+    visitors: Arc<AtomicUsize>,
+    handed: Arc<Mutex<Vec<Event>>>,
+}
+
+impl Guest {
+    /// See `Node::look`. None if the machine is off.
+    pub fn look<T, F: FnOnce(&Machine) -> T>(&self, question: F) -> Option<T> {
+        let machine = self.machine.upgrade()?;
+        self.visitors.fetch_add(1, Ordering::SeqCst);
+        let answer = machine.lock().ok().map(|machine| question(&machine));
+        self.visitors.fetch_sub(1, Ordering::SeqCst);
+        answer
+    }
+
+    /// Hand in something like a wallet does that only tells this machine. It is passed on quietly from here, see `quiet`. False
+    /// if there is no room.
+    pub fn hand_in(&self, event: Event) -> bool {
+        let mut handed = self.handed.lock().unwrap();
+        let has_room = handed.len() < MAX_HANDED && self.machine.upgrade().is_some();
+        if has_room {
+            handed.push(event);
+        }
+        has_room
+    }
+}
+
 /// A machine that is switched on. It goes on by itself until it is stopped or dropped.
 pub struct Node {
     addr: SocketAddr,
