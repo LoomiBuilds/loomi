@@ -13855,9 +13855,9 @@ fn a_whole_test_network_opens_with_one_command() {
     let lines: Vec<Vec<String>> = page.lines()
         .filter_map(|line| line.trim().strip_prefix("cargo run --release --bin "))
         .map(|line| line.split_whitespace().map(String::from).collect()).collect();
-    // The three after the first six are about coins, see `a_stranger_makes_a_coin_with_the_lines_on_the_page`. The last five
-    // are about markets. Mia and ann type those in `market-demo`.
-    assert_eq!(lines.len(), 9 + 5);
+    // The three after the first six are about coins, see `a_stranger_makes_a_coin_with_the_lines_on_the_page`. The last eight
+    // are about markets. Mia and ann type the first five of those in `market-demo`, and dan types the next one in `price-demo`.
+    assert_eq!(lines.len(), 9 + 8);
     let last: Vec<&str> = lines[9..].iter().map(|line| &line[1][..]).collect();
     assert_eq!(last, vec!["open-market", "price", "buy", "sell", "market"]);
     let program = |name: &str| match name {
