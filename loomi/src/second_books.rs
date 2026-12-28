@@ -8,7 +8,7 @@
 //! in a market, hidden, put up as stake, paid as a fee, or destroyed.
 //!
 //! What it doesn't do by itself: programs run in the same `program_book` as on the machines, and coins that people
-//! made are counted by the same `user_coin`.
+//! made are counted by the same `user_coin`. What their markets pay is worked out twice, see `second_market`.
 
 use bincode::serialized_size;
 use chrono::prelude::*;
