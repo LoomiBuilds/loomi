@@ -14,6 +14,7 @@ use signature::PublicKey;
 use stake_book::StakeAction;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
+use transaction::Transaction;
 use turn::{Turn, TurnRules};
 
 pub struct Branches {
