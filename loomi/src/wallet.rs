@@ -179,6 +179,22 @@ impl Wallet {
         Some(events.iter().map(is_there).collect())
     }
 
+    /// These are left from the last time. Are some of them not written down, and all of those too late for it? None
+    /// if nobody could show the ledger in time.
+    ///
+    /// Reading all of that can take longer than they have left. So this hands them in again first, unless it is
+    /// sure already that it's too late. If they were written, that changes nothing.
+    pub fn are_over(&self, events: &[Event], network: &Network, patience: Duration) -> Option<bool> {
+        events.iter().filter(|event| !self.is_too_late(event)).for_each(|event| self.hand_in(event));
+        if !network.is_stamped {
+            return Some(false);
+        }
+        let written = self.are_written(events, &network.opening, network.hashes_per_turn, patience)?;
+        let missing = events.iter().zip(written).filter(|(_, is_there)| !is_there);
+        let missing: Vec<&Event> = missing.map(|(event, _)| event).collect();
+        Some(!missing.is_empty() && missing.into_iter().all(|event| self.is_too_late(event)))
+    }
+
     /// From now on, whatever makes a payment only signs it. Then it can be written down before it
     /// goes out with `hand_in` or `prove`. See `unsent` for why.
     pub fn only_sign(&mut self) {

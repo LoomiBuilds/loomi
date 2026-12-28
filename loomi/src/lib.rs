@@ -81,6 +81,7 @@ pub mod stake_book;
 pub mod stamp;
 pub mod stranger;
 pub mod streamer;
+pub mod tally;
 pub mod tap;
 pub mod test_network;
 pub mod transaction;

@@ -266,7 +266,9 @@ impl Pocket {
         let unsent = Unsent::next_to(path);
         // What is left from the last time comes first, or this would count money that is gone.
         let mut left = unsent.read(&seed, &password)?;
-        if left.as_ref().map_or(Ok(false), |events| Self::is_over(&wallet, &invitation, events))? {
+        let late = || Error::new(ErrorKind::TimedOut, "the machines didn't show their ledger");
+        let is_over = |events: &Vec<Event>| wallet.are_over(events, &invitation.network, PATIENCE).ok_or_else(late);
+        if left.as_ref().map_or(Ok(false), is_over)? {
             println!("the last time this wallet stopped before it had proof. what isn't in the \
                 ledger by now ran out, so it can never happen any more.");
             seen.note(&seed, wallet.turns_seen())?;
@@ -281,27 +283,12 @@ impl Pocket {
         }
         let network = &invitation.network;
         let found = wallet.with_books(&network.opening, network.hashes_per_turn, PATIENCE);
-        let late = || Error::new(ErrorKind::TimedOut, "the machines didn't show their ledger");
         let (secret, books) = found.ok_or_else(late)?;
         seen.note(&seed, wallet.turns_seen())?;
         let open = books.get_balance(&wallet.pubkey()).unwrap_or(0).max(0) as u64;
         let own = own.map(|key| Owned::new(key, &books));
         let seen = RefCell::new(seen);
         Ok(Pocket { wallet, invitation, unsent, seen, password, secret, open, books, own })
-    }
-
-    /// Are some of these not written down, and all of those too late for it?
-    fn is_over(wallet: &Wallet, invitation: &Invitation, events: &[Event]) -> Result<bool> {
-        let network = &invitation.network;
-        if !network.is_stamped {
-            return Ok(false);
-        }
-        let (opening, length) = (&network.opening, network.hashes_per_turn);
-        let late = || Error::new(ErrorKind::TimedOut, "the machines didn't show their ledger");
-        let written = wallet.are_written(events, opening, length, PATIENCE).ok_or_else(late)?;
-        let missing = events.iter().zip(written).filter(|(_, is_there)| !is_there);
-        let missing: Vec<&Event> = missing.map(|(event, _)| event).collect();
-        Ok(!missing.is_empty() && missing.into_iter().all(|event| wallet.is_too_late(event)))
     }
 
     /// How many turns a period has, in which the machines confirm who has a say.

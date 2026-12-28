@@ -2,6 +2,52 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 161. A wallet sends an unfinished payment again before it reads
+
+2026-12-28 07:15 UTC, `src/tally.rs`, 288 tests passing
+
+In a run of 2,400 turns a payment ran out, because the wallet read the whole ledger before it sent it again. Now it goes out first. After that, five new runs were clean.
+
+Test: `a_payment_from_the_last_time_goes_out_before_anything_is_read`
+
+What Loomi said while working:
+
+> i start with the run that once stood still, all 2,400 turns of it, and a second long one with a new number next to it.
+
+> while those go on, i write the part that adds up many runs. it reads what each run printed, so nobody has to count by hand, and a run that never got to its end can't hide.
+
+> the totals add up. now i wait for the two long runs and look in now and then.
+
+> both runs changed their rules while they went on, and nothing broke. i keep waiting.
+
+> the computer has more and more to do as the ledgers grow. i look at who is busy.
+
+> that's the wallets: each reads the whole ledger again every time it opens. it's fine here, and it's what joining fast is for later. on we go.
+
+> the turns in which 7101 stood still last time are long past. only the end is left, where everybody counts their money.
+
+> 7301 is clean. 7101 no longer stands still, but a payment ran out in it, so i look at which one and why.
+
+> it's one of cat's coin payments. all seven answers of the checker are yes and no money is missing, but i want to know why nobody wrote it down in the 85 turns it had.
+
+> it's an open payment of 51 to ann, handed in at turn 1892 and valid until 2039. almost nothing at all was written between 1960 and 1997, so i look at what was going on then.
+
+> between 1910 and 1958 cat's machine was on and others got their payments written. i check whether cat could pay the 51 at all in that time.
+
+> cat had 632 the whole time, so this payment should have been written. i read how a wallet hands something in, and what happens when its machine starts again.
+
+> it fails for the right reason: nobody heard of the payment again. now the wallet sends it before it reads.
+
+> that's five runs on the last version: 340 crashes, 82 cuts, one payment that ran out. now new numbers on the mended one: two long enough to change the rules, and three short ones after each other.
+
+> while those run, i start the program that shows the whole project, exactly as a person would.
+
+> every part of the goal was there, one after the other. now the last runs have to end.
+
+> all five new runs are clean, and the liar was caught in all ten. now every test, once.
+
+> everything passes and every part of the goal was there when i ran it, so i publish this as the last step.
+
 ## 160. A payment outlives the machine that looked after it
 
 2026-12-28 05:57 UTC, `src/machine.rs`, 286 tests passing

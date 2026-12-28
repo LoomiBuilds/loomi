@@ -87,6 +87,7 @@ use solana::stake_book::stakes_in;
 use solana::stamp::{last_turn, Stamps, PERIOD};
 use solana::stranger::Stranger;
 use solana::streamer::{self, PACKET_SIZE};
+use solana::tally::{self, Run};
 use solana::tap::Tap;
 use solana::transaction::Transaction;
 use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
@@ -13756,6 +13757,50 @@ fn people_without_a_script_live_through_a_hard_day() {
         assert!(text.contains(line), "{:?} is missing in\n{}", line, text);
     }
     assert!(!text.contains("no, this isn't true"), "{}", text);
+    // This is also what the totals are made from.
+    let counts = Run::read(&text).unwrap().counts;
+    assert_eq!((counts.runs, counts.good, counts.unfinished), (1, 1, 0));
+    assert!(counts.kills > 0 && counts.cuts > 0 && counts.turns > 50 && counts.written >= counts.private, "{:?}", counts);
+}
+
+#[test]
+fn the_totals_of_many_runs_leave_nothing_out() {
+    let start = |number| format!("the number of this run is {0}. to play it again: long-run {0} 300\n", number);
+    let end = |kills, written| format!("turn 9: machine 3 is killed\n\
+        machines were killed {} times, and the network was cut in two 4 times. enough machines were there in 286 of \
+        3600 turns\n  yes: every machine has the same history\n\n\
+        {} things are written down up to turn 372, and 57 of them are payments in secret\n", kills, written);
+    let good = format!("{}{}nothing went wrong in this run\n", start(1), end(10, 135));
+    let bad = format!("{}{}  no, this isn't true: every wallet has what the ledger says\n    ann has 3 too much\n\
+        something went wrong in this run\n", start(2), end(19, 146));
+    let stopped = format!("{}turn 9: machine 3 is killed\n", start(3));
+
+    let folder = std::env::temp_dir().join(format!("loomi-totals-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let total = |texts: &[&str]| {
+        let paths: Vec<_> = (0..texts.len()).map(|i| folder.join(i.to_string())).collect();
+        paths.iter().zip(texts).for_each(|(path, text)| fs::write(path, text).unwrap());
+        let run = Command::new(env!("CARGO_BIN_EXE_long-run")).arg("total").args(&paths).output().unwrap();
+        (run.status.success(), String::from_utf8(run.stdout).unwrap())
+    };
+    let (is_done, text) = total(&[&good, &bad, &stopped]);
+    assert!(is_done, "{}", text);
+    for line in &[
+        "3 runs, and nothing went wrong in 1 of them",
+        "on for 7200 turns of a second. that is 2 hours and 0 minutes",
+        "machines were killed 29 times, and networks were cut in two 8 times",
+        "281 things were written down, and 114 of them were payments in secret",
+        "1 never got to the end",
+        "long-run 2 300: no, this isn't true: every wallet has what the ledger says",
+        "long-run 3 300: it never got to its end",
+    ] {
+        assert!(text.contains(line), "{:?} is missing in\n{}", line, text);
+    }
+    assert!(!text.contains("long-run 1 300"), "{}", text);
+    // What isn't from a run isn't quietly left out either.
+    assert!(!total(&[&good, "hello"]).0);
+    assert_eq!(tally::explain(&[Run::read(&good).unwrap()]).len(), 4);
+    fs::remove_dir_all(&folder).unwrap();
 }
 
 /// How somebody far away sees a rented server. They send to its address on the internet, and what is in front of
@@ -14982,6 +15027,46 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
         }
     }
     assert!(late.is_empty(), "with these numbers it took so many turns: {:?}", late);
+}
+
+#[test]
+fn a_payment_from_the_last_time_goes_out_before_anything_is_read() {
+    let bank = Mint::new(10);
+    let (network, mints) = open_with_stakes(&bank.keypair(), &[1_000]);
+    let mut machine = network.machine(mints[0].keypair()).unwrap();
+    (0..30).for_each(|turn| drop(machine.take_turn(turn)));
+
+    // This machine says that it is there. But the way is bad, and what it shows of the ledger never arrives.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let mut is_greeted = false;
+    let addr = answer_with(move |message| match message {
+        Message::Read(_) if is_greeted => vec![],
+        Message::Read(None) => {
+            is_greeted = true;
+            machine.receive(message, 29)
+        }
+        Message::Quiet(event) => {
+            sender.send(event).unwrap();
+            vec![]
+        }
+        message => machine.receive(message, 29),
+    });
+    let open = |turn| {
+        let mut wallet = Wallet::new(bank.keypair(), network.seed, network.stakes(), &[addr]).unwrap();
+        wallet.only_sign();
+        wallet.read_opening(&network.opening);
+        wallet.it_is(turn);
+        assert_eq!(wallet.hand_to_one(Duration::from_secs(20)), Some(addr));
+        wallet
+    };
+    // It was signed the last time, and there are ten turns left for it. If the wallet read everything first, this
+    // would take too long.
+    let wallet = open(29);
+    let event = wallet.pay(KeyPair::new().pubkey(), 7);
+    assert!(receiver.try_recv().is_err());
+    assert_eq!(wallet.are_over(&[event.clone()], &network, Duration::from_millis(300)), None);
+    let heard = receiver.recv_timeout(Duration::from_secs(10));
+    assert_eq!(heard.expect("nobody heard of the payment again"), event);
 }
 
 #[test]
