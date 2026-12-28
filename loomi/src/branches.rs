@@ -28,6 +28,7 @@ impl Branches {
         Branches {
             opening,
             turns: HashMap::new(),
+            stakers: HashSet::new(),
         }
     }
 
