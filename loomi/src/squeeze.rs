@@ -9,7 +9,7 @@
 //! of the pool, and says what the best one brings.
 //!
 //! It takes the side of the machine. It counts as if nobody else trades in between, as if the machine can sell in
-//! ten turns, and as if it also made the coin and has a part of each trade back. It leaves out the fees for its
+//! up to ten turns, and as if it also made the coin and has a part of each trade back. It leaves out the fees for its
 //! orders. It doesn't cover everything: a machine that has two turns in a row can buy in both, and earn a bit more than
 //! this. The limit of the owner holds there as well.
 
