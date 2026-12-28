@@ -140,6 +140,7 @@ pub struct Money {
     pub open: i128,
     pub waiting: i128,
     pub in_programs: i128,
+    pub in_markets: i128,
     pub hidden: i128,
     pub staked: i128,
     pub fees: i128,
