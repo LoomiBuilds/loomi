@@ -515,7 +515,18 @@ impl Home {
 
     fn new_machine(&self, invitation: &Invitation) -> Result<Machine> {
         let machine = invitation.network.machine(self.key()?);
-        machine.map_err(|_| wrong("the opening of this network isn't valid"))
+        let mut machine = machine.map_err(|_| wrong("the opening of this network isn't valid"))?;
+        self.plays()?.into_iter().for_each(|version| machine.know_version(version));
+        Ok(machine)
+    }
+
+    /// The version in the file `OLD_RULES`. None if there is no such file, as nearly always.
+    fn plays(&self) -> Result<Option<u32>> {
+        match read_to_string(self.folder.join(OLD_RULES)) {
+            Err(ref err) if err.kind() == ErrorKind::NotFound => Ok(None),
+            text => text?.trim().parse().map(Some)
+                .map_err(|_| wrong("the file called old-rules in this folder has no number in it")),
+        }
     }
 }
 
