@@ -443,10 +443,26 @@ impl Pocket {
                 wrong(format!("this wallet has {} in the open, and that isn't enough for this and the fee",
                     threads(self.open)))
             }
+            (AccountingError::TooEarly, _) => {
+                wrong(format!("this network doesn't have names for coins yet. they begin with version {} of the rules, \
+                    and its machines have to agree on that first. a coin without a name works now", NAMED_COINS))
+            }
             (err, _) => wrong(format!("the network wouldn't take this ({:?})", err)),
         })?;
-        self.send(&[event])?;
+        let events: Vec<Event> = gift.into_iter().chain(Some(event)).collect();
+        self.send(&events)?;
         Ok(sig)
+    }
+
+    /// What is missing for the fee, out of hiding. This is only for coins that people made, and those are in the open
+    /// anyway. Everyone sees that this address got so much, and not from where. None if nothing is missing, or if
+    /// there is no way to bring it.
+    fn bring_fee(&self, event: &Event) -> Option<Event> {
+        let missing = self.secret.fee_of(event).saturating_sub(self.open);
+        if missing == 0 || self.check_secret(missing).is_err() {
+            return None;
+        }
+        self.wallet.unhide(&self.secret, self.wallet.pubkey(), missing)
     }
 
     /// Say what these cost, if they did.
