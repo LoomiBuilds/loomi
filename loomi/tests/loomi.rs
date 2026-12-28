@@ -16803,7 +16803,7 @@ fn whoever_comes_last_in_the_opening_pays_what_the_first_one_pays() {
     let has = |acc: &Accountant, who: &KeyPair| {
         (acc.get_balance(&who.pubkey()).unwrap(), acc.coins.balance(&coin, &who.pubkey()))
     };
-    let share = 99 * 1_000_000 / (FIRST_THREADS + 2 * 6 * 99);
+    let share = 99 * 1_000_000 / (FIRST_THREADS_BEFORE + 2 * 6 * 99);
     let same: Vec<_> = people[..5].iter().chain(Some(ann)).map(|who| has(&after, who)).collect();
     assert_eq!(same, vec![(400, share); 6]);
     assert_eq!((has(&after, picky), has(&after, &bank).1), ((500, 0), 0));
