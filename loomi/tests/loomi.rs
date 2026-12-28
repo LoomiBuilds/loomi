@@ -18631,7 +18631,7 @@ fn the_checker_counts_every_coin_at_a_market() {
     let verdict = judge(&all);
     assert!(verdict.is_good(), "{:?}", verdict.explain());
     assert_eq!((verdict.traded.markets, verdict.traded.rounds, verdict.traded.orders), (1, 2, 3));
-    assert!(verdict.explain().contains(&"3 orders were settled at 1 markets, in 2 rounds".to_string()));
+    assert!(verdict.explain().contains(&"3 orders were settled at 1 markets, in 2 goes with one price each".to_string()));
     // Many runs are added up from what each of them printed.
     let run = Run::read(&format!("the number of this run is 7. to play it again: long-run 7 200\n  {}\nnothing went wrong in \
         this run\n", verdict.explain().join("\n  "))).unwrap();
