@@ -197,7 +197,7 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
             });
             let fee = match payment.fee {
                 0 => String::new(),
-                fee => format!(", for a fee of {}", fee),
+                fee => format!(", for a fee of {}", threads(fee)),
             };
             format!(
                 "someone uses {}, and makes {}{}{}. which one it was and the amounts are hidden",
