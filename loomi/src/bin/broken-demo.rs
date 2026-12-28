@@ -601,7 +601,7 @@ fn main() {
         count(&town.read));
     println!("  a strange date: {}", count(&sent.dates));
     println!("  a piece of an old turn: {}", count(&sent.old_pieces));
-    println!("  impossible stakes for a wallet: {} times", count(&sent.impossible));
+    println!("  impossible stakes for a wallet: {}", count(&sent.impossible));
     println!("  a turn with {} payments, too long for a page: {} times", TOO_MANY, count(&sent.long_turns));
     println!("  turns that mallory signed, with broken things in them: {}", count(&sent.strange_turns));
 
