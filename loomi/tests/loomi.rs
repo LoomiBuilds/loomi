@@ -98,6 +98,7 @@ use solana::tally::{self, Run};
 use solana::tap::Tap;
 use solana::test_network::guide;
 use solana::threads::{self, test_threads, threads};
+use solana::trades::{decimal, Trades};
 use solana::transaction::Transaction;
 use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use solana::two_stories::TwoStories;
