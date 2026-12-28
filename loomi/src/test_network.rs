@@ -26,12 +26,15 @@ use settled::with_end;
 pub const MACHINES: usize = 4;
 
 /// So much there is to give away, and each machine puts up as much.
-const TOKENS: i64 = 1_000_000_000;
-const GIFT: u64 = 100;
-const PRICE: u64 = 2;
+const TOKENS: i64 = 1_000_000_000 * LOOM as i64;
+const GIFT: u64 = 100 * LOOM;
 
-/// New tokens in each period for the machines that are on.
-const REWARD: u64 = 1_000;
+/// Half a loom. A gift pays for less than 200 payments then, and there is one gift every few turns at most. So nobody can fill the
+/// network with free money, and somebody who only tries things out hardly notices.
+const PRICE: u64 = LOOM / 2;
+
+/// New money in each period for the machines that are on.
+const REWARD: u64 = 1_000 * LOOM;
 
 /// The machine that strangers join at. It isn't the first one, because that has the tap.
 const DOOR: usize = 1;
