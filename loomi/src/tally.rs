@@ -36,6 +36,7 @@ impl Add for Counts {
             cuts: self.cuts + other.cuts,
             written: self.written + other.written,
             private: self.private + other.private,
+            orders: self.orders + other.orders,
         }
     }
 }
