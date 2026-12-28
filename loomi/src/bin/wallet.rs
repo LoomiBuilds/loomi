@@ -918,12 +918,30 @@ fn show_price(wallet: &str, place: &str, coin: &str, order: Option<(Side, &str)>
     Ok(())
 }
 
-fn trade(wallet: &str, place: &str, coin: &str, side: Side, amount: &str, least: Option<&str>) -> Result<()> {
+/// How much worse may it get until an order has its turn?
+enum Limit {
+    Usual,
+    Fewest(u64),
+    Percent(u64),
+}
+
+impl Limit {
+    fn read(words: &[&str]) -> Result<Self> {
+        match *words {
+            [] => Ok(Limit::Usual),
+            [least] => read_amount(least).map(Limit::Fewest),
+            ["within", percent] => match percent.parse() {
+                Ok(percent) if percent < 100 => Ok(Limit::Percent(percent)),
+                _ => wrong("behind within there has to be a whole number of percent, from 0 to 99"),
+            },
+            _ => wrong("behind the amount there can be the fewest you take, or within and a number of percent"),
+        }
+    }
+}
+
+fn trade(wallet: &str, place: &str, coin: &str, side: Side, amount: &str, limit: &[&str]) -> Result<()> {
     let asked = if side == Side::Sell && amount == "all" { None } else { Some(read_amount(amount)?) };
-    let least = match least {
-        Some(least) => Some(read_amount(least)?),
-        None => None,
-    };
+    let limit = Limit::read(limit)?;
     let mut pocket = Pocket::open(wallet, place)?;
     // From here on it is the id that counts, as in `send_coin`.
     let coin = coin_finder::pick(&pocket.books.coins, coin).or_else(wrong)?.clone();
