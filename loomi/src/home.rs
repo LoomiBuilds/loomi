@@ -30,7 +30,7 @@ use signature::{KeyPair, KeyPairUtil, PublicKey};
 use spelled;
 use stamp::PERIOD;
 use tap::EVERY;
-use std::fs::{create_dir, read, rename, File, OpenOptions};
+use std::fs::{create_dir, read, read_to_string, rename, File, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
