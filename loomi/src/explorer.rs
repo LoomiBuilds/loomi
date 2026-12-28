@@ -172,7 +172,7 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
         Event::HiddenDeposit(ref deposit) => format!(
             "{} turns {} into a hidden coin, {}",
             short(&deposit.from),
-            deposit.tokens,
+            threads(deposit.tokens),
             coin_names(&[deposit.coin])
         ),
         Event::HiddenWithdrawal(ref withdrawal) => {
