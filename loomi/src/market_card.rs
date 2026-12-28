@@ -188,7 +188,7 @@ impl Prices {
         let turns = history.len().saturating_sub(2) as u64;
         let coins = book.made().iter().filter_map(|coin| {
             let rounds: &[Round] = rounds.get(&coin.id).map_or(&[], |rounds| rounds);
-            let card = MarketCard::new(book.markets().get(&coin.id)?, turns, rounds);
+            let card = MarketCard::new(book.markets().get(&coin.id)?, coin.supply, turns, rounds);
             Some(Quote {
                 label: coin_finder::label(coin),
                 id: spelled::coin(&coin.id),
