@@ -433,8 +433,8 @@ fn main() {
         attackers: Arc::default(),
         read: Arc::default(),
     };
-    println!("five machines start a network, and a turn takes half a second. ann, ben, cat and dan have four of them. the \
-        fifth belongs to mallory.");
+    println!("five people open a network. each has the same stake, and a turn takes half a second. ann, ben, cat and dan switch \
+        their machines on. the fifth is mallory, and she has other plans.");
     let mallory_key = found(keys.pop());
     let addrs: Vec<SocketAddr> = town.cards.iter().map(|card| card.address).collect();
     let mut sockets = sockets.into_iter();
