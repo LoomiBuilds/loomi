@@ -15009,8 +15009,8 @@ fn a_long_ledger_with_a_side_road_opens_fast() {
     // each of them other machines could have a say. Going over to the real road once is enough to know that.
     let mut again = network.machine(mints[0].keypair()).unwrap();
     let reopened = again.keep_ledger(&path).unwrap();
-    assert_eq!(again.history(), old.history());
-    assert_eq!(reopened.settled, old.certain().map(|vote| vote.slot - 1));
+    assert!(again.history() == &history[..], "it went somewhere else");
+    assert_eq!(reopened.settled, settled);
     assert!(again.walks() >= 1 && again.walks() <= 3, "it went through everything {} times", again.walks());
     fs::remove_dir_all(&folder).unwrap();
 }
