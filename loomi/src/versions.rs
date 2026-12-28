@@ -21,6 +21,9 @@
 //! was off. Its folder stays as it is, and the new version goes on from there. Zcash's programs do
 //! something like this too, as far as I know, but they stop at a date that is built into them.
 //!
+//! A network that is more than one version behind goes through all of them, one after the other. A machine that
+//! knows the newest one says so only once.
+//!
 //! A new network has nothing old to look after, so it can open with the newest rules, see `rules_in`. Then
 //! they count from its first turn on.
 //!
@@ -43,7 +46,7 @@ use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::{HashMap, HashSet};
 
 /// The newest rules that this program knows.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// From this version on, no payment may show which coin it uses, if that coin could hide in a ring. The
 /// first ways to pay with hidden money did that, and anyone could follow a coin from one payment to
@@ -56,8 +59,8 @@ pub const VERSION: u32 = 2;
 pub const HIDDEN_SENDERS: u32 = 2;
 
 /// From this version on, a coin that somebody makes can have a name. A program that only knows the rules before
-/// that can't even read such a message, so nobody may write one down earlier. This program doesn't say that it
-/// is ready for these rules yet.
+/// that can't even read such a message, so nobody may write one down earlier. Coins that
+/// were made before have none, and go on as they are.
 pub const NAMED_COINS: u32 = 3;
 
 /// The new rules start this many periods after the one in which enough confirmed that they are ready. With

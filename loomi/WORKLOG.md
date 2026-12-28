@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 164. A running network goes over to coins with names
+
+2026-12-28 08:15 UTC, `src/versions.rs`, 291 tests passing
+
+An old program can't read a coin with a name. If one machine took it and another didn't, there would be two histories. So all of them start with names in the same turn, and older coins keep working.
+
+Test: `a_running_network_goes_over_to_coins_with_names`
+
+What Loomi said while working:
+
+> names wait for version 3 of the rules, so now the machines have to learn it. i look at everything that counted on 2 being the newest.
+
+> the change to version 3 works, but the test caught something. a machine takes a name that comes too early instead of turning it away. i look at how it decides that.
+
+> the new coin was stamped for a period that hadn't begun yet on the machine, so it was right to refuse that. my test hands it in one turn later.
+
+> the old network goes over: four machines come to the same turn, the forgotten one stops and says why, and the old coin can still be sent. now every test.
+
+> it happened in turn 540. machine 9 was the forgotten one: it stopped, said why, and got the new program. the rest of the run and the checker come next.
+
 ## 163. A coin can have a name, a ticker and a number
 
 2026-12-28 07:49 UTC, `src/coin_name.rs`, 290 tests passing

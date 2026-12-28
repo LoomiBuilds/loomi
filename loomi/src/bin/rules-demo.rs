@@ -32,7 +32,7 @@ use solana::stamp::Stamps;
 use solana::stranger::Stranger;
 use solana::transaction::Transaction;
 use solana::two_views::explain_to_stranger;
-use solana::versions::{explain_change, explain_stop, explain_wallet_stop, VERSION};
+use solana::versions::{explain_change, explain_stop, explain_wallet_stop, HIDDEN_SENDERS};
 use solana::wallet::Wallet;
 use std::env::temp_dir;
 use std::fmt::Debug;
@@ -42,6 +42,10 @@ use std::path::PathBuf;
 use std::process::{exit, id};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
+
+/// This is about the first change that there ever was. Newer rules came later, and every machine and network in
+/// here is told to know only these.
+const NEW: u32 = HIDDEN_SENDERS;
 
 const MACHINES: usize = 4;
 /// It counts from zero, but on the screen it is machine 4.
@@ -294,7 +298,7 @@ fn open_gift(gift: &Event, owner: &Person) -> Coin {
 fn refuse_to_pay(wallet: &Wallet, purse: &Purse, to: &Person, tokens: u64, since: u64) {
     let paid = wallet.pay_hidden(purse, &to.hidden.address(), tokens);
     let stopped = found("stopping an old wallet", wallet.too_old());
-    check("not paying with an old wallet", paid.is_none() && stopped == (since, VERSION));
+    check("not paying with an old wallet", paid.is_none() && stopped == (since, NEW));
     println!("    {}", explain_wallet_stop(stopped, 1));
 }
 
@@ -322,9 +326,9 @@ fn tell_trail(history: &[Entry], coin: &Commitment) -> usize {
 /// Nothing old is in this one, so the newest rules count from its first turn on.
 fn open_a_new_network() {
     let bank = KeyPair::new();
-    let mut show = Show::new("new", &bank, VERSION, &[VERSION; 3]);
+    let mut show = Show::new("new", &bank, NEW, &[NEW; 3]);
     println!("\nsomebody opens a new network with three machines. it starts with version {} of the rules.",
-        VERSION);
+        NEW);
     let (dave, eve) = (Person::new(), Person::new());
     let mut gifts = vec![gift(&bank, &dave.hidden, &show.stamps).1];
     gifts.extend((0..CROWD).map(|_| gift(&bank, &ReceiverKeys::new(), &show.stamps).1));
@@ -376,7 +380,7 @@ fn main() {
         exit(1);
     }
     let bank = KeyPair::new();
-    let mut versions = [VERSION; MACHINES];
+    let mut versions = [NEW; MACHINES];
     versions[OLD] = 1;
     let mut show = Show::new("first", &bank, 1, &versions);
     println!("four machines start one network. machines 1, 2 and 3 have a new version of the program. nobody \
@@ -411,14 +415,14 @@ fn main() {
     check("following the coin", steps == 2);
 
     println!("\nmachines 1, 2 and 3 wrote into the ledger that they know version {} of the rules. that is \
-        three quarters, and enough.", VERSION);
+        three quarters, and enough.", NEW);
     let changes: Vec<(u64, u32)> = show.on().map(|node| {
         wait_for("the decision", || node.look(|machine| machine.settled_change()))
     }).collect();
     check("agreeing on a turn", changes.iter().all(|change| *change == changes[0]));
     let first = changes[0].0;
     show.say(&format!("all four read the same turn in it: {}. nobody can call it off now.", first));
-    println!("  machine 1 tells its owner: {}", explain_change(changes[0], VERSION));
+    println!("  machine 1 tells its owner: {}", explain_change(changes[0], NEW));
     println!("  machine 4 tells its owner: {}", explain_change(changes[0], 1));
     println!("  the owner of machine 4 doesn't look. i wait until turn {}.", first);
 
@@ -455,7 +459,7 @@ fn main() {
     let (stopped, turns) = wait_for("machine 4 to stop", || show.look(OLD, |machine| {
         machine.too_old().map(|stopped| (stopped, machine.history().len() - 2))
     }));
-    check("stopping in time", stopped == (first, VERSION) && turns as u64 <= first);
+    check("stopping in time", stopped == (first, NEW) && turns as u64 <= first);
     println!("\nmachine 4 went as far as turn {}, and says:", turns - 1);
     println!("    {}", explain_stop(stopped, 1));
     drop(found("switching off machine 4", show.nodes[OLD].take()).stop());
@@ -507,7 +511,7 @@ fn main() {
 
     println!("\nsomebody gives machine 4 the new version, and starts it again.");
     let socket = good("its old address", UdpSocket::bind(show.addrs[OLD]));
-    let had = show.start(OLD, VERSION, socket);
+    let had = show.start(OLD, NEW, socket);
     let target = show.history(0).len();
     wait_for("machine 4 to catch up", || show.look(OLD, |machine| {
         certain(machine).filter(|history| history.len() >= target).map(|_| ())
@@ -518,7 +522,7 @@ fn main() {
     let old = show.keys[OLD].pubkey();
     wait_for("machine 4 to say that it is ready", || show.look(0, |machine| {
         certain(machine)?.iter().flat_map(|entry| &entry.events).find_map(|event| match *event {
-            Event::Ready(ref ready) if ready.voter == old && ready.version == VERSION => Some(()),
+            Event::Ready(ref ready) if ready.voter == old && ready.version == NEW => Some(()),
             _ => None,
         })
     }));
@@ -541,12 +545,12 @@ fn main() {
     // The nodes let go of their files first.
     show.switch_off();
     println!("\nall are off now. i check the file of machine 4 with both programs:");
-    for version in 1..VERSION + 1 {
+    for version in 1..NEW + 1 {
         let mut reader = good("the opening", show.network.machine(KeyPair::new()));
         reader.know_version(version);
         let check_up = good("checking the ledger", reader.check_ledger(&show.ledger(OLD)));
         check("the ledger of machine 4", check_up.is_whole());
-        let which = if version < VERSION { "old" } else { "new" };
+        let which = if version < NEW { "old" } else { "new" };
         println!("  the {} one: {}", which, found("the last line", check_up.explain().pop()));
     }
 

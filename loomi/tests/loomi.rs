@@ -12234,7 +12234,7 @@ fn a_new_network_opens_with_the_newest_rules() {
         let ledger = folder.join(format!("ledger-{}", i));
         let mut machine = network.machine(mint.keypair()).unwrap();
         machine.keep_ledger(&ledger).unwrap();
-        assert_eq!((machine.version_at(0), machine.version_at(100_000)), (2, 2));
+        assert_eq!((machine.version_at(0), machine.version_at(100_000)), (VERSION, VERSION));
         let id = Stamps::new(&network.seed, &network.stakes()).make(0);
 
         // Nobody can make a coin that can't hide, not even in the very first turn.
@@ -12283,28 +12283,28 @@ fn a_new_network_opens_with_the_newest_rules() {
         assert!(!events.any(|event| match *event { Event::Ready(_) => true, _ => false }));
         assert_eq!((machine.next_version(), machine.too_old()), (None, None));
         let words = explain(machine.history(), &network.seed).join("\n");
-        assert!(words.contains("version 2 of the rules counts here from the first turn on"), "{}", words);
+        assert!(words.contains("version 3 of the rules counts here from the first turn on"), "{}", words);
 
         // A program that only knows the first rules doesn't write or follow a single turn.
         let mut old = network.machine(mint.keypair()).unwrap();
         old.know_version(1);
         assert!(old.take_turn(0).is_empty() && old.submit(paid).is_none());
-        assert_eq!((old.too_old(), old.history().len()), (Some((0, 2)), 2));
+        assert_eq!((old.too_old(), old.history().len()), (Some((0, VERSION)), 2));
         let mut reader = network.machine(KeyPair::new()).unwrap();
         reader.know_version(1);
         let check_up = reader.check_ledger(&ledger).unwrap();
-        assert_eq!((check_up.unknown, check_up.is_whole()), (Some((0, 2, 5)), true));
+        assert_eq!((check_up.unknown, check_up.is_whole()), (Some((0, VERSION, 5)), true));
 
         // Somebody has a network that is newer than this program. It says so before anything else, to a
         // machine and to a wallet, because both read this file.
-        let newer = network.clone().with_rules(3);
+        let newer = network.clone().with_rules(VERSION + 1);
         assert!(newer.opening[1].id != network.opening[1].id && newer.seed == network.seed);
         let paper = folder.join(format!("newer-{}", i));
         Invitation::new(newer, Duration::from_secs(1), cards.clone()).write(&paper).unwrap();
         let problem = Invitation::read(&paper).unwrap_err().to_string();
-        assert!(problem.contains("version 3") && problem.contains("get the new version"), "{}", problem);
+        assert!(problem.contains("version 4") && problem.contains("get the new version"), "{}", problem);
         // Saying the same twice changes nothing.
-        assert!(network.clone().with_rules(2) == *network);
+        assert!(network.clone().with_rules(VERSION) == *network);
     }
 
     // Only the opening can say it, once, and not if it is the first version anyway.
@@ -14844,8 +14844,9 @@ fn the_rules_change_while_machines_stop_and_start() {
     ann.wait_until_it_says("settled up to turn");
 
     // Ann gets the new program. Nobody gives it to ben, so his machine stops in time and says why.
+    // The one that both get here knows the second rules, so this is about one change only.
     drop(ann);
-    fs::remove_file(place("ann").join("old-rules")).unwrap();
+    fs::write(place("ann").join("old-rules"), "2").unwrap();
     let ann = start("ann", "said-ann-again");
     ann.wait_until_it_says("this program knows them, so there is nothing to do");
     let since = Instant::now();
@@ -14857,7 +14858,7 @@ fn the_rules_change_while_machines_stop_and_start() {
         sleep(Duration::from_millis(20));
     };
     assert_eq!(status.code(), Some(3));
-    fs::remove_file(place("ben").join("old-rules")).unwrap();
+    fs::write(place("ben").join("old-rules"), "2").unwrap();
     let ben = start("ben", "said-ben-again");
     ben.wait_until_it_says("all of them are right");
     let settled = |name: &str| Sighting::read(name, &place(name).join("ledger"), 0).map_or(0, |seen| seen.turn);
@@ -16125,6 +16126,92 @@ fn a_coin_has_a_name_that_never_changes() {
     // A ledger from before is read like it always was, because the new kind came after the others.
     let withdraw = CoinAction::Withdraw { offer: Signature::default() };
     assert_eq!(serialize(&withdraw).unwrap()[..4], [4, 0, 0, 0]);
+}
+
+#[test]
+fn a_running_network_goes_over_to_coins_with_names() {
+    // Networks open with these rules now. This one is older, and it runs with the ones before.
+    assert_eq!(VERSION, NAMED_COINS);
+    let folder = std::env::temp_dir().join(format!("loomi-named-rules-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (ann, bob) = (KeyPair::new(), KeyPair::new().pubkey());
+    let (network, mints) = open_with_stakes(&ann, &[1_000; 4]);
+    let network = network.with_rules(NAMED_COINS - 1);
+    let make = |i: usize, version| {
+        let mut machine = network.machine(mints[i].keypair()).unwrap();
+        machine.know_version(version);
+        machine
+    };
+    let reopen = |version| {
+        let mut machine = make(3, version);
+        machine.keep_ledger(&folder.join("ledger")).unwrap();
+        machine.keep_promises(&folder.join("promises")).unwrap();
+        machine
+    };
+    // Nobody gave the fourth machine the new program.
+    let mut machines: Vec<Machine> = (0..3).map(|i| make(i, VERSION)).collect();
+    machines.push(reopen(NAMED_COINS - 1));
+    let all = [0, 1, 2, 3];
+    let first = (1 + NOTICE) * 10;
+    let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
+    let boat = |turn| {
+        let name = CoinName::new("Paper Boat", "BOAT").unwrap();
+        Event::Transaction(Transaction::new_named_coin(&ann, 100, name, stamps.make(turn)))
+    };
+    let has = |machine: &Machine, event: &Event| machine.history().iter().any(|entry| entry.events.contains(event));
+
+    // Ann makes a coin like people always did. A name is too early. No machine passes it on for a wallet, and if
+    // somebody puts it in line everywhere, nobody writes it down.
+    let old_coin = Transaction::new_coin(&ann, 7, stamps.make(0));
+    machines[0].submit(Event::Transaction(old_coin.clone())).unwrap();
+    let early = boat(0);
+    assert!(machines.iter_mut().all(|machine| machine.hand_on(early.clone(), true, 0).is_empty()));
+    machines.iter_mut().for_each(|machine| drop(machine.submit(early.clone())));
+    (0..first - 1).for_each(|turn| live_through(&mut machines, &all, turn));
+    assert_eq!(machines.iter().map(Machine::next_version).collect::<Vec<_>>(), vec![Some((first, NAMED_COINS)); 4]);
+    assert!(machines[0].hand_on(boat(first - 2), true, first - 2).is_empty());
+    live_through(&mut machines, &all, first - 1);
+    assert!(machines.iter().all(|machine| machine.too_old().is_none()));
+    assert!(!has(&machines[0], &early));
+    let known = machines[3].history().to_vec();
+
+    // From the first turn with the new rules on it works. The old coin has the first number, and can be sent.
+    live_through(&mut machines, &all, first);
+    let named = boat(first);
+    machines[0].submit(named.clone()).unwrap();
+    let send = Transaction::new_coin_payment(&ann, old_coin.sig, bob, 3, stamps.make(first));
+    machines[0].submit(Event::Transaction(send)).unwrap();
+    (first + 1..first + 15).for_each(|turn| live_through(&mut machines, &all, turn));
+    assert!(machines[..3].iter().all(|machine| has(machine, &named)));
+    // The fourth stopped before that, and can say why. It didn't have to read what it doesn't know.
+    assert_eq!(machines[3].too_old(), Some((first, NAMED_COINS)));
+    assert!(machines[3].history() == &known[..] && machines[3].take_findings().is_empty());
+
+    // It gets the new program, goes on from its own folder, and comes to the same coins with the same numbers.
+    drop(machines.pop());
+    machines.push(reopen(VERSION));
+    (first + 15..first + 30).for_each(|turn| live_through(&mut machines, &all, turn));
+    assert!(machines[3].history() == machines[0].history() && machines[3].too_old().is_none());
+    let made: Vec<Vec<_>> = machines.iter().map(|machine| {
+        let books = Accountant::replay(machine.history(), &network.seed, None).unwrap();
+        assert_eq!(books.coins.balance(&old_coin.sig, &bob), 3);
+        books.coins.made().to_vec()
+    }).collect();
+    assert!(made.iter().all(|coins| *coins == made[0]));
+    let list: Vec<_> = made[0].iter().map(|coin| (coin.number, coin.name.as_ref().map(CoinName::ticker))).collect();
+    assert_eq!(list, vec![(1, None), (2, Some("BOAT"))]);
+
+    // The checker that believes no machine agrees, and it finds a name that came one turn too early.
+    let history = machines[3].history();
+    let wrong = |history: &[Entry]| {
+        let books = SecondBooks::count(history, &network.stakes());
+        books.problems.iter().any(|(_, problem)| problem.contains("before the rules have names"))
+    };
+    assert!(!wrong(history));
+    let mut early = history.to_vec();
+    early[2 + first as usize - 1].events.push(boat(first - 1));
+    assert!(wrong(&early));
+    fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]
