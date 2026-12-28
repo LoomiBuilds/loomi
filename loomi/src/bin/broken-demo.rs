@@ -364,7 +364,7 @@ impl<'a> Gang<'a> {
     fn make_good_ones(&mut self) {
         let now = self.town.turn();
         // She could ask any machine for all of this. It is quicker to look.
-        let vote = found(self.nodes[0].look(|machine| machine.certain().cloned()));
+        let vote = found(self.machines.window().look(|machine| machine.certain().cloned()));
         let key = if self.is_refused() { &self.key } else { &self.other_key };
         self.events = every_event(key, &self.town.stamps, now, &vote);
         let address = self.town.cards[0].address;
