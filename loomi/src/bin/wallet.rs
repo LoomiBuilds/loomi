@@ -157,7 +157,9 @@ pub fn run(args: &[String]) {
             trade(wallet, place, coin, Side::Buy, amount, limit)
         }
         ["sell", wallet, place, coin, amount] => trade(wallet, place, coin, Side::Sell, amount, &[]),
-        ["sell", wallet, place, coin, amount, ref limit @ ..] if limit.len() < 3 => trade(wallet, place, coin, Side::Sell, amount, limit),
+        ["sell", wallet, place, coin, amount, ref limit @ ..] if limit.len() < 3 => {
+            trade(wallet, place, coin, Side::Sell, amount, limit)
+        }
         ["take-home", wallet, place] => take_home(wallet, place),
         ["find-coin", wallet, place, coin] => find_coin(wallet, place, coin),
         ["send-coin", wallet, place, coin, to, amount] => send_coin(wallet, place, coin, to, amount),
