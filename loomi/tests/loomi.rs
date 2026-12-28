@@ -25,6 +25,7 @@ use solana::balances::Balances;
 use solana::branches::Branches;
 use solana::checked::{Checked, Signatures};
 use solana::coin_card::CoinCard;
+use solana::coin_finder;
 use solana::coin_look::{CoinLook, Picture, COLORS, DOTS};
 use solana::coin_name::CoinName;
 use solana::coin_note::CoinNote;
@@ -105,7 +106,7 @@ use solana::two_stories::TwoStories;
 use solana::two_views::{explain_to_owner, explain_to_stranger};
 use solana::unsent::Unsent;
 use solana::pool::{Order, Pool, Side, FIRST_THREADS, SUPPLY};
-use solana::user_coin::CoinAction;
+use solana::user_coin::{CoinAction, CoinBook};
 use solana::versions::{self, Ready, MARKETS, NAMED_COINS, NOTICE, VERSION};
 use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
@@ -18121,4 +18122,90 @@ fn a_machine_that_went_deaf_notices_and_listens_again() {
         assert!(start.elapsed() < Duration::from_secs(20), "it should have stopped");
         sleep(Duration::from_millis(10));
     }
+}
+
+#[test]
+fn an_old_piece_makes_no_work_before_its_signature_is_checked() {
+    // A turn that would follow this entry, with something different in it each time.
+    let mut count = 0;
+    let mut piece = |key: &KeyPair, number: u64, after: Hash| {
+        count += 1;
+        let turn = Turn::new(key, number, after, vec![next_tick(&after, 50 + count)]);
+        Message::Piece(turn.cut(key).unwrap().remove(0))
+    };
+    let (bank, stranger) = (KeyPair::new(), KeyPair::new());
+
+    // Everything is settled here. So nothing that leaves the history long before can count any more.
+    let (network, mints) = open_with_stakes(&bank, &[1_000]);
+    let mut alone = network.machine(mints[0].keypair()).unwrap();
+    (0..60).for_each(|turn| drop(alone.take_turn(turn)));
+    assert!(alone.certain().unwrap().slot >= 60);
+    let ids: Vec<Hash> = alone.history()[2..].iter().map(|entry| entry.id).collect();
+    for id in &ids[..45] {
+        alone.receive(piece(&stranger, 60, *id), 60);
+        alone.receive(piece(&mints[0].keypair(), 60, *id), 60);
+    }
+    assert_eq!(alone.sides(), (0, 0));
+
+    // Here the other half is off, so nothing is settled, and it has to look at other branches.
+    let (network, mints) = open_with_stakes(&bank, &[1_000, 1_000]);
+    let mut half = network.machine(mints[0].keypair()).unwrap();
+    (0..60).for_each(|turn| drop(half.take_turn(turn)));
+    assert!(half.certain().is_none());
+    let ends: Vec<Hash> = half.history()[2..].iter().map(|entry| entry.id).collect();
+    for id in &ends[..40] {
+        half.receive(piece(&stranger, 60, *id), 60);
+    }
+    assert_eq!(half.sides(), (0, 0), "nobody with a stake signed those");
+
+    // The other one can put up a stake and lie. Then it gets a little work done in each turn, and no more.
+    let other = mints[1].keypair();
+    for now in 60..100 {
+        for id in &ends[..40] {
+            half.receive(piece(&other, now, *id), now);
+        }
+        let (kept, worked_out) = half.sides();
+        assert!(kept <= 64 && worked_out <= 4 * (now as usize - 59), "{} kept, {} worked out", kept, worked_out);
+    }
+    // It isn't refused altogether, because this is how the other half would come back.
+    assert!(half.sides().1 > 0);
+    half.take_turn(100);
+}
+
+#[test]
+fn a_made_up_proof_about_the_last_turn_of_all_stops_nobody() {
+    let (bank, liar) = (KeyPair::new(), KeyPair::new());
+    let (network, mints) = open_with_stakes(&bank, &[1_000, 1_000]);
+    let mut machine = network.machine(mints[0].keypair()).unwrap();
+    machine.take_turn(0);
+    let last = |n| {
+        let entry = next_tick(&network.seed, n);
+        Turn::new(&liar, u64::max_value(), network.seed, vec![entry]).cut(&liar).unwrap().remove(0)
+    };
+    let stories = TwoStories::from_turns(liar.pubkey(), &last(1).signed(), &last(2).signed()).unwrap();
+    machine.receive(Message::Caught(stories), 1);
+    machine.receive(Message::Piece(last(1)), 1);
+    assert!(machine.caught().is_empty());
+}
+
+#[test]
+fn names_that_only_look_the_same_get_a_warning() {
+    let maker = KeyPair::new();
+    let mut book = CoinBook::default();
+    let mut make = |name: &str, ticker: &str, n: u8| {
+        let name = CoinName::new(name, ticker).unwrap();
+        let made = CoinAction::CreateNamed { supply: 10, name };
+        assert!(book.apply(&maker.pubkey(), &Signature::clone_from_slice(&[n; 64]), &made));
+    };
+    for (n, (name, ticker)) in [("BOAT CLUB", "BOAT"), ("B0AT CLUB", "SHIP"), ("Bill", "BILL"), ("BiII", "PAY"),
+        ("Modern Art", "MART"), ("modem art", "ART"), ("Sun", "SUN"), ("Moon", "MOON")].iter().enumerate() {
+        make(name, ticker, n as u8 + 1);
+    }
+    let warned = |i: usize| coin_finder::warn(&book, &book.made()[i]);
+    for (i, label) in ["SHIP-2", "BOAT-1", "PAY-4", "BILL-3", "ART-6", "MART-5"].iter().enumerate() {
+        let warning = warned(i).expect("a warning");
+        assert!(warning.contains(&format!("don't mix it up with {}. ", label)), "{}", warning);
+    }
+    // Others are left in peace, or nobody would read these any more.
+    assert_eq!((warned(6), warned(7)), (None, None));
 }

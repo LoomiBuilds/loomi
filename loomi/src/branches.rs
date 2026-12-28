@@ -7,16 +7,22 @@
 //! instead of votes). Solana picks its heaviest fork in much the same way, as far as I know.
 
 use entry::Entry;
+use event::Event;
 use hash::Hash;
+use plan::Plan;
 use signature::PublicKey;
+use stake_book::StakeAction;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
+use transaction::Transaction;
 use turn::{Turn, TurnRules};
 
 pub struct Branches {
     opening: Vec<Entry>,
     /// Every turn, by the id of its last entry.
     turns: HashMap<Hash, Turn>,
+    /// Everyone who put up a stake in any of them.
+    stakers: HashSet<PublicKey>,
 }
 
 impl Branches {
@@ -26,6 +32,7 @@ impl Branches {
         Branches {
             opening,
             turns: HashMap::new(),
+            stakers: HashSet::new(),
         }
     }
 
@@ -40,6 +47,27 @@ impl Branches {
 
     pub fn contains(&self, id: &Hash) -> bool {
         *id == self.root() || self.turns.contains_key(id)
+    }
+
+    /// Everyone who put up a stake in one of the turns, on any branch. Those from the opening aren't in here.
+    pub fn stakers(&self) -> impl Iterator<Item = &PublicKey> {
+        self.stakers.iter()
+    }
+
+    /// The last entry among the first `count` turns of the history that ends with `end`, or `end` if it doesn't
+    /// have more than that. None if it isn't known.
+    pub fn last_before(&self, end: &Hash, count: u64) -> Option<Hash> {
+        let mut id = *end;
+        while let Some(turn) = self.turns.get(&id) {
+            // Its last entry is the one with its number. The others are for turns that were missed.
+            let first = (turn.number + 1).checked_sub(turn.entries.len() as u64)?;
+            if count > first {
+                let wanted = (count - first).min(turn.entries.len() as u64) as usize;
+                return turn.entries.get(wanted - 1).map(|entry| entry.id);
+            }
+            id = turn.after;
+        }
+        Some(id).filter(|id| *id == self.root())
     }
 
     /// Is this entry in any turn, also in the middle of one? See `turn_with` for when that matters.
@@ -73,6 +101,11 @@ impl Branches {
     /// Add a turn that was checked. What it follows has to be in here already.
     pub fn add(&mut self, turn: Turn) {
         assert!(self.contains(&turn.after), "a turn has to follow a known one");
+        for event in turn.entries.iter().flat_map(|entry| &entry.events) {
+            if let Event::Transaction(Transaction { from, plan: Plan::Stake(StakeAction::Put), .. }) = event {
+                self.stakers.insert(*from);
+            }
+        }
         if let Some(id) = turn.entries.last().map(|entry| entry.id) {
             self.turns.insert(id, turn);
         }

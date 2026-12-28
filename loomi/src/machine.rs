@@ -177,6 +177,13 @@ const MAX_TREES: usize = 32;
 /// How many findings to keep for somebody who never takes them.
 const MAX_FINDINGS: usize = 100;
 
+/// For how many ends of other branches to remember who counts there. The oldest one makes room.
+const MAX_ELSEWHERE: usize = 64;
+
+/// How often in one turn the pieces from one signer may make this machine go through a whole history.
+/// Honest ones hardly ever need it, and what is refused is asked for again.
+const MAX_LOOKS_EACH: usize = 4;
+
 /// It can happen to anyone that it follows one turn that the others then don't vote for.
 const MANY_LEFT: usize = 2;
 
@@ -338,8 +345,13 @@ pub struct Machine {
     /// The ones that the network opened with. See `voters_at`.
     stakes: Stakes,
     /// Who counts in a period on another branch, by the last entry that decides it. None if that
-    /// branch isn't possible.
-    elsewhere: HashMap<(Hash, u64), Option<Stakes>>,
+    /// branch isn't possible. The oldest comes first.
+    elsewhere: VecDeque<((Hash, u64), Option<Stakes>)>,
+    /// How often it went through a whole history for that.
+    sides_worked_out: usize,
+    /// How often it did in the turn `looked_in`, by who signed the piece that it was for.
+    looks: HashMap<PublicKey, usize>,
+    looked_in: u64,
     /// Somebody voted for this slot, and it is too far ahead to know who counts there.
     heard_ahead: Option<u64>,
     /// Every turn that passed the check, also the ones that aren't in `history`.
@@ -471,7 +483,10 @@ impl Machine {
             keypair,
             rules: TurnRules::new(schedule, hashes_per_turn),
             stakes: stakes.clone(),
-            elsewhere: HashMap::new(),
+            elsewhere: VecDeque::new(),
+            sides_worked_out: 0,
+            looks: HashMap::new(),
+            looked_in: 0,
             heard_ahead: None,
             branches: Branches::new(opening.to_vec()),
             history: opening.to_vec(),
@@ -1080,6 +1095,12 @@ impl Machine {
         self.disk_waits
     }
 
+    /// For how many ends of other branches it remembers who counts there, and how often it had to go through a
+    /// whole history to find that out.
+    pub fn sides(&self) -> (usize, usize) {
+        (self.elsewhere.len(), self.sides_worked_out)
+    }
+
     /// How long it was busy with each kind of work since it was made.
     pub fn meter(&self) -> &Meter {
         &self.meter
@@ -1114,8 +1135,13 @@ impl Machine {
     }
 
     fn is_too_far(&self, slot: u64) -> bool {
+        self.is_turn_too_far(slot.saturating_sub(1))
+    }
+
+    /// Anyone can name any turn, also the largest number there is. So nothing is added to it here.
+    fn is_turn_too_far(&self, turn: u64) -> bool {
         let stakes = &self.accountant.stakes;
-        stakes.is_open() && !stakes.is_fixed(slot.saturating_sub(1))
+        stakes.is_open() && !stakes.is_fixed(turn)
     }
 
     /// Everyone whose vote counts now.
@@ -1130,17 +1156,72 @@ impl Machine {
         if !self.accountant.stakes.is_open() || *after == self.last_id() {
             return Some(true);
         }
-        // How far does its history go together with that one?
+        Some(self.shared_with(after)? >= self.accountant.stakes.turns_before(turn))
+    }
+
+    /// For how many turns its history goes together with the one that ends with `after`.
+    fn shared_with(&self, after: &Hash) -> Option<u64> {
         let mut id = *after;
-        let shared = loop {
+        loop {
             let next = self.branches.next_turn(&id)?;
             // Every turn is one entry, and there are two before the first.
             if self.history.get(next as usize + 1).map_or(false, |entry| entry.id == id) {
-                break next;
+                return Some(next);
             }
             id = self.branches.turn(&id)?.after;
+        }
+    }
+
+    /// Does the history that ends with `after` leave this one before the last turn that is certain? Then
+    /// nothing that follows it can ever count.
+    fn leaves_what_is_certain(&self, after: &Hash) -> bool {
+        let shared = self.shared_with(after).unwrap_or(0);
+        self.certain.as_ref().map_or(false, |certain| {
+            let is_here = self.history.get(certain.slot.saturating_add(1) as usize)
+                .map_or(false, |entry| entry.id == certain.id);
+            is_here && shared < certain.slot
+        })
+    }
+
+    /// Is this piece worth finding out whose turn it was? For most the answer is there at once. For some
+    /// it takes a pass through the whole ledger, and those have to be signed by somebody who ever put
+    /// up a stake. That is much quicker to see. None of them gets this work done more than a few times in a turn.
+    fn is_worth_a_look(&mut self, piece: &TurnPiece, now: u64) -> bool {
+        match self.is_decided_here(&piece.after, piece.number) {
+            Some(false) => {}
+            Some(true) => return true,
+            None => return false,
+        }
+        if self.leaves_what_is_certain(&piece.after) {
+            return false;
+        }
+        let signer = {
+            let signatures = &mut self.signatures;
+            let mut possible = self.stakes.keys().chain(self.branches.stakers());
+            possible.find(|key| piece.verify_with(key, signatures)).cloned()
         };
-        Some(shared >= self.accountant.stakes.turns_before(turn))
+        let signer = match signer {
+            Some(signer) => signer,
+            None => {
+                self.found(Finding::NotSigned { turn: piece.number });
+                return false;
+            }
+        };
+        let needed = self.accountant.stakes.turns_before(piece.number);
+        let last = match self.branches.last_before(&piece.after, needed) {
+            Some(last) => last,
+            None => return false,
+        };
+        if self.elsewhere.iter().any(|(key, _)| *key == (last, needed)) {
+            return true;
+        }
+        if self.looked_in != now {
+            self.looked_in = now;
+            self.looks.clear();
+        }
+        let looks = self.looks.entry(signer).or_insert(0);
+        *looks += 1;
+        *looks <= MAX_LOOKS_EACH
     }
 
     /// Who has this turn if it follows the entry `after`? None if that isn't known, or if somebody on
@@ -1151,14 +1232,21 @@ impl Machine {
         }
         // It isn't, so work it out from that branch. This takes long, but it happens rarely.
         let needed = self.accountant.stakes.turns_before(turn);
+        let key = (self.branches.last_before(after, needed)?, needed);
+        if let Some((_, voters)) = self.elsewhere.iter().find(|(known, _)| *known == key) {
+            return voters.as_ref().map(|voters| self.draw(voters, turn));
+        }
         let mut history = self.branches.history(after)?;
         history.truncate(needed as usize + 2);
-        let key = (history.last()?.id, needed);
-        if !self.elsewhere.contains_key(&key) {
-            let stakes = self.accountant.stakes_after(&history);
-            self.elsewhere.insert(key, stakes.map(|stakes| stakes.voters_at(turn).clone()));
+        self.sides_worked_out += 1;
+        let stakes = self.accountant.stakes_after(&history);
+        let voters = stakes.map(|stakes| stakes.voters_at(turn).clone());
+        let leader = voters.as_ref().map(|voters| self.draw(voters, turn));
+        if self.elsewhere.len() >= MAX_ELSEWHERE {
+            self.elsewhere.pop_front();
         }
-        self.elsewhere[&key].as_ref().map(|voters| self.draw(voters, turn))
+        self.elsewhere.push_back((key, voters));
+        leader
     }
 
     /// The furthest history that more than two thirds of the stake voted for, as far as this
@@ -1185,7 +1273,7 @@ impl Machine {
         let is_leader = match stories {
             // If it isn't known yet who had that turn, somebody will say this again.
             TwoStories::Turns { ref turns, .. } => {
-                !self.is_too_far(turns[0].number + 1) && self.leader(turns[0].number) == liar
+                !self.is_turn_too_far(turns[0].number) && self.leader(turns[0].number) == liar
             }
             TwoStories::Votes(ref votes) | TwoStories::Pledges(ref votes) => has_stake(
                 &self.voters_for(votes[0].slot),
@@ -1936,8 +2024,11 @@ impl Machine {
         }
         let is_known = self.branches.contains(&piece.after);
         let leader = if is_known {
+            if !self.is_worth_a_look(&piece, now) {
+                return false;
+            }
             self.leader_after(&piece.after, piece.number)
-        } else if self.is_too_far(piece.number + 1) {
+        } else if self.is_turn_too_far(piece.number) {
             // Whoever has this turn depends on turns that aren't here yet. Ask for those first.
             None
         } else {

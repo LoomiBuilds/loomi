@@ -76,16 +76,34 @@ pub fn pick<'a>(book: &'a CoinBook, text: &str) -> Result<&'a MadeCoin, String> 
         whoever told you about it", found.len(), all.join(", and ")))
 }
 
-/// Other coins that somebody could take for this one: the ticker is the same, or the name, if spaces and
-/// capital letters don't count.
+/// Words that look alike come out the same: BOAT CLUB, B0AT CLUB and boat club. Spaces and capital letters don't
+/// count, a number stands for the letter that it looks like, and some letters side by side look like one other. This
+/// is the idea of the "skeleton" in Unicode's report on security (UTS #39), for the few letters that a name can
+/// have here. It can't know everything that somebody could mix up.
+fn looks(words: &str) -> String {
+    let letters: String = words.chars().filter(|c| *c != ' ').map(|c| match c.to_ascii_lowercase() {
+        '0' => 'o',
+        '1' | 'i' => 'l',
+        '2' => 'z',
+        '3' => 'e',
+        '4' => 'a',
+        '5' => 's',
+        '6' | '9' => 'g',
+        '7' => 't',
+        '8' => 'b',
+        c => c,
+    }).collect();
+    letters.replace("rn", "m").replace("vv", "w")
+}
+
+/// Other coins that somebody could take for this one, because the ticker looks the same, or the name.
 pub fn like<'a>(book: &'a CoinBook, coin: &MadeCoin) -> Vec<&'a MadeCoin> {
-    let plain = |name: &str| name.replace(' ', "").to_lowercase();
     let name = match coin.name {
         Some(ref name) => name,
         None => return vec![],
     };
     book.made().iter().filter(|other| other.id != coin.id && other.name.as_ref().map_or(false, |its| {
-        its.ticker() == name.ticker() || plain(its.name()) == plain(name.name())
+        looks(its.ticker()) == looks(name.ticker()) || looks(its.name()) == looks(name.name())
     })).collect()
 }
 
@@ -95,5 +113,11 @@ pub fn warn(book: &CoinBook, coin: &MadeCoin) -> Option<String> {
     if like.is_empty() {
         return None;
     }
-    Some(format!("don't mix it up with {}. anyone can use the same words, and nobody checked who is who", like.join(", ")))
+    Some(warn_of(&like))
+}
+
+/// The same for the labels of some coins that look like it.
+pub fn warn_of(like: &[String]) -> String {
+    format!("don't mix it up with {}. anyone can use the same words, or some that look the same, and nobody checked \
+        who is who", like.join(", "))
 }

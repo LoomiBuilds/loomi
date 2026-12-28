@@ -90,8 +90,7 @@ impl CoinCard {
             lines.push(format!("  its maker says: {}", text));
         }
         if !self.like.is_empty() {
-            lines.push(format!("  don't mix it up with {}. anyone can use the same words, and nobody checked who is who",
-                self.like.join(", ")));
+            lines.push(format!("  {}", coin_finder::warn_of(&self.like)));
         }
         if self.picture.is_some() {
             lines.push(format!("  it has a picture. to see it, say: picture <machine> {}", self.label));
