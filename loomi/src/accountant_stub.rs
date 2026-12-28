@@ -200,7 +200,7 @@ impl AccountantStub {
         let mut found = false;
         if let Ok(_bytes) = self.stream.read(&mut buf) {
             loop {
-                match deserialize::<Entry>(&buf[buf_offset..]) {
+                match deserialize::<Entry>(buf.get(buf_offset..).unwrap_or(&[])) {
                     Ok(entry) => {
                         buf_offset += serialized_size(&entry).unwrap() as usize;
                         last_id = entry.id;
