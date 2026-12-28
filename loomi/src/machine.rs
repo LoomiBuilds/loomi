@@ -65,7 +65,7 @@ use noise::Me;
 use page::Page;
 use price::period_in;
 use promises::{PromiseFile, Promises, WAITS};
-use proof::{Proof, Statement};
+use proof::{Proof, Statement, Sure};
 use quiet::{Next, Quiet};
 use receipt::{history_root, Receipt, RunningRoot};
 use settled::{with_end, Settled, SettledFile};
