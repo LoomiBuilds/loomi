@@ -337,7 +337,9 @@ impl<'a> Gang<'a> {
         let began = Instant::now();
         let _ = self.nameless.receive(buffer);
         while began.elapsed() < 10 * PAUSE / 1_000 || (self.own.road().has_more() && began.elapsed() < PAUSE / 5) {
-            let _ = self.nameless.receive(buffer);
+            if self.nameless.road().has_more() {
+                let _ = self.nameless.receive(buffer);
+            }
             if let Ok((bytes, from, Sender::Nameless)) = self.own.receive(buffer) {
                 if let Ok(Message::Read(None)) = deserialize(&bytes) {
                     let _ = self.own.answer(&good(serialize(&self.impossible)), from);
