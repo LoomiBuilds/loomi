@@ -17766,6 +17766,60 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
 }
 
 #[test]
+fn robots_and_a_machine_that_cuts_in_line_pay_the_same_as_ann() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_market-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    assert!(demo.status.success(), "{}\n{}", text, String::from_utf8_lossy(&demo.stderr));
+
+    // These have to come in this order. What mia and ann type is on the page for strangers, or the demo stops.
+    let mut rest = &text[..];
+    for line in &[
+        "mia types: cargo run --release --bin wallet open-market my-wallet my-machine 1000000 BOAT Paper Boat about about.txt",
+        "you made BOAT-1, Paper Boat, and its market is open",
+        "all 10 have ordered by now",
+        "in front of 10 others",
+        "ann types: cargo run --release --bin explorer coin my-machine BOAT",
+        "its maker says: It's only paper, but it floats!",
+        "ann types: cargo run --release --bin wallet price my-wallet my-machine BOAT buy 400",
+        "ann types: cargo run --release --bin wallet buy my-wallet my-machine BOAT 400",
+        "your order is written down",
+        "one after another",
+        "  mallory's machine ",
+        "  robot 10 ",
+        "  ann ",
+        "mallory's machine cut in front of everybody, and ann came last",
+        "ann sells half of hers",
+        "you sold 18849 of BOAT-1",
+        "nobody wrote down the 1000000 that weren't there",
+        "you sold 18850 of BOAT-1",
+        "all 1000000 boats are back in the market now",
+        "ann types: cargo run --release --bin explorer market my-machine BOAT",
+        "the opening: one thread is worth about 95.2 of it. 12 bought, 0 sold",
+        "yes: every machine has the same history",
+        "yes: all the money adds up",
+        "yes: every wallet has what the ledger says",
+        "25 orders were settled at 1 markets, in 4 rounds",
+        "what this doesn't do",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}\nafter that comes\n{}", line, text, rest));
+        rest = &rest[place + line.len()..];
+    }
+
+    // The numbers behind each name are the turn, what they got here, and what they would get one after another.
+    let row = |name: &str| -> Vec<u64> {
+        let row = text.lines().find_map(|line| line.trim_start().strip_prefix(name).filter(|_| line.starts_with("  ")
+            && line.ends_with(|c: char| c.is_ascii_digit())));
+        row.unwrap().split_whitespace().map(|number| number.parse().unwrap()).collect()
+    };
+    let (mallory, robot, ann) = (row("mallory's machine "), row("robot 10 "), row("ann "));
+    let share = 396 * 1_000_000 / (FIRST_THREADS + 2 * 12 * 396);
+    assert_eq!((mallory[1], robot[1], ann[1]), (share, share, share));
+    assert!(mallory[0] <= robot[0] && ann[0] > robot[0] + OPENING / 4, "{} {} {}", mallory[0], robot[0], ann[0]);
+    assert!(mallory[2] > 20 * ann[2], "{} and {}", mallory[2], ann[2]);
+}
+
+#[test]
 fn the_checker_counts_every_coin_at_a_market() {
     let folder = std::env::temp_dir().join(format!("loomi-traders-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
