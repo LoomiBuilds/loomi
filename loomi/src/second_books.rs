@@ -420,8 +420,9 @@ impl<'a> SecondBooks<'a> {
             }
             Plan::Coin(CoinAction::CreateWithMarket { supply, ref name, ref look }) => {
                 self.market_rules();
-                let market = SecondMarket::open(supply, self.turn);
-                let is_open = self.coins.open_market(tr.sig, tr.from, supply, name.clone(), self.turn);
+                let market = SecondMarket::open(tr.from, supply, self.turn);
+                let is_open = self.coins
+                    .open_market(tr.sig, tr.from, supply, name.clone(), look.clone(), self.turn);
                 match market {
                     Some(market) if is_open => drop(self.markets.insert(tr.sig, market)),
                     _ => self.wrong(Wrong::Money, "somebody makes a market that can't be"),
