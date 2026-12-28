@@ -23,6 +23,7 @@ use key_file;
 use machine::Message;
 use network_file::Network;
 use one_time_address::{Address, ReceiverKeys};
+use pool::Order;
 use price::period_in;
 use program::{Op, SomeCoins, Value};
 use program_book::ProgramId;
