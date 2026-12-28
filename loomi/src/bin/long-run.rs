@@ -95,6 +95,8 @@ const MOST_MACHINES: usize = 10;
 const NAMES: [&str; 5] = ["ann", "bob", "cat", "dan", "eve"];
 
 const TURN: Duration = Duration::from_secs(1);
+
+/// These are looms. A run in which the rules change opens with older ones, and there they are single threads, see `LOOMS`.
 const TOKENS: i64 = 1_000_000;
 
 /// The first machines put up this much each. It isn't more than what people can get, so they can really be needed.
