@@ -185,6 +185,6 @@ fn tell_owner(event: &Event, owner: &PublicKey, used: u64, got: u64) -> Option<S
         parts.push(format!("the fee is {}, the same as for anyone", threads(fee)));
     }
     let and = if parts.is_empty() { "" } else { "and " };
-    parts.push(format!("{}{} comes back to you", and, got));
+    parts.push(format!("{}you get {} back", and, threads(got)));
     Some(format!("you use {}. {}", used, parts.join(", ")))
 }
