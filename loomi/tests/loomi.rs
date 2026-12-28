@@ -18330,7 +18330,7 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
     assert_eq!((&candle["first_turn"], &candle["open"]), (&(turn / 5 * 5).into(), &"0.005".into()));
     assert_eq!((&candle["close"], &candle["high"], &candle["low"]), (&candle["high"], &json["market"]["price_in_threads"], &candle["open"]));
     let (is_done, text, _) = explorer(&["candles", "machine", "BOAT", "5"]);
-    // For a thousand threads, the price goes from 5,000 to nearly 7,000 for all of it: the maker gets a bit, and it grows with the square.
+    // One order for a thousand threads moved this from 5,000 to nearly 7,000.
     let all = json["market"]["market_cap_in_threads"].as_str().unwrap();
     assert_eq!(all, "6985");
     for line in &["coin BOAT-2, Paper Boat", "### went up", &format!("all of it together would cost {} threads", all)] {
