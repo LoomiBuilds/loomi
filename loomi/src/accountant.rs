@@ -63,6 +63,8 @@ pub enum AccountingError {
     WrongFee,
     /// This shows which hidden coin it uses, or makes one that can't hide, and that isn't allowed any more.
     ShowsTheCoin,
+    /// The rules that count now don't have this yet.
+    TooEarly,
     SendError,
 }
 
