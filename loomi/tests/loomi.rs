@@ -18327,7 +18327,7 @@ fn thousands_of_broken_messages_stop_no_machine() {
                 None => message,
             };
             around.receive(message.clone(), address, turn);
-            machines[to].receive(message, turn);
+            crowd.machines[to].receive(message, turn);
         });
         if !is_fine {
             broke.push((n, kinds_of(one)));
