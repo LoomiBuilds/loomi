@@ -1158,6 +1158,7 @@ impl Machine {
         history.truncate(needed as usize + 2);
         let key = (history.last()?.id, needed);
         if !self.elsewhere.contains_key(&key) {
+            self.sides_worked_out += 1;
             let stakes = self.accountant.stakes_after(&history);
             self.elsewhere.insert(key, stakes.map(|stakes| stakes.voters_at(turn).clone()));
         }
