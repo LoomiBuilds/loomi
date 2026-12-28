@@ -22,6 +22,7 @@ use coin_finder;
 use entry::Entry;
 use home::Invitation;
 use market_card::{MarketCard, Quote};
+use proof::Sure;
 use serde::Serialize;
 use serde_json;
 use signature::PublicKey;
