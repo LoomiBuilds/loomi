@@ -183,9 +183,12 @@ pub fn tell(
         lines.push(format!("    {} made this coin, and gets {} for it", short(&closed.maker), threads(closed.maker_part)));
     }
     if !lines.is_empty() {
-        let what = if is_opening { "the opening" } else { "a round" };
-        lines.insert(0, format!("  {} of the market of {} is over, with one price for all: {}", what, name,
-            price_in_words(closed.price)));
+        let price = price_in_words(closed.price);
+        lines.insert(0, match closed.kind {
+            Kind::Opening => format!("  the opening of the market of {} is over, with one price for all: {}", name, price),
+            Kind::Round => format!("  a round of the market of {} is over, with one price for all: {}", name, price),
+            Kind::Turn => format!("  the market of {} settles this turn, with one price for all: {}", name, price),
+        });
     }
     lines
 }
