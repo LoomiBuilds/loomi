@@ -865,7 +865,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         (0..count).map(|i| (format!("machine {}", i + 1), machines.home(i).join("ledger"))).collect();
     let mut problems = machines.problems.clone();
     let made = coins_in(&invitation.network, &ledgers);
-    let claims = people.iter().filter_map(|person| {
+    let mut claims = people.iter().filter_map(|person| {
         let key = person.key();
         let (owner, keys) = (key.pubkey(), ReceiverKeys::from_keypair(&key));
         let (open, secret) = person.says?;
