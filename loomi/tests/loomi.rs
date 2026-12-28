@@ -17205,8 +17205,9 @@ fn a_machine_that_cuts_in_line_gains_nothing_from_whoever_is_careful() {
     let mut crowd = vec![buy(1_000); 2];
     crowd.extend(vec![buy(50); 20]);
     crowd.push(buy(1_000));
-    let elsewhere = one_after_another(&mut Pool::new(1_000_000).unwrap(), &crowd);
-    let (first, last) = (elsewhere[0].unwrap(), elsewhere[22].unwrap());
+    let mut pool = Elsewhere::new(1_000_000);
+    let elsewhere: Vec<u64> = crowd.iter().map(|order| pool.trade(order)).collect();
+    let (first, last) = (elsewhere[0], elsewhere[22]);
     println!("one after another, the first gets {} and ann {}. here both get {}", first, last, ann);
     assert!(first > 9 * last && ann > 3 * last);
 
