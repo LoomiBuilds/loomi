@@ -14805,8 +14805,17 @@ fn the_rules_change_while_machines_stop_and_start() {
     let ben = start("ben", "said-ben-again");
     ben.wait_until_it_says("all of them are right");
     let settled = |name: &str| Sighting::read(name, &place(name).join("ledger"), 0).map_or(0, |seen| seen.turn);
-    let now = settled("ann");
+    // Ben stops at the start of the first turn with new rules, and he can be back before that turn is settled. So
+    // wait for it, or this looks at the last turn with the old ones.
     let since = Instant::now();
+    let said = fs::read_to_string(place("said-ann-again")).unwrap();
+    let first = said.split("of the rules starts in turn ").nth(1).unwrap().split('.').next().unwrap();
+    let first: u64 = first.parse().unwrap();
+    while settled("ann") < first {
+        assert!(since.elapsed() < Duration::from_secs(60), "turn {} is never settled", first);
+        sleep(Duration::from_millis(20));
+    }
+    let now = settled("ann");
     while settled("ann") < now + 5 || settled("ben") < now + 5 {
         assert!(since.elapsed() < Duration::from_secs(60), "they don't go on with the new rules");
         sleep(Duration::from_millis(50));
