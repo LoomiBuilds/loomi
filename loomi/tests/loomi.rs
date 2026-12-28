@@ -17830,7 +17830,7 @@ fn robots_and_a_machine_that_cuts_in_line_pay_the_same_as_ann() {
         }).unwrap()
     };
     let (mallory, robot, ann) = (row("mallory's machine "), row("robot 10 "), row("ann "));
-    let share = 396 * 1_000_000 / (FIRST_THREADS + 2 * 12 * 396);
+    let share = 396 * 1_000_000 / (FIRST_THREADS_BEFORE + 2 * 12 * 396);
     assert_eq!((mallory[1], robot[1], ann[1]), (share, share, share));
     assert!(mallory[0] <= robot[0] && ann[0] > robot[0] + OPENING / 4, "{} {} {}", mallory[0], robot[0], ann[0]);
     assert!(mallory[2] > 20 * ann[2], "{} and {}", mallory[2], ann[2]);
