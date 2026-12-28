@@ -344,7 +344,7 @@ impl Pocket {
         if let Ok(own) = self.machine() {
             println!("your machine has a stake of {}. what counts of it now: {}", threads(own.stake), threads(own.counts));
             if own.leaving > 0 {
-                println!("on its way back: {}. a machine that lied or was off gets less.", own.leaving);
+                println!("on its way back: {}. a machine that lied or was off gets less.", threads(own.leaving));
             }
             println!("it has earned or got back {}. say collect to hide that in here.", own.open);
             if !own.can_put {
