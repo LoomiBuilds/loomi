@@ -19447,7 +19447,7 @@ fn a_wallet_in_a_page_reads_everything_and_catches_a_machine_that_lies() {
     let keys: Vec<KeyPair> = (0..4).map(|_| KeyPair::new()).collect();
     let cards = keys.iter().zip(&addrs).map(|(key, address)| Card { key: key.pubkey(), address: *address }).collect();
     let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 1_000)).collect();
-    let network = Network::open_with_stakes(&bank, 1_000_000, &stakes, 2, 600, 0).with_rules(VERSION);
+    let network = Network::open_with_stakes(&bank, 1_000_000_000, &stakes, 2, 600, 0).with_rules(VERSION);
     let stamps = Stamps::new(&network.seed, &network.stakes());
     let paper = Invitation::new(network, Duration::from_millis(300), cards);
     let own = keys[0].pubkey();
