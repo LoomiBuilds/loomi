@@ -346,6 +346,9 @@ impl Accountant {
         if self.shows_the_coin(event) {
             return Err(AccountingError::ShowsTheCoin);
         }
+        if self.is_too_early(event) {
+            return Err(AccountingError::TooEarly);
+        }
         match *event {
             Event::Transaction(ref tr) => {
                 if self.get_balance(&tr.from).unwrap_or(0) < tr.tokens {
