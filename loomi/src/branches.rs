@@ -97,6 +97,11 @@ impl Branches {
     /// Add a turn that was checked. What it follows has to be in here already.
     pub fn add(&mut self, turn: Turn) {
         assert!(self.contains(&turn.after), "a turn has to follow a known one");
+        for event in turn.entries.iter().flat_map(|entry| &entry.events) {
+            if let Event::Transaction(Transaction { from, plan: Plan::Stake(StakeAction::Put), .. }) = event {
+                self.stakers.insert(*from);
+            }
+        }
         if let Some(id) = turn.entries.last().map(|entry| entry.id) {
             self.turns.insert(id, turn);
         }
