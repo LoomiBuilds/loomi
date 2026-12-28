@@ -26,9 +26,7 @@ extern crate solana;
 mod machine_program;
 
 use solana::password;
-pub use self::machine_program::TOO_OLD;
 use solana::test_network::{TestNetwork, MACHINES};
-use solana::versions::VERSION;
 use std::env::{args_os, current_exe};
 use std::ffi::OsString;
 use std::io::{stdin, BufRead, BufReader, Error, ErrorKind, Read, Result, Write};
@@ -44,6 +42,10 @@ const PAUSE: Duration = Duration::from_secs(3);
 /// The first word when this starts itself as one of the machines.
 pub const ONE: &str = "one-machine";
 
+/// What one of the machines ends with when it needs a newer program.
+#[allow(dead_code)]
+pub const TOO_OLD: i32 = machine_program::TOO_OLD;
+
 #[allow(dead_code)]
 fn main() {
     run_with(&args_os().skip(1).collect::<Vec<_>>());
@@ -53,8 +55,8 @@ fn main() {
 pub fn run_with(args: &[OsString]) {
     let words: Vec<&str> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
     let done = match (words.first(), args.len()) {
-        (Some(&ONE), 2) => be_one(VERSION, Path::new(&args[1]), None),
-        (Some(&ONE), 3) => be_one(VERSION, Path::new(&args[1]), Some(Path::new(&args[2]))),
+        (Some(&ONE), 2) => be_one(Path::new(&args[1]), None),
+        (Some(&ONE), 3) => be_one(Path::new(&args[1]), Some(Path::new(&args[2]))),
         (Some(_), 1) => go_on(Path::new(&args[0])),
         (Some(_), 2) => open(Path::new(&args[0]), words[1]),
         _ => {
@@ -159,7 +161,7 @@ fn run(network: &TestNetwork, password: &str) -> Result<()> {
                 None => None,
             };
             if let Some(status) = ended {
-                if status.code() == Some(TOO_OLD) {
+                if status.code() == Some(machine_program::TOO_OLD) {
                     // Let it say why first.
                     sleep(Duration::from_millis(200));
                     heard.try_iter().for_each(|(i, line)| println!("machine {}: {}", i + 1, line));
@@ -175,8 +177,8 @@ fn run(network: &TestNetwork, password: &str) -> Result<()> {
     }
 }
 
-/// Be one machine that knows the rules up to `version`, until whoever started this is gone.
-pub fn be_one(version: u32, folder: &Path, tap: Option<&Path>) -> Result<()> {
+/// Be one machine, until whoever started this is gone.
+fn be_one(folder: &Path, tap: Option<&Path>) -> Result<()> {
     let key = match tap {
         Some(wallet) => Some(solana::key_file::open_locked(wallet, &password::ask()?)?),
         None => None,
@@ -187,7 +189,7 @@ pub fn be_one(version: u32, folder: &Path, tap: Option<&Path>) -> Result<()> {
         let _ = stdin().read_to_end(&mut rest);
         exit(0);
     });
-    machine_program::start_knowing(version, folder, false, key)
+    machine_program::start(folder, false, key)
 }
 
 /// The same for a program that looks after that by itself.
