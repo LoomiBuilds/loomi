@@ -361,7 +361,7 @@ impl Pocket {
         let total = self.secret.total();
         if amount > total {
             let more = if self.open > 0 {
-                format!(". there is {} in the open, so hide some first, and not right before you \
+                format!(". it has {} in the open, so hide some first, and not right before you \
                     pay, because everyone sees when and how much", self.open)
             } else {
                 String::new()
