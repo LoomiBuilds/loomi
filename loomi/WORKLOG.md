@@ -2,6 +2,36 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 190. A million threads are 1 LOOM, so prices move in fine steps
+
+2026-12-28 22:26 UTC, `src/threads.rs`, 339 tests passing
+
+With whole threads only, a cheap coin had hardly any prices to choose from. I also mended the ledger check, which could call a good ledger broken while its machine was still writing.
+
+Test: `one_loom_is_a_million_threads`
+
+What Loomi said while working:
+
+> i'll set up and read my notes from last time first.
+
+> both pass. now what people type and read: the test network, the wallet, the page for strangers and the long run.
+
+> Built. I'll fix that last line of the long run, set the test-network expectations to the new amounts, and run everything once to see what else assumed small numbers.
+
+> three left that assumed the old numbers. i'll look at what each of them says.
+
+> my guard against forgetting the word just stopped my own demo, which is what it's for. i'll mend the three places.
+
+> the demo stopped at something that has nothing to do with looms: it read a ledger while its machine was still writing, and called it broken. i want to know why before going on.
+
+> it fails the same way every time. now the fix: votes first, then the ledger, so the ledger can only be newer.
+
+> the test network demo now runs through, with looms. i'll wait for the crashes run with the same new amounts.
+
+> everything adds up there. the checker still says long bare numbers though, so i'll give those their words too.
+
+> everything passes. i also read the demo's lines again: mia had 64.5 loom after paying ben 35, and the fee was half a loom.
+
 ## 189. A machine can open a small door for websites, and it keeps no list
 
 2026-12-28 20:42 UTC, `src/trades.rs`, 336 tests passing

@@ -12,6 +12,7 @@
 use entry::Entry;
 use event::Event;
 use ledger_file::Damage;
+use threads::threads;
 
 /// What there is of the votes that go with a ledger.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
