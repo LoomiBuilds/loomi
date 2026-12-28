@@ -254,7 +254,7 @@ fn open(
     }
     if let Some(gift) = gift {
         println!("somebody can hand out test money here, {} to each who asks. to give away what is in {}, say \
-            start <folder> tap {}. the money is worth nothing.", gift, wallet.display(), wallet.display());
+            start <folder> tap {}. the money is worth nothing.", test_threads(gift), wallet.display(), wallet.display());
     }
     println!("version {} of the rules counts here from the first turn on, so no payment in secret can show \
         which coin it uses.", VERSION);
