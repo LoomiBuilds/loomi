@@ -5873,7 +5873,7 @@ fn the_explorer_tells_orders_and_votes_in_plain_words() {
         format!("{} makes proposal 1: the shop should pay {} 7 threads", a, c),
         format!("{} says yes to proposal 1. that makes 40 of 100 shares", a),
         format!("{} says yes to proposal 1. that makes 100 of 100 shares, so it is decided", b),
-        format!("the shop spends 7 of its earnings on {}", c),
+        format!("the shop spends 7 threads of its earnings on {}", c),
         format!("{} takes 40 shares out", a),
     ] {
         let place = rest.find(&line[..]);
