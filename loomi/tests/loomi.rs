@@ -16780,6 +16780,7 @@ fn whoever_comes_last_in_the_opening_pays_what_the_first_one_pays() {
     (5..20).for_each(|turn| live_through(&mut machines, &all, turn));
     let books = |machine: &Machine| Accountant::replay(machine.history(), &network.seed, None).unwrap();
     let ends = books(&machines[0]).coins.markets().get(&coin).map(Market::opening_ends).unwrap();
+    let ends = ends.unwrap();
     assert!(ends >= 5 + OPENING - 1 && ends < 10 + OPENING);
 
     // Ann thinks about it for nearly two minutes. Until the opening is over, nobody has any of it, also its maker.
