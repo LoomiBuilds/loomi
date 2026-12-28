@@ -10,8 +10,8 @@
 //!
 //! The limit is what keeps a machine that cheats from earning much, see `squeeze`. Too tight a limit has a price too: as
 //! soon as somebody else buys first, the order comes back and only the fee is gone. A small order is not worth cheating
-//! for, so it can have more room than a big one. The wallet picks the widest limit up to `WIDEST` percent at which a machine would earn
-//! nothing, and the owner can always say another one.
+//! for, so it can have more room than a big one. The wallet picks the widest limit up to `WIDEST` percent at which a
+//! machine would earn nothing, and the owner can always say another one.
 
 use market::Market;
 use pool::{Order, Pool, Side};
