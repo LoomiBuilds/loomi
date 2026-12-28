@@ -76,10 +76,28 @@ pub fn pick<'a>(book: &'a CoinBook, text: &str) -> Result<&'a MadeCoin, String> 
         whoever told you about it", found.len(), all.join(", and ")))
 }
 
-/// Other coins that somebody could take for this one: the ticker is the same, or the name, if spaces and
-/// capital letters don't count.
+/// Words that look alike come out the same: BOAT CLUB, B0AT CLUB and boat club. Spaces and capital letters don't
+/// count, a number stands for the letter that it looks like, and some letters side by side look like one other. This
+/// is the idea of the "skeleton" in Unicode's report on security (UTS #39), for the few letters that a name can
+/// have here. It can't know everything that somebody could mix up.
+fn looks(words: &str) -> String {
+    let letters: String = words.chars().filter(|c| *c != ' ').map(|c| match c.to_ascii_lowercase() {
+        '0' => 'o',
+        '1' | 'i' => 'l',
+        '2' => 'z',
+        '3' => 'e',
+        '4' => 'a',
+        '5' => 's',
+        '6' | '9' => 'g',
+        '7' => 't',
+        '8' => 'b',
+        c => c,
+    }).collect();
+    letters.replace("rn", "m").replace("vv", "w")
+}
+
+/// Other coins that somebody could take for this one, because the ticker looks the same, or the name.
 pub fn like<'a>(book: &'a CoinBook, coin: &MadeCoin) -> Vec<&'a MadeCoin> {
-    let plain = |name: &str| name.replace(' ', "").to_lowercase();
     let name = match coin.name {
         Some(ref name) => name,
         None => return vec![],
