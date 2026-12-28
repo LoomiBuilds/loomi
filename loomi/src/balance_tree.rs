@@ -215,6 +215,20 @@ fn account(owner: PublicKey, value: Value, next: Option<PublicKey>) -> Account {
     Account { owner, tokens, person, coin, next }
 }
 
+/// Some accounts that are next to each other in the tree, and the way from there to the root.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Group {
+    pub accounts: Vec<Account>,
+    pub path: Vec<Step>,
+}
+
+impl Group {
+    /// The root of the tree that has all of these at the end of `path`. None if there is nobody in here.
+    pub fn root(&self) -> Option<Hash> {
+        Some(self.accounts.first()).map(|first| first.map(|_| top(Node::build(&self.accounts).hash(), &self.path)))?
+    }
+}
+
 /// All accounts at one point in the history. A copy stays as it is when this one changes.
 #[derive(Clone)]
 pub struct BalanceTree(Arc<Node>);
