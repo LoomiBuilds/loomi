@@ -314,6 +314,10 @@ impl Shelf {
         let parts: Vec<&str> = path.split('/').skip(1).collect();
         match parts[..] {
             ["turn"] => Ok(json(&self.now())),
+            ["network"] => Ok(json(&Opening { network: self.network(), opening: hex(&self.invitation.to_bytes()) })),
+            ["turns", from] => Ok(json(&self.written(number(from)?)?)),
+            ["accounts", start] => Ok(json(&self.accounts(start, |sure| &sure.balances)?)),
+            ["holdings", start] => Ok(json(&self.accounts(start, |sure| &sure.holdings)?)),
             ["machines"] => Ok(json(&self.machines())),
             ["coins", from] => Ok(json(&self.coins(number(from)?))),
             ["coin", coin] => self.coin(coin),
