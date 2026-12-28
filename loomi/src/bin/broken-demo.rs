@@ -1,7 +1,7 @@
 //! A network settles payments while thousands of broken messages come in. Some are from strangers. Others are from mallory,
 //! who has a machine with a stake and signs whatever she likes. Four of these messages used to stop a machine or a
-//! wallet, or hide a part of the ledger for good. Run it with `cargo run --bin broken-demo`. It takes about a minute, and makes
-//! new keys each time.
+//! wallet, or hide a part of the ledger for good. Run it with `cargo run --bin broken-demo`. It takes one or two minutes, and
+//! makes new keys each time.
 //!
 //! The machines are real ones, each with its own thread, and they talk over connections of this computer that are
 //! locked. How the messages are broken is in `breaker`. At the end a machine that wasn't there before comes in, reads
