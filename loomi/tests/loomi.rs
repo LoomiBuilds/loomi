@@ -4654,7 +4654,7 @@ fn a_stranger_and_an_owner_read_the_same_ledger() {
                                  12 threads in secret, and you get 15 threads back", short(&carol)));
     let his = "  someone sends you 12 threads in secret. nobody else can see how much, or that it is you";
     assert_eq!(last(read(&nobody, &bob)), his);
-    assert_eq!(last(read(&carol, &no_keys)), "  someone gives you 3 in public");
+    assert_eq!(last(read(&carol, &no_keys)), "  someone gives you 3 threads in public");
     assert!(read(&nobody, &no_keys).is_empty());
 
     // Then the seven others all name their coins. That leaves only hers, and a stranger can work
