@@ -17741,7 +17741,7 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
     wallet("make-coin", &["7"]);
     wallet("open-market", &["1000000", "BOAT", "Paper", "Boat", "about", about.to_str().unwrap()]);
     wallet("buy", &["BOAT", "1000"]);
-    // Whoever looks waits until the opening is over.
+    // It is settled in the turn in which it was written. Whoever looks may still ask a moment too early.
     let mut tries = 0;
     let json = loop {
         let (is_done, json, problem) = explorer(&["coin-json", "machine", "BOAT"]);
