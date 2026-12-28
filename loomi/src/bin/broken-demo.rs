@@ -430,7 +430,7 @@ impl<'a> Gang<'a> {
         // A piece of a turn that would follow an entry from long ago, and another entry each time.
         let now = self.town.turn();
         // In her own turn that would be a second story.
-        if !self.is_refused() && self.nodes[0].look(|machine| machine.leader(now)) == self.key.pubkey() {
+        if !self.is_refused() && self.machines.window().look(|machine| machine.leader(now)) == self.key.pubkey() {
             return;
         }
         let history = self.breaker.below(now.max(3) - 2);
