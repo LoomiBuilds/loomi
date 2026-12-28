@@ -415,7 +415,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
     let ways = match tr.plan {
         // The second entry is where the money comes from. See `Accountant::new_from_entries`.
         Plan::Pay(ref payment) if is_first_deposit(tr, entry_index) => {
-            return format!("{} starts with all the money, {}", from, payment.tokens);
+            return format!("{} starts with all the money, {}", from, threads(payment.tokens));
         }
         Plan::Pay(ref payment) => {
             return format!("{} pays {} {}", from, short(&payment.to), payment.tokens);
