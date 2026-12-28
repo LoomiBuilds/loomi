@@ -489,7 +489,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
         } => format!(
             "{} gets {} once {} and {} sign, or {}",
             short(&payment.to),
-            payment.tokens,
+            threads(payment.tokens),
             short(&signers.0),
             short(&signers.1),
             explain_way(&otherwise.0, &otherwise.1)
