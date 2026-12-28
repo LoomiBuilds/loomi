@@ -333,7 +333,9 @@ impl<'a> Gang<'a> {
 
     /// Without reading what comes back there are no lines. If a wallet asks for the newest turns, it gets impossible stakes.
     fn listen(&self, buffer: &mut [u8]) {
-        for _ in 0..8 {
+        // The machines send a lot. A question from a wallet is somewhere in between.
+        let began = Instant::now();
+        while began.elapsed() < 10 * PAUSE / 1_000 || (self.own.road().has_more() && began.elapsed() < PAUSE / 5) {
             let _ = self.nameless.receive(buffer);
             if let Ok((bytes, from, Sender::Nameless)) = self.own.receive(buffer) {
                 if let Ok(Message::Read(None)) = deserialize(&bytes) {
