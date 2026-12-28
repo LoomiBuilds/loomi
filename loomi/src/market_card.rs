@@ -57,8 +57,9 @@ pub struct MarketCard {
 }
 
 impl MarketCard {
-    /// `now` is the turn after the last one that is settled, and `rounds` come from `Trades::read`.
-    pub fn new(market: &Market, now: u64, rounds: &[Round]) -> Self {
+    /// There are `supply` of the coin. `now` is the turn after the last one that is settled, and `rounds` come from
+    /// `Trades::read`.
+    pub fn new(market: &Market, supply: u64, now: u64, rounds: &[Round]) -> Self {
         let part = |part: MarketPart| market.part(part).to_string();
         let price = market.pool().price();
         let price = (u128::from(price.0), u128::from(price.1));
