@@ -91,7 +91,8 @@ impl SecondMarket {
                 let all = wishes.iter().zip(&counts).filter(|(wish, counts)| **counts && wish.is_buy == is_buy);
                 all.map(|(wish, _)| wish.weight()).sum()
             };
-            let (threads, coins) = (self.threads + sum(true), self.coins + sum(false));
+            // The price that the pool has when all of this is over.
+            let (threads, coins) = (self.threads + 2 * sum(true), self.coins + 2 * sum(false));
             let gets = |wish: &Wish| {
                 if wish.is_buy { wish.weight() * coins / threads } else { wish.weight() * threads / coins }
             };
