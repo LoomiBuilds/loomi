@@ -42,7 +42,7 @@ use std::time::{Duration, Instant};
 use stamp::{Stamps, PERIOD};
 use transaction::Transaction;
 use two_views::explain_to_owner;
-use user_coin::CoinId;
+use user_coin::{CoinAction, CoinId};
 use versions::{rules_in, VERSION};
 use visitor::Visitor;
 use wish::{Wish, LEAST_WORK};
