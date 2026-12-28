@@ -584,11 +584,15 @@ fn everybody_out(
     let threads_of = |key: &PublicKey| after.books.get_balance(key).unwrap_or(0) - before.books.get_balance(key).unwrap_or(0);
     // Each of them paid a fee for this order.
     let (robots_got, mallory_got) = (threads_of(&robots[1].pubkey()) + 2, threads_of(mallory) + 2);
-    let left = market(&after, coin).pool().threads();
-    assert!(left > 0 && robots_got > 0 && after.books.coins.iter().all(|(other, _, amount)| other != *coin || amount == 0));
-    println!("\nnobody wrote down the 1000000 that weren't there. all others got out. every robot has {} back for the {} that it \
-        brought, and mallory {}. that is much less than they paid, because all of them sold at once, and here nobody was \
-        quicker than the others.", threads(robots_got), BRINGS, threads(mallory_got));
+    assert!(robots_got > 0 && robots_got == mallory_got, "{} and {}", robots_got, mallory_got);
+    println!("\nnobody wrote down the 1000000 that weren't there. all eleven got out, for one price again. every robot has {} back \
+        for the {} that it brought, and mallory {}. that is much less than they paid, because all of them sold at once.",
+        threads(robots_got), BRINGS, threads(mallory_got));
+    println!("\nann sells the rest of hers after them. that works too, but the price is down now:");
+    ann.does_aloud("wallet sell", "BOAT all");
+    let end = town.read_when(|reading| market(reading, coin).pool().coins() == 1_000_000);
+    let left = market(&end, coin).pool().threads();
+    assert!(left > 0 && end.books.coins.iter().all(|(other, _, amount)| other != *coin || amount == 0));
     println!("all 1000000 boats are back in the market now, and {} are still in there. nobody can take those out, because it \
         takes boats to get threads, and nobody has any. whoever buys next finds them there. everyone can look at it:",
         threads(left));
