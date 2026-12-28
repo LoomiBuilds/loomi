@@ -455,6 +455,19 @@ impl Accountant {
         self.stakes.version_at(self.stakes.turns()) < needs
     }
 
+    /// Does this make a coin that people would take for the network's own money? The rules allowed that at first.
+    fn is_called_loom(&self, event: &Event) -> bool {
+        let name = match *event {
+            Event::Transaction(ref tr) => match tr.plan {
+                Plan::Coin(CoinAction::CreateNamed { ref name, .. })
+                | Plan::Coin(CoinAction::CreateWithMarket { ref name, .. }) => name,
+                _ => return false,
+            },
+            _ => return false,
+        };
+        self.stakes.version_at(self.stakes.turns()) >= LOOMS && name.sounds_like_looms()
+    }
+
     /// Is this an order that can't be settled in time any more? If it is, it will never be again.
     fn is_too_late(&self, event: &Event) -> bool {
         let (coin, last) = match *event {
