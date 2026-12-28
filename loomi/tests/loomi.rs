@@ -13333,7 +13333,7 @@ fn machines_that_were_all_alone_vote_together_again() {
     }
     assert!((1..4).all(|i| machines[i].history() != machines[0].history()));
 
-    (90..130).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    (90..130).for_each(|turn| live_and_ask_one(&mut machines, turn));
     for machine in &machines {
         let now = machine.certain().unwrap().slot;
         assert!(now > 120, "nothing is settled after turn {}, and it was turn {} before", now - 1, before.slot - 1);
