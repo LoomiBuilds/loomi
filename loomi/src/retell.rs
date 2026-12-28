@@ -121,7 +121,7 @@ fn retell_to_members(program: &Program, told: &Told, rules: &members::Rules) -> 
             who,
             number(program.memory.get(0))?.checked_add(1)?,
             name(told.input.get(1))?,
-            number(told.input.get(2))?
+            threads(number(told.input.get(2))?)
         ),
         members::YES => {
             let proposal = number(told.input.get(1))?;
