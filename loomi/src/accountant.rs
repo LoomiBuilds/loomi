@@ -35,7 +35,7 @@ use std::collections::{HashMap, HashSet};
 use std::result;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinBook, CoinId};
-use versions::{HIDDEN_SENDERS, MARKETS, NAMED_COINS, SHORT_TURNS};
+use versions::{EVERY_TURN, HIDDEN_SENDERS, MARKETS, NAMED_COINS, SHORT_TURNS};
 use waiting::Backing;
 
 #[derive(Debug, PartialEq, Eq)]
