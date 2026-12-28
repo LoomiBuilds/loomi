@@ -922,11 +922,12 @@ fn too_little<T>() -> Result<T> {
 
 /// Only look. Nothing is sent.
 fn show_price(wallet: &str, place: &str, coin: &str, order: Option<(Side, &str)>) -> Result<()> {
+    let typed = order.filter(|(side, _)| *side == Side::Buy).map_or("", |(_, amount)| amount);
     let order = match order {
-        Some((side, amount)) => Some((side, read_amount(amount)?)),
+        Some((side, amount)) => Some((side, read_brings(side, amount)?)),
         None => None,
     };
-    let pocket = Pocket::open(wallet, place)?;
+    let pocket = Pocket::open_for(wallet, place, typed)?;
     let coin = coin_finder::pick(&pocket.books.coins, coin).or_else(wrong)?;
     let market = pocket.market(coin)?;
     println!("coin {}", coin_finder::title(coin));
