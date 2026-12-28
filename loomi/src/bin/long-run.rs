@@ -59,7 +59,9 @@ use solana::spelled;
 use solana::tally::{self, Run};
 use solana::threads;
 use solana::unsent::Unsent;
+use solana::user_coin::CoinAction;
 use solana::versions::VERSION;
+use solana::wallet::market_key;
 use std::collections::{BTreeMap, BTreeSet};
 use std::env::{args, args_os, current_exe, temp_dir};
 use std::ffi::OsString;
@@ -118,6 +120,16 @@ const QUIET: u64 = 15;
 /// This is no mistake if the wallet was closed for long. The machines lose no money by it, but somebody has to look
 /// why it happened, so the folder stays.
 const RAN_OUT: &str = "payments ran out before they were settled";
+
+/// An order says itself until when it may be settled, and that is soon. If the network stood still for that long, nothing
+/// happened, and whoever ordered still has what they wanted to bring. So this is no mistake.
+const TOO_LATE: &str = "orders came too late for their round, and nothing happened";
+
+/// Nobody makes more markets than this on purpose. If several people do it in the same moment, there are a few more.
+const MARKETS: usize = 3;
+
+/// A market needs this many turns, so that everything in it is settled before people count their money.
+const OPEN_FOR: u64 = OPENING + 2 * ROUND;
 
 const PASSWORD: &str = "seven otters";
 
