@@ -5254,7 +5254,7 @@ fn a_program_can_hold_and_pay_out_coins_that_people_made() {
     let told = explain_person(machine.history(), &seed, &bob.pubkey()).join("\n");
     for line in &[
         format!("it pays {} 30 of the coin {}", short(&bob.pubkey()), short(&share)),
-        format!("with 0 and 10 of the coin {}", short(&share)),
+        format!("with 0 threads and 10 of the coin {}", short(&share)),
         format!("it holds 20 of the coin {} now", short(&share)),
     ] {
         assert!(told.contains(line), "{:?} is missing in\n{}", line, told);
