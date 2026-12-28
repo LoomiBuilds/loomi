@@ -436,7 +436,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             let (coin, offer) = (short(&coin), short(&tr.sig));
             return format!(
                 "{} offers {} of the coin {} for {}, as {}",
-                from, amount, coin, price, offer
+                from, amount, coin, threads(price), offer
             );
         }
         Plan::Coin(CoinAction::Buy { offer }) => {
