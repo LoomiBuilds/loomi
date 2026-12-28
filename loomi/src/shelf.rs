@@ -153,8 +153,8 @@ impl Shelf {
         // The clock doesn't wait for the next turn to be settled.
         if path != "/turn" {
             let mut remembered = self.remembered.borrow_mut();
-            let size: usize = remembered.values().map(String::len).sum();
-            if size + answer.len() <= MOST_REMEMBERED {
+            let size: usize = remembered.iter().map(|(path, answer)| path.len() + answer.len()).sum();
+            if size + path.len() + answer.len() <= MOST_REMEMBERED {
                 remembered.insert(path.to_string(), answer.clone());
             }
         }
