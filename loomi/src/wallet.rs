@@ -181,7 +181,11 @@ impl Wallet {
 
     /// These are left from the last time. Are some of them not written down, and all of those too late for it? None
     /// if nobody could show the ledger in time.
+    ///
+    /// Reading all of that can take longer than they have left. So this hands them in again first, unless it is
+    /// sure already that it's too late. If they were written, that changes nothing.
     pub fn are_over(&self, events: &[Event], network: &Network, patience: Duration) -> Option<bool> {
+        events.iter().filter(|event| !self.is_too_late(event)).for_each(|event| self.hand_in(event));
         if !network.is_stamped {
             return Some(false);
         }
