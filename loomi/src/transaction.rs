@@ -2,6 +2,7 @@
 
 use bincode::serialize;
 use chrono::prelude::*;
+use coin_name::CoinName;
 use hash::Hash;
 use plan::{Condition, Payment, Plan};
 use program::{check, Op, SomeCoins, Value};
