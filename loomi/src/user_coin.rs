@@ -181,9 +181,9 @@ impl CoinBook {
     }
 
     /// Settle what is due in the markets, and hand out the coins. The threads are for the caller to hand out.
-    pub fn end_turn(&mut self, turn: u64) -> Vec<Settled> {
+    pub fn end_turn(&mut self, turn: u64) -> Vec<Closed> {
         let done = self.markets.end_turn(turn);
-        for settled in done.iter().filter(|settled| settled.coins() > 0) {
+        for settled in done.iter().flat_map(|closed| &closed.orders).filter(|settled| settled.coins() > 0) {
             self.give(settled.coin, settled.owner, settled.coins());
         }
         done
