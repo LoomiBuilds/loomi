@@ -75,7 +75,8 @@ pub fn run(args: &[String]) {
         ["picture", place, coin, file] => picture(place, coin, Some(file)),
         _ => {
             eprintln!("say one of these: history <machine>, coins <machine>, coin <machine> <coin>, coin-json \
-                <machine> <coin>, market <machine> <coin>, candles-json <machine> <coin> <turns in each>, since-json <machine> <coin> \
+                <machine> <coin>, market <machine> <coin>, candles <machine> <coin> <turns in each>, candles-json <machine> <coin> \
+                <turns in each>, since-json <machine> <coin> \
                 <turn>, prices-json <machine>, or picture <machine> <coin>, with the \
                 name of a new file after it if you want one. for <machine>, give the folder of your own machine, or the invitation if you have \
                 none. for <coin>, say its ticker, such as BOAT, or BOAT-2 if there are more of them.");
