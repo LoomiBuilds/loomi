@@ -74,6 +74,7 @@ use solana::piece::{join, split, split_bytes, Piece};
 use solana::plan::{Payment, Plan};
 use solana::purse::Purse;
 use solana::preview::Preview;
+use solana::squeeze::squeeze;
 use solana::program::{run, Call, Op, ProgramError, Value, MAX_CODE_BYTES, MAX_INPUTS, MAX_NOTES,
                       MEMORY_SLOTS};
 use solana::program_book::{ProgramAction, ProgramBook};
@@ -16739,6 +16740,123 @@ fn a_new_coin_can_change_its_price_in_every_turn_from_the_first_one() {
 }
 
 #[test]
+fn a_cheating_machine_earns_little_from_an_order_with_a_close_limit() {
+    let bank = KeyPair::new();
+    let mut one = OneMachine::new(&bank, EVERY_TURN);
+    let (ann, mallory) = (KeyPair::new(), KeyPair::new());
+    one.write([&ann, &mallory].iter().map(|who| Transaction::new(&bank, who.pubkey(), 4_000, one.stamps.make(0))).collect());
+    let made = one.market(&bank, 1_000_000, "BOAT");
+    let coin = made.sig;
+    one.write(vec![made]);
+    let look = |one: &OneMachine, side, brings| {
+        Preview::new(one.books().coins.markets().get(&coin).unwrap(), side, brings, one.turn()).unwrap()
+    };
+    let has = |acc: &Accountant, who: &KeyPair| acc.coins.balance(&coin, &who.pubkey());
+    let threads_of = |acc: &Accountant, who: &KeyPair| acc.get_balance(&who.pubkey()).unwrap();
+
+    // What a machine could earn from orders of different sizes in a new market, for each limit.
+    println!("{:>8}{:>8}{:>12}{:>12}{:>12}{:>12}", "threads", "usual", "at usual", "within 1", "within 5", "no limit");
+    let rows: Vec<Vec<u64>> = [10, 50, 100, 200, 400, 1_000, 5_000].iter().map(|brings| {
+        let preview = look(&one, Side::Buy, *brings);
+        let earns = |percent| preview.squeezed(preview.within(percent));
+        let row = vec![*brings, preview.usual(), earns(preview.usual()), earns(1), earns(5), preview.squeezed(1)];
+        println!("{:>8}{:>8}{:>12}{:>12}{:>12}{:>12}", row[0], row[1], row[2], row[3], row[4], row[5]);
+        // A closer limit never leaves it more.
+        assert!(row[3] <= row[4] && row[4] <= row[5] && row[2] <= row[4], "{:?}", row);
+        row
+    }).collect();
+    // Nobody can earn anything from small orders. From big ones without a limit it is a lot.
+    assert!(rows[..2].iter().all(|row| row[1] == 5 && row[5] == 0), "{:?}", rows);
+    assert!(rows[4][1] == 1 && rows[4][5] > 3 * rows[4][2], "{:?}", rows);
+
+    // Now it really does that, with orders in a ledger. Ann looks and signs. Mallory's machine leaves her order out and
+    // buys first, as much as is best for it. It sells in the turns after hers.
+    let mut cheat = |ann_wants: &dyn Fn(&Preview) -> u64, more: u64| {
+        let preview = look(&one, Side::Buy, 400);
+        let least = ann_wants(&preview);
+        let pool = *one.books().coins.markets().get(&coin).unwrap().pool();
+        let best = squeeze(&pool, &Order { side: Side::Buy, brings: 400, least });
+        let start = one.books();
+        let before = one.write(vec![one.order(&mallory, coin, buy(best.brings + more), 0)]);
+        let after = one.write(vec![one.order(&ann, coin, Order { least, ..buy(400) }, 0)]);
+        let (bought, mut left) = (has(&after, &ann) - has(&before, &ann), has(&after, &mallory));
+        for i in 0..4 {
+            let part = left / (4 - i);
+            left -= part;
+            one.write(vec![one.order(&mallory, coin, sell(part), 0)]);
+        }
+        let end = one.books();
+        assert_eq!(has(&end, &mallory), 0);
+        let earned = threads_of(&end, &mallory) - threads_of(&start, &mallory);
+        // Ann goes out again, so that the next one starts in nearly the same market.
+        let hers = has(&end, &ann);
+        if hers > 0 {
+            one.write(vec![one.order(&ann, coin, sell(hers), 0)]);
+        }
+        println!("shown {}, insists on {}, gets {}. mallory brings {} and earns {} of {}", preview.gets, least, bought,
+            best.brings + more, earned, best.gains);
+        (preview, least, bought, earned, best.gains as i64)
+    };
+    let (_, _, careless, much, expected) = cheat(&|_| 1, 0);
+    // The estimate counts the part of the maker for the machine. Mallory didn't make this coin.
+    assert!(much > 0 && much <= expected && expected - much <= 10, "{} and {}", much, expected);
+    let (_, least, careful, little, _) = cheat(&Preview::least, 0);
+    assert!(careful >= least && careful > careless && little < much / 3, "{} and {}", little, much);
+    // If it buys more than that, ann has her threads back, and it pays for all of this itself.
+    let (_, _, nothing, lost, _) = cheat(&Preview::least, 60);
+    assert!(nothing == 0 && lost < 0, "{} and {}", nothing, lost);
+
+    // Many small orders leave it nothing. The same goes for the other side: somebody who sells.
+    let cheap: Vec<u64> = (0..8).map(|_| {
+        let small = look(&one, Side::Buy, 50);
+        one.write(vec![one.order(&ann, coin, buy(50), 0)]);
+        small.squeezed(small.least())
+    }).collect();
+    assert_eq!(cheap, vec![0; 8]);
+    let hers = has(&one.books(), &ann);
+    let (small, all) = (look(&one, Side::Sell, hers / 20), look(&one, Side::Sell, hers));
+    assert_eq!((small.usual(), small.squeezed(small.least())), (5, 0));
+    assert!(all.squeezed(1) > all.squeezed(all.least()) && all.usual() < 5, "{:?}", all);
+
+    // A close limit costs something too. Ten robots rush into a new market with 100 threads each, two in every turn. An order of
+    // ann needs two turns after she looked. While they push she isn't settled, and with more room she is.
+    let mut pool = Pool::new(1_000_000).unwrap();
+    let mut shown = vec![];
+    let mut got = vec![];
+    for turn in 0..8 {
+        if turn > 1 {
+            let gets = |least: u64| pool.clone().settle(&[Order { least, ..buy(40) }]).gets[0];
+            let before: u64 = shown[turn - 2];
+            let within = |percent: u64| (before * (100 - percent) + 99) / 100;
+            got.push((gets(within(5)).is_some(), gets(within(20)).is_some()));
+            println!("turn {}: ann was shown {}, and it would be {} now", turn, before, gets(1).unwrap());
+        }
+        shown.push(pool.clone().settle(&[buy(40)]).gets[0].unwrap());
+        if turn < 5 {
+            let robots = pool.settle(&[buy(100), buy(100)]).gets;
+            println!("turn {}: two robots get {:?} each", turn, robots[0].unwrap());
+        }
+    }
+    println!("settled within 5 and within 20 percent: {:?}", got);
+    assert_eq!(got.iter().map(|got| got.0).collect::<Vec<_>>(), vec![false, false, false, false, false, true]);
+    assert!(got.iter().all(|got| got.1));
+    let quiet = look(&one, Side::Buy, 40);
+    assert_eq!((quiet.usual(), quiet.within(0), quiet.within(100), quiet.within(500)), (5, quiet.gets, 1, 1));
+
+    // The wallet says all of this before it signs, and doesn't take another word for a number.
+    let told = look(&one, Side::Buy, 400);
+    let lines = told.explain_limit("BOAT-1", told.least()).join("\n");
+    assert!(lines.contains(&format!("less than {} of BOAT-1", told.least())) && lines.contains("could earn up to about"), "{}", lines);
+    assert!(quiet.explain_limit("BOAT-1", quiet.least()).join("\n").contains("earn nothing"));
+    for wrong in &[&["within", "100"][..], &["within", "few"], &["until", "5"]] {
+        let mut words = vec!["buy", "no-wallet", "no-machine", "BOAT", "40"];
+        words.extend(*wrong);
+        let (is_done, text) = wallet_says("otter", &words);
+        assert!(!is_done && text.contains("behind"), "{}", text);
+    }
+}
+
+#[test]
 fn a_second_count_comes_to_the_same_when_every_turn_is_settled() {
     let bank = KeyPair::new();
     let mut one = OneMachine::new(&bank, EVERY_TURN);
@@ -18057,6 +18175,19 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
     assert!(!explorer(&["picture", "machine", "BOAT", "mine"]).0);
     assert_eq!(fs::read(folder.join("mine")).unwrap(), b"mine");
     assert!(!explorer(&["market", "machine", "1"]).0 && !explorer(&["picture", "machine", "1"]).0);
+
+    // A wallet says what a machine that cheats could make of an order, and lets its owner choose the limit.
+    let (bank, place) = (folder.join("bank"), place.to_str().unwrap());
+    let trade = |words: &[&str]| {
+        let all: Vec<&str> = [words[0], bank.to_str().unwrap(), place].iter().chain(&words[1..]).map(|word| *word).collect();
+        let (is_done, text) = wallet_says("otter", &all);
+        assert!(is_done, "{}", text);
+        text
+    };
+    let text = trade(&["price", "BOAT", "buy", "400"]);
+    assert!(text.contains("a machine that cheats could buy one turn before you") && text.contains("percent below"), "{}", text);
+    let text = trade(&["sell", "BOAT", "5000", "within", "30"]);
+    assert!(text.contains("you sold 5000 of BOAT-2") && text.contains("could sell one turn before you"), "{}", text);
     drop(machine);
     fs::remove_dir_all(&folder).unwrap();
 }
@@ -18936,11 +19067,17 @@ fn nobody_can_write_a_turn_that_a_wallet_cannot_read() {
     assert_eq!(machines[0].balance(&mallory.pubkey()), 0);
 
     // The honest ones still fill their turns as far as they always did, and all of them take that.
-    let (now, dave) = (hers + 12, KeyPair::new().pubkey());
+    // These need four turns, and mallory is off. Turns are drawn by chance, so take nine where the honest ones have enough.
+    let hers_of_nine = |now: &u64| (*now..now + 9).filter(|turn| machines[0].leader(*turn) == mallory.pubkey()).count();
+    let now = (hers + 12..).find(|now| hers_of_nine(now) <= 4).unwrap();
+    (hers + 12..now).for_each(|turn| live_through(&mut machines, &honest, turn));
+    let dave = KeyPair::new().pubkey();
+    // The clock of the first machine still says the turn before. If a new period begins now, it would refuse as too early
+    // what was signed in this one. That happened when this began in turn 20.
     let crowd: Vec<Event> = (0..1_000).map(|_| {
-        Event::Transaction(Transaction::new(&bank, dave, 1, stamps.make(now)))
+        Event::Transaction(Transaction::new(&bank, dave, 1, stamps.make(now - 1)))
     }).collect();
-    machines[0].submit_all(crowd.clone());
+    assert_eq!(machines[0].submit_all(crowd.clone()).len(), 1_000);
     for i in 1..3 {
         machines[i].receive(Message::Events(crowd.clone()), now);
     }

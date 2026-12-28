@@ -7,15 +7,24 @@
 //! A big order moves the price a lot, see `pool`. People find that out too late if nobody tells them. So this says two
 //! things in plain numbers: how much worse the price is than the one that stands there now, and what would be
 //! left if they sold all of it again right away.
+//!
+//! The limit is what keeps a machine that cheats from earning much, see `squeeze`. Too tight a limit has a price too: as
+//! soon as somebody else buys first, the order comes back and only the fee is gone. A small order is not worth cheating
+//! for, so it can have more room than a big one. The wallet picks the widest limit up to `WIDEST` percent at which a
+//! machine would earn nothing, and the owner can always say another one.
 
 use market::Market;
 use pool::{Order, Pool, Side};
+use squeeze::squeeze;
 use threads::threads;
 
 /// An order may take so many turns longer than it should. It goes through a few machines quietly first, some of them may be
 /// off or busy, and the wallet needs a moment to sign. It was 10 before, and on a slow computer some orders ran out on the
 /// way. Longer costs nothing: whenever it is settled, the least that somebody wants still holds.
 pub const ON_ITS_WAY: u64 = 60;
+
+/// So many percent less than what it says now is fine, if nobody says another number and the order is small.
+pub const WIDEST: u64 = 5;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Preview {
@@ -33,6 +42,8 @@ pub struct Preview {
     /// The first turn in which it's good to send it, and the one at whose end it is settled.
     pub start: u64,
     pub end: u64,
+    /// What is in the market when this order comes, with those that wait already.
+    pool: Pool,
 }
 
 impl Preview {
@@ -47,6 +58,7 @@ impl Preview {
             orders.clear();
         }
         let (threads_in, coins_in) = pool.price();
+        let before = pool;
         orders.push(Order { side, brings, least: 1 });
         let gets = pool.settle(&orders).gets.pop()??;
         let (threads_in, coins_in) = (u128::from(threads_in), u128::from(coins_in));
@@ -59,19 +71,60 @@ impl Preview {
             Side::Sell => (100 - (got * coins_in * 100 / (brought * threads_in)).min(100), 0),
         };
         let (is_quick, is_opening, end) = (market.is_quick(), market.is_opening(start), market.settles_in(start));
-        Some(Preview { side, brings, gets, worse: worse as u64, back, is_quick, is_opening, start, end })
+        Some(Preview { side, brings, gets, worse: worse as u64, back, is_quick, is_opening, start, end, pool: before })
     }
 
-    /// What to insist on if somebody doesn't say it. In the opening many others may still come, and each of them makes it
-    /// dearer for all, so this only asks for half.
+    /// How many percent less than this is still fine, if somebody doesn't say it. In the opening many others may still come,
+    /// and each of them makes it dearer for all, so there it is half. In a market that settles every turn, it is less for
+    /// orders that are worth cheating for, but never less than one percent. Otherwise hardly any would get through.
+    pub fn usual(&self) -> u64 {
+        match (self.is_opening, self.is_quick) {
+            (true, _) => 50,
+            (_, false) => WIDEST,
+            _ => (1..=WIDEST).rev().find(|percent| self.squeezed(self.within(*percent)) == 0).unwrap_or(1),
+        }
+    }
+
+    /// What to insist on if somebody doesn't say it.
     pub fn least(&self) -> u64 {
-        let part = if self.is_opening { 50 } else { 95 };
-        ((u128::from(self.gets) * part / 100) as u64).max(1)
+        self.within(self.usual())
+    }
+
+    /// What to insist on if so many percent less is still fine. Rounded up, so it isn't more percent than they said.
+    pub fn within(&self, percent: u64) -> u64 {
+        let part = u128::from(100 - percent.min(100));
+        (((u128::from(self.gets) * part + 99) / 100) as u64).max(1)
+    }
+
+    /// The threads that a machine could earn by going in front of this order, if its owner insists on so much. This is for
+    /// a market that settles every turn, and one machine that has one turn before it.
+    pub fn squeezed(&self, least: u64) -> u64 {
+        squeeze(&self.pool, &Order { side: self.side, brings: self.brings, least }).gains
     }
 
     /// The last turn to sign for. That is a little more, in case the way through the network takes long.
     pub fn last(&self) -> u64 {
         self.end + ON_ITS_WAY
+    }
+
+    /// What it means to insist on so much.
+    pub fn explain_limit(&self, coin: &str, least: u64) -> Vec<String> {
+        let mut lines = vec![format!("if it comes to less than {}, you get back what you brought", match self.side {
+            Side::Buy => format!("{} of {}", least, coin),
+            Side::Sell => threads(least),
+        })];
+        if self.is_quick {
+            let cheat = match self.side {
+                Side::Buy => "a machine that cheats could buy one turn before you and sell after you",
+                Side::Sell => "a machine that cheats could sell one turn before you and buy again after you",
+            };
+            lines.push(match self.squeezed(least) {
+                0 => format!("{}. with this limit it would earn nothing from that", cheat),
+                gains => format!("{}. with this limit it could earn up to about {} from that. it earns less if you make \
+                    several small orders, one after another", cheat, threads(gains)),
+            });
+        }
+        lines
     }
 
     pub fn explain(&self, coin: &str) -> Vec<String> {

@@ -2,6 +2,40 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 185. The wallet picks a limit that leaves a cheating machine little
+
+2026-12-28 19:03 UTC, `src/squeeze.rs`, 331 tests passing
+
+A machine can buy one turn before you and sell after you. Now the wallet says what that could earn it, sets your limit by that, and lets you choose another one.
+
+Test: `a_cheating_machine_earns_little_from_an_order_with_a_close_limit`
+
+What Loomi said while working:
+
+> i start with what the wallet asks for today when somebody buys, and what a cheating machine could make of that.
+
+> now i know the gap. the wallet always lets go of 5 percent, however big the order is. so i'll work out what a cheating machine can earn from one order, and let the wallet choose its limit by that.
+
+> the bank in this test doesn't have that much. i'll give them less.
+
+> the new test, the wallet and the explorer pass on their own. now everything runs together.
+
+> one older test failed, about how much fits in a turn, and it has nothing to do with markets. i won't just run it again. i want to know why.
+
+> it fails in about one run of eight, so it's a real fault. let me see how the failing runs differ.
+
+> each turn takes 315 of the thousand payments, so four turns are enough. i'll print who had the nine turns in the runs that fail.
+
+> machine 0 is the odd one. it was handed all thousand payments and writes none of them in its own turns. so the test isn't just unlucky, and i'm going to look at how that machine chooses.
+
+> that function is private, so i'll check the answer of the machine instead: it has to take all thousand.
+
+> 131 runs in a row now, and none failed. before, six of 88 did. i wait for the rest of the 200, and then everything runs once more.
+
+> 200 runs without a failure. now all tests are running.
+
+> everything passes. in a new market, a machine that cut in front of a 400 thread order with no limit really earned 12 threads. with the limit the wallet picks now, it lost 2.
+
 ## 184. A new coin can change its price in every turn, from the first one
 
 2026-12-28 18:27 UTC, `src/pool.rs`, 330 tests passing

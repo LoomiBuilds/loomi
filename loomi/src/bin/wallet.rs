@@ -23,8 +23,13 @@
 //!     cargo run --bin wallet open-market <wallet> <machine> <how many> <ticker> <name> [about <file>]
 //!     cargo run --bin wallet price <wallet> <machine> <coin> [buy or sell] [<amount>]     only look
 //!     cargo run --bin wallet buy <wallet> <machine> <coin> <threads> [<the fewest you take>]
+//!     cargo run --bin wallet buy <wallet> <machine> <coin> <threads> within <percent>
 //!     cargo run --bin wallet sell <wallet> <machine> <coin> <how many or all> [<the fewest threads you take>]
 //!     cargo run --bin wallet take-home <wallet> <machine>                   hide what came back from markets
+//!
+//! The price can move before an order has its turn. If you say nothing, you get at most 5 percent less than you were
+//! shown, or everything back. For big orders it is less than 5, see `preview`. Say within and a number to choose that
+//! yourself, for buy and for sell. With a small number a machine that cheats earns less, and with a big one your order still goes through when many others buy.
 //!
 //! What somebody buys is paid with secret money, by a key that this wallet only uses for that one coin. Everyone sees what
 //! this key does, but not whose it is. What a sale brings goes back into hiding. The file for `about` has what
@@ -147,10 +152,14 @@ pub fn run(args: &[String]) {
         ["price", wallet, place, coin] => show_price(wallet, place, coin, None),
         ["price", wallet, place, coin, "buy", amount] => show_price(wallet, place, coin, Some((Side::Buy, amount))),
         ["price", wallet, place, coin, "sell", amount] => show_price(wallet, place, coin, Some((Side::Sell, amount))),
-        ["buy", wallet, place, coin, amount] => trade(wallet, place, coin, Side::Buy, amount, None),
-        ["buy", wallet, place, coin, amount, least] => trade(wallet, place, coin, Side::Buy, amount, Some(least)),
-        ["sell", wallet, place, coin, amount] => trade(wallet, place, coin, Side::Sell, amount, None),
-        ["sell", wallet, place, coin, amount, least] => trade(wallet, place, coin, Side::Sell, amount, Some(least)),
+        ["buy", wallet, place, coin, amount] => trade(wallet, place, coin, Side::Buy, amount, &[]),
+        ["buy", wallet, place, coin, amount, ref limit @ ..] if limit.len() < 3 => {
+            trade(wallet, place, coin, Side::Buy, amount, limit)
+        }
+        ["sell", wallet, place, coin, amount] => trade(wallet, place, coin, Side::Sell, amount, &[]),
+        ["sell", wallet, place, coin, amount, ref limit @ ..] if limit.len() < 3 => {
+            trade(wallet, place, coin, Side::Sell, amount, limit)
+        }
         ["take-home", wallet, place] => take_home(wallet, place),
         ["find-coin", wallet, place, coin] => find_coin(wallet, place, coin),
         ["send-coin", wallet, place, coin, to, amount] => send_coin(wallet, place, coin, to, amount),
@@ -169,7 +178,7 @@ pub fn run(args: &[String]) {
                 open-market <wallet> <machine> <how many> <ticker> <name>, and about <file> behind it if you like, \
                 price <wallet> <machine> <coin>, and buy <threads> or sell <how many> behind it if you like, \
                 buy <wallet> <machine> <coin> <threads>, sell <wallet> <machine> <coin> <how many or all>, \
-                take-home <wallet> <machine>, \
+                and within <percent> behind those two if you like, take-home <wallet> <machine>, \
                 send-coin <wallet> <machine> <coin> <address> <how many>, publish <wallet> <machine> <file>, \
                 call <wallet> <machine> <program> <money> <what to say to it>, or forget <wallet>. with a \
                 machine of your own: stake <wallet> <machine> <amount>, unstake <wallet> <machine> \
@@ -903,18 +912,40 @@ fn show_price(wallet: &str, place: &str, coin: &str, order: Option<(Side, &str)>
     show_market(market, pocket.now());
     if let Some((side, amount)) = order {
         let preview = Preview::new(market, side, amount, pocket.now()).map_or_else(too_little, Ok)?;
-        preview.explain(&coin_finder::label(coin)).into_iter().for_each(|line| println!("{}.", line));
+        let label = coin_finder::label(coin);
+        let lines = preview.explain(&label).into_iter().chain(preview.explain_limit(&label, preview.least()));
+        lines.for_each(|line| println!("{}.", line));
+        println!("if you order it, that limit is {} percent below what it says now. put within and another number behind your \
+            order to choose it yourself.", preview.usual());
     }
     println!("this only looked, and sent nothing.");
     Ok(())
 }
 
-fn trade(wallet: &str, place: &str, coin: &str, side: Side, amount: &str, least: Option<&str>) -> Result<()> {
+/// How much worse may it get until an order has its turn?
+enum Limit {
+    Usual,
+    Fewest(u64),
+    Percent(u64),
+}
+
+impl Limit {
+    fn read(words: &[&str]) -> Result<Self> {
+        match *words {
+            [] => Ok(Limit::Usual),
+            [least] => read_amount(least).map(Limit::Fewest),
+            ["within", percent] => match percent.parse() {
+                Ok(percent) if percent < 100 => Ok(Limit::Percent(percent)),
+                _ => wrong("behind within there has to be a whole number of percent, from 0 to 99"),
+            },
+            _ => wrong("behind the amount there can be the fewest you take, or within and a number of percent"),
+        }
+    }
+}
+
+fn trade(wallet: &str, place: &str, coin: &str, side: Side, amount: &str, limit: &[&str]) -> Result<()> {
     let asked = if side == Side::Sell && amount == "all" { None } else { Some(read_amount(amount)?) };
-    let least = match least {
-        Some(least) => Some(read_amount(least)?),
-        None => None,
-    };
+    let limit = Limit::read(limit)?;
     let mut pocket = Pocket::open(wallet, place)?;
     // From here on it is the id that counts, as in `send_coin`.
     let coin = coin_finder::pick(&pocket.books.coins, coin).or_else(wrong)?.clone();
@@ -935,11 +966,12 @@ fn trade(wallet: &str, place: &str, coin: &str, side: Side, amount: &str, least:
     }
     let preview = Preview::new(pocket.market(&coin)?, side, amount, pocket.now()).map_or_else(too_little, Ok)?;
     preview.explain(&label).into_iter().for_each(|line| println!("{}.", line));
-    let least = least.unwrap_or_else(|| preview.least());
-    println!("if it comes to less than {}, you get back what you brought.", match side {
-        Side::Buy => format!("{} of {}", least, label),
-        Side::Sell => threads(least),
-    });
+    let least = match limit {
+        Limit::Usual => preview.least(),
+        Limit::Fewest(least) => least,
+        Limit::Percent(percent) => preview.within(percent),
+    };
+    preview.explain_limit(&label, least).into_iter().for_each(|line| println!("{}.", line));
 
     // Nobody hears of this order before that, see `Market::best_turn`.
     if preview.start > pocket.now() {
@@ -981,7 +1013,8 @@ fn trade(wallet: &str, place: &str, coin: &str, side: Side, amount: &str, least:
     match side {
         Side::Buy if left > had => println!("you bought {} of {} for {}.", left - had, label, threads(amount)),
         Side::Sell if left < had => println!("you sold {} of {}.", had - left, label),
-        _ => println!("the price was worse than what you wanted, so nothing happened. you only paid the fee."),
+        _ => println!("the price was worse than what you wanted, so nothing happened. you only paid the fee. if the \
+            price moves fast, put within and a bigger number behind your order."),
     }
     if let Some(key) = key {
         if let Some(tokens) = pocket.hide_from(key, &books)? {
