@@ -183,7 +183,7 @@ all of it is in the market then, and you have none. every turn can move the pric
 a second. so whoever buys before others pays less than they do. all orders in one turn get the same price.
 
 10. see what you would get at the newest price. it can change until your order has its turn. this only looks. put the coin at
-the end, then buy or sell, and how much, such as BOAT-1 buy 40:
+the end, then buy or sell, and how much, such as BOAT-1 buy 4 LOOM, or BOAT-1 sell 200:
 
   cargo run --release --bin wallet price my-wallet my-machine
 
