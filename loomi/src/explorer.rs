@@ -417,7 +417,7 @@ fn explain_work(
     lines.push(format!("{} holds {} now", name, threads(work.held)));
     let program = programs.get(&work.program).expect("it was just called");
     for coin in &moved {
-        let (held, coin) = (program.coins(coin), short(coin));
+        let (held, coin) = (program.coins(coin), coins.show(coin));
         lines.push(format!("{} holds {} of the coin {} now", name, held, coin));
     }
     lines
