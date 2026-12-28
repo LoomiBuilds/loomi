@@ -16688,7 +16688,14 @@ fn many_small_trades_never_take_out_more_than_they_put_in() {
 
 #[test]
 fn everybody_in_a_round_gets_the_same_price_in_any_order() {
-    let mut pool = Pool::new(1_000_000).unwrap();
+    assert_eq!(Pool::new(1_000_000).unwrap().price(), (5_000, 1_000_000));
+    for counted in vec![FIRST_THREADS, FIRST_THREADS_BEFORE] {
+        same_price_in_any_order(Pool::counting(1_000_000, counted).unwrap());
+    }
+}
+
+fn same_price_in_any_order(mut pool: Pool) {
+    let counted = pool.price().0;
     // Being first is worth nothing, and neither is being four people.
     let gets = pool.clone().settle(&[buy(100), buy(400), buy(100), buy(100), buy(100), buy(100)]).gets;
     assert_eq!(gets[0], gets[2]);
