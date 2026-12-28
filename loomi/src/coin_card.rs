@@ -22,6 +22,8 @@ pub struct CoinCard {
     /// Coins from before there were names have neither of these.
     pub ticker: Option<String>,
     pub name: Option<String>,
+    /// What its maker says about it. Nobody checked that. It can't have a link in it, or anything that breaks a page.
+    pub text: Option<String>,
     pub id: String,
     /// The open address of whoever made it.
     pub maker: String,
