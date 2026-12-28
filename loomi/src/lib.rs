@@ -123,6 +123,7 @@ pub mod wallet;
 pub mod weather;
 pub mod wire;
 pub mod wish;
+pub mod words;
 extern crate bincode;
 extern crate chrono;
 extern crate curve25519_dalek;
