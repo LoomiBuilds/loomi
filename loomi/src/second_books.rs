@@ -246,6 +246,9 @@ impl<'a> SecondBooks<'a> {
             }
         }
         books.prices = vec![books.least; 2];
+        if books.counts_in_looms() {
+            books.coins.count_in_looms();
+        }
         books
     }
 
