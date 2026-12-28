@@ -91,6 +91,8 @@ pub struct MadeCoin {
     pub supply: u64,
     /// The coins that were made before there were names have none.
     pub name: Option<CoinName>,
+    /// What the maker said and showed. Only coins with a market have it.
+    pub look: Option<CoinLook>,
 }
 
 /// Who has how much of each coin that people made, and what is for sale.
