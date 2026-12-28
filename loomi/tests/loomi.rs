@@ -16751,7 +16751,7 @@ fn whoever_comes_last_in_the_opening_pays_what_the_first_one_pays() {
     };
     // The robots don't even wait until the market is there.
     for robot in &people[..5] {
-        hand_to_all(&mut machines, &all, order(robot, buy(100), 1_000, 5));
+        hand_in(&mut machines, order(robot, buy(100), 1_000, 5), 5);
     }
     hand_to_all(&mut machines, &all, order(picky, Order { least: 500_000, ..buy(100) }, 1_000, 5));
     (5..20).for_each(|turn| live_through(&mut machines, &all, turn));
