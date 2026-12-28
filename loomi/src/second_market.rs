@@ -122,7 +122,10 @@ impl SecondMarket {
         for wish in wishes {
             *(if wish.is_buy { &mut self.threads } else { &mut self.coins }) += wish.brings;
         }
-        wishes.iter().zip(counts).map(|(wish, counts)| {
+        let mut paid: Vec<Paid> = wishes.iter().zip(counts).map(|(wish, counts)| {
+            if *counts {
+                self.traded += if wish.is_buy { wish.brings } else { gets(wish) };
+            }
             let (threads, coins) = match (*counts, wish.is_buy) {
                 (true, true) => (0, gets(wish)),
                 (true, false) => (gets(wish) * 99 / 100, 0),
