@@ -14218,7 +14218,7 @@ fn a_rented_server_can_run_a_network_at_an_address_it_does_not_have() {
         text
     };
     says(&["new", "wallet"]);
-    assert!(says(&["ask", "wallet", "net/machine-2"]).contains("100 test threads came in"));
+    assert!(says(&["ask", "wallet", "net/machine-2"]).contains("100 test LOOM came in"));
 
     // Somebody far away joins. They hear of all four at the address that they can reach, and not at one that only
     // works on the server.
