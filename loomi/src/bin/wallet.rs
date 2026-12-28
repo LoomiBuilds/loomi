@@ -907,7 +907,7 @@ fn open_market(wallet: &str, place: &str, amount: &str, ticker: &str, words: &[&
             than they do. if you want some, buy like everybody else. what you buy with the key that made it is counted until \
             turn {}, and everybody can see that.", market.counted_until()),
     }
-    println!("you get one thread for every 200 that people trade there, in the open. nobody can change the coin, its \
+    println!("you get one of every 200 threads that people trade there, in the open. nobody can change the coin, its \
         name or what you said about it, and nobody can close the market.");
     println!("anyone can make another one with the same words, so tell people the number too: {}",
         coin_finder::label(coin));
