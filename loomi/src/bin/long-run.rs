@@ -459,6 +459,10 @@ impl<'a> Person<'a> {
             says: None,
             coins: vec![],
             stake: 0,
+            traded: vec![],
+            waits_until: 0,
+            bought: vec![],
+            trader: Dice::new(number, &format!("{} at the market", NAMES[i])),
         }
     }
 
