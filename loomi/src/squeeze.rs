@@ -27,13 +27,35 @@ const TRIES: u64 = 60;
 pub struct Squeeze {
     /// What the machine brings to the market before the order comes: threads if that one buys, and coins if it sells.
     pub brings: u64,
+    /// In so many turns it goes back out again.
+    pub parts: u64,
     /// So many threads are left for it in the end.
     pub gains: u64,
 }
 
+/// Who cheats, and what that costs them.
+struct Cheat {
+    /// The most that they can bring.
+    has: u64,
+    /// The part of each trade that comes back to them, in thousandths.
+    maker_part: u64,
+    /// For each of their own orders.
+    fee: u64,
+}
+
 /// The best that a machine can do that has one turn before this order. The pool is how it was when the order was signed.
 pub fn squeeze(pool: &Pool, order: &Order) -> Squeeze {
-    let mut best = Squeeze { brings: 0, gains: 0 };
+    best(pool, order, &Cheat { has: u64::max_value(), maker_part: MAKER_PART, fee: 0 })
+}
+
+/// The same for a machine that didn't make the coin, brings no more than it `has`, and pays a `fee` for each of its
+/// orders. That is what a real one would go by, see `cutter`.
+pub fn squeeze_with(pool: &Pool, order: &Order, has: u64, fee: u64) -> Squeeze {
+    best(pool, order, &Cheat { has, maker_part: 0, fee })
+}
+
+fn best(pool: &Pool, order: &Order, cheat: &Cheat) -> Squeeze {
+    let mut best = Squeeze { brings: 0, parts: 0, gains: 0 };
     // More than this never pays, or nobody has it: it would move the price to several times what it was, or a part of that.
     let (threads, coins) = pool.price();
     let most = match order.side {
