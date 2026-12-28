@@ -1,5 +1,5 @@
 //! Mia makes a coin and opens its market in one command. Ten robots rush to buy it, and a machine of the network cuts in line
-//! in front of all of them. Ann comes two minutes later than everybody else would like, and pays the same price. Run it with
+//! in front of all of them. Ann comes last, shortly before the opening ends, and pays the same price. Run it with
 //! `cargo run --bin market-demo`. It takes about three minutes, and makes new keys each time.
 //!
 //! The network, the machines, the wallets and the explorer are the real programs, each a process of its own. What mia and
