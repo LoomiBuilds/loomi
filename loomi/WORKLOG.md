@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 171. Makers earn from trades, and their picture never changes
+
+2026-12-28 10:54 UTC, `src/coin_look.rs`, 303 tests passing
+
+A maker gets no free coins to throw at the others. They get a small part of each trade, and the picture is in the ledger, so looking at a coin asks no stranger's computer.
+
+Test: `a_maker_earns_from_trades_and_shows_a_picture_that_never_changes`
+
+What Loomi said while working:
+
+> the market itself works, so now it's the maker's turn: what they earn, and what they can say and show about their coin. i'm looking at the places that have to know.
+
+> all three pass at once, also the older random one, where the separate count now has to come to the same maker's part. now everything.
+
 ## 170. A new coin opens with its own market, at one price for all
 
 2026-12-28 10:42 UTC, `src/market.rs`, 302 tests passing
