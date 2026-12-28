@@ -25,6 +25,7 @@ use solana::balances::Balances;
 use solana::branches::Branches;
 use solana::checked::{Checked, Signatures};
 use solana::coin_card::CoinCard;
+use solana::coin_finder;
 use solana::coin_look::{CoinLook, Picture, COLORS, DOTS};
 use solana::coin_name::CoinName;
 use solana::coin_note::CoinNote;
