@@ -13388,7 +13388,7 @@ fn a_machine_remembers_votes_of_those_who_joined_later() {
     (18..75).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
     assert_eq!(machines[0].stake(&eve.pubkey()), 3_000);
     let settled = machines[0].certain().unwrap().slot - 1;
-    assert!(settled > 50);
+    assert!(settled > 70);
     drop(machines);
 
     // The first four alone aren't enough for this. That eve has a say is only written in the ledger.
