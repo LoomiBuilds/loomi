@@ -92,7 +92,7 @@ use solana::stamp::PERIOD;
 use solana::threads::{test_threads, threads};
 use solana::unsent::Unsent;
 use solana::user_coin::{CoinAction, MadeCoin};
-use solana::versions::{explain_wallet_change, explain_wallet_stop, NAMED_COINS, VERSION};
+use solana::versions::{explain_wallet_change, explain_wallet_stop, MARKETS, NAMED_COINS, VERSION};
 use solana::visitor::WAIT;
 use solana::wallet::Wallet;
 use solana::wish::LEAST_WORK;
