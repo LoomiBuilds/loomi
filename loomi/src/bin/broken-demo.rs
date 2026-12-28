@@ -772,6 +772,7 @@ fn show(folder: Option<&Path>) {
                     }
                 };
                 if is_settled {
+                    proven.push(("eve".to_string(), payment.seal()));
                     break;
                 }
                 println!("payment {} ran out before anybody wrote it down. eve pays again", number);
