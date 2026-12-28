@@ -644,9 +644,23 @@ fn collect(wallet: &str, place: &str) -> Result<()> {
     }
 }
 
-fn make_coin(wallet: &str, place: &str, amount: &str) -> Result<()> {
+fn make_coin(wallet: &str, place: &str, amount: &str, name: Option<CoinName>) -> Result<()> {
     let amount = read_amount(amount)?;
     let mut pocket = Pocket::open(wallet, place)?;
+    if let Some(name) = name {
+        let event = pocket.wallet.make_named_coin(amount, name);
+        let id = pocket.try_and_send(event)?;
+        // Somebody else may have made one at the same moment, so only the ledger knows the number.
+        let books = pocket.read_again()?;
+        let coin = books.coins.about(&id).map_or_else(|| wrong("the coin isn't in the ledger"), Ok)?;
+        println!("you made {}. there are {} of it, and there will never be more. nobody can change its name.",
+            coin_finder::title(coin), coin.supply);
+        println!("everyone can see who made it, and who has how much. anyone can make another one with the same \
+            words, so tell people the number too: {}", coin_finder::label(coin));
+        coin_finder::warn(&books.coins, coin).into_iter().for_each(|line| println!("{}.", line));
+        println!("nobody can copy its id. it is called {}", spelled::coin(&id));
+        return Ok(());
+    }
     let event = pocket.wallet.make_coin(amount);
     let coin = pocket.try_and_send(event)?;
     println!("you made a coin. there are {} of it, and there will never be more. it is worth what others give for \
