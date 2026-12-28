@@ -620,6 +620,12 @@ fn settle(
 ) -> Result<()> {
     events.iter().for_each(|event| wallet.hand_in(event));
     if events.iter().any(|event| wallet.prove(event, PATIENCE).is_none()) {
+        let now = invitation.clock().turn().unwrap_or(0);
+        if let Some(last) = events.iter().filter_map(order_ends).find(|last| *last < now) {
+            return Err(Error::new(ErrorKind::TimedOut, format!("there is no proof that your order was written down, and it \
+                was only good until turn {}. so it either happened by then or never will. the next time you use this wallet, \
+                it finds out and tells you", last)));
+        }
         let problem = "there is no proof yet that this was written down. don't pay again: the next \
             time you use this wallet, it sends the same payment once more. to stop that, say forget";
         let end = format!(". after {} turns it can't happen any more, and this wallet will tell you",
