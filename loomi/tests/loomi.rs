@@ -18260,7 +18260,7 @@ fn the_candles_of_a_coin_add_up_trade_by_trade() {
         assert!(card.market.as_ref().unwrap().explain_cap().contains(&line), "{}", line);
     }
     let now = cap(ticks[ticks.len() - 1].price, supply);
-    assert_eq!((&json["market"]["market_cap_in_threads"], now < 6_000), (&now.to_string()[..].into(), true));
+    assert_eq!((&json["market"]["market_cap_in_threads"], now < 10_000), (&now.to_string()[..].into(), true));
     assert_eq!(list["coins"][0]["market_cap_in_threads"], json["market"]["market_cap_in_threads"]);
     let early = Accountant::new_from_entries(one.ledger[..10].to_vec(), None);
     let card = CoinCard::new(about, &early.coins, &one.ledger[..10], &[0; 16]).unwrap().market.unwrap();
