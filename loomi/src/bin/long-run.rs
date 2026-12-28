@@ -16,9 +16,10 @@
 //! stranger. There is also a fifth first machine then, and it belongs to somebody who lies: once, it signs its turn
 //! twice, and pays Ann and Bob with the same money. See `liar`.
 //!
-//! A run of 720 turns or more also changes the rules. The network opens with the old ones, and nearly all machines
-//! start with an old program. Their owners get them the new one, each at another time, and one of them forgets. When
-//! enough know the new rules, all have to go over to them in the same turn. See `versions`.
+//! A run of 840 turns or more opens with the first version of the rules, and nobody has the new program yet. The
+//! owners give it to their machines one after the other, and one of them forgets that. The network changes its rules
+//! by itself when enough are ready. The forgotten machine stops then, says why, gets the new program and goes on. The
+//! wallets here are new from the start.
 //!
 //! If the checker finds something, or if a payment ran out before it was settled, the folder stays where it is, and this ends with an error.
 
@@ -67,10 +68,6 @@ const GUESTS: usize = 2;
 /// more of the first machines then, and that one is the liar. More than two thirds are left without it.
 const NEWCOMERS: usize = 2;
 const LIARS: usize = 1;
-
-/// The rules change if it takes at least this many periods. The new ones begin six periods after enough are ready.
-const VERY_LONG: u64 = 12;
-const OLD: u32 = VERSION - 1;
 const LONG: u64 = 4;
 
 /// No run has more machines than this.
@@ -112,9 +109,6 @@ const LATE: &str = "late-machine";
 const KNOCKS: usize = 30;
 const KNOCK: Duration = Duration::from_secs(3);
 
-/// The first word for a machine with an old program.
-const OLD_ONE: &str = "old-machine";
-
 /// The first word for the machine that still has to lie, and the file in its folder that says when it did.
 const LIAR: &str = "lying-machine";
 const LIED: &str = "lied";
@@ -126,10 +120,6 @@ fn main() {
     match args().nth(1).as_ref().map(|word| &word[..]) {
         // Every process that this starts is this same program, with one of these words in front.
         Some(testnet_program::ONE) => testnet_program::run_with(&args_os().skip(1).collect::<Vec<OsString>>()),
-        Some(OLD_ONE) => {
-            let tap = args_os().nth(3).map(PathBuf::from);
-            good(testnet_program::be_one(OLD, &PathBuf::from(good(args_os().nth(2).ok_or("which folder?"))), tap.as_deref()));
-        }
         Some(LATE) => join_late(&args().skip(2).collect::<Vec<_>>()),
         Some(LIAR) => lie(&args().skip(2).collect::<Vec<_>>()),
         Some("wallet") => wallet_program::run(&args().skip(2).collect::<Vec<_>>()),
@@ -210,8 +200,6 @@ struct Machines<'a> {
     running: Vec<Option<Child>>,
     /// The last turn in which each stopped by itself.
     stopped: Vec<Option<u64>>,
-    /// Does it have the new program yet?
-    is_new: Vec<bool>,
     /// At first this one hands out test money.
     has_tap: bool,
     turn: u64,
@@ -244,8 +232,6 @@ impl<'a> Machines<'a> {
         let is_liar = self.plan.liar.map_or(false, |(liar, _)| liar == i);
         if is_liar && self.read_lie().is_none() {
             command.arg(LIAR).arg(self.home(i)).args(&self.lie);
-        } else if !self.is_new[i] {
-            command.arg(OLD_ONE).arg(self.home(i));
         } else if self.home(i).join("invitation").exists() {
             command.arg(testnet_program::ONE).arg(self.home(i));
         } else {
@@ -299,28 +285,14 @@ impl<'a> Machines<'a> {
                 self.kill(i);
                 self.kills += 1;
                 println!("turn {}: machine {} is killed", turn, i + 1);
-            }
-            if !self.is_new[i] && turn >= self.plan.updates[i] {
-                // Its owner stops it, and starts the new program below.
-                self.kill(i);
-                self.is_new[i] = true;
-                println!("turn {}: machine {} gets the new program", turn, i + 1);
-            }
-            if is_on && self.running[i].is_none() && self.stopped[i] != Some(turn) {
+            } else if is_on && self.running[i].is_none() && self.stopped[i] != Some(turn) {
                 let is_new = !self.home(i).join("invitation").exists();
                 self.start(i);
                 println!("turn {}: machine {} {}", turn, i + 1,
                     if is_new { "is new, and asks the first ones to let it in" } else { "is started" });
             }
             let ended = self.running[i].as_mut().and_then(|machine| good(machine.try_wait()));
-            if ended.and_then(|status| status.code()) == Some(testnet_program::TOO_OLD) && !self.is_new[i] {
-                let screen = read_to_string(self.screen(i)).unwrap_or_default();
-                println!("turn {}: machine {} stops. it says: {}", turn, i + 1, screen.lines().last().unwrap_or("nothing"));
-                println!("turn {}: now its owner remembers, and gets the new program", turn);
-                self.running[i] = None;
-                self.stopped[i] = Some(turn);
-                self.is_new[i] = true;
-            } else if ended.is_some() {
+            if ended.is_some() {
                 let screen = read_to_string(self.screen(i)).unwrap_or_default();
                 let lines: Vec<&str> = screen.lines().rev().take(3).collect();
                 let problem = format!("turn {}: machine {} stopped by itself. {}", turn, i + 1, lines.join(" / "));
@@ -631,8 +603,6 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     let count = voters + GUESTS + newcomers;
     let plan = Plan::new(number, turns, voters, count).with_newcomers(newcomers);
     let plan = if is_long { plan.with_liar() } else { plan };
-    let has_change = turns >= VERY_LONG * PERIOD;
-    let plan = if has_change { plan.with_updates() } else { plan };
     let addrs = free_addresses(count);
     let homes: Vec<Home> = addrs.iter().enumerate()
         .map(|(i, addr)| good(Home::create(&folder.join(format!("machine-{}", i + 1)), *addr)))
@@ -645,8 +615,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     }).collect();
     let cards: Vec<_> = homes[..voters].iter().map(|home| home.card().clone()).collect();
     let stakes = cards.iter().map(|card| (card.key, STAKE)).collect();
-    let network = Network::open_with_stakes(&bank, TOKENS, &stakes, PRICE, PERIOD, REWARD)
-        .with_rules(if has_change { OLD } else { VERSION });
+    let network = Network::open_with_stakes(&bank, TOKENS, &stakes, PRICE, PERIOD, REWARD).with_rules(VERSION);
     let invitation = good(Invitation::new(network, TURN, cards).with_gift(GIFT));
     good(invitation.write(&folder.join("invitation")));
     for (i, home) in homes.iter().enumerate() {
@@ -676,7 +645,6 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
             .collect(),
         running: (0..count).map(|_| None).collect(),
         stopped: vec![None; count],
-        is_new: plan.updates.iter().map(|from| *from == 0).collect(),
         has_tap: true,
         turn: u64::max_value(),
         since: Instant::now(),
@@ -776,27 +744,6 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
             problems.push(format!("machine {} wrote turn {} twice, and got away with it", voters, turn));
         }
         _ => {}
-    }
-
-    if has_change {
-        // Each found out by itself, and said so on its screen.
-        let start = format!("version {} of the rules ", VERSION);
-        let said: Vec<BTreeSet<u64>> = (0..count).map(|i| {
-            let screen = read_to_string(machines.screen(i)).unwrap_or_default();
-            let changes = screen.lines().filter_map(|line| {
-                let mut words = line.strip_prefix(&start[..])?.split(" turn ").nth(1)?.split(|c: char| !c.is_numeric());
-                words.next()?.parse().ok()
-            });
-            changes.collect()
-        }).collect();
-        let all: BTreeSet<u64> = said.iter().flat_map(|turns| turns.iter().cloned()).collect();
-        let who = said.iter().filter(|turns| !turns.is_empty()).count();
-        match all.len() {
-            0 => println!("the new rules didn't begin in this run"),
-            1 => println!("{} machines said when the new rules begin, and all of them said turn {}", who,
-                all.iter().next().unwrap_or(&0)),
-            _ => problems.push(format!("the machines say that the new rules begin in different turns: {:?}", all)),
-        }
     }
 
     println!("this is what people did:");
