@@ -14644,7 +14644,7 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
     let mut late = vec![];
     // With the first two of these the last vote of the one that is gone was only heard by a few. It counted for
     // them and not for the rest, so each side was sure that it had more votes, and nothing was ever settled.
-    // Only 2 of the first 3,000 were like that.
+    // It is rare: I had to try a few thousand numbers to find these two.
     for number in vec![30_361, 40_356, 1, 2] {
         let mut dice = solana::dice::Dice::new(number, "cuts");
         let (bank, seed) = (same_key(number, 9), hash(&number.to_be_bytes()));
