@@ -88,6 +88,12 @@ impl Clock {
     }
 }
 
+/// Something that a `Guest` hands in.
+enum Handed {
+    Event(Event),
+    Wish(Wish),
+}
+
 /// So much can wait to be taken to the machine. It takes all of it many times in a second.
 const MAX_HANDED: usize = 100;
 
