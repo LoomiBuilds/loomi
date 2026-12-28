@@ -111,12 +111,21 @@ pub struct Chart<'a> {
     turns: u64,
 }
 
-impl Chart {
+impl<'a> Chart<'a> {
     /// `history` is the whole ledger, and `book` has its coins. None if this coin has no market.
     pub fn new(coin: &MadeCoin, book: &CoinBook, history: &[Entry]) -> Option<Self> {
+        let rounds = Trades::read(history).remove(&coin.id).unwrap_or_default();
+        Self::open(coin, book, rounds.into_iter().map(Cow::Owned), history.len().saturating_sub(2) as u64)
+    }
+
+    /// The same if somebody read the ledger already, see `TradeLog`. So many turns are settled.
+    pub fn of_rounds(coin: &MadeCoin, book: &CoinBook, rounds: &'a [Round], turns: u64) -> Option<Self> {
+        Self::open(coin, book, rounds.iter().map(Cow::Borrowed), turns)
+    }
+
+    fn open<I: Iterator<Item = Cow<'a, Round>>>(coin: &MadeCoin, book: &CoinBook, rounds: I, turns: u64) -> Option<Self> {
         let market = book.markets().get(&coin.id)?;
-        let mut rounds = Trades::read(history).remove(&coin.id).unwrap_or_default();
-        rounds.retain(|round| round.buys + round.sells > 0);
+        let rounds: Vec<_> = rounds.filter(|round| round.buys + round.sells > 0).collect();
         let start = match rounds.first() {
             // In the old rules, the opening was over before there was any price.
             Some(first) if first.is_opening => first.after,
