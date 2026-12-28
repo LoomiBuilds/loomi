@@ -61,22 +61,27 @@ const pad = (bytes, block, tail) => {
     return new DataView(all.buffer);
 };
 
+// Stir one block into the state. The block is in the first 16 places of w, and the rest is room to work in.
+const turn32 = (x, n) => x >>> n | x << 32 - n;
+const stir = (state, w) => {
+    for (let i = 16; i < 64; i++) {
+        const x = w[i - 15], y = w[i - 2];
+        w[i] = w[i - 16] + w[i - 7] + (turn32(x, 7) ^ turn32(x, 18) ^ x >>> 3) + (turn32(y, 17) ^ turn32(y, 19) ^ y >>> 10);
+    }
+    let a = state[0], b = state[1], c = state[2], d = state[3], e = state[4], f = state[5], g = state[6], h = state[7];
+    for (let i = 0; i < 64; i++) {
+        const one = h + (turn32(e, 6) ^ turn32(e, 11) ^ turn32(e, 25)) + (e & f ^ ~e & g) + SHORT_ROUNDS[i] + w[i] | 0;
+        const two = (turn32(a, 2) ^ turn32(a, 13) ^ turn32(a, 22)) + (a & b ^ a & c ^ b & c) | 0;
+        h = g; g = f; f = e; e = d + one | 0; d = c; c = b; b = a; a = one + two | 0;
+    }
+    state[0] += a; state[1] += b; state[2] += c; state[3] += d; state[4] += e; state[5] += f; state[6] += g; state[7] += h;
+};
+
 function sha256(bytes) {
-    const [data, state, w] = [pad(bytes, 64, 8), SHORT_STARTS.slice(), new Int32Array(64)];
-    const turn = (x, n) => x >>> n | x << 32 - n;
+    const [data, state, w] = [pad(bytes, 64, 8), Int32Array.from(SHORT_STARTS), new Int32Array(64)];
     for (let at = 0; at < data.byteLength; at += 64) {
         for (let i = 0; i < 16; i++) w[i] = data.getInt32(at + 4 * i);
-        for (let i = 16; i < 64; i++) {
-            const [x, y] = [w[i - 15], w[i - 2]];
-            w[i] = w[i - 16] + w[i - 7] + (turn(x, 7) ^ turn(x, 18) ^ x >>> 3) + (turn(y, 17) ^ turn(y, 19) ^ y >>> 10);
-        }
-        let [a, b, c, d, e, f, g, h] = state;
-        for (let i = 0; i < 64; i++) {
-            const one = h + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + (e & f ^ ~e & g) + SHORT_ROUNDS[i] + w[i] | 0;
-            const two = (turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + (a & b ^ a & c ^ b & c) | 0;
-            h = g; g = f; f = e; e = d + one | 0; d = c; c = b; b = a; a = one + two | 0;
-        }
-        [a, b, c, d, e, f, g, h].forEach((word, i) => { state[i] = state[i] + word | 0; });
+        stir(state, w);
     }
     const found = new DataView(new ArrayBuffer(32));
     state.forEach((word, i) => found.setInt32(4 * i, word));
