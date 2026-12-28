@@ -92,7 +92,7 @@ use solana::settled::{Settled, SettledFile};
 use solana::shop;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
 use solana::spelled;
-use solana::stake_book::stakes_in;
+use solana::stake_book::{stakes_in, StakeAction};
 use solana::stamp::{last_turn, Stamps, PERIOD};
 use solana::stranger::Stranger;
 use solana::streamer::{self, PACKET_SIZE};
