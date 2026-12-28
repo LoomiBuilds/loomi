@@ -16169,7 +16169,7 @@ fn a_running_network_goes_over_to_coins_with_names() {
     machines.iter_mut().for_each(|machine| drop(machine.submit(early.clone())));
     (0..first - 1).for_each(|turn| live_through(&mut machines, &all, turn));
     assert_eq!(machines.iter().map(Machine::next_version).collect::<Vec<_>>(), vec![Some((first, NAMED_COINS)); 4]);
-    assert!(machines[0].submit(boat(first - 1)).is_none());
+    assert!(machines[0].hand_on(boat(first - 2), true, first - 2).is_empty());
     live_through(&mut machines, &all, first - 1);
     assert!(machines.iter().all(|machine| machine.too_old().is_none()));
     let known = machines[3].history().to_vec();
