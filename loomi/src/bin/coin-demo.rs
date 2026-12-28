@@ -382,9 +382,11 @@ fn show(folder: &Path) {
     let history = mia.run(&line).1;
     println!("\ncoins that people make are not private. this is what the ledger tells everyone about mia's gift, and below \
         it about the 10 threads that she paid ben:\n");
-    let last = |what: &str| found(history.lines().rev().find(|line| line.contains(what))).trim();
-    println!("  {}", last("250 of the coin BOAT-1"));
-    println!("  {}", last("secret"));
+    // The first secret payment after the gift is hers. Only somebody who watched her can know that. If one says
+    // what it pays out in the open, it isn't just a payment.
+    let mut lines = history.lines().map(str::trim).skip_while(|line| !line.contains("250 of the coin BOAT-1"));
+    println!("  {}", found(lines.next()));
+    println!("  {}", found(lines.find(|line| line.contains("one of the hidden coins") && !line.contains("in public"))));
 
     // Only when all three machines have the last payment, their wallets can say what is there at the end.
     mia.coins(&[": 800\n"]);
