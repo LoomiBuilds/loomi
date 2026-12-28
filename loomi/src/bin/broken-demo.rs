@@ -553,7 +553,6 @@ fn main() {
             if number == ASKS_MALLORY {
                 ask_mallory_first(&town, &mallory);
             }
-            wallet.it_is(town.turn());
             let is_private = number % PRIVATE == 0;
             let (opening, hashes) = (&town.network.opening, town.network.hashes_per_turn);
             let mut began = Instant::now();
