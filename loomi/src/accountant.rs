@@ -35,7 +35,7 @@ use std::collections::{HashMap, HashSet};
 use std::result;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinBook, CoinId};
-use versions::{EVERY_TURN, HIDDEN_SENDERS, MARKETS, NAMED_COINS, SHORT_TURNS};
+use versions::{rules_in, EVERY_TURN, HIDDEN_SENDERS, LOOMS, MARKETS, NAMED_COINS, SHORT_TURNS};
 use waiting::Backing;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -273,6 +273,9 @@ impl Accountant {
         if let Event::Transaction(ref tr) = entry1.events[0] {
             acc.time_sources.insert(tr.from);
         }
+        if rules_in(entry1) >= LOOMS {
+            acc.coins.count_in_looms();
+        }
         acc.look_at_the_rules();
         acc
     }
@@ -384,6 +387,9 @@ impl Accountant {
         if self.is_too_early(event) {
             return Err(AccountingError::TooEarly);
         }
+        if self.is_called_loom(event) {
+            return Err(AccountingError::InvalidTransfer);
+        }
         match *event {
             Event::Transaction(ref tr) => {
                 if self.get_balance(&tr.from).unwrap_or(0) < tr.tokens {
@@ -449,6 +455,19 @@ impl Accountant {
         self.stakes.version_at(self.stakes.turns()) < needs
     }
 
+    /// Does this make a coin that people would take for the network's own money? The rules allowed that at first.
+    fn is_called_loom(&self, event: &Event) -> bool {
+        let name = match *event {
+            Event::Transaction(ref tr) => match tr.plan {
+                Plan::Coin(CoinAction::CreateNamed { ref name, .. })
+                | Plan::Coin(CoinAction::CreateWithMarket { ref name, .. }) => name,
+                _ => return false,
+            },
+            _ => return false,
+        };
+        self.stakes.version_at(self.stakes.turns()) >= LOOMS && name.sounds_like_looms()
+    }
+
     /// Is this an order that can't be settled in time any more? If it is, it will never be again.
     fn is_too_late(&self, event: &Event) -> bool {
         let (coin, last) = match *event {
@@ -477,7 +496,7 @@ impl Accountant {
     /// What would pay for this event as things are now? None if it was carried out already, or
     /// its coins are gone. This is only a quick look, to tell what deserves a place in line.
     pub(crate) fn backing(&self, event: &Event) -> Option<Backing> {
-        if self.shows_the_coin(event) || self.is_too_early(event) || self.is_too_late(event) {
+        if self.shows_the_coin(event) || self.is_too_early(event) || self.is_called_loom(event) || self.is_too_late(event) {
             return None;
         }
         let fee = match self.fee(event) {

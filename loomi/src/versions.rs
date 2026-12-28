@@ -46,7 +46,7 @@ use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::{HashMap, HashSet};
 
 /// The newest rules that this program knows.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 /// From this version on, no payment may show which coin it uses, if that coin could hide in a ring. The
 /// first ways to pay with hidden money did that, and anyone could follow a coin from one payment to
@@ -78,6 +78,14 @@ pub const SHORT_TURNS: u32 = 5;
 /// from before keeps the number that it opened with. If orders wait in it, they are settled when they were
 /// told, and it goes over after that. If nobody waits, it goes over at once.
 pub const EVERY_TURN: u32 = 6;
+
+/// A network that opens with this version counts its money in looms, see `threads`. So a new market there counts
+/// `pool::FIRST_LOOMS`. A network that opened before keeps its small numbers for good, also when it comes to this version
+/// while it runs. Nobody can make everybody's money a million times more there, because nobody knows how much is
+/// in a hidden coin, and a market that counts in looms would never move for people who only have some threads.
+///
+/// In both, nobody can call a coin LOOM from here on, see `coin_name`. One that had that name before keeps it.
+pub const LOOMS: u32 = 7;
 
 /// The new rules start this many periods after the one in which enough confirmed that they are ready. With
 /// ordinary periods, everyone knows of it for fifty minutes before.

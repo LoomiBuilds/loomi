@@ -45,8 +45,9 @@
 //!     cargo run --bin wallet unstake <wallet> <machine> <amount or all>     ask to get it back
 //!     cargo run --bin wallet collect <wallet> <machine>                     hide what it earned
 //!
-//! The money of the network is called threads, and every <amount> or <money> is a number of those. A coin that
-//! somebody made is never called that, so nobody can mistake one for the other.
+//! The money of the network is called threads, and a million of them are 1 LOOM. Every <amount>, <money> or <threads> is
+//! something like 2.5 LOOM, or a number of threads. A coin that somebody made is never called either, so nobody can mistake
+//! one for the other. Of those, there are only whole ones.
 //!
 //! For <machine>, give the folder of your own machine. The wallet then talks to that one and to
 //! nobody else, and the machine hands payments on quietly, see `quiet`. If you have none, give the
@@ -95,7 +96,7 @@ use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
 use solana::spelled;
 use solana::stake_book::{stakes_in, LOCKED};
 use solana::stamp::PERIOD;
-use solana::threads::{test_threads, threads};
+use solana::threads::{self, test_threads, threads};
 use solana::unsent::Unsent;
 use solana::user_coin::{CoinAction, CoinId, MadeCoin};
 use solana::versions::{explain_wallet_change, explain_wallet_stop, MARKETS, NAMED_COINS, VERSION};
@@ -132,6 +133,11 @@ fn main() {
 
 /// Do what these words say. `spy-demo` uses this too.
 pub fn run(args: &[String]) {
+    let args = match args.first() {
+        // Behind how many of a coin there are comes its ticker, and that is never a unit.
+        Some(what) if what == "make-coin" || what == "open-market" => args.to_vec(),
+        _ => threads::join_words(args),
+    };
     let args: Vec<&str> = args.iter().map(|arg| &arg[..]).collect();
     let done = match args[..] {
         ["new", wallet] => new(Path::new(wallet)),
@@ -205,6 +211,13 @@ fn read_amount(text: &str) -> Result<u64> {
     amount.map_or_else(|| wrong("an amount has to be a number above 0"), Ok)
 }
 
+/// The same for the network's own money. That can be 2.5 LOOM too.
+fn read_money(text: &str) -> Result<u64> {
+    let amount = threads::typed(text).filter(|amount| *amount > 0 && *amount <= i64::max_value() as u64);
+    amount.map_or_else(|| wrong("an amount has to be a number above 0, such as 2.5 LOOM. it can have six places after \
+        the point at most. without the word it is a whole number of threads"), Ok)
+}
+
 fn ask_password(wallet: &Path, is_new: bool) -> Result<String> {
     println!("{} for {}. it can be seen while you type:",
         if is_new { "choose a password" } else { "the password" }, wallet.display());
@@ -275,6 +288,18 @@ struct Pocket {
 }
 
 impl Pocket {
+    /// The same for somebody who typed this amount of money.
+    fn open_for(wallet: &str, place: &str, typed: &str) -> Result<Self> {
+        let pocket = Self::open(wallet, place)?;
+        // Whoever forgets the word hardly ever means so little that the fee is more.
+        match typed.parse::<u64>() {
+            Ok(amount) if amount > 0 && amount < pocket.invitation.network.price() => wrong(format!("a number alone is threads, \
+                and {} would be less than the fee. say {} LOOM if you mean that, or {} threads. nothing was sent", threads(amount),
+                amount, amount)),
+            _ => Ok(pocket),
+        }
+    }
+
     fn open(wallet: &str, place: &str) -> Result<Self> {
         let path = Path::new(wallet);
         let (invitation, machines, own) = find_machines(Path::new(place))?;
@@ -652,8 +677,8 @@ fn settle(
 }
 
 fn pay(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
-    let (to, amount) = (spelled::read_hidden(to).or_else(wrong)?, read_amount(amount)?);
-    let pocket = Pocket::open(wallet, place)?;
+    let (typed, to, amount) = (amount, spelled::read_hidden(to).or_else(wrong)?, read_money(amount)?);
+    let pocket = Pocket::open_for(wallet, place, typed)?;
     pocket.check_secret(amount)?;
     match pocket.wallet.pay_hidden(&pocket.secret, &to, amount) {
         Some(event) => pocket.send(&[event])?,
@@ -705,9 +730,9 @@ fn ask(wallet: &str, place: &str) -> Result<()> {
     Err(Error::new(ErrorKind::TimedOut, problem))
 }
 
-fn hide(wallet: &str, place: &str, amount: &str) -> Result<()> {
-    let amount = read_amount(amount)?;
-    let pocket = Pocket::open(wallet, place)?;
+fn hide(wallet: &str, place: &str, typed: &str) -> Result<()> {
+    let amount = read_money(typed)?;
+    let pocket = Pocket::open_for(wallet, place, typed)?;
     let events = pocket.wallet.hide_in_parts(&pocket.secret, amount);
     // Nothing was sent yet.
     pocket.check_open(amount, events.len())?;
@@ -717,9 +742,9 @@ fn hide(wallet: &str, place: &str, amount: &str) -> Result<()> {
     Ok(())
 }
 
-fn unhide(wallet: &str, place: &str, amount: &str) -> Result<()> {
-    let amount = read_amount(amount)?;
-    let pocket = Pocket::open(wallet, place)?;
+fn unhide(wallet: &str, place: &str, typed: &str) -> Result<()> {
+    let amount = read_money(typed)?;
+    let pocket = Pocket::open_for(wallet, place, typed)?;
     pocket.check_secret(amount)?;
     match pocket.wallet.unhide(&pocket.secret, pocket.wallet.pubkey(), amount) {
         Some(event) => pocket.send(&[event])?,
@@ -730,9 +755,9 @@ fn unhide(wallet: &str, place: &str, amount: &str) -> Result<()> {
     Ok(())
 }
 
-fn stake(wallet: &str, place: &str, amount: &str) -> Result<()> {
-    let amount = read_amount(amount)?;
-    let pocket = Pocket::open(wallet, place)?;
+fn stake(wallet: &str, place: &str, typed: &str) -> Result<()> {
+    let amount = read_money(typed)?;
+    let pocket = Pocket::open_for(wallet, place, typed)?;
     let own = pocket.machine()?;
     if !own.can_put {
         return wrong("this machine signed two different stories, so it can never have a say again");
@@ -748,9 +773,9 @@ fn stake(wallet: &str, place: &str, amount: &str) -> Result<()> {
     Ok(())
 }
 
-fn unstake(wallet: &str, place: &str, amount: &str) -> Result<()> {
-    let asked = if amount == "all" { None } else { Some(read_amount(amount)?) };
-    let pocket = Pocket::open(wallet, place)?;
+fn unstake(wallet: &str, place: &str, typed: &str) -> Result<()> {
+    let asked = if typed == "all" { None } else { Some(read_money(typed)?) };
+    let pocket = Pocket::open_for(wallet, place, typed)?;
     let own = pocket.machine()?;
     let amount = asked.unwrap_or(own.stake);
     if amount == 0 || amount > own.stake {
@@ -886,7 +911,7 @@ fn open_market(wallet: &str, place: &str, amount: &str, ticker: &str, words: &[&
             than they do. if you want some, buy like everybody else. what you buy with the key that made it is counted until \
             turn {}, and everybody can see that.", market.counted_until()),
     }
-    println!("you get one thread for every 200 that people trade there, in the open. nobody can change the coin, its \
+    println!("you get one of every 200 threads that people trade there, in the open. nobody can change the coin, its \
         name or what you said about it, and nobody can close the market.");
     println!("anyone can make another one with the same words, so tell people the number too: {}",
         coin_finder::label(coin));
@@ -899,13 +924,22 @@ fn too_little<T>() -> Result<T> {
     wrong("that is too little to get anything for it")
 }
 
+/// Buyers bring money, and sellers bring whole coins.
+fn read_brings(side: Side, text: &str) -> Result<u64> {
+    match side {
+        Side::Buy => read_money(text),
+        Side::Sell => read_amount(text),
+    }
+}
+
 /// Only look. Nothing is sent.
 fn show_price(wallet: &str, place: &str, coin: &str, order: Option<(Side, &str)>) -> Result<()> {
+    let typed = order.filter(|(side, _)| *side == Side::Buy).map_or("", |(_, amount)| amount);
     let order = match order {
-        Some((side, amount)) => Some((side, read_amount(amount)?)),
+        Some((side, amount)) => Some((side, read_brings(side, amount)?)),
         None => None,
     };
-    let pocket = Pocket::open(wallet, place)?;
+    let pocket = Pocket::open_for(wallet, place, typed)?;
     let coin = coin_finder::pick(&pocket.books.coins, coin).or_else(wrong)?;
     let market = pocket.market(coin)?;
     println!("coin {}", coin_finder::title(coin));
@@ -930,10 +964,13 @@ enum Limit {
 }
 
 impl Limit {
-    fn read(words: &[&str]) -> Result<Self> {
+    fn read(side: Side, words: &[&str]) -> Result<Self> {
         match *words {
             [] => Ok(Limit::Usual),
-            [least] => read_amount(least).map(Limit::Fewest),
+            [least] => match side {
+                Side::Buy => read_amount(least).map(Limit::Fewest),
+                Side::Sell => read_money(least).map(Limit::Fewest),
+            },
             ["within", percent] => match percent.parse() {
                 Ok(percent) if percent < 100 => Ok(Limit::Percent(percent)),
                 _ => wrong("behind within there has to be a whole number of percent, from 0 to 99"),
@@ -944,9 +981,9 @@ impl Limit {
 }
 
 fn trade(wallet: &str, place: &str, coin: &str, side: Side, amount: &str, limit: &[&str]) -> Result<()> {
-    let asked = if side == Side::Sell && amount == "all" { None } else { Some(read_amount(amount)?) };
-    let limit = Limit::read(limit)?;
-    let mut pocket = Pocket::open(wallet, place)?;
+    let asked = if side == Side::Sell && amount == "all" { None } else { Some(read_brings(side, amount)?) };
+    let limit = Limit::read(side, limit)?;
+    let mut pocket = Pocket::open_for(wallet, place, if side == Side::Buy { amount } else { "" })?;
     // From here on it is the id that counts, as in `send_coin`.
     let coin = coin_finder::pick(&pocket.books.coins, coin).or_else(wrong)?.clone();
     let (own, label) = (pocket.wallet.market_key(&coin.id), coin_finder::label(&coin));
@@ -1063,9 +1100,9 @@ fn publish(wallet: &str, place: &str, file: &str) -> Result<()> {
 
 fn call(wallet: &str, place: &str, program: &str, tokens: &str, input: &[&str]) -> Result<()> {
     let program = spelled::read_program(program).or_else(wrong)?;
-    let tokens = if tokens == "0" { 0 } else { read_amount(tokens)? };
+    let (typed, tokens) = (tokens, if tokens == "0" { 0 } else { read_money(tokens)? });
     let input = input.iter().map(|word| read_value(word)).collect::<Result<Vec<Value>>>()?;
-    let mut pocket = Pocket::open(wallet, place)?;
+    let mut pocket = Pocket::open_for(wallet, place, typed)?;
     let event = pocket.wallet.call(program, tokens as i64, input);
     pocket.try_and_send(event)?;
     println!("the program did it, with {} from you. everyone can see who called it and what they said to it.",
@@ -1090,8 +1127,8 @@ fn read_value(text: &str) -> Result<Value> {
 }
 
 fn pay_openly(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
-    let (to, amount) = (spelled::read_open(to).or_else(wrong)?, read_amount(amount)?);
-    let pocket = Pocket::open(wallet, place)?;
+    let (typed, to, amount) = (amount, spelled::read_open(to).or_else(wrong)?, read_money(amount)?);
+    let pocket = Pocket::open_for(wallet, place, typed)?;
     pocket.check_open(amount, 1)?;
     pocket.send(&[pocket.wallet.pay(to, amount as i64)])?;
     println!("you paid {}. everyone can see who paid, who got it and how much it was.", threads(amount));

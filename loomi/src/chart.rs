@@ -19,16 +19,19 @@
 use coin_finder;
 use entry::Entry;
 use home::Invitation;
+use pool::FIRST_LOOMS;
 use serde_json;
 use spelled;
 use std::borrow::Cow;
+use threads::LOOM;
 use trades::{decimal, Round, Trades};
 use user_coin::{CoinBook, MadeCoin};
 
 /// A page has the newest candles, or the next prices, up to so many.
 pub const MOST: usize = 1_000;
 
-/// When all of a coin costs so many threads together, a website may want to say so. A new coin starts at 5,000.
+/// When all of a coin costs so many threads together, a website may want to say so. A new coin starts at 5,000. In a network that
+/// counts in looms, all three are looms.
 pub const MARKS: [u64; 2] = [10_000, 25_000];
 
 /// How many lines a drawing has.
@@ -60,10 +63,11 @@ pub struct Reached {
     pub with_threads_in_market: Option<String>,
 }
 
-/// `rounds` are all that were ever settled for this coin.
-pub fn reached(supply: u64, rounds: &[Round]) -> Vec<Reached> {
-    MARKS.iter().map(|mark| {
-        let first = rounds.iter().find(|round| cap(round.after, supply) >= u128::from(*mark));
+/// `rounds` are all that were ever settled for this coin, and its pool only counts so many threads, see `Pool::counted`.
+pub fn reached(supply: u64, counted: u64, rounds: &[Round]) -> Vec<Reached> {
+    let unit = if counted == FIRST_LOOMS { LOOM } else { 1 };
+    MARKS.iter().map(|mark| mark * unit).map(|mark| {
+        let first = rounds.iter().find(|round| cap(round.after, supply) >= u128::from(mark));
         Reached {
             market_cap_in_threads: mark.to_string(),
             in_turn: first.map(|round| round.turn),

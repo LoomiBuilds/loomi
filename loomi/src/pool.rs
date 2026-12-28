@@ -28,17 +28,21 @@
 //! does better with small orders in many turns.
 //!
 //! A pool with no threads in it would have no price. So every pool counts `FIRST_THREADS` that aren't
-//! there. They only set the first price. Nobody put them in, and nobody can get them out: even if every coin came
+//! there, or `FIRST_LOOMS`. They only set the first price. Nobody put them in, and nobody can get them out: even if every coin came
 //! back, that takes no more than the buyers paid.
 //!
 //! All rounding is in favor of the pool, so cutting a trade into many small ones never gives more.
 
 use std::cmp::Ordering;
+use threads::LOOM;
 
 /// What a new pool counts as if it was there. It is the same for every coin, so there is nothing to set up in
 /// a clever way. With a small number, the first few trades would already move the price a lot. A million coins start
 /// at 0.005 threads each with this.
 pub const FIRST_THREADS: u64 = 5_000;
+
+/// The same in a network that counts its money in looms, see `versions::LOOMS`: 5,000 LOOM.
+pub const FIRST_LOOMS: u64 = 5_000 * LOOM;
 
 /// The same for markets that opened before `versions::EVERY_TURN`. They keep it for good.
 pub const FIRST_THREADS_BEFORE: u64 = 1_000;

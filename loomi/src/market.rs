@@ -35,7 +35,7 @@
 //! was one for every `ROUND` turns. Old ledgers have that in them, so it is still in here. A market from
 //! that time first settles what waits in it when it was told, and then goes over, see `settle_every_turn`.
 
-use pool::{Order, Pool, Side, FIRST_THREADS_BEFORE};
+use pool::{Order, Pool, Side, FIRST_LOOMS, FIRST_THREADS_BEFORE};
 use signature::PublicKey;
 use std::collections::{HashMap, HashSet};
 use std::mem::replace;
@@ -266,6 +266,8 @@ pub struct MarketBook {
     markets: HashMap<CoinId, Market>,
     /// Does the next turn have the rules of `versions::EVERY_TURN`?
     every_turn: bool,
+    /// Does this network count its money in looms? See `versions::LOOMS`.
+    in_looms: bool,
     /// Which markets have orders to settle at the end of a turn.
     due: HashMap<u64, Vec<CoinId>>,
     /// All threads in here, also the ones that wait.
@@ -300,10 +302,16 @@ impl MarketBook {
         }
     }
 
+    /// The network opened with the rules of `versions::LOOMS`. This has to be said before any market is there.
+    pub(crate) fn count_in_looms(&mut self) {
+        self.in_looms = true;
+    }
+
     /// Returns false, and does nothing, if a coin of this size can't have one, or has one already.
     pub(crate) fn open(&mut self, coin: CoinId, maker: PublicKey, supply: u64, turn: u64) -> bool {
         let is_quick = self.every_turn;
         let (pool, counted) = match is_quick {
+            true if self.in_looms => (Pool::counting(supply, FIRST_LOOMS), COUNTED),
             true => (Pool::new(supply), COUNTED),
             false => (Pool::counting(supply, FIRST_THREADS_BEFORE), OPENING),
         };

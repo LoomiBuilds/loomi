@@ -9,6 +9,9 @@ use signature::PublicKey;
 const NOT_THERE: u128 = 5_000;
 const NOT_THERE_BEFORE: u128 = 1_000;
 
+/// The same where the network counts its money in millions of threads.
+const NOT_THERE_IN_LOOMS: u128 = 5_000_000_000;
+
 /// So many of a coin have to be there for a market, at least and at most.
 const SUPPLY: (u128, u128) = (1_000, 1_000_000_000_000_000);
 
@@ -71,6 +74,11 @@ impl SecondMarket {
         Some(SecondMarket {
             threads, not_there, rules_have_rounds, has_rounds, coins, opened, maker, traded: 0, maker_got: 0, waiting: vec![],
         })
+    }
+
+    /// The network opened with rules that count in looms. This is for a market that nobody used yet.
+    pub fn in_looms(self) -> Self {
+        SecondMarket { threads: NOT_THERE_IN_LOOMS, not_there: NOT_THERE_IN_LOOMS, ..self }
     }
 
     /// The rules have no rounds any more. Whoever waits here is still settled when they were told.

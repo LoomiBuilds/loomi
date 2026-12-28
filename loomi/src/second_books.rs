@@ -12,6 +12,7 @@
 
 use bincode::serialized_size;
 use chrono::prelude::*;
+use coin_name::CoinName;
 use coin_ring::Member;
 use commitment::Commitment;
 use entry::Entry;
@@ -55,6 +56,14 @@ const LONGEST: usize = 57_600;
 
 /// From this version on, a market settles its orders in every turn.
 const NO_ROUNDS: u32 = 6;
+
+/// From this version on, no new coin may be called like a million threads. A network that opens with it also counts that way.
+const LOOMS: u32 = 7;
+
+/// Is this one of the words for the network's own money? A zero looks like an O.
+fn is_loom(word: &str) -> bool {
+    ["LOOM", "LOOMS"].contains(&&word.replace('0', "O").to_uppercase()[..])
+}
 
 /// What kind of thing went wrong.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -238,6 +247,9 @@ impl<'a> SecondBooks<'a> {
             }
         }
         books.prices = vec![books.least; 2];
+        if books.counts_in_looms() {
+            books.coins.count_in_looms();
+        }
         books
     }
 
@@ -473,7 +485,9 @@ impl<'a> SecondBooks<'a> {
             }
             Plan::Coin(CoinAction::CreateWithMarket { supply, ref name, ref look }) => {
                 self.market_rules();
+                self.check_name(name);
                 let market = SecondMarket::open(tr.from, supply, self.turn, self.has_rounds);
+                let market = if self.counts_in_looms() { market.map(SecondMarket::in_looms) } else { market };
                 let is_open = self.coins
                     .open_market(tr.sig, tr.from, supply, name.clone(), look.clone(), self.turn);
                 match market {
@@ -492,7 +506,8 @@ impl<'a> SecondBooks<'a> {
                 self.trade(tr, coin, Order { side: Side::Sell, brings: amount, least }, last);
             }
             Plan::Coin(ref action) => {
-                if let CoinAction::CreateNamed { .. } = *action {
+                if let CoinAction::CreateNamed { ref name, .. } = *action {
+                    self.check_name(name);
                     if self.rules_now() < NAMES {
                         self.wrong(Wrong::Rules, "somebody gives a coin a name before the rules have names");
                     }
@@ -551,6 +566,18 @@ impl<'a> SecondBooks<'a> {
                 let now = Witness::Timestamp(self.clock);
                 self.witness(&now, Some(tr.sig));
             }
+        }
+    }
+
+    /// Did the network open with rules that have looms? Later ones change nothing about that.
+    fn counts_in_looms(&self) -> bool {
+        self.rules[0].1 >= LOOMS
+    }
+
+    fn check_name(&mut self, name: &CoinName) {
+        let is_theirs = name.name().split(' ').any(is_loom) || is_loom(&name.name().split(' ').collect::<String>());
+        if self.rules_now() >= LOOMS && (is_theirs || is_loom(name.ticker())) {
+            self.wrong(Wrong::Rules, "somebody calls a coin LOOM, and only the network's own money is called that");
         }
     }
 

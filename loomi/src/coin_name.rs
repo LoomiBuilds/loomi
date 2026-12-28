@@ -14,7 +14,7 @@
 //! show the number next to it. On Ethereum and Solana, as far as I know, names can be the same too, and
 //! only the address of a coin tells it from its copies.
 //!
-//! There is one word that nobody gets: `threads`, the network's own money.
+//! There are two words that nobody gets: threads and LOOM, for the network's own money, see `threads`.
 
 use std::result::Result;
 
@@ -34,6 +34,9 @@ impl CoinName {
     pub fn new(name: &str, ticker: &str) -> Result<Self, String> {
         let coin_name = CoinName { name: name.to_string(), ticker: ticker.to_string() };
         coin_name.check()?;
+        if coin_name.sounds_like_looms() {
+            return Err("only the network's own money is called LOOM".to_string());
+        }
         Ok(coin_name)
     }
 
@@ -70,6 +73,16 @@ impl CoinName {
             return Err("only the network's own money is called threads".to_string());
         }
         Ok(())
+    }
+
+    /// Would somebody take this for a million threads? The machines only refuse that since `versions::LOOMS`, so `check` can't
+    /// do it. Only the whole word counts, because there are honest words with it inside, such as heirloom.
+    pub fn sounds_like_looms(&self) -> bool {
+        let is_it = |text: &str| {
+            let word = text.to_ascii_lowercase().replace('0', "o");
+            word == "loom" || word == "looms"
+        };
+        is_it(&self.ticker) || is_it(&self.name.replace(' ', "")) || self.name.split(' ').any(is_it)
     }
 }
 

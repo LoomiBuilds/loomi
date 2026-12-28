@@ -336,8 +336,8 @@ fn show(folder: &Path) {
     println!("\nthis is in ben's wallet now:\n");
     print(&ben.coins(&["coin BOAT-1, Paper Boat", ": 250\n"]));
     // Sending costs a little.
-    mia.does("wallet pay", &format!("{} 10", ben.address("hidden")));
-    println!("\nmia also pays him 10 threads in secret, so that he can send something too.");
+    mia.does("wallet pay", &format!("{} 10 LOOM", ben.address("hidden")));
+    println!("\nmia also pays him 10 LOOM in secret, so that he can send something too.");
 
     let rex = Person::new(folder, "rex", &page);
     println!("\nnow rex comes. he wants people to take his coin for mia's. first he tries it with a zero in the ticker:");
@@ -346,6 +346,7 @@ fn show(folder: &Path) {
     rex.fails_aloud("wallet make-coin", "1000 B0AT Paper Boat", "a ticker has 3 to 6 capital letters");
     println!("\nthen as the money of the network itself:");
     rex.fails_aloud("wallet make-coin", "1000 BOAT Real Threads", "the network's own money");
+    rex.fails_aloud("wallet make-coin", "1000 LOOM Real Money", "the network's own money is called LOOM");
     println!("\nthen he tries to send some of mia's, although he has none:");
     rex.fails_aloud("wallet send-coin", &format!("BOAT-1 {} 250", bens), "doesn't have that much of this coin");
     println!("\nso he takes exactly the same words as mia. nobody stops him, because a name belongs to nobody:");
@@ -382,7 +383,7 @@ fn show(folder: &Path) {
     let line = mia.line("explorer coin", "").replace("explorer coin ", "explorer history ");
     let history = mia.run(&line).1;
     println!("\ncoins that people make are not private. this is what the ledger tells everyone about mia's gift, and below \
-        it about the 10 threads that she paid ben:\n");
+        it about the 10 LOOM that she paid ben:\n");
     // The first secret payment after the gift is hers. Only somebody who watched her can know that. If one says
     // what it pays out in the open, it isn't just a payment.
     let mut lines = history.lines().map(str::trim).skip_while(|line| !line.contains("250 of the coin BOAT-1"));

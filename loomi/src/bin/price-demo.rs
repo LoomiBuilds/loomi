@@ -34,7 +34,7 @@ use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::threads::threads;
 use solana::trades::{decimal, Trades};
 use solana::user_coin::CoinId;
-use solana::versions::VERSION;
+use solana::versions::EVERY_TURN;
 use solana::visitor::Visitor;
 use solana::wallet::Wallet;
 use std::cell::RefCell;
@@ -238,7 +238,7 @@ impl Town {
         }).collect();
         let cards: Vec<_> = homes.iter().map(|home| home.card().clone()).collect();
         let stakes = cards.iter().map(|card| (card.key, 1_000)).collect();
-        let network = Network::open_with_stakes(&bank, 1_000_000, &stakes, 1, 600, 0).with_rules(VERSION);
+        let network = Network::open_with_stakes(&bank, 1_000_000, &stakes, 1, 600, 0).with_rules(EVERY_TURN);
         let invitation = Invitation::new(network, TURN, cards);
         good(invitation.write(&folder.join("invitation")));
         homes.iter().for_each(|home| good(home.join(&invitation)));

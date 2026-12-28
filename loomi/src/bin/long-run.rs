@@ -56,9 +56,9 @@ use solana::one_time_address::ReceiverKeys;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::spelled;
 use solana::tally::{self, Run};
-use solana::threads;
+use solana::threads::{self, threads, LOOM};
 use solana::unsent::Unsent;
-use solana::versions::VERSION;
+use solana::versions::{LOOMS, VERSION};
 use solana::wallet::{market_key, order_ends};
 use std::collections::{BTreeMap, BTreeSet};
 use std::env::{args, args_os, current_exe, temp_dir};
@@ -95,6 +95,8 @@ const MOST_MACHINES: usize = 10;
 const NAMES: [&str; 5] = ["ann", "bob", "cat", "dan", "eve"];
 
 const TURN: Duration = Duration::from_secs(1);
+
+/// These are looms. A run in which the rules change opens with older ones, and there they are single threads, see `LOOMS`.
 const TOKENS: i64 = 1_000_000;
 
 /// The first machines put up this much each. It isn't more than what people can get, so they can really be needed.
@@ -402,9 +404,16 @@ struct Town<'a> {
     markets: Mutex<Vec<String>>,
     look: String,
     counts: Mutex<BTreeMap<String, usize>>,
+    /// How many threads one is, whenever somebody pays one.
+    unit: u64,
 }
 
 impl<'a> Town<'a> {
+    /// How to say so much money to a wallet, in one word.
+    fn money(&self, amount: u64) -> String {
+        if self.unit == 1 { amount.to_string() } else { format!("{}loom", amount) }
+    }
+
     fn turn(&self) -> u64 {
         self.clock.turn().unwrap_or(0)
     }
@@ -593,7 +602,8 @@ impl<'a> Person<'a> {
     /// words. It always takes as many dice.
     fn trade(&mut self, friend: &str, open: &str) -> Option<(&'static str, Vec<String>, String)> {
         let (wants, what) = (self.trader.below(100), self.trader.below(100));
-        let (pick, amount) = (self.trader.below(1_000) as usize, self.trader.between(5, 120).to_string());
+        let (pick, amount) = (self.trader.below(1_000) as usize, self.trader.between(5, 120));
+        let (money, amount) = (self.town.money(amount), amount.to_string());
         let markets = self.town.markets.lock().unwrap().clone();
         if wants >= 45 || !self.has_asked {
             return None;
@@ -621,11 +631,11 @@ impl<'a> Person<'a> {
                 ("send-coin", words(&[coin, open, &amount]), format!("sends {} {} of {}", friend, amount, coin))
             }
             80..=87 => {
-                ("buy", words(&[coin, &amount, "900000"]), format!("wants nearly all of {} for {}", coin, amount))
+                ("buy", words(&[coin, &money, "900000"]), format!("wants nearly all of {} for {}", coin, money))
             }
-            88..=91 => ("price", words(&[coin, "buy", &amount]), format!("asks what {} costs", coin)),
+            88..=91 => ("price", words(&[coin, "buy", &money]), format!("asks what {} costs", coin)),
             92..=99 => ("take-home", vec![], "takes home what came back from markets".to_string()),
-            _ => ("buy", words(&[coin, &amount]), format!("buys {} for {}", coin, amount)),
+            _ => ("buy", words(&[coin, &money]), format!("buys {} for {}", coin, money)),
         })
     }
 
@@ -638,8 +648,10 @@ impl<'a> Person<'a> {
             let (choice, other) = (self.dice.below(100), self.dice.below(NAMES.len() as u64 - 1) as usize);
             let amount = self.dice.between(1, 60);
             // Out of hiding comes more at once, or nobody would have open money for a coin or a jar.
-            let stake = (100 + amount * 4).to_string();
-            let (is_even, amount, more_open) = (amount % 2 == 0, amount.to_string(), (amount * 3).to_string());
+            let (stake, more_open) = (self.town.money(100 + amount * 4), self.town.money(amount * 3));
+            // A program only knows threads, and of a coin there are only whole ones.
+            let (is_even, in_threads) = (amount % 2 == 0, (amount * self.town.unit).to_string());
+            let (money, amount) = (self.town.money(amount), amount.to_string());
             let (is_hasty, haste) = (self.dice.below(4) == 0, self.dice.between(100, 8_000));
             sleep(Duration::from_millis(wait));
             let (friend, hidden, open) = &self.town.people[(self.i + 1 + other) % NAMES.len()];
@@ -648,10 +660,10 @@ impl<'a> Person<'a> {
             let jar = self.town.jar.lock().unwrap().clone();
             let (what, more, words) = match choice {
                 _ if !self.has_asked => ("ask", vec![], "asks for test money".to_string()),
-                0..=34 => ("pay", vec![&hidden[..], &amount[..]], format!("pays {} {} in secret", friend, amount)),
-                35..=46 => ("pay-openly", vec![&open[..], &amount[..]], format!("pays {} {} openly", friend, amount)),
+                0..=34 => ("pay", vec![&hidden[..], &money[..]], format!("pays {} {} in secret", friend, money)),
+                35..=46 => ("pay-openly", vec![&open[..], &money[..]], format!("pays {} {} openly", friend, money)),
                 47..=57 => ("unhide", vec![&more_open[..]], format!("takes {} out of hiding", more_open)),
-                58..=64 => ("hide", vec![&amount[..]], format!("hides {}", amount)),
+                58..=64 => ("hide", vec![&money[..]], format!("hides {}", money)),
                 65..=74 => match coin {
                     Some(ref coin) => ("send-coin", vec![&coin[..], &open[..], &amount[..]], coin_words),
                     // They all want the same ticker, so their wallets have to tell the coins apart.
@@ -663,9 +675,9 @@ impl<'a> Person<'a> {
                 75..=84 => match jar {
                     None => ("publish", vec![&jar_text[..]], "publishes a jar".to_string()),
                     Some(ref jar) if is_even => {
-                        ("call", vec![&jar[..], &amount[..], "0"], format!("puts {} into a jar", amount))
+                        ("call", vec![&jar[..], &money[..], "0"], format!("puts {} into a jar", money))
                     }
-                    Some(ref jar) => ("call", vec![&jar[..], "0", &amount[..]], format!("takes {} out of a jar", amount)),
+                    Some(ref jar) => ("call", vec![&jar[..], "0", &in_threads[..]], format!("takes {} out of a jar", money)),
                 },
                 85..=88 => ("ask", vec![], "asks for test money".to_string()),
                 // A few of these are as much as one of the first machines has.
@@ -673,7 +685,7 @@ impl<'a> Person<'a> {
                     ("stake", vec![&stake[..]], format!("puts up {} for the machine", stake))
                 }
                 96 if self.machine().is_some() => {
-                    ("unstake", vec![&amount[..]], format!("asks for {} of the stake back", amount))
+                    ("unstake", vec![&money[..]], format!("asks for {} of the stake back", money))
                 }
                 97 if self.machine().is_some() => ("collect", vec![], "hides what the machine earned".to_string()),
                 _ => ("show", vec![], "looks at the wallet".to_string()),
@@ -788,9 +800,11 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         (*name, hidden, spelled::open(&key.pubkey()))
     }).collect();
     let cards: Vec<_> = homes[..voters].iter().map(|home| home.card().clone()).collect();
-    let stakes = cards.iter().map(|card| (card.key, STAKE)).collect();
-    let network = Network::open_with_stakes(&bank, TOKENS, &stakes, PRICE, PERIOD, REWARD).with_rules(first_rules);
-    let invitation = good(Invitation::new(network, TURN, cards).with_gift(GIFT));
+    let unit = if first_rules >= LOOMS { LOOM } else { 1 };
+    let stakes = cards.iter().map(|card| (card.key, STAKE * unit as i64)).collect();
+    let network = Network::open_with_stakes(&bank, TOKENS * unit as i64, &stakes, PRICE * unit, PERIOD, REWARD * unit)
+        .with_rules(first_rules);
+    let invitation = good(Invitation::new(network, TURN, cards).with_gift(GIFT * unit));
     good(invitation.write(&folder.join("invitation")));
     for (i, home) in homes.iter().enumerate() {
         if i < voters {
@@ -850,6 +864,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         markets: Mutex::default(),
         look: look.display().to_string(),
         counts: Mutex::default(),
+        unit,
     };
     let mut people: Vec<Person> = (0..NAMES.len()).map(|i| Person::new(i, &town, number)).collect();
     all_at_once(&mut people, &mut machines, |person| person.live());
@@ -928,7 +943,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     for (from, _) in counts.iter().filter(|(from, _)| *from <= end) {
         let stakes = stakes_at(*from);
         let say: Vec<String> = stakes.iter().enumerate().filter(|(_, stake)| **stake > 0)
-            .map(|(i, stake)| format!("machine {} with {}", i + 1, stake)).collect();
+            .map(|(i, stake)| format!("machine {} with {}", i + 1, threads(*stake))).collect();
         println!("from turn {} on, these have a say: {}", from, say.join(", "));
     }
     println!();
@@ -937,8 +952,8 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     let liar = plan.liar.filter(|_| lie.is_some()).map(|(liar, _)| homes[liar].card().key);
     for one in &verdict.caught {
         println!("machine {} was caught. machine {} had the proof written down in turn {}. of the {} that it put up, \
-            {} are still locked in the end", number_of(&one.liar), number_of(&one.by), one.turn, STAKE,
-            verdict.stakes.get(&one.liar).cloned().unwrap_or(0));
+            {} are still locked in the end", number_of(&one.liar), number_of(&one.by), one.turn,
+            threads(STAKE as u64 * unit), threads(verdict.stakes.get(&one.liar).cloned().unwrap_or(0)));
         if Some(one.liar) != liar {
             problems.push(format!("machine {} was punished, and it told no lie", number_of(&one.liar)));
         }

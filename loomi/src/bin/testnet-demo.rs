@@ -31,7 +31,7 @@ use solana::ring_payment::RING_SIZE;
 use solana::signature::{KeyPair, KeyPairUtil};
 use solana::tap::EVERY;
 use solana::test_network::{TestNetwork, MACHINES};
-use solana::threads;
+use solana::threads::{self, threads, LOOM};
 use solana::two_views::explain_to_stranger;
 use solana::wallet::Wallet;
 use solana::wish::{Wish, LEAST_WORK};
@@ -351,11 +351,11 @@ fn show(folder: &Path) {
     let bens = ben.switch_on("machine join", "screen");
     let text = ben.wallet("wallet new", "", true);
     let to_ben = found(text.split_whitespace().find(|word| word.starts_with("hidden-")));
-    mia.wallet("wallet pay", &format!(" {} 35", to_ben), true);
+    mia.wallet("wallet pay", &format!(" {} 35 LOOM", to_ben), true);
     let (hers, his) = (mia.secret(), ben.secret());
-    println!("\nmia has {} now, and ben has {}. a payment costs 2. this is what the ledger tells everyone else \
-        about it:", hers, his);
-    assert_eq!((hers, his), (63, 35));
+    println!("\nmia has {} now, and ben has {}. a payment costs 0.5 LOOM. this is what the ledger tells everyone else \
+        about it:", threads(hers), threads(his));
+    assert_eq!((hers, his), (64_500_000, 35 * LOOM));
     let history = checked_history(&mia.folder.join("my-machine"));
     let seed = good(mia.home().invitation()).network.seed;
     let lines = explain_to_stranger(&history, &seed);
@@ -365,8 +365,8 @@ fn show(folder: &Path) {
     drop(mias);
     let mut mias = mia.switch_on("machine start", "second-screen");
     println!("  {}", mias.wait_for("turns in its ledger"));
-    println!("  mia still has {}.", mia.secret());
-    assert_eq!(mia.secret(), 63);
+    println!("  mia still has {}.", threads(mia.secret()));
+    assert_eq!(mia.secret(), 64_500_000);
 
     let rex = Person::new(folder, "rex", &page);
     println!("\nnow rex comes. he wants everything. he joins like the others, and then his own program makes \
@@ -397,11 +397,11 @@ fn show(folder: &Path) {
         wishes there are and whoever makes them.", turns, got, GREED, EVERY);
     assert!(got as u64 <= turns / EVERY + 1 && got < GREED, "rex got more than there should be");
     let line = giver.wait_for("left to give");
-    let left: u64 = found(line.split(' ').filter_map(|word| word.parse().ok()).last());
+    let left = found(line.split("it has ").nth(1).and_then(threads::read));
     let invitation = &greedy.invitation;
     let gifts = left / (found(invitation.gift) + invitation.network.price());
     println!("there is still {} left. for all of it he has to beat everyone else {} times in a row. that takes \
-        {} days at least.", left, gifts, gifts * EVERY / 86_400);
+        {} days at least.", threads(left), gifts, gifts * EVERY / 86_400);
 
     // Everybody stops. The machines of the network notice that it is gone, and let go of their files.
     let spies = [&mia, &ben, &rex].iter().map(|one| one.home().card().address).collect::<Vec<_>>();
@@ -424,7 +424,7 @@ fn show(folder: &Path) {
     ledgers.extend([&mia, &ben, &rex].iter().map(|one| {
         (format!("the machine of {}", one.name), one.folder.join("my-machine").join("ledger"))
     }));
-    let claims = [(&mia, 63), (&ben, 135)].iter().map(|(one, secret)| {
+    let claims = [(&mia, 64_500_000), (&ben, 135 * LOOM)].iter().map(|(one, secret)| {
         let key = one.keypair();
         let (owner, keys) = (key.pubkey(), ReceiverKeys::from_keypair(&key));
         Claim { who: one.name.to_string(), owner, keys, open: 0, secret: *secret, coins: vec![] }

@@ -110,9 +110,9 @@ use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use solana::two_stories::TwoStories;
 use solana::two_views::{explain_to_owner, explain_to_stranger};
 use solana::unsent::Unsent;
-use solana::pool::{Order, Pool, Side, FIRST_THREADS, FIRST_THREADS_BEFORE, SUPPLY};
+use solana::pool::{Order, Pool, Side, FIRST_LOOMS, FIRST_THREADS, FIRST_THREADS_BEFORE, SUPPLY};
 use solana::user_coin::{CoinAction, CoinBook};
-use solana::versions::{self, Ready, EVERY_TURN, MARKETS, NAMED_COINS, NOTICE, SHORT_TURNS, VERSION};
+use solana::versions::{self, Ready, EVERY_TURN, LOOMS, MARKETS, NAMED_COINS, NOTICE, SHORT_TURNS, VERSION};
 use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::waiting::Waiting;
@@ -13849,7 +13849,7 @@ fn a_whole_test_network_opens_with_one_command() {
     let address = format!("127.0.0.1:{}", port);
     let network = start_in(&folder, testnet, &["net", &address], "otter", "said-net");
     network.wait_until_it_says("the network is on. give net/how-to-join.txt to whoever should join");
-    network.wait_until_it_says("machine 1: it hands out test money, 100 test threads at a time");
+    network.wait_until_it_says("machine 1: it hands out test money, 100 test LOOM at a time");
 
     // All that a stranger does is what is on that page. These are its lines, word for word.
     let page = fs::read_to_string(folder.join("net").join("how-to-join.txt")).unwrap();
@@ -13882,11 +13882,16 @@ fn a_whole_test_network_opens_with_one_command() {
     let machine = follow(0, "said-machine");
     machine.wait_until_it_says("settled up to turn");
     finish(1, &[]);
-    assert!(finish(2, &[]).contains("100 test threads came in"));
+    assert!(finish(2, &[]).contains("100 test LOOM came in"));
     let text = finish(3, &[]);
-    assert!(text.contains("in secret: 100") && text.contains("hidden-"), "{}", text);
+    assert!(text.contains("in secret: 100 LOOM\n") && text.contains("hidden-"), "{}", text);
     let friend = spelled::hidden(&ReceiverKeys::new().address());
-    assert!(finish(4, &[&friend, "35"]).contains("you paid 35 threads in secret"));
+    // A number alone is threads. It says so before it sends that little, and the fee is still there.
+    let mut words: Vec<&str> = lines[4][1..].iter().map(|word| &word[..]).collect();
+    words.extend(&[&friend[..], "35"]);
+    let mut careless = start_in(&folder, program("wallet"), &words, "kettle", "said-careless");
+    assert!(!careless.0.wait().unwrap().success());
+    assert!(finish(4, &[&friend, "35", "LOOM"]).contains("you paid 35 LOOM in secret"));
 
     // With every gift there is, somebody would have less than a third of the stake.
     let paper = Invitation::read(&folder.join("net").join("invitation")).unwrap();
@@ -13918,8 +13923,8 @@ fn a_whole_test_network_opens_with_one_command() {
     network.wait_until_it_says("the network is on");
     let machine = follow(5, "said-machine-again");
     machine.wait_until_it_says("settled up to turn");
-    assert!(finish(3, &[]).contains("in secret: 63"));
-    assert!(finish(2, &[]).contains("this wallet has 163 threads in secret"));
+    assert!(finish(3, &[]).contains("in secret: 64.5 LOOM\n"));
+    assert!(finish(2, &[]).contains("this wallet has 164.5 LOOM in secret"));
     drop((machine, network));
     fs::remove_dir_all(&folder).unwrap();
 }
@@ -14200,7 +14205,7 @@ fn a_rented_server_can_run_a_network_at_an_address_it_does_not_have() {
     // ever comes back here.
     network.wait_until_it_says("192.0.2.1 isn't an address of this computer");
     network.wait_until_it_says("the network is on");
-    network.wait_until_it_says("machine 1: it has 999999968 test threads left to give");
+    network.wait_until_it_says("machine 1: it has 999999992 test LOOM left to give");
     let page = fs::read_to_string(folder.join("net").join("how-to-join.txt")).unwrap();
     assert!(page.contains(&format!("join my-machine {}", at(1))), "{}", page);
 
@@ -14213,7 +14218,7 @@ fn a_rented_server_can_run_a_network_at_an_address_it_does_not_have() {
         text
     };
     says(&["new", "wallet"]);
-    assert!(says(&["ask", "wallet", "net/machine-2"]).contains("100 test threads came in"));
+    assert!(says(&["ask", "wallet", "net/machine-2"]).contains("100 test LOOM came in"));
 
     // Somebody far away joins. They hear of all four at the address that they can reach, and not at one that only
     // works on the server.
@@ -14246,9 +14251,9 @@ fn a_rented_server_can_run_a_network_at_an_address_it_does_not_have() {
     wallet.it_is(paper.clock().turn().unwrap());
     let patience = Duration::from_secs(30);
     assert!(wallet.hand_to_one(patience).is_some());
-    let wish = wallet.wish(100, LEAST_WORK);
+    let wish = wallet.wish(100_000_000, LEAST_WORK);
     let (opening, length) = (&paper.network.opening, paper.network.hashes_per_turn);
-    while wallet.purse(opening, length, patience).map_or(0, |purse| purse.total()) < 100 {
+    while wallet.purse(opening, length, patience).map_or(0, |purse| purse.total()) < 100_000_000 {
         assert!(start.elapsed() < Duration::from_secs(90), "the wish got lost");
         wallet.ask(&wish);
         sleep(Duration::from_millis(500));
@@ -16411,6 +16416,7 @@ fn a_faker_copies_a_coin_and_the_wallet_tells_which_is_which() {
         // Rex tries what is easier to see through first.
         "this didn't work: a ticker has 3 to 6 capital letters",
         "this didn't work: only the network's own money is called threads",
+        "this didn't work: only the network's own money is called LOOM",
         "this didn't work: this wallet doesn't have that much of this coin",
         "rex types: cargo run --release --bin wallet make-coin my-wallet my-machine 1000 BOAT Paper Boat",
         "you made BOAT-2, Paper Boat. there are 1000 of it",
@@ -18270,12 +18276,13 @@ fn the_candles_of_a_coin_add_up_trade_by_trade() {
 
 #[test]
 fn anyone_can_look_at_a_market_without_a_wallet() {
+    // This is a network from before there were looms.
     let folder = std::env::temp_dir().join(format!("loomi-look-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
     let home = homes_in(&folder, &["machine"], 9_000).remove(0);
     let bank = key_file::open_or_create_locked(&folder.join("bank"), "otter").unwrap();
     let stakes = Some((home.card().key, 1_000)).into_iter().collect();
-    let network = Network::open_with_stakes(&bank, 100_000, &stakes, 2, 600, 0).with_rules(VERSION);
+    let network = Network::open_with_stakes(&bank, 100_000, &stakes, 2, 600, 0).with_rules(EVERY_TURN);
     let paper = Invitation::new(network, Duration::from_millis(200), vec![home.card().clone()]);
     home.join(&paper).unwrap();
     let place = folder.join("machine");
@@ -19067,6 +19074,158 @@ fn the_networks_own_money_is_called_threads() {
     let page = guide(&door, &paper);
     assert!(page.contains("the money in here is called threads, and it is worth nothing"), "{}", page);
     assert!(page.contains("get 100 test threads."), "{}", page);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn one_loom_is_a_million_threads() {
+    // Every amount is said to the last thread, and whoever reads it back has the same number.
+    for (amount, words) in &[(99_999u64, "99999 threads"), (100_000, "0.1 LOOM"), (1_000_000, "1 LOOM"), (64_500_000, "64.5 LOOM"),
+        (1_000_001, "1.000001 LOOM"), (5_000_000_000_000_000, "5000000000 LOOM")]
+    {
+        assert_eq!((&threads(*amount)[..], threads::read(words), threads::typed(words)), (*words, Some(*amount), Some(*amount)));
+    }
+    assert_eq!((test_threads(100_000_000), threads::read("99.5 test LOOM left to give")),
+        ("100 test LOOM".to_string(), Some(99_500_000)));
+    // What people type can't be cut off or rounded behind their back.
+    for (text, amount) in &[("40", Some(40)), ("40 threads", Some(40)), ("1 thread", Some(1)), ("2.5loom", Some(2_500_000)),
+        ("0.000001 LOOM", Some(1)), ("3 looms", Some(3_000_000)), ("2.5", None), ("0.0000001 LOOM", None), (".5 LOOM", None),
+        ("5. LOOM", None), ("-1 LOOM", None), ("+1 LOOM", None), ("1 LOOM more", None), ("1e3 LOOM", None), ("LOOM", None), ("", None),
+        ("18446744073709 LOOM", Some(18_446_744_073_709_000_000)), ("18446744073710 LOOM", None)]
+    {
+        assert_eq!(threads::typed(text), *amount, "{:?}", text);
+    }
+
+    // The same market a million times bigger. It has the same price for a whole loom, and whoever brings a hundred looms gets what a
+    // hundred threads got. The checker that believes no machine comes to the same.
+    let (bank, ben) = (KeyPair::new(), KeyPair::new());
+    let mut got = vec![];
+    for (rules, one, counts) in vec![(EVERY_TURN, 1, FIRST_THREADS), (LOOMS, 1_000_000, FIRST_LOOMS)] {
+        let stakes = Some((KeyPair::new().pubkey(), 1_000)).into_iter().collect();
+        let network = Network::open_with_stakes(&bank, 1_000 * one as i64, &stakes, 0, 10, 0).with_rules(rules);
+        let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
+        let mut one_machine = OneMachine { stamps, ledger: network.opening.clone(), network };
+        let made = one_machine.market(&bank, 1_000_000, "BOAT");
+        let give = Transaction::new(&bank, ben.pubkey(), 500 * one as i64, one_machine.stamps.make(0));
+        let books = one_machine.write(vec![made.clone(), give]);
+        assert_eq!(books.coins.markets().get(&made.sig).unwrap().pool().price(), (counts, 1_000_000));
+        let order = Order { side: Side::Buy, brings: 100 * one, least: 1 };
+        let bought = one_machine.order(&ben, made.sig, order, 5);
+        let books = one_machine.write(vec![bought]);
+        got.push(books.coins.balance(&made.sig, &ben.pubkey()));
+        assert_eq!(books.coins.markets().get(&made.sig).unwrap().pool().threads(), 100 * one - one / 2);
+        let mut trades = Trades::new(&one_machine.ledger[1]);
+        trades.hear(&made, 0);
+        assert_eq!(trades.price(&made.sig), Some((counts, 1_000_000)));
+        let second = SecondBooks::count(&one_machine.ledger, &one_machine.network.stakes());
+        assert!(second.problems.is_empty(), "{:?}", second.problems);
+        // The price in words, and when all of it first cost ten thousand.
+        let about = books.coins.about(&made.sig).unwrap();
+        let card = CoinCard::new(about, &books.coins, &one_machine.ledger, &[0; 16]).unwrap().market.unwrap();
+        assert_eq!(card.reached[0].market_cap_in_threads, (10_000 * one).to_string());
+        let unit = if one == 1 { "one thread is worth about 192" } else { "one LOOM is worth about 192" };
+        assert!(card.explain()[0].contains(unit), "{}", card.explain()[0]);
+    }
+    assert_eq!(got, vec![99 * 1_000_000 / (5_000 + 2 * 99); 2]);
+}
+
+#[test]
+fn a_running_network_keeps_its_numbers_and_nobody_calls_a_coin_loom() {
+    // Somebody who writes their own program can still put such a name together. The text has to stay as long as it was.
+    let bank = KeyPair::new();
+    let fake = |made: &Transaction, name: &[u8; 10], ticker: &[u8; 4]| {
+        let mut bytes = serialize(&made.plan).unwrap();
+        let place = bytes.windows(10).position(|part| part == b"Paper Boat").unwrap();
+        bytes[place..place + 10].copy_from_slice(name);
+        let place = bytes.windows(4).position(|part| part == b"BOAT").unwrap();
+        bytes[place..place + 4].copy_from_slice(ticker);
+        let mut made = made.clone();
+        made.plan = deserialize(&bytes).unwrap();
+        made.sign(&bank);
+        made
+    };
+    for (name, ticker) in &[("Loom", "ABC"), ("Real L00M", "ABC"), ("l o o m s", "ABC"), ("Paper Boat", "LOOM"), ("Paper Boat", "LOOMS")] {
+        assert_eq!(CoinName::new(name, ticker).unwrap_err(), "only the network's own money is called LOOM", "{} {}", name, ticker);
+    }
+    assert!(CoinName::new("Heirloom Seeds", "BLOOM").is_ok());
+
+    let (network, mints) = open_with_stakes(&bank, &[1_000; 4]);
+    let network = network.with_rules(LOOMS - 1);
+    let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
+    let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    machines.iter_mut().for_each(|machine| machine.know_version(LOOMS));
+    let market = |turn: u64| {
+        Transaction::new_coin_with_market(&bank, 1_000_000, CoinName::new("Paper Boat", "BOAT").unwrap(), stamps.make(turn))
+    };
+    let all = [0, 1, 2, 3];
+    let early = fake(&market(0), b"Paper Boat", b"LOOM");
+    let books = |machine: &Machine| Accountant::replay(machine.history(), &network.seed, None).unwrap();
+    machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Event(Event::Transaction(early.clone())), 0)));
+    let mut turn = 0;
+    while machines[0].version_at(turn) < LOOMS {
+        assert!(turn < 200, "the rules never changed");
+        live_through(&mut machines, &all, turn);
+        turn += 1;
+    }
+
+    // From there on nobody writes down such a name. A coin that had it before keeps it, because nothing in the ledger can change.
+    let good = market(turn);
+    let late = [fake(&good, b"Paper Boat", b"LOOM"), fake(&good, b"Paper Loom", b"BOAT")];
+    for tr in late.iter().chain(Some(&good)) {
+        machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Event(Event::Transaction(tr.clone())), turn)));
+    }
+    for _ in 0..6 {
+        live_through(&mut machines, &all, turn);
+        turn += 1;
+    }
+    let mut acc = books(&machines[2]);
+    let names: Vec<_> = acc.coins.made().iter().map(|coin| coin.name.as_ref().unwrap().ticker()).collect();
+    assert_eq!(names, vec!["LOOM", "BOAT"]);
+    // Its money was handed out in threads, so 5,000 looms would be more than there is, and no price would ever move.
+    assert!(acc.coins.markets().iter().all(|(_, market)| market.pool().counted() == FIRST_THREADS));
+    assert_eq!(acc.process_transaction(late[0].clone()), Err(AccountingError::InvalidTransfer));
+
+    // If a liar writes one down anyway, the checker that believes no machine finds it.
+    let wrong = |history: &[Entry]| {
+        let books = SecondBooks::count(history, &network.stakes());
+        books.problems.iter().any(|(_, problem)| problem.contains("calls a coin LOOM"))
+    };
+    let mut history = machines[1].history().to_vec();
+    assert!(!wrong(&history));
+    history.last_mut().unwrap().events.push(Event::Transaction(late[1].clone()));
+    assert!(wrong(&history));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_ledger_can_be_checked_while_its_machine_goes_on() {
+    let folder = std::env::temp_dir().join(format!("loomi-while-on-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (network, mints) = open_with_stakes(&KeyPair::new(), &[1_000; 4]);
+    let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let (ledger, votes) = (folder.join("ledger"), folder.join("ledger.votes"));
+    machines[0].keep_ledger(&ledger).unwrap();
+    let all = [0, 1, 2, 3];
+    (0..5).for_each(|turn| live_through(&mut machines, &all, turn));
+    let before = (fs::read(&ledger).unwrap(), fs::read(&votes).unwrap());
+    (5..9).for_each(|turn| live_through(&mut machines, &all, turn));
+    let newer = fs::read(&votes).unwrap();
+    drop(machines);
+
+    // Somebody checks the ledger in the moment after turn 4, and that takes a while. Before they are done, the machine
+    // settles four more turns. This file only gives its bytes away when it is read, so it can show exactly that.
+    let (slow, its_votes) = (folder.join("slow"), folder.join("slow.votes"));
+    assert!(Command::new("mkfifo").arg(&slow).status().unwrap().success());
+    fs::write(&its_votes, &before.1).unwrap();
+    let path = slow.clone();
+    let machine = std::thread::spawn(move || {
+        let mut file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        fs::write(&its_votes, &newer).unwrap();
+        std::io::Write::write_all(&mut file, &before.0).unwrap();
+    });
+    let check_up = network.machine(KeyPair::new()).unwrap().check_ledger(&slow).unwrap();
+    machine.join().unwrap();
+    assert!(check_up.is_whole() && check_up.settled.is_some(), "{}", check_up.explain().join("\n"));
     fs::remove_dir_all(&folder).unwrap();
 }
 

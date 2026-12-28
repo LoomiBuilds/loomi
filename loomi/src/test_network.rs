@@ -14,7 +14,7 @@
 use home::{Home, Invitation};
 use key_file;
 use signature::KeyPair;
-use threads::test_threads;
+use threads::{test_threads, threads, LOOM};
 use spelled;
 use std::fs::{create_dir, rename, write};
 use std::io::{Error, ErrorKind, Result};
@@ -26,12 +26,15 @@ use settled::with_end;
 pub const MACHINES: usize = 4;
 
 /// So much there is to give away, and each machine puts up as much.
-const TOKENS: i64 = 1_000_000_000;
-const GIFT: u64 = 100;
-const PRICE: u64 = 2;
+const TOKENS: i64 = 1_000_000_000 * LOOM as i64;
+const GIFT: u64 = 100 * LOOM;
 
-/// New tokens in each period for the machines that are on.
-const REWARD: u64 = 1_000;
+/// Half a loom. A gift pays for less than 200 payments then, and there is one gift every few turns at most. So nobody can fill the
+/// network with free money, and somebody who only tries things out hardly notices.
+const PRICE: u64 = LOOM / 2;
+
+/// New money in each period for the machines that are on.
+const REWARD: u64 = 1_000 * LOOM;
 
 /// The machine that strangers join at. It isn't the first one, because that has the tap.
 const DOOR: usize = 1;
@@ -107,10 +110,14 @@ impl TestNetwork {
 pub fn guide(door: &SocketAddr, invitation: &Invitation) -> String {
     let name = spelled::network(&invitation.name());
     let gift = test_threads(invitation.gift.unwrap_or(0));
+    let price = match invitation.network.price() {
+        0 => "it costs nothing here".to_string(),
+        price => format!("it costs {}", threads(price)),
+    };
     format!("\
 how to join this test network
 
-the money in here is called threads, and it is worth nothing. this is a prototype that no expert has checked, so don't use it for
+the money in here is called threads, and it is worth nothing. a million threads are 1 LOOM. this is a prototype that no expert has checked, so don't use it for
 anything that matters. what you need is rust and the folder with this code. say all of this in that folder.
 
 1. switch on a machine of your own. it gets the whole history from the others and checks it:
@@ -134,7 +141,8 @@ one that starts with open- is for coins that people make, and everyone sees what
 
   cargo run --release --bin wallet show my-wallet my-machine
 
-5. pay somebody. put their hidden address and an amount at the end:
+5. pay somebody. {price}, and more while the network is full. put their hidden address and an amount at the end, such as
+hidden-... 2.5 LOOM. you can go down to a single thread: 0.000001 LOOM:
 
   cargo run --release --bin wallet pay my-wallet my-machine
 
@@ -175,16 +183,16 @@ all of it is in the market then, and you have none. every turn can move the pric
 a second. so whoever buys before others pays less than they do. all orders in one turn get the same price.
 
 10. see what you would get at the newest price. it can change until your order has its turn. this only looks. put the coin at
-the end, then buy or sell, and how much, such as BOAT-1 buy 40:
+the end, then buy or sell, and how much, such as BOAT-1 buy 4 LOOM, or BOAT-1 sell 200:
 
   cargo run --release --bin wallet price my-wallet my-machine
 
-11. buy some. put the coin and how many threads you bring at the end, such as BOAT-1 40:
+11. buy some. put the coin and how much money you bring at the end, such as BOAT-1 4 LOOM:
 
   cargo run --release --bin wallet buy my-wallet my-machine
 
 if the price gets worse than your limit before your order has its turn, you get back what you brought. your wallet says what
-the limit is. when many people buy at once, you can put more room behind the order, such as BOAT-1 40 within 20. then you
+the limit is. when many people buy at once, you can put more room behind the order, such as BOAT-1 4 LOOM within 20. then you
 may also get up to 20 percent less.
 
 12. sell some, whenever you like. put the coin and how many at the end, such as BOAT-1 all:
