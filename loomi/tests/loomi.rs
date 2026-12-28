@@ -18329,6 +18329,15 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
     assert_eq!(drawn["first_turn_at_ms"], paper.started_at());
     assert_eq!((&candle["first_turn"], &candle["open"]), (&(turn / 5 * 5).into(), &"0.005".into()));
     assert_eq!((&candle["close"], &candle["high"], &candle["low"]), (&candle["high"], &json["market"]["price_in_threads"], &candle["open"]));
+    let (is_done, text, _) = explorer(&["candles", "machine", "BOAT", "5"]);
+    for line in &["coin BOAT-2, Paper Boat", "### went up", "all of it together would cost 7200 threads"] {
+        assert!(is_done && text.contains(line), "{:?} is missing in\n{}", line, text);
+    }
+    // Whoever only has the page finds all of these on it.
+    let page = guide(&home.card().address, &paper);
+    for words in &["candles", "candles-json", "since-json"] {
+        assert!(page.contains(&format!("  cargo run --release --bin explorer {} my-machine\n", words)), "{}", page);
+    }
     let (is_done, text, _) = explorer(&["since-json", "machine", "BOAT", &turn.to_string()]);
     let since: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert!(is_done && since["prices"].as_array().unwrap().len() == 1 && since["prices"][0]["turn"] == turn, "{}", text);
