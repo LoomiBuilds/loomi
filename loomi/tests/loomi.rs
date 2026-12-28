@@ -17628,8 +17628,8 @@ fn the_explorer_shows_how_a_price_came_about() {
     // Two rounds are settled, and the empty ones between them aren't listed. Everybody got what the accountant gave them.
     let acc = Accountant::replay(&ledger, &seed, None).unwrap();
     let rounds = Trades::read(&ledger).remove(&coin).unwrap();
-    let share = 990 * 1_000_000 / (FIRST_THREADS + 2 * 1_980);
-    let (threads_in, coins_in) = (FIRST_THREADS + 2_000 - 10, 1_000_000 - 2 * share);
+    let share = 990 * 1_000_000 / (FIRST_THREADS_BEFORE + 2 * 1_980);
+    let (threads_in, coins_in) = (FIRST_THREADS_BEFORE + 2_000 - 10, 1_000_000 - 2 * share);
     let later = (u128::from(threads_in + 2 * 198), u128::from(coins_in + 200_000));
     let counted: Vec<_> = rounds.iter().map(|round| {
         (round.turn, round.is_opening, round.price, (round.buys, round.sells, round.refused))
