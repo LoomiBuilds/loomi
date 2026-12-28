@@ -312,7 +312,7 @@ class Ledger {
             const [first] = all;
             if (!first || all.some((vote) => !same(vote.choice, first.choice))) throw caught('votes that do not fit together');
             const voters = known.for(first.slot);
-            if (!voters || all.length > voters.size) throw caught('more votes than anybody can count');
+            if (!voters) throw caught('votes for a time that is too far ahead');
             const [enough, signed] = [2n * total(voters.values()), new Map()];
             for (const vote of all) {
                 const stake = voters.get(vote.voter) || 0n;
