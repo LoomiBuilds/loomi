@@ -496,7 +496,7 @@ impl Accountant {
     /// What would pay for this event as things are now? None if it was carried out already, or
     /// its coins are gone. This is only a quick look, to tell what deserves a place in line.
     pub(crate) fn backing(&self, event: &Event) -> Option<Backing> {
-        if self.shows_the_coin(event) || self.is_too_early(event) || self.is_too_late(event) {
+        if self.shows_the_coin(event) || self.is_too_early(event) || self.is_called_loom(event) || self.is_too_late(event) {
             return None;
         }
         let fee = match self.fee(event) {
