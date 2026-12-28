@@ -81,7 +81,7 @@ const readOpeningEvent = (reader, found) => {
     found.events.push(reader.since(start));
 };
 const readOpening = (bytes) => {
-    const [reader, found] = [new Reader(bytes), { events: [], period: PERIOD, rules: 1 }];
+    const [reader, found] = [new Reader(bytes), { events: [], period: PERIOD, rules: 1, price: 0n, reward: 0n, isOpen: false }];
     const seed = key32(reader);
     reader.list(() => {
         reader.u64();
