@@ -503,7 +503,7 @@ fn ask(wallet: &str, place: &str) -> Result<()> {
         let purse = wallet.purse(&network.opening, network.hashes_per_turn, PATIENCE);
         if let Some(purse) = purse.filter(|purse| wallet.is_granted(&wish, purse)) {
             println!("{} came in, and this wallet has {} in secret now. whoever gave it doesn't know who you \
-                are. they do know which coin in the ledger it is.", gift, purse.total());
+                are. they do know which coin in the ledger it is.", test_threads(gift), threads(purse.total()));
             return Ok(());
         }
         // A wish holds for two periods at most. Whoever hands out the money can be off for longer than that.
