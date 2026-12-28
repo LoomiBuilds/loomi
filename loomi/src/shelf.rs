@@ -237,6 +237,54 @@ impl Shelf {
         true
     }
 
+    /// The machine has votes for this turn, and can prove what everybody has then. It only counts if that is the newest one here.
+    pub fn trust(&mut self, sure: Sure) {
+        let is_new = self.sure.as_ref().map_or(true, |known| known.turns < sure.turns);
+        if is_new && sure.turns == self.turns {
+            self.sure = Some(sure);
+            self.remembered.borrow_mut().clear();
+        }
+    }
+
+    fn sure(&self) -> Result<&Sure, Problem> {
+        let problem = "this machine has no votes to show yet. ask again in a moment";
+        self.sure.as_ref().filter(|sure| sure.turns > 0).ok_or(Problem::Missing(problem.to_string()))
+    }
+
+    /// What was written down from this turn on, as far as there are votes for it.
+    fn written(&self, turn: u64) -> Result<Written, Problem> {
+        let sure = self.sure()?;
+        if turn > sure.turns {
+            return Err(Problem::Missing(format!("this machine only knows the turns up to {}", sure.turns - 1)));
+        }
+        let (events, next) = self.written.from(turn as usize, sure.turns as usize);
+        let next = next as u64;
+        let votes = Some(all_in_hex(&sure.votes)).filter(|_| next == sure.turns);
+        Ok(Written { network: self.network(), up_to_turn: sure.turns - 1, ask_next_from_turn: next, events, votes })
+    }
+
+    /// Everybody whose key starts like this. It says nothing about which of them somebody wants to know about.
+    fn accounts(&self, start: &str, tree: fn(&Sure) -> &BalanceTree) -> Result<Accounts, Problem> {
+        let digits: Option<Vec<u8>> = start.bytes().map(|letter| match letter {
+            b'0'..=b'9' => Some(letter - b'0'),
+            b'a'..=b'f' => Some(letter - b'a' + 10),
+            _ => None,
+        }).collect();
+        let digits = digits.filter(|digits| digits.len() <= MOST_DIGITS).ok_or_else(|| {
+            Problem::Senseless("say only the first one or two digits of a key here, or nothing at all. nobody has to know \
+                which one you mean".to_string())
+        })?;
+        let sure = self.sure()?;
+        // Nobody can say more than two digits, so then it is as long as it has to be.
+        let most = if digits.len() < MOST_DIGITS { MOST_ACCOUNTS } else { usize::max_value() };
+        let groups = tree(sure).groups(&digits, most);
+        let too_many = groups.is_none();
+        let groups = groups.unwrap_or_default().iter().map(|group| {
+            Neighbours { accounts: all_in_hex(&group.accounts), path: all_in_hex(&group.path) }
+        }).collect();
+        Ok(Accounts { network: self.network(), up_to_turn: sure.turns - 1, too_many, groups, votes: all_in_hex(&sure.votes) })
+    }
+
     fn network(&self) -> String {
         spelled::network(&self.invitation.name())
     }
