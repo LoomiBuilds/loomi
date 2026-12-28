@@ -17372,7 +17372,7 @@ fn a_running_network_goes_over_to_markets_in_the_same_turn() {
     (first + 60..ends + 15).for_each(|turn| live_through(&mut machines, &all, turn));
 
     // All of them paid out the same, and the old coin is still where it was. It has no market.
-    let share = 495 * 1_000_000 / (FIRST_THREADS + 2 * 2 * 495);
+    let share = 495 * 1_000_000 / (FIRST_THREADS_BEFORE + 2 * 2 * 495);
     for machine in &machines {
         assert!(machine.history() == machines[0].history() && machine.too_old().is_none());
         let books = books(machine);
