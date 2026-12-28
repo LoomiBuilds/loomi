@@ -977,9 +977,9 @@ impl Limit {
 }
 
 fn trade(wallet: &str, place: &str, coin: &str, side: Side, amount: &str, limit: &[&str]) -> Result<()> {
-    let asked = if side == Side::Sell && amount == "all" { None } else { Some(read_amount(amount)?) };
-    let limit = Limit::read(limit)?;
-    let mut pocket = Pocket::open(wallet, place)?;
+    let asked = if side == Side::Sell && amount == "all" { None } else { Some(read_brings(side, amount)?) };
+    let limit = Limit::read(side, limit)?;
+    let mut pocket = Pocket::open_for(wallet, place, if side == Side::Buy { amount } else { "" })?;
     // From here on it is the id that counts, as in `send_coin`.
     let coin = coin_finder::pick(&pocket.books.coins, coin).or_else(wrong)?.clone();
     let (own, label) = (pocket.wallet.market_key(&coin.id), coin_finder::label(&coin));
