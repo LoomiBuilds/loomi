@@ -5893,7 +5893,7 @@ fn the_explorer_tells_orders_and_votes_in_plain_words() {
 
     // The fake one gets no kind words. It is only shown as it is.
     assert_eq!(told.matches("this is a shop").count(), 1);
-    assert!(rest.contains(&format!("calls the program {} with 0 and says 1, 1, 1, 9", short(&fake_id))));
+    assert!(rest.contains(&format!("calls the program {} with 0 threads and says 1, 1, 1, 9", short(&fake_id))));
     assert!(!rest.contains("the shop sells"), "{}", rest);
 }
 
