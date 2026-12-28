@@ -396,6 +396,7 @@ fn explain_work(
     name: &str,
     mut moved: Vec<CoinId>,
     programs: &ProgramBook,
+    coins: &CoinNames,
 ) -> Vec<String> {
     let mut lines = vec![];
     for payment in &work.payments {
