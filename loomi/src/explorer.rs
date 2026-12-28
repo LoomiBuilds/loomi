@@ -473,6 +473,19 @@ fn explain_transaction(tr: &Transaction, entry_index: usize, coins: &CoinNames) 
             let coin = coins.show(&tr.sig);
             return format!("{} makes a new coin, {}, {}, and has all {} of it", from, name.name(), coin, supply);
         }
+        Plan::Coin(CoinAction::CreateWithMarket { supply, ref name }) => {
+            let coin = coins.show(&tr.sig);
+            return format!("{} makes a new coin, {}, {}, and all {} of it are in its market", from, name.name(), coin,
+                supply);
+        }
+        Plan::Coin(CoinAction::MarketBuy { coin, least, .. }) => {
+            return format!("{} brings {} to the market, and wants at least {} of the coin {}", from,
+                threads(tr.tokens), least, coins.show(&coin));
+        }
+        Plan::Coin(CoinAction::MarketSell { coin, amount, least, .. }) => {
+            return format!("{} brings {} of the coin {} to the market, and wants at least {}", from, amount,
+                coins.show(&coin), threads(least));
+        }
         Plan::Coin(CoinAction::Send { coin, amount, to }) => {
             let (to, coin) = (short(&to), coins.show(&coin));
             return format!("{} sends {} {} of the coin {}", from, to, amount, coin);
