@@ -18314,7 +18314,7 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
     };
     assert_eq!(json["market"]["newest_rounds"][0]["price_in_threads"], "0.00698");
     let (is_done, text, _) = explorer(&["market", "machine", "BOAT"]);
-    for line in &["coin BOAT-2, Paper Boat", "it has a market", "every round so far", "##############################  turn",
+    for line in &["coin BOAT-2, Paper Boat", "it has a market", "every turn so far in which orders were settled", "##############################  turn",
         "one thread is worth about 143 of it. 1 bought, 0 sold", "1000 threads ever changed sides here"]
     {
         assert!(is_done && text.contains(line), "{:?} is missing in\n{}", line, text);
