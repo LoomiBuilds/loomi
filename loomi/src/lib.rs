@@ -10,6 +10,8 @@ pub mod balance_tree;
 pub mod balances;
 pub mod branches;
 pub mod breaker;
+pub mod browser_math;
+pub mod browser_wallet;
 pub mod chart;
 pub mod check_up;
 pub mod checked;
