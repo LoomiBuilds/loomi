@@ -312,7 +312,12 @@ impl<'a> Gang<'a> {
         while began.elapsed() < TURN / 3 && self.nodes[0].look(|machine| machine.history().len() as u64) < now + 2 {
             sleep(Duration::from_millis(5));
         }
-        let last = found(self.nodes[0].look(|machine| machine.history().last().map(|entry| entry.id)));
+        // If somebody missed a turn, she has to make up for it, or hers is refused for that.
+        let (history, stakes): (Vec<Entry>, HashMap<PublicKey, i64>) = self.nodes[0].look(|machine| {
+            (machine.history().to_vec(), machine.staked().into_iter().map(|key| (key, machine.stake(&key))).collect())
+        });
+        let network = &self.town.network;
+        let rules = TurnRules::new(found(LeaderSchedule::new(&stakes, network.seed)), network.hashes_per_turn);
         let is_first = !self.is_refused();
         let mut turns: Vec<Vec<Event>> = vec![];
         if is_first {
