@@ -857,8 +857,8 @@ fn find_coin(wallet: &str, place: &str, text: &str) -> Result<()> {
     Ok(())
 }
 
-fn show_market(market: &Market, now: u64) {
-    MarketCard::new(market, now, &[]).explain().iter().for_each(|line| println!("{}", line));
+fn show_market(market: &Market, supply: u64, now: u64) {
+    MarketCard::new(market, supply, now, &[]).explain().iter().for_each(|line| println!("{}", line));
 }
 
 fn open_market(wallet: &str, place: &str, amount: &str, ticker: &str, words: &[&str]) -> Result<()> {
