@@ -159,6 +159,9 @@ const VOTES_AHEAD: u64 = 2;
 /// How many turns to wait before asking again to have a vote written down.
 const SAY_HERE_AGAIN: u64 = 4;
 
+/// How often to go through the saved votes when it starts. The second time is nearly always enough.
+const MAX_LOOKS: usize = 5;
+
 /// How many sets of balances to keep while nothing is decided.
 const MAX_TREES: usize = 32;
 
@@ -364,6 +367,9 @@ pub struct Machine {
     asks: usize,
     /// Where the branches ended when it last asked.
     asked_from: Vec<Hash>,
+    /// The last turn of the last answer, if it is here. An answer can be full of turns that are here already.
+    /// Without this it would ask for the same ones for ever.
+    reached: Option<Hash>,
     /// The last turn that this machine wrote. It never writes one twice.
     last_written: Option<u64>,
     /// Where it writes down its votes and turns before it sends them, if anywhere.
@@ -385,6 +391,8 @@ pub struct Machine {
     /// The last turn that was decided and that this machine has. Its history goes on from there while it
     /// waits for the turns up to a newer one.
     firm: Option<Hash>,
+    /// Two roads that start after this turn each look better from the other one, see `go_to_best`.
+    torn_after: Option<Hash>,
     /// The votes that `decided` comes from, to show to a machine that didn't hear them.
     deciding_votes: Vec<SignedVote>,
     /// This machine's newest pledge.
@@ -468,6 +476,7 @@ impl Machine {
             kept: HashMap::new(),
             asks: 0,
             asked_from: vec![],
+            reached: None,
             last_written: None,
             promises: None,
             disk_waits: 0,
@@ -478,6 +487,7 @@ impl Machine {
             votes: vec![],
             decided: None,
             firm: None,
+            torn_after: None,
             deciding_votes: vec![],
             pledge: None,
             left: 0,
@@ -722,12 +732,22 @@ impl Machine {
 
     /// These go the same way as votes that come in, so whoever changed the file gains nothing.
     fn follow_settled(&mut self, old: Option<Settled>) {
-        if let Some(old) = old {
-            old.caught.into_iter().for_each(|stories| self.catch(stories));
-            old.deciding.into_iter().for_each(|vote| self.count_vote(vote));
-            old.proving.into_iter().for_each(|pledge| self.add_pledge(pledge));
+        // The ones from somebody who has no say are left out. But who has one is written in the history, so look at all of
+        // them again when it got further.
+        for _ in 0..MAX_LOOKS {
+            let before = self.last_id();
+            if let Some(ref old) = old {
+                old.caught.iter().cloned().for_each(|stories| self.catch(stories));
+                old.deciding.iter().cloned().for_each(|vote| self.count_vote(vote));
+                old.proving.iter().cloned().for_each(|pledge| self.add_pledge(pledge));
+            }
+            self.decide();
+            self.make_certain();
+            self.go_to_best();
+            if self.last_id() == before {
+                break;
+            }
         }
-        self.go_to_best();
         self.keep_balances();
         // That is about turns from before, and says nothing about what gets lost now.
         self.had_room = None;
@@ -1583,10 +1603,14 @@ impl Machine {
                 vec![]
             }
             Message::Ask(known) => self.answer(&known),
-            Message::Answered(_) => {
-                // A part of it may be lost. But if it brought anything, go on from there. If not, wait for the next
-                // turn, and then somebody else is asked.
-                if self.branches.ends(MAX_ENDS) != self.asked_from {
+            Message::Answered(last) => {
+                // A part of it may be lost. But if it brought anything, or got further than the last one, go on from
+                // there. If not, wait for the next turn, and then somebody else is asked.
+                let is_further = self.branches.contains(&last) && self.reached != Some(last);
+                if is_further {
+                    self.reached = Some(last);
+                }
+                if is_further || self.branches.ends(MAX_ENDS) != self.asked_from {
                     self.ask(now).into_iter().collect()
                 } else {
                     vec![]
@@ -1719,6 +1743,7 @@ impl Machine {
         let path = self.branches.path(&self.last_id()).expect("its own history is known");
         self.asked_from = self.branches.ends(MAX_ENDS);
         let mut known = self.asked_from.clone();
+        known.extend(self.reached.filter(|id| self.branches.contains(id)));
         let mut back = 1;
         while back <= path.len() {
             known.push(path[path.len() - back].0);
@@ -1995,8 +2020,14 @@ impl Machine {
     }
 
     /// Go to the history with the most votes. Returns what was written on the ones that it left.
+    ///
+    /// Who has how much of a say is written in the history itself. So while nothing is decided, one road can look
+    /// better by the stakes on the other, and that one by the stakes on the first. A machine that went by that alone
+    /// would jump between them for ever. When it notices, it only leaves a road by the stakes at the turn where they
+    /// part, until something is decided. Those are the same on both, and for every machine.
     fn go_to_best(&mut self) -> Vec<Event> {
         let mut left = vec![];
+        let mut seen: HashSet<Hash> = Some(self.last_id()).into_iter().collect();
         loop {
             // What has the most votes may go on with rules that it doesn't know.
             if self.stopped.is_some() {
@@ -2013,11 +2044,28 @@ impl Machine {
             let start = self.firm.filter(|id| self.branches.contains(id));
             let start = start.unwrap_or_else(|| self.branches.root());
             let voters = self.voters_at(self.next_turn());
-            let best = self.branches.heaviest_after(&start, &self.vote_ids(), &voters);
+            let mut best = self.branches.heaviest_after(&start, &self.vote_ids(), &voters);
+            let goes_on = |id: &Hash| {
+                let path = self.branches.path(id).unwrap_or_default();
+                self.last_id() == self.branches.root() || path.iter().any(|(id, _)| *id == self.last_id())
+            };
+            let is_torn = self.torn_after == Some(start);
+            if is_torn && !goes_on(&best) {
+                let turn = self.branches.next_turn(&start).unwrap_or(0);
+                best = self.branches.heaviest_after(&start, &self.vote_ids(), &self.voters_at(turn));
+            }
             drop(voters);
             self.meter.switch(work);
             if best == self.last_id() {
                 return left;
+            }
+            if !seen.insert(best) {
+                if is_torn {
+                    return left;
+                }
+                self.torn_after = Some(start);
+                seen.clear();
+                continue;
             }
             // This can end early, at a turn that isn't allowed. That one is gone afterwards,
             // so there is something else to pick the next time.
@@ -2171,15 +2219,25 @@ impl Machine {
         roots
     }
 
-    /// Did more than two thirds of the stake go along with the vote this many votes back?
+    /// Did more than two thirds of the stake go along with the vote this many votes back? Those who told two stories
+    /// count on neither side. If they did, one of them and one machine that is off could stop all votes, and then it
+    /// could never be confirmed that the liar has no say any more.
     fn others_agree(&self, tower: &Tower) -> bool {
         let votes = tower.votes();
         if votes.len() <= MAX_VOTES_ALONE {
             return true;
         }
         let vote = &votes[votes.len() - 1 - MAX_VOTES_ALONE];
+        // They did if this was settled since then. Where they are now doesn't matter for that. When each was alone for a
+        // while, all of them may have voted last for a road that nobody else has, and then everyone would wait for the
+        // others for ever.
+        let settled = self.decided.iter().chain(&self.certain);
+        if settled.into_iter().any(|settled| vote.slot <= settled.slot && self.is_in_history(&settled.id)) {
+            return true;
+        }
         let turn = self.branches.turn_with(&vote.id, &self.last_id()).unwrap_or(vote.id);
-        let voters = self.voters_at(self.next_turn() - 1);
+        let mut voters = self.voters_at(self.next_turn() - 1).into_owned();
+        voters.retain(|voter, _| !self.caught.contains_key(voter));
         let support = self.branches.support(&turn, &self.vote_ids(), &voters);
         support * 3 > total(&voters) * 2
     }
@@ -2251,6 +2309,11 @@ impl Machine {
         }
         Self::make_room_for(&mut self.pledges, &pledge.voter);
         self.pledges.push(pledge);
+        self.make_certain();
+    }
+
+    /// Are there enough pledges for one of them?
+    fn make_certain(&mut self) {
         if let Some(certain) = self.agreed(&self.pledges) {
             let (old, new) = mem::replace(&mut self.pledges, vec![])
                 .into_iter()
@@ -2336,7 +2399,11 @@ impl Machine {
         if is_enough {
             self.add_pledge(vote);
         }
+        self.decide();
+    }
 
+    /// Are there enough votes for one of them?
+    fn decide(&mut self) {
         if let Some(decision) = self.agreed(&self.votes) {
             let (old, votes) = mem::replace(&mut self.votes, vec![])
                 .into_iter()

@@ -14,7 +14,12 @@
 //! ledger. Whoever has a machine can put up money for it, and then it gets a say. If a run is long enough for that to
 //! count, two more machines come while it goes on. They know one address and the name of the network, like any
 //! stranger. There is also a fifth first machine then, and it belongs to somebody who lies: once, it signs its turn
-//! twice, and pays Ann and Bob with the same money. See `liar`. What nobody does in here yet: change the rules.
+//! twice, and pays Ann and Bob with the same money. See `liar`.
+//!
+//! A run of 840 turns or more opens with the first version of the rules, and nobody has the new program yet. The
+//! owners give it to their machines one after the other, and one of them forgets that. The network changes its rules
+//! by itself when enough are ready. The forgotten machine stops then, says why, gets the new program and goes on. The
+//! wallets here are new from the start.
 //!
 //! If the checker finds something, or if a payment ran out before it was settled, the folder stays where it is, and this ends with an error.
 
@@ -30,7 +35,7 @@ use bincode::serialize;
 use solana::dice::Dice;
 use solana::event::Event;
 use solana::hard_day::Plan;
-use solana::home::{Home, Invitation};
+use solana::home::{Home, Invitation, OLD_RULES};
 use solana::jar;
 use solana::judge::{judge, who_counts, Claim, Evidence, Sighting};
 use solana::key_file;
@@ -46,8 +51,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env::{args, args_os, current_exe, temp_dir};
 use std::ffi::OsString;
 use std::fmt::Display;
-use std::fs::{create_dir, read_to_string, remove_dir_all, write, OpenOptions};
-use std::io::{stdin, Read, Write};
+use std::fs::{create_dir, read_to_string, remove_dir_all, remove_file, write, OpenOptions};
+use std::io::{stdin, ErrorKind, Read, Write};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{exit, id, Child, Command, Stdio};
@@ -64,6 +69,10 @@ const GUESTS: usize = 2;
 const NEWCOMERS: usize = 2;
 const LIARS: usize = 1;
 const LONG: u64 = 4;
+
+/// If the run takes at least this many periods, the rules change while it goes on. They count six periods after enough
+/// have said that they are ready, and that takes a while too.
+const RULES_CHANGE: u64 = 14;
 
 /// No run has more machines than this.
 const MOST_MACHINES: usize = 10;
@@ -108,7 +117,7 @@ const KNOCK: Duration = Duration::from_secs(3);
 const LIAR: &str = "lying-machine";
 const LIED: &str = "lied";
 
-/// This is in there too if nobody killed it before all others heard that.
+/// This is in there too if somebody heard each of its two stories before it was killed.
 const TOLD: &str = "told";
 
 fn main() {
@@ -167,9 +176,14 @@ fn lie(words: &[String]) {
     // If it is killed while it lies, it doesn't do that again.
     let note = |lie: &Lie| write(folder.join(LIED), format!("{} {}", lie.turn, lie.tokens));
     let home = good(Home::open(&folder));
-    let lie = good(lie_once(&home, from, [to(&words[2]), to(&words[3])], note, |line| println!("{}", line)));
-    println!("it wrote turn {} twice, and paid two people with the same {}.", lie.turn, lie.tokens);
-    good(write(folder.join(LIED), format!("{} {} {}", lie.turn, lie.tokens, TOLD)));
+    match lie_once(&home, from, [to(&words[2]), to(&words[3])], note, |line| println!("{}", line)) {
+        Err(ref err) if err.kind() == ErrorKind::TimedOut => println!("{}", err),
+        lie => {
+            let lie = good(lie);
+            println!("it wrote turn {} twice, and paid two people with the same {}.", lie.turn, lie.tokens);
+            good(write(folder.join(LIED), format!("{} {} {}", lie.turn, lie.tokens, TOLD)));
+        }
+    }
     good(testnet_program::start_one(&folder));
 }
 
@@ -201,6 +215,8 @@ struct Machines<'a> {
     since: Instant,
     sightings: Vec<Sighting>,
     kills: usize,
+    /// Which machines stopped because they didn't know the new rules, and since which turn those count, as they said.
+    too_old: Vec<(usize, u64)>,
     has_lied: bool,
     problems: Vec<String>,
 }
@@ -251,6 +267,17 @@ impl<'a> Machines<'a> {
         }
     }
 
+    /// Give this machine the new program. False if it has that already.
+    fn update(&mut self, i: usize) -> bool {
+        let old = self.home(i).join(OLD_RULES);
+        let is_old = old.exists();
+        if is_old {
+            self.kill(i);
+            good(remove_file(&old));
+        }
+        is_old
+    }
+
     /// Do what the plan says for now, and look at everyone once in each turn.
     fn step(&mut self) {
         let turn = self.clock.turn().unwrap_or(0);
@@ -275,6 +302,9 @@ impl<'a> Machines<'a> {
         }
         let after = (self.since.elapsed().as_millis() * 1_000 / TURN.as_millis()).min(999) as u64;
         for i in 0..self.running.len() {
+            if self.plan.updates[i].map_or(false, |update| update <= turn) && self.update(i) {
+                println!("turn {}: machine {} gets the new program", turn, i + 1);
+            }
             let is_on = self.plan.is_on(i, turn, after);
             if !is_on && self.running[i].is_some() {
                 self.kill(i);
@@ -287,8 +317,16 @@ impl<'a> Machines<'a> {
                     if is_new { "is new, and asks the first ones to let it in" } else { "is started" });
             }
             let ended = self.running[i].as_mut().and_then(|machine| good(machine.try_wait()));
-            if ended.is_some() {
-                let screen = read_to_string(self.screen(i)).unwrap_or_default();
+            let screen = ended.map(|_| read_to_string(self.screen(i)).unwrap_or_default()).unwrap_or_default();
+            if ended.map_or(false, |status| status.code() == Some(testnet_program::TOO_OLD)) && self.update(i) {
+                let since = screen.lines().last().and_then(|line| {
+                    line.split(" of the rules counts since turn ").nth(1)?.split(',').next()?.parse::<u64>().ok()
+                });
+                println!("turn {}: machine {} stops, because nobody gave it the new program. it says that the new \
+                    rules count since turn {}. now it gets that program", turn, i + 1, since.unwrap_or(0));
+                self.too_old.push((i, since.unwrap_or(0)));
+                self.running[i] = None;
+            } else if ended.is_some() {
                 let lines: Vec<&str> = screen.lines().rev().take(3).collect();
                 let problem = format!("turn {}: machine {} stopped by itself. {}", turn, i + 1, lines.join(" / "));
                 println!("{}", problem);
@@ -598,6 +636,9 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     let count = voters + GUESTS + newcomers;
     let plan = Plan::new(number, turns, voters, count).with_newcomers(newcomers);
     let plan = if is_long { plan.with_liar() } else { plan };
+    let rules_change = turns >= RULES_CHANGE * PERIOD;
+    let plan = if rules_change { plan.with_new_rules() } else { plan };
+    let first_rules = if rules_change { VERSION - 1 } else { VERSION };
     let addrs = free_addresses(count);
     let homes: Vec<Home> = addrs.iter().enumerate()
         .map(|(i, addr)| good(Home::create(&folder.join(format!("machine-{}", i + 1)), *addr)))
@@ -610,7 +651,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     }).collect();
     let cards: Vec<_> = homes[..voters].iter().map(|home| home.card().clone()).collect();
     let stakes = cards.iter().map(|card| (card.key, STAKE)).collect();
-    let network = Network::open_with_stakes(&bank, TOKENS, &stakes, PRICE, PERIOD, REWARD).with_rules(VERSION);
+    let network = Network::open_with_stakes(&bank, TOKENS, &stakes, PRICE, PERIOD, REWARD).with_rules(first_rules);
     let invitation = good(Invitation::new(network, TURN, cards).with_gift(GIFT));
     good(invitation.write(&folder.join("invitation")));
     for (i, home) in homes.iter().enumerate() {
@@ -623,6 +664,13 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         println!("machine {}: everything takes {} to {} thousandths of a second, and {} of 1000 parts get lost", i + 1,
             weather.delay, weather.delay + weather.shuffle, weather.lost);
         good(write(folder.join(format!("machine-{}", i + 1)).join("weather"), weather.to_bytes()));
+        if rules_change {
+            good(write(folder.join(format!("machine-{}", i + 1)).join(OLD_RULES), first_rules.to_string()));
+        }
+    }
+    if rules_change {
+        println!("it opens with version {} of the rules, and all machines have a program that only knows those",
+            first_rules);
     }
 
     good(write(folder.join("jar.txt"), jar::text()));
@@ -645,6 +693,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         since: Instant::now(),
         sightings: vec![],
         kills: 0,
+        too_old: vec![],
         has_lied: false,
         problems: vec![],
     };
@@ -726,7 +775,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     let liar = plan.liar.filter(|_| lie.is_some()).map(|(liar, _)| homes[liar].card().key);
     for one in &verdict.caught {
         println!("machine {} was caught. machine {} had the proof written down in turn {}. of the {} that it put up, \
-            {} are still there in the end, and locked", number_of(&one.liar), number_of(&one.by), one.turn, STAKE,
+            {} are still locked in the end", number_of(&one.liar), number_of(&one.by), one.turn, STAKE,
             verdict.stakes.get(&one.liar).cloned().unwrap_or(0));
         if Some(one.liar) != liar {
             problems.push(format!("machine {} was punished, and it told no lie", number_of(&one.liar)));
@@ -739,6 +788,25 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
             problems.push(format!("machine {} wrote turn {} twice, and got away with it", voters, turn));
         }
         _ => {}
+    }
+    for (from, version) in verdict.rules.iter().skip(1) {
+        println!("the rules changed once while all of this went on: version {} counts from turn {} on", version, from);
+    }
+    let change = verdict.rules.get(1).map(|(from, _)| *from);
+    for (i, since) in machines.too_old.iter().filter(|(_, since)| Some(*since) != change) {
+        problems.push(format!("machine {} stopped for rules that count since turn {}, and the ledger says something \
+            else", i + 1, since));
+    }
+    if rules_change && change.is_none() {
+        println!("the rules never changed");
+        // If the one that was forgotten has more than a quarter of the stake, that is right.
+        let is_much = |stakes: Vec<u64>| {
+            let forgotten = stakes.iter().zip(&plan.updates).filter(|(_, update)| update.is_none());
+            forgotten.map(|(stake, _)| *stake).sum::<u64>() * 4 > stakes.iter().sum()
+        };
+        if !counts.iter().any(|(from, _)| is_much(stakes_at(*from))) {
+            problems.push("the new rules never came, and enough machines knew them".to_string());
+        }
     }
 
     println!("this is what people did:");

@@ -8,7 +8,7 @@
 //! hidden, put up as stake, paid as a fee, or destroyed.
 //!
 //! What it doesn't do by itself: programs run in the same `program_book` as on the machines, and coins that people
-//! made are counted by the same `user_coin`. It doesn't check who said that they are ready for new rules.
+//! made are counted by the same `user_coin`.
 
 use bincode::serialized_size;
 use chrono::prelude::*;
@@ -35,12 +35,20 @@ use user_coin::{CoinAction, CoinBook};
 /// How long stake stays locked, in periods.
 const LOCKED: u64 = 20;
 
+/// So many periods after the one in which enough confirmed it, new rules begin to count.
+const NOTICE: u64 = 6;
+
+/// From this version on, nobody may make a hidden coin without an address, or show which one they use.
+const NO_BARE_COINS: u32 = 2;
+
 /// What kind of thing went wrong.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Wrong {
     /// Something was used or made a second time.
     Twice,
     Money,
+    /// The rules of that time don't allow it, or whoever said it has no say.
+    Rules,
     /// This can't tell whether it is right.
     Unknown,
 }
@@ -109,6 +117,9 @@ pub struct SecondBooks<'a> {
     here: HashSet<PublicKey>,
     missed: HashSet<PublicKey>,
     culprits: Vec<Culprit>,
+    /// Which rules count from which period on, and which ones each voter said last that it knows, and when.
+    rules: Vec<(u64, u32)>,
+    knows: BTreeMap<PublicKey, (u32, u64)>,
     /// The turn that is being read.
     turn: u64,
     has_leak: bool,
@@ -159,6 +170,8 @@ impl<'a> SecondBooks<'a> {
             here: HashSet::new(),
             missed: HashSet::new(),
             culprits: vec![],
+            rules: vec![(0, 1)],
+            knows: BTreeMap::new(),
             turn: 0,
             has_leak: false,
             problems: vec![],
@@ -182,7 +195,7 @@ impl<'a> SecondBooks<'a> {
                         books.lumps.push(Lump::new(owner, tokens as i128, None));
                     }
                 }
-                Event::Rules(_) => {}
+                Event::Rules(version) => books.rules = vec![(0, version)],
                 _ => books.wrong(Wrong::Unknown, "the opening has something in it that doesn't belong there"),
             }
         }
@@ -240,6 +253,16 @@ impl<'a> SecondBooks<'a> {
     /// Everyone who ever counted, and from which turn on.
     pub fn changes(&self) -> Vec<(u64, Voters)> {
         self.voters.iter().map(|(from, voters)| (from * self.period, voters.clone())).collect()
+    }
+
+    /// The turn from which on each version of the rules counts. The first one is there from the start.
+    pub fn rules(&self) -> Vec<(u64, u32)> {
+        self.rules.iter().map(|(from, version)| (from * self.period, *version)).collect()
+    }
+
+    fn rules_now(&self) -> u32 {
+        let now = self.turn / self.period;
+        self.rules.iter().filter(|(from, _)| *from <= now).map(|(_, version)| *version).max().unwrap_or(1)
     }
 
     fn voters_in(&self, period: u64) -> &Voters {
@@ -322,6 +345,10 @@ impl<'a> SecondBooks<'a> {
                 self.take(deposit.from, tokens + fee);
                 self.fees += fee;
                 self.hidden += tokens;
+                if deposit.note.is_none() && self.rules_now() >= NO_BARE_COINS {
+                    self.wrong(Wrong::Rules, "somebody makes a hidden coin that can't hide among others. the rules \
+                        don't allow any more that this happens");
+                }
                 self.make(&deposit.coin, deposit.note.as_ref().map(|note| note.to));
             }
             Event::RingPayment { ref payment, ref last_id } => self.pay_in_secret(event, payment, last_id),
@@ -340,7 +367,17 @@ impl<'a> SecondBooks<'a> {
                         short(&vote.voter)));
                 }
             }
-            Event::Ready(_) => {}
+            Event::Ready(ref ready) => {
+                let (now, who) = (self.turn / self.period, short(&ready.voter));
+                if !self.voters_at(self.turn).contains_key(&ready.voter) || self.is_culprit(&ready.voter) {
+                    self.wrong(Wrong::Rules, format!("{} says which rules it knows, and has no say", who));
+                }
+                let before = self.knows.insert(ready.voter, (ready.version, now));
+                let known = before.map_or(self.rules[0].1, |(version, _)| version);
+                if known == ready.version || before.map_or(false, |(_, when)| when == now) {
+                    self.wrong(Wrong::Rules, format!("{} says again which rules it knows, and that is no news", who));
+                }
+            }
             Event::Caught { ref stories, by } => self.punish(stories, by),
             Event::Price(_) | Event::Period(_) | Event::Rules(_) | Event::FirstStakes { .. } => {
                 self.wrong(Wrong::Money, "somebody changes what only the opening can say");
@@ -579,6 +616,7 @@ impl<'a> SecondBooks<'a> {
         };
         if 3 * stake_of(true) > 2 * stake_of(false) {
             self.change_voters(period);
+            self.change_rules(period);
             self.fine(absent);
         }
         self.here.clear();
@@ -597,6 +635,28 @@ impl<'a> SecondBooks<'a> {
         }
         if !next.is_empty() && *self.voters_in(from) != next {
             self.voters.push((from, next));
+        }
+    }
+
+    /// Three quarters of those who count next have to know the next version. They must have said so before this period,
+    /// because only that is confirmed now. One change at a time.
+    fn change_rules(&mut self, period: u64) {
+        let next: Vec<(PublicKey, u64)> = self.voters_in(period + 2).iter()
+            .filter(|(voter, _)| !self.is_culprit(voter))
+            .map(|(voter, stake)| (*voter, *stake))
+            .collect();
+        self.knows.retain(|voter, _| next.iter().any(|(other, _)| other == voter));
+        let (from, version) = self.rules[self.rules.len() - 1];
+        if from > period {
+            return;
+        }
+        let is_ready = |voter: &PublicKey| {
+            self.knows.get(voter).map_or(false, |(known, when)| *known > version && *when < period)
+        };
+        let all: u128 = next.iter().map(|(_, stake)| *stake as u128).sum();
+        let ready: u128 = next.iter().filter(|(voter, _)| is_ready(voter)).map(|(_, stake)| *stake as u128).sum();
+        if all > 0 && ready * 4 >= all * 3 {
+            self.rules.push((period + NOTICE, version + 1));
         }
     }
 

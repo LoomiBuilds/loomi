@@ -158,6 +158,8 @@ pub struct Verdict {
     pub stakes: BTreeMap<PublicKey, i128>,
     /// Who was punished for two stories.
     pub caught: Vec<Punished>,
+    /// From which turn on each version of the rules counts.
+    pub rules: Vec<(u64, u32)>,
 }
 
 /// In this turn it was written down that this machine told two stories, and who showed it.
@@ -225,7 +227,7 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         None => {
             problems.push((Question::Whole, "there is no ledger to go by".to_string()));
             return Verdict { problems, money: Money::default(), settled: None, written: 0, private: 0,
-                stakes: BTreeMap::new(), caught: vec![] };
+                stakes: BTreeMap::new(), caught: vec![], rules: vec![] };
         }
     };
     for copy in &copies {
@@ -242,7 +244,7 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         let question = match *what {
             Wrong::Twice => Question::NothingTwice,
             Wrong::Money => Question::MoneyAddsUp,
-            Wrong::Unknown => Question::Whole,
+            Wrong::Rules | Wrong::Unknown => Question::Whole,
         };
         problems.push((question, problem.clone()));
     }
@@ -289,6 +291,7 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         private: events().filter(is_private).count(),
         stakes: books.owners().into_iter().map(|owner| (owner, books.staked_by(&owner))).collect(),
         caught,
+        rules: books.rules(),
     }
 }
 

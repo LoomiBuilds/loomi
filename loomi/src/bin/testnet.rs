@@ -42,6 +42,10 @@ const PAUSE: Duration = Duration::from_secs(3);
 /// The first word when this starts itself as one of the machines.
 pub const ONE: &str = "one-machine";
 
+/// What one of the machines ends with when it needs a newer program.
+#[allow(dead_code)]
+pub const TOO_OLD: i32 = machine_program::TOO_OLD;
+
 #[allow(dead_code)]
 fn main() {
     run_with(&args_os().skip(1).collect::<Vec<_>>());

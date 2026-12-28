@@ -76,6 +76,7 @@ use solana::ring_payment::{Payout, RingPayment, RING_SIZE};
 use solana::ring_signature::RingSignature;
 use solana::road::{BadLine, Line, Road, Router, PART_BYTES};
 use solana::sealed;
+use solana::second_books::SecondBooks;
 use solana::settled::{Settled, SettledFile};
 use solana::shop;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
@@ -13198,6 +13199,247 @@ fn a_machine_that_missed_a_lot_catches_up_on_a_bad_line() {
 }
 
 #[test]
+fn a_machine_that_took_a_wrong_turn_does_not_ask_the_same_for_ever() {
+    let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 10)).collect();
+    let network = Network::open(&bank.keypair(), 10_000, &stakes);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let mut guest = network.machine(KeyPair::new()).unwrap();
+    for turn in 0..120 {
+        live_and_be_heard(&mut machines, turn).into_iter().for_each(|message| drop(guest.receive(message, turn)));
+    }
+    // Then the guest only hears the first machine, and that one hears nobody. The other three go on without them.
+    let (alone, others) = machines.split_at_mut(1);
+    let stamps = Stamps::new(&network.seed, &stakes);
+    let pay = |tokens| Event::Transaction(Transaction::new(&bank.keypair(), mints[0].pubkey(), tokens, stamps.make(120)));
+    alone[0].submit(pay(1));
+    others[0].submit(pay(2));
+    for turn in 120..460 {
+        live_and_be_heard(alone, turn).into_iter().for_each(|message| drop(guest.receive(message, turn)));
+        live_and_be_heard(others, turn);
+    }
+    let mut machines = others;
+    let is_there = |entry: &&Entry| machines[0].history().contains(entry);
+    let shared = guest.history().iter().take_while(is_there).count();
+    assert!(shared > 110 && shared < 150, "they share {} entries of {}", shared, guest.history().len());
+
+    // It has the turns up to 119 and names some of them, but not the last one that the others have too. So the first
+    // answer is full of turns that it knows.
+    for turn in 460..470 {
+        let mut asks = guest.take_turn(turn);
+        let said = live_and_be_heard(&mut machines, turn);
+        said.into_iter().for_each(|message| asks.extend(guest.receive(message, turn)));
+        while !asks.is_empty() {
+            let answers: Vec<Message> = asks.drain(..)
+                .filter(|message| if let Message::Ask(_) = *message { true } else { false })
+                .flat_map(|ask| machines[turn as usize % 3].receive(ask, turn)).collect();
+            answers.into_iter().for_each(|message| asks.extend(guest.receive(message, turn)));
+        }
+    }
+    let turns = guest.history().len();
+    assert_eq!(guest.history(), machines[0].history(), "it never gets past turn {}", turns - 3);
+}
+
+/// This one votes for two versions of the last turn in here.
+fn two_votes(liar: &KeyPair, network: &Network, history: &[Entry]) -> TwoStories {
+    let vote = |events: Vec<Event>| {
+        let mut history = history[..history.len() - 1].to_vec();
+        let (num_hashes, last) = (network.hashes_per_turn, history[history.len() - 1].id);
+        history.push(Entry { num_hashes, id: next_hash(&last, num_hashes, &events), events });
+        SignedVote::new(&mut Tower::new(network.seed, num_hashes), liar, &history).unwrap()
+    };
+    let paid = Transaction::new(liar, liar.pubkey(), 1, network.seed);
+    TwoStories::from_votes(&vote(vec![]), &vote(vec![Event::Transaction(paid)])).unwrap()
+}
+
+#[test]
+fn a_liar_and_one_missing_machine_do_not_stop_the_votes() {
+    let (bank, mints) = (Mint::new(1), (0..5).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank.keypair(), 10_000, &stakes, 0, 10, 0);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    (0..13).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
+
+    // Machine 5 told two stories, and is gone. Everyone hears of that at a moment when machine 4 is off too.
+    let mallory = mints[4].keypair();
+    let stories = two_votes(&mallory, &network, machines[0].history());
+    machines[..3].iter_mut().for_each(|machine| drop(machine.receive(Message::Caught(stories.clone()), 13)));
+    let before = machines[0].certain().unwrap().slot;
+    // Three of five aren't enough to settle anything while the liar still counts. But they are enough of the honest
+    // ones to have it written down that it doesn't any more.
+    (13..60).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+    for machine in &machines[..3] {
+        let now = machine.certain().unwrap().slot;
+        assert!(now > 55, "nothing is settled after turn {}, and it was turn {} before", now - 1, before - 1);
+        assert_eq!(machine.history(), machines[0].history());
+        assert!(!machine.staked().contains(&mallory.pubkey()));
+    }
+}
+
+/// The same as `live_through`, but a question goes to one machine only, and the answer to whoever asked.
+fn live_and_ask_one(machines: &mut [Machine], turn: u64) {
+    let mut said: Vec<(usize, Option<usize>, Message)> = vec![];
+    for (i, machine) in machines.iter_mut().enumerate() {
+        said.extend(machine.take_turn(turn).into_iter().map(|message| (i, None, message)));
+    }
+    let mut next = 0;
+    while next < said.len() {
+        let (from, to, message) = said[next].clone();
+        next += 1;
+        let is_ask = if let Message::Ask(_) = message { true } else { false };
+        let one = (from + 1 + turn as usize % (machines.len() - 1)) % machines.len();
+        let to = if is_ask { Some(one) } else { to };
+        for (i, machine) in machines.iter_mut().enumerate().filter(|(i, _)| to.map_or(*i != from, |to| to == *i)) {
+            let answers = machine.receive(message.clone(), turn);
+            said.extend(answers.into_iter().map(|answer| (i, Some(from).filter(|_| is_ask), answer)));
+        }
+    }
+}
+
+#[test]
+fn machines_that_were_all_alone_vote_together_again() {
+    let folder = std::env::temp_dir().join(format!("loomi-alone-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank.keypair(), 10_000, &stakes, 0, 10, 0);
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let promises = |i: usize| folder.join(format!("promises-{}", i));
+    machines[0].keep_ledger(&folder.join("ann")).unwrap();
+    machines.iter_mut().enumerate().for_each(|(i, machine)| machine.keep_promises(&promises(i)).unwrap());
+    // For a while the first one is alone, so there is a road in its ledger that leads nowhere.
+    let gift = |to: usize, tokens, turn| {
+        let gift = Transaction::new(&bank.keypair(), mints[to].pubkey(), tokens, stamps.make(turn));
+        Event::Transaction(gift)
+    };
+    (0..12).for_each(|turn| live_and_ask_one(&mut machines, turn));
+    machines[0].submit(gift(0, 7, 12));
+    for turn in 12..25 {
+        live_through(&mut machines, &[0], turn);
+        live_through(&mut machines, &[1, 2, 3], turn);
+    }
+    (25..45).for_each(|turn| live_and_ask_one(&mut machines, turn));
+    let before = machines[0].certain().unwrap().clone();
+    assert!(before.slot > 40);
+
+    // It is switched off and on again, and still knows what was settled. Until it was here again it couldn't tell who
+    // had a say in that, because this is written in the ledger.
+    let mut again = network.machine(mints[0].keypair()).unwrap();
+    drop(machines.remove(0));
+    assert_eq!(again.keep_ledger(&folder.join("ann")).unwrap().settled, Some(before.slot - 1));
+    again.keep_promises(&promises(0)).unwrap();
+    machines.insert(0, again);
+
+    // Then nobody hears anybody. Each writes something else, votes for that, and has it all alone.
+    for (i, machine) in machines.iter_mut().enumerate() {
+        machine.submit(gift(i, 1 + i as i64, 45));
+    }
+    for turn in 45..90 {
+        (0..4).for_each(|i| live_through(&mut machines, &[i], turn));
+    }
+    assert!((1..4).all(|i| machines[i].history() != machines[0].history()));
+
+    // All of them end up on the first one's road. Nobody has the other three any more, and each of those had a vote.
+    drop(machines);
+    let mut machines: Vec<Machine> = (0..4).map(|i| {
+        let ledger = folder.join(format!("ann-{}", i));
+        fs::copy(folder.join("ann"), &ledger).unwrap();
+        fs::copy(folder.join("ann.votes"), folder.join(format!("ann-{}.votes", i))).unwrap();
+        let mut machine = network.machine(mints[i].keypair()).unwrap();
+        machine.keep_ledger(&ledger).unwrap();
+        machine.keep_promises(&promises(i)).unwrap();
+        machine
+    }).collect();
+    (90..130).for_each(|turn| live_and_ask_one(&mut machines, turn));
+    for machine in &machines {
+        let now = machine.certain().unwrap().slot;
+        assert!(now > 120, "nothing is settled after turn {}, and it was turn {} before", now - 1, before.slot - 1);
+        assert_eq!(machine.history(), machines[0].history());
+    }
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_machine_remembers_votes_of_those_who_joined_later() {
+    let folder = std::env::temp_dir().join(format!("loomi-later-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (bank, mints) = (Mint::new(1), (0..5).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints[..4].iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank.keypair(), 10_000, &stakes, 0, 10, 0);
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    machines[0].keep_ledger(&folder.join("ann")).unwrap();
+    let eve = mints[4].keypair();
+    let gift = Transaction::new(&bank.keypair(), eve.pubkey(), 3_000, stamps.make(0));
+    machines[0].submit(Event::Transaction(gift));
+    (0..5).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
+    // A road that leads nowhere, so the ledger alone doesn't say which way it went on.
+    machines[0].submit(Event::Transaction(Transaction::new(&bank.keypair(), eve.pubkey(), 1, stamps.make(5))));
+    for turn in 5..18 {
+        live_through(&mut machines, &[0], turn);
+        live_through(&mut machines, &[1, 2, 3, 4], turn);
+    }
+    machines[1].submit(Event::Transaction(Transaction::new_stake(&eve, 3_000, stamps.make(18))));
+    (18..75).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
+    assert_eq!(machines[0].stake(&eve.pubkey()), 3_000);
+    let settled = machines[0].certain().unwrap().slot - 1;
+    assert!(settled > 70);
+    drop(machines);
+
+    // The first four alone aren't enough for this. That eve has a say is only written in the ledger.
+    let mut again = network.machine(mints[0].keypair()).unwrap();
+    assert_eq!(again.keep_ledger(&folder.join("ann")).unwrap().settled, Some(settled));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_machine_does_not_jump_between_two_roads_for_ever() {
+    let (bank, mints) = (Mint::new(1), (0..5).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank.keypair(), 10_000, &stakes, 0, 10, 0);
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let dan = mints[3].keypair();
+    let gift = Transaction::new(&bank.keypair(), dan.pubkey(), 5_000, stamps.make(0));
+    machines[0].submit(Event::Transaction(gift));
+    (0..13).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
+
+    // Machine 5 told two stories and is gone, and dan's machine is cut off. On the side of the other three it is written
+    // down that dan puts up a lot more. So there he has more than those three together, and on his own side he doesn't.
+    let mallory = mints[4].keypair();
+    let stories = two_votes(&mallory, &network, machines[0].history());
+    machines.truncate(4);
+    machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Caught(stories.clone()), 13)));
+    let put = Transaction::new_stake(&dan, 5_000, stamps.make(13));
+    machines[0].submit(Event::Transaction(put));
+    let lonely = Transaction::new(&bank.keypair(), dan.pubkey(), 1, stamps.make(13));
+    machines[3].submit(Event::Transaction(lonely));
+    for turn in 13..50 {
+        live_through(&mut machines, &[0, 1, 2], turn);
+        live_through(&mut machines, &[3], turn);
+    }
+    assert_eq!((machines[0].stake(&dan.pubkey()), machines[3].stake(&dan.pubkey())), (6_000, 1_000));
+
+    // Now all hear of both roads. By the stakes on each of them, the other one is better.
+    let (done, wait) = channel();
+    spawn(move || {
+        (50..75).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+        done.send(machines).unwrap();
+    });
+    let machines = wait.recv_timeout(Duration::from_secs(60)).expect("a machine never gets to the end of this");
+    for machine in &machines {
+        assert_eq!(machine.history(), machines[0].history());
+        assert!(machine.certain().unwrap().slot > 65);
+    }
+}
+
+#[test]
 fn a_machine_that_only_heard_the_votes_can_still_prove_what_it_has() {
     let folder = std::env::temp_dir().join(format!("loomi-only-votes-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
@@ -14508,6 +14750,153 @@ fn a_machine_that_lies_once_among_real_ones_is_caught() {
     day.crashes = vec![Crash { machine: 0, from: 20, after: 0, to: 70 }];
     let stakes_at = |turn: u64| if turn < 50 { vec![1_000; 5] } else { vec![1_000, 1_000, 1_000, 1_000, 0] };
     assert_eq!(day.awake_with(90, stakes_at), vec![(0, 29), (50, 90)]);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn the_rules_change_while_machines_stop_and_start() {
+    // The same number gives everyone the new program at the same time, and breaks nothing else. One owner forgets it.
+    let plan = HardDay::new(7, 900, 5, 9);
+    let day = plan.clone().with_new_rules();
+    assert_eq!(day, plan.clone().with_new_rules());
+    assert_eq!((&day.crashes, &day.splits, &day.arrivals), (&plan.crashes, &plan.splits, &plan.arrivals));
+    assert_eq!(plan.updates, vec![Some(0); 9]);
+    let forgotten: Vec<usize> = (0..9).filter(|i| day.updates[*i].is_none()).collect();
+    assert!(forgotten.len() == 1 && forgotten[0] >= 5, "{:?}", forgotten);
+    assert!(day.updates.iter().flatten().all(|turn| *turn >= 20 && *turn <= 180));
+
+    // Two real machines in a network that opens with the first rules. Both play an old program. The first has enough
+    // of the stake to decide alone.
+    let folder = std::env::temp_dir().join(format!("loomi-new-rules-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let homes = homes_in(&folder, &["ann", "ben"], 5_000);
+    let (bank, cards) = (Mint::new(1), homes.iter().map(|home| home.card().clone()).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = cards.iter().zip(vec![3_000, 1_000]).map(|(card, stake)| (card.key, stake)).collect();
+    let network = Network::open_with_stakes(&bank.keypair(), 10_000, &stakes, 2, 10, 0).with_rules(1);
+    let invitation = Invitation::new(network.clone(), Duration::from_millis(200), cards);
+    homes.iter().for_each(|home| home.join(&invitation).unwrap());
+    let place = |name: &str| folder.join(name);
+    for name in &["ann", "ben"] {
+        fs::write(place(name).join("old-rules"), "1").unwrap();
+    }
+    let start = |name: &str, said: &str| OnItsOwn::start(&place(name), place(said));
+    let ann = start("ann", "said-ann");
+    let mut ben = start("ben", "said-ben");
+    ann.wait_until_it_says("this machine plays a program that knows the rules up to version 1");
+    ann.wait_until_it_says("settled up to turn");
+
+    // Ann gets the new program. Nobody gives it to ben, so his machine stops in time and says why.
+    drop(ann);
+    fs::remove_file(place("ann").join("old-rules")).unwrap();
+    let ann = start("ann", "said-ann-again");
+    ann.wait_until_it_says("this program knows them, so there is nothing to do");
+    let since = Instant::now();
+    let status = loop {
+        if let Some(status) = ben.0.try_wait().unwrap() {
+            break status;
+        }
+        assert!(since.elapsed() < Duration::from_secs(60), "it goes on with rules that it doesn't know");
+        sleep(Duration::from_millis(20));
+    };
+    assert_eq!(status.code(), Some(3));
+    fs::remove_file(place("ben").join("old-rules")).unwrap();
+    let ben = start("ben", "said-ben-again");
+    ben.wait_until_it_says("all of them are right");
+    let settled = |name: &str| Sighting::read(name, &place(name).join("ledger"), 0).map_or(0, |seen| seen.turn);
+    let now = settled("ann");
+    let since = Instant::now();
+    while settled("ann") < now + 5 || settled("ben") < now + 5 {
+        assert!(since.elapsed() < Duration::from_secs(60), "they don't go on with the new rules");
+        sleep(Duration::from_millis(50));
+    }
+    drop((ann, ben));
+
+    // The checker finds the change by itself, and in the turn that the machines told.
+    let (anns, bens) = (place("ann").join("ledger"), place("ben").join("ledger"));
+    let verdict = judge(&evidence(&network, &[("ann", &anns), ("ben", &bens)]));
+    assert!(verdict.is_good(), "{:?}", verdict.explain());
+    assert_eq!((verdict.rules.len(), verdict.rules[0], verdict.rules[1].1), (2, (0, 1), 2));
+    let first = verdict.rules[1].0;
+    let said = fs::read_to_string(place("said-ann-again")).unwrap();
+    assert!(first <= now && said.contains(&format!("version 2 of the rules starts in turn {}.", first)), "{}", said);
+
+    // It also sees what the new rules don't allow, and somebody who has no stake and says that they are ready.
+    let mut reader = network.machine(KeyPair::new()).unwrap();
+    reader.keep_ledger(&anns).unwrap();
+    let history = reader.history().to_vec();
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let problems = |turns: usize, what: &Fn(Hash) -> Event| {
+        let mut history = history[..2 + turns].to_vec();
+        let last = history[history.len() - 1].id;
+        let events = vec![what(stamps.make(turns as u64))];
+        let num_hashes = network.hashes_per_turn;
+        history.push(Entry { num_hashes, id: next_hash(&last, num_hashes, &events), events });
+        let books = SecondBooks::count(&history, &network.stakes());
+        books.problems.into_iter().map(|(_, problem)| problem).collect::<Vec<_>>()
+    };
+    let bare = |id: Hash| {
+        let coin = ReceiverKeys::from_keypair(&bank.keypair()).deposit_coin(5, &id);
+        Event::HiddenDeposit(HiddenDeposit::new(&bank.keypair(), &coin, id))
+    };
+    assert_eq!(problems(first as usize - 1, &bare), Vec::<String>::new());
+    let after = problems(first as usize, &bare);
+    assert!(after.len() == 1 && after[0].contains("the rules don't allow any more"), "{:?}", after);
+    let boast = |id| Event::Ready(Ready::new(&bank.keypair(), 2, id));
+    let after = problems(first as usize - 1, &boast);
+    assert!(after.len() == 1 && after[0].contains("has no say"), "{:?}", after);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_liar_goes_on_until_both_stories_are_heard() {
+    let folder = std::env::temp_dir().join(format!("loomi-two-stories-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let names = ["ann", "ben", "cat", "dan", "mallory"];
+    let homes = homes_in(&folder, &names, 6_000);
+    let (bank, cards) = (KeyPair::new(), homes.iter().map(|home| home.card().clone()).collect::<Vec<_>>());
+    let mallory = cards[4].key;
+    let stakes: HashMap<_, _> = cards.iter().map(|card| (card.key, 1_000)).collect();
+    let network = Network::open_with_stakes(&bank, 10_000, &stakes, 2, 10, 0).with_rules(VERSION);
+    let invitation = Invitation::new(network.clone(), Duration::from_millis(500), cards.clone());
+    homes.iter().for_each(|home| home.join(&invitation).unwrap());
+    let start = |i: usize| OnItsOwn::start(&folder.join(names[i]), folder.join(format!("said-{}", names[i])));
+    let honest = Mutex::new((0..4).map(|i| Some(start(i))).collect::<Vec<_>>());
+    let addrs: Vec<_> = cards[..4].iter().map(|card| card.address).collect();
+    let mut wallet = Wallet::new(bank, network.seed, stakes, &addrs).unwrap();
+    wallet.lock(&network.opening[1].id, &cards[..4]);
+    wallet.learn(&network);
+    wallet.it_is(0);
+    assert!(wallet.prove(&wallet.pay(mallory, 604), Duration::from_secs(60)).is_some());
+
+    // When it lies, both machines that should hear the second story are off. They come back three seconds later, and
+    // the turn is long over then.
+    let to = [KeyPair::new().pubkey(), KeyPair::new().pubkey()];
+    let off = |_: &_| {
+        honest.lock().unwrap()[2..].iter_mut().for_each(|machine| drop(machine.take()));
+        Ok(())
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while honest.lock().unwrap()[2].is_some() {
+                sleep(Duration::from_millis(20));
+            }
+            sleep(Duration::from_secs(3));
+            (2..4).for_each(|i| honest.lock().unwrap()[i] = Some(start(i)));
+        });
+        lie_once(&homes[4], 5, to, off, |_| {}).unwrap();
+    });
+    // The honest ones compare what they heard, and one of them has it written down.
+    let ledgers: Vec<_> = names[..4].iter().map(|name| folder.join(name).join("ledger")).collect();
+    let ledgers: Vec<(&str, &std::path::Path)> = names.iter().cloned().zip(ledgers.iter().map(|path| &**path)).collect();
+    let since = Instant::now();
+    while judge(&evidence(&network, &ledgers[..1])).caught.is_empty() {
+        assert!(since.elapsed() < Duration::from_secs(40), "nobody noticed that it told two stories");
+        sleep(Duration::from_millis(500));
+    }
+    drop(honest);
+    let verdict = judge(&evidence(&network, &ledgers));
+    assert!(verdict.is_good(), "{:?}", verdict.explain());
+    assert_eq!((verdict.caught.len(), verdict.caught[0].liar), (1, mallory));
     fs::remove_dir_all(&folder).unwrap();
 }
 

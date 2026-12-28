@@ -10,6 +10,7 @@
 //! - `ledger` and `ledger.votes` are what it wrote down, and `promises` is what it said.
 //!
 //! There can be one called `weather` too, to try how the machine does on a bad line. See `weather`.
+//! And one called `old-rules` with a number in it makes it play a program that nobody updated yet, see `versions`.
 //!
 //! There is no log. The machine prints how many things were written, and never who handed one in
 //! or from which address. The keys, stakes and addresses of machines are in the invitation, and
@@ -29,7 +30,7 @@ use signature::{KeyPair, KeyPairUtil, PublicKey};
 use spelled;
 use stamp::PERIOD;
 use tap::EVERY;
-use std::fs::{create_dir, read, rename, File, OpenOptions};
+use std::fs::{create_dir, read, read_to_string, rename, File, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
@@ -47,6 +48,9 @@ const TURN_LENGTH: Duration = Duration::from_secs(1);
 /// Where a new machine looks for a free port. Systems don't hand these out by themselves, so it
 /// can use the same one again the next time.
 const FIRST_PORT: u16 = 4_001;
+
+/// If this file is there, the machine only knows the rules up to the version in it.
+pub const OLD_RULES: &str = "old-rules";
 
 /// How others know a machine.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
@@ -434,6 +438,10 @@ impl Home {
         let invitation = self.invitation()?;
         let ledger = self.folder.join("ledger");
         let mut machine = self.new_machine(&invitation)?;
+        if let Some(version) = self.plays()? {
+            tell(format!("there is a file called {} in this folder. so this machine plays a program that knows the \
+                rules up to version {}.", OLD_RULES, version));
+        }
         let reopened = match machine.keep_ledger(&ledger) {
             Err(ref err) if err.kind() == ErrorKind::InvalidData => {
                 tell(err.to_string());
@@ -511,7 +519,18 @@ impl Home {
 
     fn new_machine(&self, invitation: &Invitation) -> Result<Machine> {
         let machine = invitation.network.machine(self.key()?);
-        machine.map_err(|_| wrong("the opening of this network isn't valid"))
+        let mut machine = machine.map_err(|_| wrong("the opening of this network isn't valid"))?;
+        self.plays()?.into_iter().for_each(|version| machine.know_version(version));
+        Ok(machine)
+    }
+
+    /// The version in the file `OLD_RULES`. None if there is no such file, as nearly always.
+    fn plays(&self) -> Result<Option<u32>> {
+        match read_to_string(self.folder.join(OLD_RULES)) {
+            Err(ref err) if err.kind() == ErrorKind::NotFound => Ok(None),
+            text => text?.trim().parse().map(Some)
+                .map_err(|_| wrong("the file called old-rules in this folder has no number in it")),
+        }
     }
 }
 
