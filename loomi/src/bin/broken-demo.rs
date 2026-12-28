@@ -863,6 +863,10 @@ fn show(folder: Option<&Path>) {
         PACKET);
     nodes.into_iter().chain(Some(newcomer)).for_each(|node| drop(node.stop()));
 
+    say_what_is_missing();
+}
+
+fn say_what_is_missing() {
     println!("\nwhat this doesn't show: these are four kinds of trouble that i know, and many broken messages made by chance. \
         there can be others that i don't know. somebody who sends far more than a computer can read still slows it down, and \
         all of this ran on one computer.");
