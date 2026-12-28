@@ -146,9 +146,8 @@ impl CoinBook {
     /// Buying and withdrawing aren't done here. See `close_offer`.
     pub fn apply(&mut self, from: &PublicKey, sig: &Signature, action: &CoinAction) -> bool {
         match *action {
-            CoinAction::Create { supply } => {
-                self.set(*sig, *from, supply);
-            }
+            CoinAction::Create { supply } => self.make(*sig, *from, supply, None),
+            CoinAction::CreateNamed { supply, ref name } => self.make(*sig, *from, supply, Some(name.clone())),
             CoinAction::Send { coin, amount, to } => {
                 if !self.take(coin, from, amount) {
                     return false;
