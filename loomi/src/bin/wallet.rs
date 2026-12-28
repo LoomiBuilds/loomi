@@ -669,12 +669,35 @@ fn make_coin(wallet: &str, place: &str, amount: &str, name: Option<CoinName>) ->
 }
 
 fn send_coin(wallet: &str, place: &str, coin: &str, to: &str, amount: &str) -> Result<()> {
-    let (coin, to) = (spelled::read_coin(coin).or_else(wrong)?, spelled::read_open(to).or_else(wrong)?);
-    let amount = read_amount(amount)?;
+    let (to, amount) = (spelled::read_open(to).or_else(wrong)?, read_amount(amount)?);
     let mut pocket = Pocket::open(wallet, place)?;
-    let event = pocket.wallet.send_coin(coin, to, amount);
+    // From here on it is the id that counts. Nobody can slip in another coin with the same ticker.
+    let coin = coin_finder::pick(&pocket.books.coins, coin).or_else(wrong)?.clone();
+    let event = pocket.wallet.send_coin(coin.id, to, amount);
     pocket.try_and_send(event)?;
-    println!("{} of this coin are sent. everyone can see who sent them, who got them and how many.", amount);
+    println!("you sent {} of {}, to {}", amount, coin_finder::title(&coin), spelled::open(&to));
+    println!("everyone can see who sent them, who got them and how many. the id of the coin is {}",
+        spelled::coin(&coin.id));
+    Ok(())
+}
+
+/// Say everything that the ledger knows about a coin, and about all the others that go by the same ticker.
+fn find_coin(wallet: &str, place: &str, text: &str) -> Result<()> {
+    let pocket = Pocket::open(wallet, place)?;
+    let coins = &pocket.books.coins;
+    let found = coin_finder::find(coins, text).or_else(wrong)?;
+    if found.len() > 1 {
+        println!("{} coins have this ticker. the network can't tell which one you mean, and the first one isn't more \
+            real than the others.", found.len());
+    }
+    for coin in found {
+        println!("coin {}", coin_finder::title(coin));
+        println!("  made by {}", pocket.maker(coin));
+        println!("  there are {} of it, and there will never be more. you have {}", coin.supply,
+            coins.balance(&coin.id, &pocket.wallet.pubkey()));
+        coin_finder::warn(coins, coin).into_iter().for_each(|line| println!("  {}.", line));
+        println!("  its id is {}", spelled::coin(&coin.id));
+    }
     Ok(())
 }
 
