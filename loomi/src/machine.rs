@@ -482,6 +482,7 @@ impl Machine {
             last_written: None,
             promises: None,
             disk_waits: 0,
+            walks: 0,
             ledger: None,
             loose: HashMap::new(),
             settled: None,
