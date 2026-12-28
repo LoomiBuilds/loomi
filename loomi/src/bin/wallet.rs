@@ -566,7 +566,7 @@ fn unstake(wallet: &str, place: &str, amount: &str) -> Result<()> {
     let own = pocket.machine()?;
     let amount = asked.unwrap_or(own.stake);
     if amount == 0 || amount > own.stake {
-        return wrong(format!("your machine only has {} at stake that it didn't ask back yet", own.stake));
+        return wrong(format!("your machine only has {} at stake that it didn't ask back yet", threads(own.stake)));
     }
     if amount == own.stake && !own.can_leave {
         return wrong("nobody else has a stake, so the network would stop. leave some of it there");
