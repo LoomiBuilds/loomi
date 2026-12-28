@@ -568,6 +568,18 @@ impl<'a> SecondBooks<'a> {
         }
     }
 
+    /// Did the network open with rules that have looms? Later ones change nothing about that.
+    fn counts_in_looms(&self) -> bool {
+        self.rules[0].1 >= LOOMS
+    }
+
+    fn check_name(&mut self, name: &CoinName) {
+        let is_theirs = name.name().split(' ').any(is_loom) || is_loom(&name.name().split(' ').collect::<String>());
+        if self.rules_now() >= LOOMS && (is_theirs || is_loom(name.ticker())) {
+            self.wrong(Wrong::Rules, "somebody calls a coin LOOM, and only the network's own money is called that");
+        }
+    }
+
     fn market_rules(&mut self) {
         if self.rules_now() < MARKETS {
             self.wrong(Wrong::Rules, "somebody uses a market before the rules have markets");
