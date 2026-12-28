@@ -53,7 +53,6 @@ use solana::market::{OPENING, ROUND};
 use solana::network_file::Network;
 use solana::node::Clock;
 use solana::one_time_address::ReceiverKeys;
-use solana::plan::Plan as Way;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::spelled;
 use solana::tally::{self, Run};
