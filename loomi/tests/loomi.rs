@@ -18281,8 +18281,13 @@ fn say_everything() -> Crowd4 {
     Crowd4 { network, bank, mints, machines, now: 15, events, messages }
 }
 
-/// The dice in here always fall the same way. Change it to try others.
-const BREAKS_WITH: u64 = 1;
+/// The number that all the breaking comes from, and how many messages to break. The dice always fall the same way for the
+/// same number. With LOOMI_BREAKS="7 100000" it tries others, and more of them.
+fn how_to_break(count: usize) -> (u64, usize) {
+    let said = std::env::var("LOOMI_BREAKS").unwrap_or_default();
+    let mut said = said.split(' ').filter_map(|number| number.parse().ok());
+    (said.next().unwrap_or(1), said.next().map_or(count, |count| count as usize))
+}
 
 #[test]
 fn thousands_of_broken_messages_stop_no_machine() {
