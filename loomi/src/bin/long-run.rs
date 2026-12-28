@@ -602,7 +602,8 @@ impl<'a> Person<'a> {
     /// words. It always takes as many dice.
     fn trade(&mut self, friend: &str, open: &str) -> Option<(&'static str, Vec<String>, String)> {
         let (wants, what) = (self.trader.below(100), self.trader.below(100));
-        let (pick, amount) = (self.trader.below(1_000) as usize, self.trader.between(5, 120).to_string());
+        let (pick, amount) = (self.trader.below(1_000) as usize, self.trader.between(5, 120));
+        let (money, amount) = (self.town.money(amount), amount.to_string());
         let markets = self.town.markets.lock().unwrap().clone();
         if wants >= 45 || !self.has_asked {
             return None;
