@@ -89,6 +89,8 @@ use solana::stranger::Stranger;
 use solana::streamer::{self, PACKET_SIZE};
 use solana::tally::{self, Run};
 use solana::tap::Tap;
+use solana::test_network::guide;
+use solana::threads::{self, test_threads, threads};
 use solana::transaction::Transaction;
 use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use solana::two_stories::TwoStories;
