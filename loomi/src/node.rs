@@ -495,11 +495,11 @@ fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
         if let Ok((bytes, from, sender)) = link.wire.receive(&mut buffer) {
             link.notice(&from, sender);
             // Anyone can send anything here. What doesn't make sense is skipped.
-            if let Ok(message) = deserialize(&bytes) {
-                let is_welcome = link.is_welcome(&message, &from, sender);
-                if is_welcome && !inbox.add(message, from, bytes.len()) {
+            match deserialize(&bytes).ok().filter(|message| link.is_welcome(message, &from, sender)) {
+                Some(message) => if !inbox.add(message, from, bytes.len()) {
                     debug!("no room for a message from {}", from);
-                }
+                },
+                None => drop(link.skipped.fetch_add(1, Ordering::Relaxed)),
             }
         }
     }
