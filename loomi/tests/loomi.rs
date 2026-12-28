@@ -3964,7 +3964,7 @@ fn a_person_can_be_looked_up_in_the_whole_history() {
     let purchase = short(&purchase.sig);
     let lines = explain_person(&history, &seed, &dave.pubkey());
     assert_eq!(lines[2], "turn 2:");
-    assert!(lines[3].starts_with(&format!("  {} sets 4 aside as {}: ", m, purchase)), "{:?}", lines);
+    assert!(lines[3].starts_with(&format!("  {} sets 4 threads aside as {}: ", m, purchase)), "{:?}", lines);
     assert_eq!(lines[4..6], ["turn 4:".to_string(), format!("  {} signs for {}", m, purchase)]);
     let lines = explain_person(&history, &seed, &seller.pubkey());
     assert_eq!(lines[1], format!("  {} publishes a program with {} steps, {}", m, code.len(), p));
