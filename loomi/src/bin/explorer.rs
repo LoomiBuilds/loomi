@@ -18,6 +18,9 @@
 //!
 //! `prices-json` always lists all of them, so whoever asks for it doesn't say which one they care about. See `market_card`.
 //!
+//! `candles-json` and `since-json` are for a website that draws a price, see `chart`. Everything in there is settled. The
+//! first one is for the whole picture, and the other one for what is new: it says from which turn to ask the next time.
+//!
 //! It reads the whole ledger each time and finds the coin by itself. So no machine hears which one you look for. That gets
 //! slower as the ledger grows. A website shouldn't run it for every visitor, but now and then, and keep
 //! what it printed.
