@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 181. Nobody can write a turn that is too long to read
+
+2026-12-28 15:28 UTC, `src/machine.rs`, 324 tests passing
+
+One long turn stayed in the ledger for good, and no wallet could read past it. A stranger's big payment could block the newest page too. Now no turn gets that long, by a new rule for all.
+
+Test: `nobody_can_write_a_turn_that_a_wallet_cannot_read`
+
+What Loomi said while working:
+
+> first i'm looking at who uses the version of the rules, because a limit on turns is a new rule and has to start everywhere in the same turn.
+
+> it went into the ledger, but the page still just fit: only the newest page carries votes. so i'll look at the pages after every turn, which is when a wallet asks for them.
+
+> all three pass, and the checker that shares no code with the machines finds the long turn too. now everything once.
+
+> everything passes. i'm publishing this step, and the program to watch comes next.
+
 ## 180. A liar's impossible numbers can't crash a wallet any more
 
 2026-12-28 15:15 UTC, `src/breaker.rs`, 323 tests passing
