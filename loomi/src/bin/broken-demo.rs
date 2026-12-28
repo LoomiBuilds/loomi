@@ -45,6 +45,7 @@ use solana::purse::Purse;
 use solana::road::Road;
 use solana::second_books::SecondBooks;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
+use solana::spelled;
 use solana::stamp::Stamps;
 use solana::threads::threads;
 use solana::transaction::Transaction;
