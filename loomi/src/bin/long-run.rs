@@ -58,7 +58,7 @@ use solana::spelled;
 use solana::tally::{self, Run};
 use solana::threads;
 use solana::unsent::Unsent;
-use solana::versions::VERSION;
+use solana::versions::{LOOMS, VERSION};
 use solana::wallet::{market_key, order_ends};
 use std::collections::{BTreeMap, BTreeSet};
 use std::env::{args, args_os, current_exe, temp_dir};
