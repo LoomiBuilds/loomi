@@ -264,6 +264,14 @@ impl Node {
         !self.thread.is_finished()
     }
 
+    pub fn guest(&self) -> Guest {
+        Guest {
+            machine: Arc::downgrade(&self.machine),
+            visitors: self.visitors.clone(),
+            handed: self.handed.clone(),
+        }
+    }
+
     fn enter(&self) -> MutexGuard<Machine> {
         self.visitors.fetch_add(1, Ordering::SeqCst);
         let machine = self.machine.lock().unwrap();
