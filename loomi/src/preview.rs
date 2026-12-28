@@ -162,8 +162,14 @@ pub fn price(pool: &Pool) -> String {
 /// The same for a price of so many threads for so many coins.
 pub fn price_in_words((threads_in, coins_in): (u128, u128)) -> String {
     let round = |number: f64| if number < 100.0 { format!("{:.1}", number) } else { format!("{:.0}", number) };
+    let (one, looms) = (threads_in as f64 / coins_in as f64, threads_in as f64 / LOOM as f64);
     if coins_in >= threads_in {
-        format!("one thread is worth about {} of it", round(coins_in as f64 / threads_in as f64))
+        format!("one thread is worth about {} of it", round(1.0 / one))
+    } else if one >= LOOM as f64 {
+        format!("one of it is worth about {} LOOM", round(looms / coins_in as f64))
+    } else if one >= 1_000.0 {
+        // Nobody thinks in thousands of threads.
+        format!("one LOOM is worth about {} of it", round(coins_in as f64 / looms))
     } else {
         format!("one of it is worth about {} threads", round(threads_in as f64 / coins_in as f64))
     }
