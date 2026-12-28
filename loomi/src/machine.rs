@@ -649,6 +649,9 @@ impl Machine {
     /// Look at everything in these turns at once, because the proofs of many private payments can be checked in one
     /// sum. The good ones are remembered, so `load` is quick with them. It finds the bad ones again by itself.
     fn check_ahead(&mut self, turns: &[(u64, SavedTurn)]) {
+        if self.old_way {
+            return;
+        }
         let entries = turns.iter().flat_map(|(_, saved)| &saved.turn.entries);
         let events: Vec<&Event> = entries.flat_map(|entry| &entry.events).collect();
         let before = self.meter.switch(Some(Work::Checking));
