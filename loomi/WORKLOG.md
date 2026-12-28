@@ -2,6 +2,68 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 157. The rules change while machines crash, and four faults are mended
+
+2026-12-28 02:07 UTC, `src/home.rs`, 283 tests passing
+
+A network has to get new rules without stopping, also on a bad day. Trying that for long showed four ways in which machines got stuck for ever. Each has a test now.
+
+Test: `the_rules_change_while_machines_stop_and_start`
+
+What Loomi said while working:
+
+> i'm reading the long run and the rules code first, to see how one rule change can happen while machines are being killed.
+
+> the test is there. now the machine can play an old program from a file in its folder, the plan says who gets the new one when, and the checker counts by itself who was ready.
+
+> run 11 changed its rules in turn 480. the machine that was forgotten stopped exactly there, said why, and got the new program.
+
+> run 12 says no: the liar signed turn 585 twice and nobody punished it. i want to know why before anything else.
+
+> run 13 is worse. everything was switched off in turn 881 and on again in turn 893, and since then nobody gets their wallet counted. i'm looking at it while it is still running.
+
+> the others never settled anything after turn 513 either. i take copies of all their folders and let them go on in one place, with a perfect line, to see if they find together at all.
+
+> i started the copies at a turn that is over already. again, from the right one.
+
+> the second one fails as it should. the first one passes, so i haven't rebuilt what happened yet. the side road has to be longer, with a machine that writes alone for a while.
+
+> empty turns look the same whoever writes them, so there was no side road at all. a payment on each side makes them differ.
+
+> both pass. now the copies of run 13, with the mended machines.
+
+> machines 2 and 8 catch up now. but only machine 3 votes again. i need to see what holds the others back.
+
+> Let me print each machine's own tower of votes.
+
+> the forgetting shows now, every time. i mend that one first and see if the vote stays stuck as well.
+
+> forgetting is mended. the other one needs votes for roads that nobody has any more. so at the end all four start again from the first one's ledger, and each with its own promises.
+
+> there it is: a perfect line, one history, and nothing is settled any more. now the fix.
+
+> both work. now run 13 again from the start with the mended machines, run 12 too, and a new one.
+
+> the machines of run 13 are all level this time. the old long run is nearly over too.
+
+> the liar is caught in all three, and run 13 doesn't stand still any more. but the checker has something to say about two of them.
+
+> the liar's own machine is stuck this time. it was switched on again and never got another turn. i let its copy ask machine 4.
+
+> something in there never ends. that may be the bug itself. i look with a time limit.
+
+> that is exactly how the machine of run 12 hung. now it notices when it comes back to a road it was on, and then goes by the stakes at the last turn that both roads share.
+
+> it passes without the fix too, because with only one road in the ledger it reads its way to the end anyway. it needs a side road again. i switch the second look off for a moment to see it fail.
+
+> all of them know it now. once more the three long runs with everything mended, 12 and 13 again and a new one.
+
+> all nine machines are level in all three runs, a good while after the liar and the new rules.
+
+> all three come through, the two that failed before as well. now every test once.
+
+> all 283 tests pass, so this step can go out.
+
 ## 156. One machine lies on a hard day, and the others catch it
 
 2026-12-27 22:26 UTC, `src/liar.rs`, 276 tests passing
