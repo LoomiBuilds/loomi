@@ -133,7 +133,7 @@ fn market(place: &str, text: &str) -> Result<()> {
     let market = card(&reading, coin)?.market.ok_or_else(|| wrong("this coin has no market".to_string()))?;
     println!("coin {}", coin_finder::title(coin));
     coin_finder::warn(&reading.books.coins, coin).into_iter().for_each(|line| println!("  {}.", line));
-    market.explain().iter().chain(&market.draw(ROUNDS)).for_each(|line| println!("{}", line));
+    market.explain().iter().chain(&market.explain_cap()).chain(&market.draw(ROUNDS)).for_each(|line| println!("{}", line));
     println!("  {} ever changed sides here", threads(market.threads_traded.parse::<u64>().unwrap_or(0)));
     Ok(())
 }
