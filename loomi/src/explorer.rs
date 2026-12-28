@@ -475,7 +475,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             let program = short(program);
             return format!(
                 "{} calls the program {} with {}{}{}",
-                from, program, tr.tokens, brought, said
+                from, program, threads(tr.tokens), brought, said
             );
         }
         Plan::After(ref condition, ref payment) => explain_way(condition, payment),
