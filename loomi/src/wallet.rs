@@ -57,6 +57,17 @@ pub fn market_key(keypair: &KeyPair, coin: &CoinId) -> KeyPair {
     from_secret(&bytes)
 }
 
+/// The last turn of an order at a market, as its owner signed it. None if this is something else.
+pub fn order_ends(event: &Event) -> Option<u64> {
+    match *event {
+        Event::Transaction(ref tr) => match tr.plan {
+            Plan::Coin(CoinAction::MarketBuy { last, .. }) | Plan::Coin(CoinAction::MarketSell { last, .. }) => Some(last),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 pub struct Wallet {
     keypair: KeyPair,
     /// For hidden coins. They come from the keypair.
