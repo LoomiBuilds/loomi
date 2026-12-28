@@ -357,7 +357,8 @@ impl<'a> Gang<'a> {
         let (mut buffer, mut last_turn, mut was_refused) = (vec![0; PACKET + 1], 0, false);
         while !self.sent.is_over.load(Ordering::Relaxed) {
             let now = self.town.turn();
-            if self.messages.is_empty() || (now != last_turn && now % 8 == 0) {
+            if self.messages.is_empty() || (now != last_turn && now % 8 == 0) || was_refused != self.is_refused() {
+                was_refused = self.is_refused();
                 self.make_good_ones();
             }
             if now != last_turn {
