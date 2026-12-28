@@ -373,6 +373,13 @@ impl Pocket {
         Ok(())
     }
 
+    fn maker(&self, coin: &MadeCoin) -> String {
+        if coin.maker == self.wallet.pubkey() {
+            return "you".to_string();
+        }
+        spelled::open(&coin.maker)
+    }
+
     /// Can secret money pay this?
     fn check_secret(&self, amount: u64) -> Result<()> {
         let total = self.secret.total();
