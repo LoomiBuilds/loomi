@@ -346,7 +346,7 @@ impl Pocket {
             if own.leaving > 0 {
                 println!("on its way back: {}. a machine that lied or was off gets less.", threads(own.leaving));
             }
-            println!("it has earned or got back {}. say collect to hide that in here.", own.open);
+            println!("it has earned or got back {}. say collect to hide that in here.", threads(own.open));
             if !own.can_put {
                 println!("it signed two different stories, so it can never have a say again.");
             }
