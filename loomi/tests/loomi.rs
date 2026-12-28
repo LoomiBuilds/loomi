@@ -57,7 +57,7 @@ use solana::leader_schedule::LeaderSchedule;
 use solana::ledger::{next_ticks, verify_hashes, verify_slice};
 use solana::ledger_file::{LedgerFile, SavedTurn};
 use solana::machine::{Machine, Message};
-use solana::market::{Market, MarketPart, TradeError, OPENING, ROUND, SPARE};
+use solana::market::{Market, MarketPart, TradeError, COUNTED, OPENING, ROUND, SPARE};
 use solana::market_card::Prices;
 use solana::members;
 use solana::meter::{Meter, Work, ALL_WORK};
