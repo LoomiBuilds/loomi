@@ -484,7 +484,7 @@ fn show(folder: &Path) {
             robots.join().unwrap_or_else(|_| give_up("the robots broke down"))
         })
     };
-    let ends = market(&town.read(), &coin).opening_ends();
+    let ends = found(market(&town.read(), &coin).opening_ends());
     running[MACHINES - 1].wait_for("in front of");
     println!("\nthe robots were watching. all {} have ordered by now, for {} threads each, and they sent that to every \
         machine. mallory's machine had the next turn. it saw their orders waiting, and this is what it says:\n",
