@@ -18613,6 +18613,20 @@ fn a_crowd_with_junk_at_the_door_keeps_nobody_out() {
         idle.iter_mut().for_each(|stream| drop(stream.write_all(b"r")));
     }
 
+    // Four hundred real questions in one moment. That is more than there is room for, and everybody gets an answer.
+    let crowd: Vec<TcpStream> = (0..400).map(|_| {
+        let mut stream = TcpStream::connect(address).unwrap();
+        let _ = stream.write_all(&as_a_browser("GET", "/machines", ""));
+        stream
+    }).collect();
+    let answered = crowd.into_iter().filter(|mut stream| {
+        let mut answer = vec![];
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
+        let _ = std::io::Read::read_to_end(&mut stream, &mut answer);
+        answer.starts_with(b"HTTP/1.1 200") && answer.ends_with(b"]}")
+    }).count();
+    assert_eq!(answered, 400);
+
     // Too long, too big, and what could be read in two ways.
     let long = format!("GET /turn HTTP/1.1\r\nCookie: {}\r\n\r\n", "x".repeat(20_000));
     let is_refused = |question: &[u8], status: &str| {
