@@ -19522,7 +19522,12 @@ fn a_wallet_in_a_page_reads_everything_and_catches_a_machine_that_lies() {
         // Now the machine lies, each time in another way. It only changes its answers for one kind of question.
         const flip = (text, at) => text.slice(0, at) + (text[at] === '0' ? '1' : '0') + text.slice(at + 1);
         const middle = (text) => flip(text, text.length >> 1);
-        const eachEvent = (change) => (page) => ({ ...page, events: change(page.events) });
+        // It also says how many there are now, so that this isn't what gives it away.
+        const eachEvent = (change) => (page) => {
+            const events = change(page.events);
+            const turns = page.turns.map(([turn, count], i) => [turn, i ? count : count + events.length - page.events.length]);
+            return { ...page, events, turns };
+        };
         const eachVote = (change) => (page) => page.votes ? { ...page, votes: change(page.votes) } : page;
         const eachAccount = (change) => (page) => ({ ...page, groups: page.groups.map((group) => ({ ...group, accounts: change(group.accounts) })) });
         const mine = (account) => said.keys.some((key) => account.slice(16).startsWith(key));
