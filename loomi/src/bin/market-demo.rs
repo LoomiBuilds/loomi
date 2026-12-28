@@ -404,6 +404,9 @@ fn rush(town: &Town, wallet: &mut Wallet, robots: &[KeyPair]) -> (CoinId, Vec<Ev
     let mallorys = town.invitation.machines[MACHINES - 1].key;
     let turn = found((town.turn() + 2..).find(|turn| schedule.leader(*turn) == mallorys));
     town.wait_for_turn(turn - 1);
+    // Whoever has the turn before writes it at its start. On a busy computer that can take a moment, and then a robot that
+    // is quick gets into that one, and mallory never sees it waiting.
+    sleep(TURN / 3);
     wallet.it_is(turn);
     let order = Order { side: Side::Buy, brings: BRINGS, least: 1 };
     let orders: Vec<Event> = robots.iter().map(|robot| wallet.trade(Some(robot), coin, order, turn + 2 * OPENING)).collect();
