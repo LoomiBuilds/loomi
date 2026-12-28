@@ -376,6 +376,8 @@ pub struct Machine {
     promises: Option<PromiseFile>,
     /// See `disk_waits`.
     disk_waits: usize,
+    /// See `walks`.
+    walks: usize,
     /// Where it writes down the turns that it has checked, if anywhere.
     ledger: Option<LedgerFile>,
     /// Good turns from a damaged ledger, by the entry that they come after, which is missing. The
