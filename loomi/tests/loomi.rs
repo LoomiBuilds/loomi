@@ -16706,7 +16706,7 @@ fn a_new_coin_can_change_its_price_in_every_turn_from_the_first_one() {
     let turns: Vec<u64> = rounds.iter().map(|round| round.turn).collect();
     assert_eq!(turns, (opened..opened + 7).collect::<Vec<_>>());
     let dear = pool(&one.books()).price();
-    let cheap = pool(&one.write(vec![one.order(rob, coin, sell(19_000), 0)])).price();
+    let cheap = pool(&one.write(vec![one.order(rob, coin, sell(has(&first, rob)), 0)])).price();
     assert!(u128::from(cheap.0) * u128::from(dear.1) < u128::from(dear.0) * u128::from(cheap.1));
     let told = explain(&one.ledger, &one.network.seed).join("\n");
     assert!(told.contains("settles this turn, with one price for all") && !told.contains("a round of"), "{}", told);
