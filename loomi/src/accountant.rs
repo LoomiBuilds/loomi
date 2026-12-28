@@ -607,6 +607,11 @@ impl Accountant {
         }
     }
 
+    fn trade(&mut self, from: &PublicKey, coin: CoinId, order: Order, last: u64) -> Result<()> {
+        let turn = self.stakes.turns();
+        self.coins.trade(from, coin, order, last, turn).map_err(AccountingError::Market)
+    }
+
     /// That whoever signed has enough was checked before, also for the `fee`. How long a program runs
     /// comes out now, so that is checked and taken here.
     fn process_program_action(
