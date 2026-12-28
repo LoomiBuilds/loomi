@@ -76,6 +76,11 @@ impl SecondMarket {
         })
     }
 
+    /// The network opened with rules that count in looms. This is for a market that nobody used yet.
+    pub fn in_looms(self) -> Self {
+        SecondMarket { threads: NOT_THERE_IN_LOOMS, not_there: NOT_THERE_IN_LOOMS, ..self }
+    }
+
     /// The rules have no rounds any more. Whoever waits here is still settled when they were told.
     pub fn end_rounds(&mut self) {
         self.rules_have_rounds = false;
