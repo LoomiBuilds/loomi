@@ -17389,6 +17389,7 @@ fn a_running_network_goes_over_to_markets_in_the_same_turn() {
     let (network, mints) = open_with_stakes(&ann, &[1_000; 3]);
     let network = network.with_rules(MARKETS - 2);
     let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    machines.iter_mut().for_each(|machine| machine.know_version(MARKETS));
     (0..2 * first + 30).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
     let books = SecondBooks::count(machines[0].history(), &network.stakes());
     assert_eq!(books.rules().iter().map(|(_, version)| *version).collect::<Vec<_>>(), vec![2, 3, 4]);
