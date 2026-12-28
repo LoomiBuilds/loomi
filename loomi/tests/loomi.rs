@@ -18516,9 +18516,12 @@ fn broken_invitations_and_old_requests_stop_nobody() {
     let count = papers.len();
     spawn(move || {
         let (mut buffer, mut left) = (vec![0; 65_536], papers);
-        while let Ok((_, from, _)) = wire.receive(&mut buffer) {
-            let paper = left.pop().unwrap_or_else(|| paper.clone());
-            wire.answer(&serialize(&Message::Paper(paper)).unwrap(), from).unwrap();
+        loop {
+            // An error is that this was only a part of the call.
+            if let Ok((_, from, _)) = wire.receive(&mut buffer) {
+                let paper = left.pop().unwrap_or_else(|| paper.clone());
+                wire.answer(&serialize(&Message::Paper(paper)).unwrap(), from).unwrap();
+            }
         }
     });
     for n in 0..count {
