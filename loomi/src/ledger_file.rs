@@ -91,7 +91,7 @@ pub struct Damage {
 pub(crate) struct Salvage {
     pub contents: Contents,
     pub damage: Vec<Damage>,
-    _file: File,
+    _file: Locked,
 }
 
 pub struct LedgerFile {
