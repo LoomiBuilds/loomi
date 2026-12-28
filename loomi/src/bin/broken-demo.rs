@@ -546,8 +546,8 @@ fn main() {
         sent.is_over.store(true, Ordering::Relaxed);
     });
     let count = |count: &AtomicUsize| count.load(Ordering::Relaxed);
-    println!("\nthat was {} broken messages in {} seconds. the four machines read {} packets from mallory and the strangers. the \
-        rest got lost on the way. these are the ones that used to break something:", sent.count(), start.elapsed().as_secs(),
+    println!("\nthat was {} broken messages in {} seconds. the four machines read {} packets from mallory and the strangers. a \
+        long message takes several, and one that came too fast can get lost. these are the ones that used to break something:", sent.count(), start.elapsed().as_secs(),
         count(&town.read));
     println!("  a strange date: {} times", count(&sent.dates));
     println!("  a piece of an old turn: {} times", count(&sent.old_pieces));
