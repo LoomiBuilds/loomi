@@ -67,6 +67,8 @@ pub const PARTS: [MarketPart; 7] = [
     MarketPart::WaitingThreads,
     MarketPart::WaitingCoins,
     MarketPart::OpeningEnds,
+    MarketPart::MakerBought,
+    MarketPart::Traded,
 ];
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
