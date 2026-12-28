@@ -19089,8 +19089,8 @@ fn one_loom_is_a_million_threads() {
         assert_eq!(threads::typed(text), *amount, "{:?}", text);
     }
 
-    // The same market a million times bigger. It has the same price for a whole loom, and whoever brings ten looms gets what ten
-    // threads got, only finer. The checker that believes no machine comes to the same.
+    // The same market a million times bigger. It has the same price for a whole loom, and whoever brings a hundred looms gets what a
+    // hundred threads got. The checker that believes no machine comes to the same.
     let (bank, ben) = (KeyPair::new(), KeyPair::new());
     let mut got = vec![];
     for (rules, one, counts) in vec![(EVERY_TURN, 1, FIRST_THREADS), (LOOMS, 1_000_000, FIRST_LOOMS)] {
