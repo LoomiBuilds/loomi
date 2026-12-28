@@ -59,7 +59,7 @@ use solana::tally::{self, Run};
 use solana::threads;
 use solana::unsent::Unsent;
 use solana::versions::VERSION;
-use solana::wallet::market_key;
+use solana::wallet::{market_key, order_ends};
 use std::collections::{BTreeMap, BTreeSet};
 use std::env::{args, args_os, current_exe, temp_dir};
 use std::ffi::OsString;
@@ -614,7 +614,7 @@ impl<'a> Person<'a> {
             // Out of the opening, and in it too: then it is a bet on how many others buy.
             45..=59 if has_some => ("sell", words(&[coin, "all"]), format!("sells all of {}", coin)),
             60..=74 if has_some => {
-                let some = (amount.parse::<u64>().unwrap_or(1) * 20).to_string();
+                let some = (amount.parse::<u64>().unwrap_or(1) * 200).to_string();
                 ("sell", words(&[coin, &some]), format!("sells {} of {}", some, coin))
             }
             75..=79 if has_some => {
