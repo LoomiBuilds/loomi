@@ -13886,7 +13886,12 @@ fn a_whole_test_network_opens_with_one_command() {
     let text = finish(3, &[]);
     assert!(text.contains("in secret: 100 LOOM\n") && text.contains("hidden-"), "{}", text);
     let friend = spelled::hidden(&ReceiverKeys::new().address());
-    assert!(finish(4, &[&friend, "35"]).contains("you paid 35 threads in secret"));
+    // A number alone is threads. It says so before it sends that little, and the fee is still there.
+    let mut words: Vec<&str> = lines[4][1..].iter().map(|word| &word[..]).collect();
+    words.extend(&[&friend[..], "35"]);
+    let mut careless = start_in(&folder, program("wallet"), &words, "kettle", "said-careless");
+    assert!(!careless.0.wait().unwrap().success());
+    assert!(finish(4, &[&friend, "35", "LOOM"]).contains("you paid 35 LOOM in secret"));
 
     // With every gift there is, somebody would have less than a third of the stake.
     let paper = Invitation::read(&folder.join("net").join("invitation")).unwrap();
