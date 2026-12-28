@@ -2193,6 +2193,13 @@ impl Machine {
             return true;
         }
         let vote = &votes[votes.len() - 1 - MAX_VOTES_ALONE];
+        // They did if this was settled since then. Where they are now doesn't matter for that. When each was alone for a
+        // while, all of them may have voted last for a road that nobody else has, and then everyone would wait for the
+        // others for ever.
+        let settled = self.decided.iter().chain(&self.certain);
+        if settled.into_iter().any(|settled| vote.slot <= settled.slot && self.is_in_history(&settled.id)) {
+            return true;
+        }
         let turn = self.branches.turn_with(&vote.id, &self.last_id()).unwrap_or(vote.id);
         let mut voters = self.voters_at(self.next_turn() - 1).into_owned();
         voters.retain(|voter, _| !self.caught.contains_key(voter));
