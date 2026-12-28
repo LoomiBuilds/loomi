@@ -32,7 +32,7 @@ use solana::pool::{Order, Pool, Side};
 use solana::preview::{Preview, ON_ITS_WAY};
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::threads::threads;
-use solana::trades::Trades;
+use solana::trades::{decimal, Trades};
 use solana::user_coin::CoinId;
 use solana::versions::VERSION;
 use solana::visitor::Visitor;
