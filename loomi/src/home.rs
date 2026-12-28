@@ -10,6 +10,7 @@
 //! - `ledger` and `ledger.votes` are what it wrote down, and `promises` is what it said.
 //!
 //! There can be one called `weather` too, to try how the machine does on a bad line. See `weather`.
+//! And one called `old-rules` with a number in it makes it play a program that nobody updated yet, see `versions`.
 //!
 //! There is no log. The machine prints how many things were written, and never who handed one in
 //! or from which address. The keys, stakes and addresses of machines are in the invitation, and
