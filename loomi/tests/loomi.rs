@@ -17843,7 +17843,7 @@ fn the_checker_counts_every_coin_at_a_market() {
     let bank = KeyPair::new();
     let mints: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
     let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
-    let network = Network::open_with_stakes(&bank, 10_000, &stakes, 2, 10, 0).with_rules(VERSION);
+    let network = Network::open_with_stakes(&bank, 10_000, &stakes, 2, 10, 0).with_rules(SHORT_TURNS);
     let stamps = Stamps::with_period(&network.seed, &stakes, 10);
     let made = Transaction::new_coin_with_market(&bank, 1_000_000, CoinName::new("Paper Boat", "BOAT").unwrap(), stamps.make(0));
     let coin = made.sig;
