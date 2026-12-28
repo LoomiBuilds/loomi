@@ -5856,7 +5856,7 @@ fn the_explorer_tells_orders_and_votes_in_plain_words() {
     for line in &[
         format!("this is a shop that {} looks after. late orders can be paid back after 60 seconds",
             keeper),
-        "the shop sells item 1 for 5 now, and has 2 more. that makes 2".to_string(),
+        "the shop sells item 1 for 5 threads now, and has 2 more. that makes 2".to_string(),
         format!("this is the members' vote of the shop {}. it takes more than half of 100 shares",
             shop_id),
         format!("the shop belongs to the program {} now", members_id),
