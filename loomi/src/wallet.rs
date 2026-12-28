@@ -281,8 +281,9 @@ impl Wallet {
         from_secret(&bytes)
     }
 
-    /// Buy or sell at the market of a coin, with one of the keys of this wallet.
-    pub fn trade(&self, key: &KeyPair, coin: CoinId, order: Order, last: u64) -> Event {
+    /// Buy or sell at the market of a coin, with one of the keys of this wallet. None is the ordinary one.
+    pub fn trade(&self, key: Option<&KeyPair>, coin: CoinId, order: Order, last: u64) -> Event {
+        let key = key.unwrap_or(&self.keypair);
         self.submit(Transaction::new_trade(key, coin, order, last, self.new_id()))
     }
 
