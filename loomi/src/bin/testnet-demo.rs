@@ -331,7 +331,7 @@ fn show(folder: &Path) {
     let mut giver = Running::start(folder, &line, password, screen.clone());
     giver.wait_for("the network is on");
     println!("four machines are on, each a program of its own. the first one gives away test money that is worth \
-        nothing: {}", giver.wait_for("test money left").trim_start_matches("machine 1: "));
+        nothing: {}", giver.wait_for("left to give").trim_start_matches("machine 1: "));
     let network = good(TestNetwork::open(&folder.join("net")));
     let page = Page::read(&network.page());
     println!("it also wrote a page for strangers. from here on, everybody types what is on that page.");
