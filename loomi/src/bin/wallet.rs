@@ -75,7 +75,7 @@ use solana::key_file;
 use solana::one_time_address::ReceiverKeys;
 use solana::owner::Owned;
 use solana::password;
-use solana::market::{Market, OPENING};
+use solana::market::{Market, MarketPart, OPENING};
 use solana::plan::Plan;
 use solana::pool::{Order, Side, SUPPLY};
 use solana::preview::{self, Preview};
