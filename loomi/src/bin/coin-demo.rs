@@ -371,7 +371,8 @@ fn show(folder: &Path) {
     print(&both);
     // This one isn't on the page, because it is for whoever makes a website.
     let json = mia.line("explorer coin", "BOAT-1").replace("explorer coin ", "explorer coin-json ");
-    println!("\nand this is for somebody who makes a website and wants to show mia's coin:");
+    println!("\nand this is for somebody who makes a website and wants to show mia's coin. it is the \
+        only line in here that isn't on the page:");
     mia.show(&json);
     let (is_done, text, problem) = mia.run(&json);
     assert!(is_done, "{}", problem);
