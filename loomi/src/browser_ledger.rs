@@ -205,6 +205,8 @@ class Ledger {
         });
         ledger.#root = new Root();
         ledger.#opening.events.forEach((event) => ledger.#root.add(event));
+        ledger.#voters = new Voters(ledger.#opening, hex(ledger.#root.hash()));
+        ledger.#needRules(ledger.#opening.rules);
         return ledger;
     }
 
