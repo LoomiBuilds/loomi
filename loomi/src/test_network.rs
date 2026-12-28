@@ -110,6 +110,10 @@ impl TestNetwork {
 pub fn guide(door: &SocketAddr, invitation: &Invitation) -> String {
     let name = spelled::network(&invitation.name());
     let gift = test_threads(invitation.gift.unwrap_or(0));
+    let price = match invitation.network.price() {
+        0 => "it costs nothing here".to_string(),
+        price => format!("it costs {}", threads(price)),
+    };
     format!("\
 how to join this test network
 
