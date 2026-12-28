@@ -12967,7 +12967,7 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     };
     says(&["new", &file]);
     let text = says(&["ask", &file, &dan]);
-    assert!(text.contains("100 came in, and this wallet has 100 in secret"), "{}", text);
+    assert!(text.contains("100 test threads came in, and this wallet has 100 threads in secret"), "{}", text);
 
     // It is money like any other, so he pays eve with it in secret.
     let eve = ReceiverKeys::new();
