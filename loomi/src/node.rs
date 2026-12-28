@@ -306,9 +306,15 @@ impl Node {
     pub fn stop(self) -> Machine {
         // The thread ends when it is the only one left that holds the machine.
         drop(self.machine);
-        let machine = self.thread.join().expect("the machine crashed");
-        let machine = Arc::try_unwrap(machine).ok().expect("nobody else holds the machine");
-        machine.into_inner().unwrap()
+        let mut machine = self.thread.join().expect("the machine crashed");
+        loop {
+            match Arc::try_unwrap(machine) {
+                Ok(machine) => return machine.into_inner().unwrap(),
+                // A `Guest` looks at it right now.
+                Err(shared) => machine = shared,
+            }
+            sleep(STEP_ASIDE);
+        }
     }
 }
 
