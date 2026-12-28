@@ -624,8 +624,11 @@ impl Machine {
         let name = self.ledger_name();
         let (file, contents) = LedgerFile::open(path, &name)?;
         let turns = contents.turns.len();
-        for (place, saved) in contents.turns {
-            let number = saved.turn.number;
+        for (i, (place, saved)) in contents.turns.iter().enumerate() {
+            if i % TURNS_AT_ONCE == 0 {
+                self.check_ahead(&contents.turns[i..turns.min(i + TURNS_AT_ONCE)]);
+            }
+            let (place, saved, number) = (*place, saved.clone(), saved.turn.number);
             if !self.load(saved) {
                 let problem = format!(
                     "turn {}, at byte {} of the ledger, isn't signed by its leader or doesn't \
