@@ -36,7 +36,7 @@ use std::fs::{read, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use turn::Turn;
-use user_coin::CoinId;
+use user_coin::{CoinId, MadeCoin};
 
 /// The first bytes of a ledger file, before the name of the ledger.
 const MARK_BYTES: usize = 15;
