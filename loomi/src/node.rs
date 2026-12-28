@@ -174,6 +174,7 @@ impl Node {
             wire,
             neighbours: Arc::new(RwLock::new(neighbours)),
             findings: Arc::default(),
+            skipped: Arc::default(),
         };
         let machine = Arc::new(Mutex::new(machine));
         let visitors = Arc::new(AtomicUsize::new(0));
