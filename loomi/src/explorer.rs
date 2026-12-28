@@ -118,16 +118,23 @@ fn explain_from(entries: &[Entry], start: &Hash, first_turn: Option<u64>) -> Vec
             Some(turn) => (i + 2, format!("turn {}:", turn + i as u64)),
             None => (i, format!("entry {}:", i)),
         };
-        if entry.events.is_empty() {
+        let is_good = entry.verify(&last_id);
+        if !is_good {
+            story.trades = None;
+        }
+        let mut told = vec![];
+        for event in &entry.events {
+            told.extend(story.tell(event, i).0);
+        }
+        told.extend(story.end_entry(i, None));
+        if told.is_empty() {
             heading += " nothing happened";
         }
-        if !entry.verify(&last_id) {
+        if !is_good {
             heading += " (this doesn't add up)";
         }
         lines.push(heading);
-        for event in &entry.events {
-            lines.extend(story.tell(event, i).0);
-        }
+        lines.extend(told);
         last_id = entry.id;
     }
     lines
