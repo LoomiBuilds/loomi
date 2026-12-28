@@ -12297,7 +12297,7 @@ fn a_new_network_opens_with_the_newest_rules() {
 
         // Somebody has a network that is newer than this program. It says so before anything else, to a
         // machine and to a wallet, because both read this file.
-        let newer = network.clone().with_rules(3);
+        let newer = network.clone().with_rules(VERSION + 1);
         assert!(newer.opening[1].id != network.opening[1].id && newer.seed == network.seed);
         let paper = folder.join(format!("newer-{}", i));
         Invitation::new(newer, Duration::from_secs(1), cards.clone()).write(&paper).unwrap();
