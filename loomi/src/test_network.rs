@@ -117,7 +117,7 @@ pub fn guide(door: &SocketAddr, invitation: &Invitation) -> String {
     format!("\
 how to join this test network
 
-the money in here is called threads, and it is worth nothing. this is a prototype that no expert has checked, so don't use it for
+the money in here is called threads, and it is worth nothing. a million threads are 1 LOOM. this is a prototype that no expert has checked, so don't use it for
 anything that matters. what you need is rust and the folder with this code. say all of this in that folder.
 
 1. switch on a machine of your own. it gets the whole history from the others and checks it:
