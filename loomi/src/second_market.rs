@@ -54,7 +54,7 @@ pub struct SecondMarket {
 
 impl SecondMarket {
     /// None if there are too few coins, or too many.
-    pub fn open(supply: u64, turn: u64) -> Option<Self> {
+    pub fn open(maker: PublicKey, supply: u64, turn: u64) -> Option<Self> {
         let coins = u128::from(supply);
         if coins < SUPPLY.0 || coins > SUPPLY.1 {
             return None;
