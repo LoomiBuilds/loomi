@@ -1292,7 +1292,7 @@ fn the_history_can_be_read_in_plain_words() {
         ),
         format!(
             "  {} sets 50 threads aside as {}: {} gets 50 threads once {} and {} sign, \
-             or {} gets 50 from 2018-03-28 12:00:00 UTC",
+             or {} gets 50 threads from 2018-03-28 12:00:00 UTC",
             a, short(&joint.sig), c, b, c, a
         ),
         "entry 3: nothing happened".to_string(),
