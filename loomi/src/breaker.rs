@@ -247,7 +247,7 @@ pub fn every_event(key: &KeyPair, stamps: &Stamps, turn: u64, vote: &SignedVote)
 }
 
 /// A good message of every kind. The answers come from this machine, as far as it has any. `events` are what to
-/// say and to ask about, and `paper` is an invitation.
+/// say and to ask about, and `paper` is an invitation. A turn takes `num_hashes` in this network.
 pub fn every_message(
     machine: &Machine,
     key: &KeyPair,
