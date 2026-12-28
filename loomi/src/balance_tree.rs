@@ -136,6 +136,15 @@ impl Node {
         }
     }
 
+    /// Everybody in here, in order. It stops when there are more than `most`.
+    fn collect(&self, accounts: &mut Vec<Account>, most: usize) {
+        match *self {
+            _ if accounts.len() > most => {}
+            Node::Leaf(ref account, _) => accounts.push(account.clone()),
+            Node::Fork { ref sides, .. } => sides.iter().for_each(|side| side.collect(accounts, most)),
+        }
+    }
+
     /// Worked out when somebody asks for it, and only once. So many accounts can change before
     /// anything above them is hashed.
     fn hash(&self) -> Hash {
@@ -215,6 +224,21 @@ fn account(owner: PublicKey, value: Value, next: Option<PublicKey>) -> Account {
     Account { owner, tokens, person, coin, next }
 }
 
+/// Some accounts that are next to each other in the tree, and the way from there to the root.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
+pub struct Group {
+    pub accounts: Vec<Account>,
+    pub path: Vec<Step>,
+}
+
+impl Group {
+    /// The root of the tree that has all of these at the end of `path`. None if there is nobody in here.
+    pub fn root(&self) -> Option<Hash> {
+        self.accounts.first()?;
+        Some(top(Node::build(&self.accounts).hash(), &self.path))
+    }
+}
+
 /// All accounts at one point in the history. A copy stays as it is when this one changes.
 #[derive(Clone)]
 pub struct BalanceTree(Arc<Node>);
@@ -280,5 +304,45 @@ impl BalanceTree {
         }
         path.reverse();
         (account.clone(), path)
+    }
+
+    /// Everybody whose key starts with these digits, each of them half a byte, and the one before them. So whoever
+    /// asks can look for one of them without saying which, also if that one has nothing. None if there are more than
+    /// `most`.
+    ///
+    /// Zcash's light wallets once asked for their transactions by a prefix like this too, as far as I know. How well it
+    /// hides somebody depends on how many others there are.
+    pub fn groups(&self, digits: &[u8], most: usize) -> Option<Vec<Group>> {
+        let mut low = [0; 32];
+        for (i, digit) in digits.iter().take(64).enumerate() {
+            low[i / 2] |= (digit & 15) << (4 - 4 * (i % 2));
+        }
+        let (low, bits) = (PublicKey::clone_from_slice(&low), 4 * digits.len());
+        let (mut node, mut path) = (&self.0, vec![]);
+        while let Node::Fork { bit, ref sides, .. } = **node {
+            if bit >= bits {
+                break;
+            }
+            let side = side(&low, bit);
+            let other = sides[1 - side].hash();
+            path.push(if side == 0 { Step::Right(other) } else { Step::Left(other) });
+            node = &sides[side];
+        }
+        path.reverse();
+        let mut groups = vec![];
+        // They all start like the first one, and that may be in another way.
+        if first_difference(node.first(), &low).map_or(true, |bit| bit >= bits) {
+            let mut accounts = vec![];
+            node.collect(&mut accounts, most);
+            if accounts.len() > most {
+                return None;
+            }
+            groups.push(Group { accounts, path });
+        }
+        let (before, path) = self.prove(&low);
+        if groups.first().map_or(true, |group| group.accounts[0] != before) {
+            groups.insert(0, Group { accounts: vec![before], path });
+        }
+        Some(groups)
     }
 }

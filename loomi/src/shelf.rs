@@ -7,14 +7,22 @@
 //!
 //! What it says about a price or a coin has no proof with it. Whoever doesn't trust the machine can ask another one too, or read
 //! the ledger, as `explorer` does.
+//!
+//! A wallet needs more than that. For it there is everything that was written down, and what everybody has, with the votes of the
+//! machines. It gets the same as all others and looks for its own part by itself, see `browser_ledger`. That is how light wallets
+//! work in Zcash. Nothing is left out to make it shorter, so whoever comes for the first time has a lot to read when the
+//! ledger is long.
 
 use accountant::Accountant;
+use balance_tree::BalanceTree;
+use bincode::serialize;
 use chart::{Candles, Chart, Since};
 use coin_card::CoinCard;
 use coin_finder;
 use entry::Entry;
 use home::Invitation;
 use market_card::{MarketCard, Quote};
+use proof::Sure;
 use serde::Serialize;
 use serde_json;
 use signature::PublicKey;
@@ -29,6 +37,15 @@ pub const COINS: usize = 100;
 
 /// It remembers its answers until the next turn is settled, up to so many bytes. Everybody looks at the same few coins.
 const MOST_REMEMBERED: usize = 8 * 1024 * 1024;
+
+/// So many bytes of the ledger are in one answer, and a bit more if a turn is long.
+const MOST_WRITTEN: usize = 128 * 1024;
+
+/// So many accounts are in one answer. If there are more, whoever asks has to say more about which ones.
+const MOST_ACCOUNTS: usize = 1_000;
+
+/// And so much they can say: half a byte with each digit. Somebody who says more only gives themselves away.
+const MOST_DIGITS: usize = 2;
 
 const NOTE: &str = "this is a test network, and its money is worth nothing";
 
@@ -89,6 +106,51 @@ pub struct Machines {
     pub machines: Vec<Voter>,
 }
 
+/// The opening of the network, which its name is a hash of.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Opening {
+    pub network: String,
+    pub opening: String,
+}
+
+/// What was written down in some turns, each thing as bytes in hex.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Written {
+    pub network: String,
+    pub up_to_turn: u64,
+    pub ask_next_from_turn: u64,
+    pub events: Vec<String>,
+    /// The votes for the ledger that ends here. They are missing if there is more to ask for.
+    pub votes: Option<Vec<String>>,
+}
+
+/// Accounts next to each other, in the order of their keys, and what they are hashed with on the way to the root.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Neighbours {
+    pub accounts: Vec<String>,
+    pub path: Vec<String>,
+}
+
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Accounts {
+    pub network: String,
+    pub up_to_turn: u64,
+    /// Then there are none in here, and somebody has to ask with one more digit.
+    pub too_many: bool,
+    pub groups: Vec<Neighbours>,
+    pub votes: Vec<String>,
+}
+
+/// All events that were settled, one after the other. The machine has these too, but then it would have work with everybody
+/// who asks.
+#[derive(Default)]
+struct WrittenDown {
+    bytes: Vec<u8>,
+    /// Where each event ends, and how many there were when each turn was over.
+    ends: Vec<usize>,
+    turns: Vec<usize>,
+}
+
 pub struct Shelf {
     invitation: Invitation,
     /// The key of the machine that this stands next to.
@@ -98,7 +160,44 @@ pub struct Shelf {
     /// In which turn each coin was made.
     made_in: Vec<u64>,
     turns: u64,
+    written: WrittenDown,
+    /// The newest turn that it has the votes for.
+    sure: Option<Sure>,
     remembered: RefCell<HashMap<String, String>>,
+}
+
+impl WrittenDown {
+    fn add(&mut self, entry: &Entry) {
+        for event in &entry.events {
+            self.bytes.extend(serialize(event).unwrap());
+            self.ends.push(self.bytes.len());
+        }
+        self.turns.push(self.ends.len());
+    }
+
+    fn end_of(&self, event: usize) -> usize {
+        event.checked_sub(1).map_or(0, |before| self.ends[before])
+    }
+
+    /// The events from this turn on and before `end`, and the turn after the last of them.
+    fn from(&self, turn: usize, end: usize) -> (Vec<String>, usize) {
+        let before = |turn: usize| turn.checked_sub(1).map_or(0, |last| self.turns[last]);
+        let (first, mut next) = (before(turn), turn);
+        while next < end && (next == turn || self.end_of(before(next)) - self.end_of(first) < MOST_WRITTEN) {
+            next += 1;
+        }
+        let events = (first..before(next)).map(|event| hex(&self.bytes[self.end_of(event)..self.ends[event]]));
+        (events.collect(), next)
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let digit = |half: u8| b"0123456789abcdef"[half as usize] as char;
+    bytes.iter().flat_map(|byte| vec![digit(byte >> 4), digit(byte & 15)]).collect()
+}
+
+fn all_in_hex<T: Serialize>(items: &[T]) -> Vec<String> {
+    items.iter().map(|item| hex(&serialize(item).unwrap())).collect()
 }
 
 fn json<T: Serialize>(value: &T) -> String {
@@ -116,7 +215,8 @@ impl Shelf {
     pub fn new(invitation: Invitation, own: PublicKey) -> Option<Self> {
         let books = Accountant::replay(&invitation.network.opening, &invitation.network.seed, None).ok()?;
         let log = TradeLog::new(&invitation.network.opening[1]);
-        Some(Shelf { invitation, own, books, log, made_in: vec![], turns: 0, remembered: RefCell::default() })
+        Some(Shelf { invitation, own, books, log, made_in: vec![], turns: 0, written: WrittenDown::default(), sure: None,
+            remembered: RefCell::default() })
     }
 
     /// How many turns it has read.
@@ -130,10 +230,59 @@ impl Shelf {
             return false;
         }
         self.log.read(entry);
+        self.written.add(entry);
         self.made_in.resize(self.books.coins.made().len(), self.turns);
         self.turns += 1;
         self.remembered.borrow_mut().clear();
         true
+    }
+
+    /// The machine has votes for this turn, and can prove what everybody has then. It only counts if that is the newest one here.
+    pub fn trust(&mut self, sure: Sure) {
+        let is_new = self.sure.as_ref().map_or(true, |known| known.turns < sure.turns);
+        if is_new && sure.turns == self.turns {
+            self.sure = Some(sure);
+            self.remembered.borrow_mut().clear();
+        }
+    }
+
+    fn sure(&self) -> Result<&Sure, Problem> {
+        let problem = "this machine has no votes to show yet. ask again in a moment";
+        self.sure.as_ref().filter(|sure| sure.turns > 0).ok_or(Problem::Missing(problem.to_string()))
+    }
+
+    /// What was written down from this turn on, as far as there are votes for it.
+    fn written(&self, turn: u64) -> Result<Written, Problem> {
+        let sure = self.sure()?;
+        if turn > sure.turns {
+            return Err(Problem::Missing(format!("this machine only knows the turns up to {}", sure.turns - 1)));
+        }
+        let (events, next) = self.written.from(turn as usize, sure.turns as usize);
+        let next = next as u64;
+        let votes = Some(all_in_hex(&sure.votes)).filter(|_| next == sure.turns);
+        Ok(Written { network: self.network(), up_to_turn: sure.turns - 1, ask_next_from_turn: next, events, votes })
+    }
+
+    /// Everybody whose key starts like this. It says nothing about which of them somebody wants to know about.
+    fn accounts(&self, start: &str, tree: fn(&Sure) -> &BalanceTree) -> Result<Accounts, Problem> {
+        let digits: Option<Vec<u8>> = start.bytes().map(|letter| match letter {
+            b'0'..=b'9' => Some(letter - b'0'),
+            b'a'..=b'f' => Some(letter - b'a' + 10),
+            _ => None,
+        }).collect();
+        let digits = digits.filter(|digits| digits.len() <= MOST_DIGITS).ok_or_else(|| {
+            Problem::Senseless("say only the first one or two digits of a key here, or nothing at all. nobody has to know \
+                which one you mean".to_string())
+        })?;
+        let sure = self.sure()?;
+        // Nobody can say more than two digits, so then it is as long as it has to be.
+        let most = if digits.len() < MOST_DIGITS { MOST_ACCOUNTS } else { usize::max_value() };
+        let groups = tree(sure).groups(&digits, most);
+        let too_many = groups.is_none();
+        let groups = groups.unwrap_or_default().iter().map(|group| {
+            Neighbours { accounts: all_in_hex(&group.accounts), path: all_in_hex(&group.path) }
+        }).collect();
+        Ok(Accounts { network: self.network(), up_to_turn: sure.turns - 1, too_many, groups, votes: all_in_hex(&sure.votes) })
     }
 
     fn network(&self) -> String {
@@ -165,6 +314,10 @@ impl Shelf {
         let parts: Vec<&str> = path.split('/').skip(1).collect();
         match parts[..] {
             ["turn"] => Ok(json(&self.now())),
+            ["network"] => Ok(json(&Opening { network: self.network(), opening: hex(&self.invitation.to_bytes()) })),
+            ["turns", from] => Ok(json(&self.written(number(from)?)?)),
+            ["accounts", start] => Ok(json(&self.accounts(start, |sure| &sure.balances)?)),
+            ["holdings", start] => Ok(json(&self.accounts(start, |sure| &sure.holdings)?)),
             ["machines"] => Ok(json(&self.machines())),
             ["coins", from] => Ok(json(&self.coins(number(from)?))),
             ["coin", coin] => self.coin(coin),

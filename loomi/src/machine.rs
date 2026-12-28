@@ -65,7 +65,7 @@ use noise::Me;
 use page::Page;
 use price::period_in;
 use promises::{PromiseFile, Promises, WAITS};
-use proof::{Proof, Statement};
+use proof::{Proof, Statement, Sure};
 use quiet::{Next, Quiet};
 use receipt::{history_root, Receipt, RunningRoot};
 use settled::{with_end, Settled, SettledFile};
@@ -1870,6 +1870,13 @@ impl Machine {
     /// The same for someone's own coins, for the money in a program, or for what it remembers.
     pub fn holding(&self, holding: &Holding) -> Option<Statement> {
         self.prove_in(&self.certain_trees()?.holdings, &holding.key())
+    }
+
+    /// What it takes to prove what anybody has now. None if it went past that point without stopping, as in `statement`.
+    pub fn sure(&self) -> Option<Sure> {
+        let (certain, trees) = (self.certain.as_ref()?, self.certain_trees()?);
+        let (balances, holdings) = (trees.balances.clone(), trees.holdings.clone());
+        Some(Sure { turns: certain.slot, votes: self.proving.clone(), balances, holdings })
     }
 
     fn certain_trees(&self) -> Option<&Trees> {

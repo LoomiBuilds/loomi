@@ -13,11 +13,12 @@
 //! The page has to come from somewhere, and whoever sends it could send another one that keeps
 //! the secret for itself. Nothing in here can help against that.
 
+use browser_ledger;
 use browser_math;
 
 /// All of it. It puts one thing on the page, called loom.
 pub fn script() -> String {
-    ["'use strict';\n(() => {", browser_math::SCRIPT, SCRIPT, "})();\n"].concat()
+    ["'use strict';\n(() => {", browser_math::SCRIPT, SCRIPT, browser_ledger::SCRIPT, "})();\n"].concat()
 }
 
 const SCRIPT: &str = r###"
@@ -349,5 +350,6 @@ const openWallet = (secret) => {
 
 globalThis.loom = {
     sha256, sha512, cat, hex, unhex, decode, encode, stamp, openAddress, readOpen, readHidden, openWallet, sendCoin, buy, sell,
+    openLedger: (...said) => Ledger.open(...said),
 };
 "###;

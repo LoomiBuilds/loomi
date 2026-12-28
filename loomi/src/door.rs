@@ -51,6 +51,16 @@ GET /candles/BOAT-1/60
   its price as candles, here with 60 turns in each.
 GET /prices/BOAT-1/0
   every price from this turn on. it says from which turn to ask next, and whoever does that misses none.
+GET /network
+  the opening of this network, as bytes in hex. the name of the network is a hash of it.
+GET /turns/0
+  all that was written down from this turn on, as bytes in hex, and the votes of the machines for it. a wallet finds its hidden money
+  in there by itself, so nobody hears what is whose.
+GET /accounts/
+  what everybody has in the open, with a way to check it against the votes. if that is too many, it says so. then ask for all
+  keys that start with one digit, such as /accounts/7, or with two. never say more of your key than that.
+GET /holdings/
+  the same for coins that people made. each of them is under a hash of the coin and of whoever has it.
 POST /transaction
   the text in it is something signed, as bytes in hex. the answer has its id. that only says that it is on its way. it counts
   when it is settled.
@@ -321,8 +331,11 @@ impl Desk {
     fn follow(&self) {
         while !self.is_closed.load(Ordering::SeqCst) {
             let known = enter(&self.shelf).turns();
-            let entries = match self.guest.look(|machine| machine.settled_after(known, TURNS_AT_ONCE).map(<[_]>::to_vec)) {
-                Some(entries) => entries,
+            let news = self.guest.look(|machine| {
+                (machine.settled_after(known, TURNS_AT_ONCE).map(<[_]>::to_vec), machine.sure())
+            });
+            let (entries, sure) = match news {
+                Some(news) => news,
                 None => break,
             };
             let count = entries.as_ref().map(Vec::len);
@@ -332,6 +345,7 @@ impl Desk {
                     return self.is_closed.store(true, Ordering::SeqCst);
                 }
             }
+            sure.into_iter().for_each(|sure| enter(&self.shelf).trust(sure));
             // None may only mean that it doesn't have the newest turns yet.
             if count.map_or(false, |count| count < TURNS_AT_ONCE) {
                 self.is_ready.store(true, Ordering::SeqCst);

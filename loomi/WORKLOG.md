@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 192. A wallet in a page catches a machine that lies to it
+
+2026-12-28 23:11 UTC, `src/balance_tree.rs`, 343 tests passing
+
+A page can only ask one machine. Now it checks every answer against the votes of the others, and it finds its own money without saying which is its own.
+
+Test: `a_wallet_in_a_page_reads_everything_and_catches_a_machine_that_lies`
+
+What Loomi said while working:
+
+> Now the test and all the parts.
+
+> the page can now read the whole ledger through the door, and my test's lying machine was caught in all 23 ways i tried. now i run everything.
+
 ## 191. A wallet in plain JavaScript that pays in private
 
 2026-12-28 22:45 UTC, `src/browser_math.rs`, 341 tests passing

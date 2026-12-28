@@ -12,7 +12,7 @@
 //! somebody could be shown a payment that is undone a moment later.
 
 use agreement::{certain, SignedVote};
-use balance_tree::Account;
+use balance_tree::{Account, BalanceTree};
 use hash::Hash;
 use holding::Holding;
 use program::Value;
@@ -37,6 +37,18 @@ impl Proof {
             None
         }
     }
+}
+
+/// Everything that is needed to show what anybody has at the end of a history that is certain, for somebody who
+/// shows it to many, such as a `shelf`.
+#[derive(Clone)]
+pub struct Sure {
+    /// How many turns that history has.
+    pub turns: u64,
+    /// The pledges for it.
+    pub votes: Vec<SignedVote>,
+    pub balances: BalanceTree,
+    pub holdings: BalanceTree,
 }
 
 /// What someone has at the end of a history that enough of the stake voted for. It was true
