@@ -434,7 +434,7 @@ impl<'a> Gang<'a> {
             return;
         }
         let history = self.breaker.below(now.max(3) - 2);
-        let id = self.nodes[0].look(|machine| machine.history().get(history as usize + 1).map(|entry| entry.id));
+        let id = self.machines.window().look(|machine| machine.history().get(history as usize + 1).map(|entry| entry.id));
         if let Some(id) = id {
             let turn = Turn::with_events(&self.key, now, id, vec![], 1);
             for piece in turn.cut(&self.key).into_iter().flat_map(|pieces| pieces.into_iter().take(1)) {
