@@ -28,7 +28,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 use transaction::Transaction;
 use turn::{Turn, TurnRules};
-use wire::Wire;
+use wire::{Sender, Wire};
 
 /// How often it says each version in that turn. A packet can get lost, and so can the first one to a machine that
 /// it has no line to.
