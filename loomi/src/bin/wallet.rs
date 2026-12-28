@@ -769,9 +769,9 @@ fn stake(wallet: &str, place: &str, typed: &str) -> Result<()> {
     Ok(())
 }
 
-fn unstake(wallet: &str, place: &str, amount: &str) -> Result<()> {
-    let asked = if amount == "all" { None } else { Some(read_amount(amount)?) };
-    let pocket = Pocket::open(wallet, place)?;
+fn unstake(wallet: &str, place: &str, typed: &str) -> Result<()> {
+    let asked = if typed == "all" { None } else { Some(read_money(typed)?) };
+    let pocket = Pocket::open_for(wallet, place, typed)?;
     let own = pocket.machine()?;
     let amount = asked.unwrap_or(own.stake);
     if amount == 0 || amount > own.stake {
