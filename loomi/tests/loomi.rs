@@ -2524,7 +2524,7 @@ fn the_explorer_shows_what_a_program_did() {
     assert_eq!(program_text::parse(&text).unwrap(), auction());
 
     let first = find(format!("  {} calls the program {} with 30 threads", b, p));
-    assert_eq!(lines[first + 1], "    it holds 30 now");
+    assert_eq!(lines[first + 1], "    it holds 30 threads now");
     let second = find(format!("  {} calls the program {} with 50 and says -7, {}", a, p, b));
     assert_eq!(lines[second + 1], format!("    it pays {} 30", b));
     assert_eq!(lines[second + 2], "    it holds 50 now");
