@@ -13782,9 +13782,10 @@ fn a_whole_test_network_opens_with_one_command() {
     let lines: Vec<Vec<String>> = page.lines()
         .filter_map(|line| line.trim().strip_prefix("cargo run --release --bin "))
         .map(|line| line.split_whitespace().map(String::from).collect()).collect();
-    assert_eq!(lines.len(), 6);
+    assert_eq!(lines.len(), 10);
     let program = |name: &str| match name {
         "machine" => env!("CARGO_BIN_EXE_machine"),
+        "explorer" => env!("CARGO_BIN_EXE_explorer"),
         "wallet" => env!("CARGO_BIN_EXE_wallet"),
         _ => panic!("there is no program called {}", name),
     };
