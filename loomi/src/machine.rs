@@ -1229,15 +1229,21 @@ impl Machine {
         }
         // It isn't, so work it out from that branch. This takes long, but it happens rarely.
         let needed = self.accountant.stakes.turns_before(turn);
+        let key = (self.branches.last_before(after, needed)?, needed);
+        if let Some((_, voters)) = self.elsewhere.iter().find(|(known, _)| *known == key) {
+            return voters.as_ref().map(|voters| self.draw(voters, turn));
+        }
         let mut history = self.branches.history(after)?;
         history.truncate(needed as usize + 2);
-        let key = (history.last()?.id, needed);
-        if !self.elsewhere.contains_key(&key) {
-            self.sides_worked_out += 1;
-            let stakes = self.accountant.stakes_after(&history);
-            self.elsewhere.insert(key, stakes.map(|stakes| stakes.voters_at(turn).clone()));
+        self.sides_worked_out += 1;
+        let stakes = self.accountant.stakes_after(&history);
+        let voters = stakes.map(|stakes| stakes.voters_at(turn).clone());
+        let leader = voters.as_ref().map(|voters| self.draw(voters, turn));
+        if self.elsewhere.len() >= MAX_ELSEWHERE {
+            self.elsewhere.pop_front();
         }
-        self.elsewhere[&key].as_ref().map(|voters| self.draw(voters, turn))
+        self.elsewhere.push_back((key, voters));
+        leader
     }
 
     /// The furthest history that more than two thirds of the stake voted for, as far as this
