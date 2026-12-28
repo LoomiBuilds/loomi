@@ -13031,7 +13031,7 @@ fn a_wish_that_ran_out_is_made_again() {
     let turn = || paper.clock().turn().unwrap();
     assert!(wallet_says("kettle", &["new", folder.join("dan").to_str().unwrap()]).0);
     let mut dan = start_in(&folder, env!("CARGO_BIN_EXE_wallet"), &["ask", "dan", "ben"], "kettle", "said-dan");
-    dan.wait_until_it_says("it asks for 100 now");
+    dan.wait_until_it_says("it asks for 100 test threads now");
     let asked = turn();
     while turn() < asked + 28 {
         sleep(Duration::from_millis(50));
