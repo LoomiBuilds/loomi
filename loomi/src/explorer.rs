@@ -449,7 +449,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             return format!("{} puts up {} as its stake", from, threads(tr.tokens));
         }
         Plan::Stake(StakeAction::Take(tokens)) => {
-            return format!("{} asks to get {} of its stake back", from, tokens);
+            return format!("{} asks to get {} of its stake back", from, threads(tokens));
         }
         Plan::Program(ProgramAction::Publish { ref code }) => {
             let id = short(&tr.sig);
