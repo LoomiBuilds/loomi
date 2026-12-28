@@ -2598,7 +2598,7 @@ fn an_auction_pays_the_seller_when_the_time_is_up() {
     // isn't believed there either.
     let ending = [
         format!("    it pays {} 50 threads", short(&seller.pubkey())),
-        "    it holds 0 now".to_string(),
+        "    it holds 0 threads now".to_string(),
     ];
     let lines = explain(&ledger, &mint.seed());
     assert_eq!(lines[lines.len() - 2..], ending);
