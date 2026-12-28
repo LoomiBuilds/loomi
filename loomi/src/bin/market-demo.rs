@@ -336,7 +336,6 @@ fn is_free(port: u16) -> bool {
 struct Town {
     folder: PathBuf,
     invitation: Invitation,
-    address: SocketAddr,
 }
 
 impl Town {
