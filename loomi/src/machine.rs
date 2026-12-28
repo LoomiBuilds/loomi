@@ -1270,7 +1270,7 @@ impl Machine {
         let is_leader = match stories {
             // If it isn't known yet who had that turn, somebody will say this again.
             TwoStories::Turns { ref turns, .. } => {
-                !self.is_too_far(turns[0].number + 1) && self.leader(turns[0].number) == liar
+                !self.is_turn_too_far(turns[0].number) && self.leader(turns[0].number) == liar
             }
             TwoStories::Votes(ref votes) | TwoStories::Pledges(ref votes) => has_stake(
                 &self.voters_for(votes[0].slot),
