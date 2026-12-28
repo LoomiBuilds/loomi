@@ -13861,6 +13861,17 @@ fn a_stranger_makes_a_coin_with_the_lines_on_the_page() {
     let machine = OnItsOwn::start(&door, folder.join("said"));
     machine.wait_until_it_says("settled up to turn");
 
+    // Both join in the same moment, on one computer. If one takes the port that the other one picked, that one picks
+    // again. This does it slowly, because below it takes some luck.
+    let address = home.card().address;
+    let mut late = Home::create_near(&folder.join("late"), address).unwrap();
+    let before = late.card().clone();
+    let quicker = UdpSocket::bind(before.address);
+    late.move_near(address).unwrap();
+    assert!(late.card().address != before.address && late.card().key == before.key);
+    assert_eq!(Home::open(&folder.join("late")).unwrap().card(), late.card());
+    drop(quicker);
+
     // Mia and ben have nothing but the page. What it leaves for them to say comes at the end of a line.
     let page = guide(&home.card().address, &paper);
     let line = |start: &str| -> Vec<String> {
