@@ -117,7 +117,7 @@ const KNOCK: Duration = Duration::from_secs(3);
 const LIAR: &str = "lying-machine";
 const LIED: &str = "lied";
 
-/// This is in there too if nobody killed it before all others heard that.
+/// This is in there too if somebody heard each of its two stories before it was killed.
 const TOLD: &str = "told";
 
 fn main() {
