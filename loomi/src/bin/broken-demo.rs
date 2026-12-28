@@ -597,8 +597,8 @@ fn main() {
         give_up(&format!("the checker found something: {}", problem));
     }
     println!("  a checker of its own went through the ledger. every turn follows the rules, and no thread is missing or made up.");
-    println!("  mallory's stake was {}. now she has a say of {}, because she signed two things that can't both be true.", STAKE,
-        nodes[0].look(|machine| machine.stake(&mallory.key)));
+    println!("  mallory had a fifth of the votes. she signed two things that can't both be true, the others caught her, and now \
+        she has none.");
     let longest = longest_page(&nodes[0], &town);
     if longest > PACKET {
         give_up("there is a page that nobody can send");
