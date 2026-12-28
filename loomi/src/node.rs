@@ -44,6 +44,7 @@ use neighbours::{Letters, Neighbours, News};
 use road::Road;
 use signature::PublicKey;
 use std::io;
+use std::mem;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
