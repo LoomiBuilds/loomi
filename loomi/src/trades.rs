@@ -164,7 +164,6 @@ impl Trades {
 /// `only`, it leaves out everybody else, and there is nothing to tell if that one had no part in it.
 pub fn tell(
     closed: &Closed,
-    is_opening: bool,
     name: &str,
     only: Option<&PublicKey>,
     short: fn(&[u8]) -> String,
