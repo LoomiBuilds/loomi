@@ -126,6 +126,10 @@ const MAX_SAID_AGAIN: usize = 800;
 /// How often to say the same event again. If nobody wrote it by then, it may not be possible.
 const MAX_REPEATS: usize = 5;
 
+/// If a payment that somebody else told everyone about waits for so many turns, say it again, or up to two times as
+/// many. After that it takes twice as long each time.
+const LONG_WAIT: u64 = 8;
+
 /// So many turns of a saved ledger are looked at together when the machine starts. More would make the sums only a
 /// little shorter, and `checked` has to remember all that is in them.
 const TURNS_AT_ONCE: usize = 100;
