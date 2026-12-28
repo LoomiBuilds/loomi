@@ -231,11 +231,17 @@ impl Market {
         self.traded += round.traded;
         let maker_part = self.maker_got() - got;
         self.pool.take_out(maker_part);
-        if turn == self.opening_ends {
-            let theirs = orders.iter().filter(|settled| settled.owner == self.maker);
-            self.maker_bought = theirs.map(Settled::coins).sum();
+        if turn <= self.counted_until {
+            // In each turn that is less than there are of the coin, so all of them together are far from too many to count.
+            let theirs = orders.iter().filter(|settled| settled.owner == self.maker && settled.order.side == Side::Buy);
+            self.maker_bought += theirs.map(Settled::coins).sum::<u64>();
         }
-        Closed { coin, price: round.price, orders, maker: self.maker, maker_part }
+        let kind = match self.opening_ends() {
+            None => Kind::Turn,
+            Some(ends) if ends == turn => Kind::Opening,
+            Some(_) => Kind::Round,
+        };
+        Closed { coin, kind, price: round.price, orders, maker: self.maker, maker_part }
     }
 
     pub fn part(&self, part: MarketPart) -> u64 {
