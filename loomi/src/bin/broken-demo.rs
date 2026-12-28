@@ -600,7 +600,8 @@ fn main() {
         Some("programs") => {
             let folder = temp_dir().join(format!("loomi-broken-{}", id()));
             good(create_dir(&folder));
-            show(Some(&folder));
+            let number = args().nth(2).map_or(1, |text| good(text.parse::<u64>().map_err(|_| "say a number after programs")));
+            show(Some(&folder), number);
             good(remove_dir_all(&folder));
         }
         None => show(None),
