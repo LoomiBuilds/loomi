@@ -77,6 +77,9 @@ const BAR: f64 = 14.0;
 /// How often to try again if mallory's machine was too slow.
 const TRIES: usize = 4;
 
+/// How many turns go into one stroke of the drawing.
+const STROKE: u64 = 5;
+
 /// The first word for the machine that cheats.
 const CHEAT: &str = "cheat";
 
