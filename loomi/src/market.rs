@@ -274,7 +274,7 @@ impl MarketBook {
 
     /// This turn is over. Settle what is due. The caller hands out what the owners get. Every order here paid its
     /// fee when it came, and settling it takes about as long as sorting it.
-    pub(crate) fn end_turn(&mut self, turn: u64) -> Vec<Settled> {
+    pub(crate) fn end_turn(&mut self, turn: u64) -> Vec<Closed> {
         let mut done = vec![];
         for coin in self.due.remove(&turn).unwrap_or_default() {
             let market = self.markets.get_mut(&coin).expect("a market never goes away");
