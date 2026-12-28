@@ -218,7 +218,7 @@ impl Prices {
     }
 }
 
-/// The rounds of one coin, or none.
+/// Everything that was settled for one coin, or nothing.
 pub fn rounds_of(rounds: &HashMap<CoinId, Vec<Round>>, coin: &CoinId) -> Vec<Round> {
     rounds.get(coin).cloned().unwrap_or_default()
 }
