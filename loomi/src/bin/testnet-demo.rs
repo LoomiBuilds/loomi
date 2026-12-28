@@ -353,9 +353,9 @@ fn show(folder: &Path) {
     let to_ben = found(text.split_whitespace().find(|word| word.starts_with("hidden-")));
     mia.wallet("wallet pay", &format!(" {} 35 LOOM", to_ben), true);
     let (hers, his) = (mia.secret(), ben.secret());
-    println!("\nmia has {} now, and ben has {}. a payment costs 2. this is what the ledger tells everyone else \
-        about it:", hers, his);
-    assert_eq!((hers, his), (63, 35));
+    println!("\nmia has {} now, and ben has {}. a payment costs 0.5 LOOM. this is what the ledger tells everyone else \
+        about it:", threads(hers), threads(his));
+    assert_eq!((hers, his), (64_500_000, 35 * LOOM));
     let history = checked_history(&mia.folder.join("my-machine"));
     let seed = good(mia.home().invitation()).network.seed;
     let lines = explain_to_stranger(&history, &seed);
