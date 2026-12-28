@@ -13,6 +13,8 @@
 //! to it. Whoever wants a coin to look popular can also push it there with their own threads.
 //!
 //! Nothing in here says who traded.
+//!
+//! `Candles::draw` makes a picture of plain letters, so nobody needs a website to see a price move.
 
 use coin_finder;
 use entry::Entry;
