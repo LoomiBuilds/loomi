@@ -46,7 +46,7 @@ pub struct MarketCard {
     pub maker_counted_until_turn: u64,
     pub maker_bought_early: String,
     pub maker_got: String,
-    /// In how many rounds anybody ordered something.
+    /// How often orders were settled here. Each time is one turn, or ten with the old rules, and has one price for everybody.
     pub rounds: usize,
     /// The oldest of these comes first.
     pub newest_rounds: Vec<Round>,
