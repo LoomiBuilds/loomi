@@ -744,16 +744,6 @@ impl<'a> Person<'a> {
     }
 }
 
-fn is_order(event: &Event) -> bool {
-    match *event {
-        Event::Transaction(ref tr) => match tr.plan {
-            Way::Coin(CoinAction::MarketBuy { .. }) | Way::Coin(CoinAction::MarketSell { .. }) => true,
-            _ => false,
-        },
-        _ => false,
-    }
-}
-
 /// What a wallet says that it has at markets: which coin, how much of it, and how many threads.
 fn read_traded(text: &str) -> Vec<(String, u64, u64)> {
     let mut all: BTreeMap<String, (u64, u64)> = BTreeMap::new();
