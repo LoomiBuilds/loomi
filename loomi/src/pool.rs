@@ -195,7 +195,7 @@ impl Pool {
             }
             // If it is both, then without one of the two it is even worse for the other.
             if is_too_high {
-                threads -= drop_last(&mut buys, |limit| limit.threads);
+                threads -= drop_last(&mut buys, |limit| limit.threads) * 2;
             }
             if is_too_low {
                 coins -= drop_last(&mut sells, |limit| limit.coins);
