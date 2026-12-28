@@ -14,6 +14,7 @@
 use home::{Home, Invitation};
 use key_file;
 use signature::KeyPair;
+use threads::test_threads;
 use spelled;
 use std::fs::{create_dir, rename, write};
 use std::io::{Error, ErrorKind, Result};
