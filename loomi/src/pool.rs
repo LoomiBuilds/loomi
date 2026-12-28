@@ -8,9 +8,8 @@
 //!
 //! There, each trade has its own price, and whoever puts them in order can put their own in front of somebody else's.
 //! Here all trades of a round are settled together, at one price: the threads in the pool and all that buyers
-//! bring, divided by the coins in the pool and all that sellers bring. That is the only price at which buyers and sellers get what they bring in worth from each other and from the pool, and
-//! the rule above still holds exactly. The order in which they came isn't even in the sum. Settling in
-//! batches is an old idea against being first (Budish, Cramton and Shim, 2015), and Penumbra and CoW Swap
+//! bring, divided by the coins in the pool and all that sellers bring. With that price the rule above still
+//! holds exactly. The order in which they came isn't even in the sum. Settling in batches is an old idea against being first (Budish, Cramton and Shim, 2015), and Penumbra and CoW Swap
 //! do it on other chains, as far as I know.
 //!
 //! A pool with no threads in it would have no price. So every pool counts `FIRST_THREADS` that aren't
