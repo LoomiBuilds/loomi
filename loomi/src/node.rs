@@ -509,6 +509,11 @@ fn run(
             sleep(STEP_ASIDE);
         }
         let turn = clock.turn();
+        // Nobody told it to stop. A machine that hears nothing would look like one that is off.
+        if listener.is_finished() {
+            let _ = mem::replace(&mut listener, start_listening()).join();
+            link.report(vec![Finding::Deaf], None, turn.unwrap_or(0));
+        }
         if let Some(now) = turn {
             if turn != last_turn {
                 last_turn = turn;
