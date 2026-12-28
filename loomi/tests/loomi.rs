@@ -18661,6 +18661,21 @@ fn nobody_can_write_a_turn_that_a_wallet_cannot_read() {
         assert!(machines[*i].history() == machines[0].history());
         assert!(machines[*i].certain().unwrap().slot > now + 5);
     }
+
+    // A network from before that may have a long turn. It can still be read and checked, with the rules that it had.
+    let with_long_turn = |version| {
+        let mut history = network.clone().with_rules(version).opening;
+        let events: Vec<Event> = (0..700).map(|_| {
+            Event::Transaction(Transaction::new(&bank, dave, 1, stamps.make(0)))
+        }).collect();
+        history.push(create_entry(&history[1].id, 0, events));
+        history
+    };
+    let (old, new) = (with_long_turn(SHORT_TURNS - 1), with_long_turn(SHORT_TURNS));
+    let replay = |history: &[Entry]| Accountant::replay(history, &network.seed, None).map(|acc| acc.get_balance(&dave));
+    assert_eq!((replay(&old), replay(&new)), (Ok(Some(700)), Err(AccountingError::TooLong)));
+    let checked = |history: &[Entry]| SecondBooks::count(history, &network.stakes()).problems.len();
+    assert_eq!((checked(&old), checked(&new), checked(machines[0].history())), (0, 1, 0));
 }
 
 #[test]
