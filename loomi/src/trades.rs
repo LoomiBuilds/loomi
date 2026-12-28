@@ -93,6 +93,11 @@ impl Trades {
         }
     }
 
+    /// What the coin costs now: so many threads for so many coins. None if it has no market yet.
+    pub fn price(&self, coin: &CoinId) -> Option<(u64, u64)> {
+        self.markets.get(coin).map(|market| market.pool().price())
+    }
+
     /// This was written in `turn`. Everything that isn't about a market is left out.
     pub fn hear(&mut self, tr: &Transaction, turn: u64) {
         let (coin, order, last) = match tr.plan {
