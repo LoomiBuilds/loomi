@@ -850,7 +850,7 @@ fn find_coin(wallet: &str, place: &str, text: &str) -> Result<()> {
             }
         }
         if let Some(market) = coins.markets().get(&coin.id) {
-            show_market(market, pocket.now());
+            show_market(market, coin.supply, pocket.now());
         }
         println!("  its id is {}", spelled::coin(&coin.id));
     }
