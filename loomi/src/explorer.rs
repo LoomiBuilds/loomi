@@ -403,7 +403,7 @@ fn explain_work(
         lines.push(format!("{} pays {} {}", name, short(&payment.to), threads(payment.tokens)));
     }
     for payment in &work.coin_payments {
-        let (to, coin) = (short(&payment.to), short(&payment.coin));
+        let (to, coin) = (short(&payment.to), coins.show(&payment.coin));
         lines.push(format!("{} pays {} {} of the coin {}", name, to, payment.amount, coin));
         // Name each coin that came or went only once at the end.
         if !moved.contains(&payment.coin) {
