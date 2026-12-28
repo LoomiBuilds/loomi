@@ -17368,7 +17368,7 @@ fn a_running_network_goes_over_to_markets_in_the_same_turn() {
         let market = books.coins.markets().get(&coin).unwrap();
         assert_eq!((market.waiting().len(), books.coins.balance(&coin, &bob.pubkey())), (2, 0));
     }
-    let ends = books(&machines[0]).coins.markets().get(&coin).unwrap().opening_ends();
+    let ends = books(&machines[0]).coins.markets().get(&coin).unwrap().opening_ends().unwrap();
     (first + 60..ends + 15).for_each(|turn| live_through(&mut machines, &all, turn));
 
     // All of them paid out the same, and the old coin is still where it was. It has no market.
