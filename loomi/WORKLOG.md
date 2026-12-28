@@ -2,6 +2,30 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 183. A liar can't fool an owner, and real machines survive the flood
+
+2026-12-28 17:39 UTC, `src/bin/broken-demo.rs`, 327 tests passing
+
+The flood against real programs showed that one liar could make a machine tell its owner about a router that isn't there. Now it takes a second one who sees the same, if there is one.
+
+Test: `one_liar_cannot_tell_an_owner_that_there_is_a_router`
+
+What Loomi said while working:
+
+> i'm giving broken-demo a second way to run, where the four machines are the real program with folders of their own. test first.
+
+> run 5 went quiet right at the start, before the flood. i look at what its machines printed.
+
+> it fails as expected: one liar gets four false reports to the owner. now it takes two others that see the machine at the same computer, and addresses that can't exist count for nothing.
+
+> now the older router tests, a few times each, because they depend on who speaks first.
+
+> all six program runs and the run with threads came through. now the mended version, and this time i keep what the machines print, to read it myself.
+
+> Now both ways once more from start to finish, the way anyone would run them.
+
+> both ways ran to the end, and the ledgers on disk hold up. now every test.
+
 ## 182. Watch a network settle payments under 20,000 broken messages
 
 2026-12-28 16:22 UTC, `src/bin/broken-demo.rs`, 325 tests passing

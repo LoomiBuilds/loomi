@@ -44,7 +44,7 @@ use machine::Message;
 use signature::{KeyPair, KeyPairUtil, PublicKey, Signature, SignatureUtil};
 use std::collections::HashSet;
 use std::mem;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 
 /// How many without a stake one machine sends everything to.
 pub const MAX_GUESTS: usize = 64;
@@ -181,6 +181,17 @@ impl Neighbour {
     }
 }
 
+/// Could a machine be here? Whoever says something else is wrong or lies.
+fn can_be_at(address: &SocketAddr) -> bool {
+    let ip = address.ip();
+    let is_nowhere = match ip {
+        // These all mean this computer itself, and 255.255.255.255 means everyone (RFC 1122).
+        IpAddr::V4(ip) => ip.octets()[0] == 0 || ip.is_broadcast(),
+        IpAddr::V6(ip) => ip.is_unspecified(),
+    };
+    address.port() > 0 && !is_nowhere && !ip.is_multicast()
+}
+
 /// What to send, and to whom.
 pub type Letters = Vec<(Message, SocketAddr)>;
 
@@ -232,6 +243,10 @@ impl Neighbours {
     /// for that one. It is only for them: others may see this machine somewhere else. Somebody who lies
     /// about it can pass that card on. Then whoever hasn't heard from this machine for a while looks for it
     /// in the wrong place, until it knocks at their door itself.
+    ///
+    /// The owner only hears of it if another one sees this machine at the same computer, or if there is no other. The
+    /// port may differ, because some routers have a new one for everybody. So one liar alone can't tell the owner
+    /// anything.
     pub fn be_seen<F>(&mut self, from: &SocketAddr, now: u64, sign: F) -> Letters
     where
         F: FnOnce() -> SignedCard,
@@ -242,6 +257,12 @@ impl Neighbours {
             _ => return vec![],
         };
         let card = sign();
+        if !can_be_at(&card.address) {
+            return vec![];
+        }
+        let is_shared = self.all().len() < 2 || self.list.iter().enumerate().any(|(j, other)| {
+            j != i && other.own.as_ref().map_or(false, |own| own.address.ip() == card.address.ip())
+        });
         // Some routers have a new address for everyone, and that isn't news each time.
         let is_news = match self.outside {
             Some((address, told)) => {
@@ -250,7 +271,7 @@ impl Neighbours {
             }
             None => card.address != self.own.address,
         };
-        if is_news {
+        if is_news && is_shared {
             self.outside = Some((card.address, now));
             self.tell(News::Outside { address: card.address });
         }

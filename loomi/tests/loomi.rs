@@ -18720,6 +18720,80 @@ fn a_network_goes_on_settling_payments_under_twenty_thousand_broken_messages() {
 }
 
 #[test]
+fn one_liar_cannot_tell_an_owner_that_there_is_a_router() {
+    let mint = Mint::new(100);
+    let stakes = vec![(mint.pubkey(), 1)].into_iter().collect();
+    let machine = Machine::new(mint.keypair(), &mint.create_entries(), &mint.seed(), &stakes, 10).unwrap();
+    let at = |ip: [u8; 4], port: u16| SocketAddr::from((ip, port));
+    let near = |port| at([127, 0, 0, 1], port);
+    let start = |given: &[SocketAddr]| {
+        let mut list = machine.neighbours(near(1), given, 0);
+        assert_eq!(list.take_turn(1).len(), given.len());
+        list
+    };
+    let answers = |list: &mut solana::neighbours::Neighbours, from, seen, now| {
+        list.be_seen(&near(from), now, || machine.card(seen, now)).len()
+    };
+
+    // One of three says the same wrong thing again and again. It gets a card for that, and nobody hears of it.
+    let mut list = start(&[near(2), near(3), near(4)]);
+    for now in 1..40 {
+        assert_eq!(answers(&mut list, 2, at([8, 8, 8, now as u8 % 3], 231), now), 1);
+    }
+    assert_eq!(list.take_news(), vec![]);
+    // Nobody can be at these, so there isn't even a card.
+    for wrong in vec![at([8, 8, 8, 8], 0), at([0, 0, 68, 9], 15_978), at([224, 0, 0, 1], 5), at([255, 255, 255, 255], 5)] {
+        assert_eq!(answers(&mut list, 3, wrong, 41), 0, "{}", wrong);
+    }
+
+    // Two that see the same computer are enough, also if the router has another door for each.
+    assert_eq!(answers(&mut list, 3, at([9, 9, 9, 9], 700), 42), 1);
+    assert_eq!(list.take_news(), vec![]);
+    assert_eq!(answers(&mut list, 4, at([9, 9, 9, 9], 800), 42), 1);
+    assert_eq!(list.take_news(), vec![News::Outside { address: at([9, 9, 9, 9], 800) }]);
+
+    // Whoever knows only one other has nobody else to ask.
+    let mut list = start(&[near(2)]);
+    assert_eq!(answers(&mut list, 2, at([9, 9, 9, 9], 700), 2), 1);
+    assert_eq!(list.take_news(), vec![News::Outside { address: at([9, 9, 9, 9], 700) }]);
+}
+
+#[test]
+fn real_machines_on_disk_come_through_the_same_flood_and_two_crashes() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_broken-demo")).arg("programs").output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    assert!(demo.status.success(), "{}\n{}", text, String::from_utf8_lossy(&demo.stderr));
+    let mut rest = &text[..];
+    for line in &[
+        "a program of its own, with its own folder",
+        "now mallory and two strangers begin",
+        "payment 1, in the open: settled",
+        "cat's machine is killed",
+        "cat's machine is started again",
+        "all of them are right",
+        "dan's machine is killed",
+        "dan's machine is started again",
+        "all of them are right",
+        "all four machines are still on, and no part of them broke",
+        "all five are killed",
+        "yes: every ledger can be read",
+        "yes: every machine has the same history",
+        "yes: nothing that was settled ever went away again",
+        "yes: no payment and no hidden coin was used twice",
+        "yes: all the money adds up",
+        "yes: every wallet has what the ledger says",
+        "eve paid exactly that",
+        "what this doesn't show",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
+    // Dan can come back before that or after it.
+    assert!(text.contains("payment 12, in private: settled") && !text.contains("no, this isn't true"), "{}", text);
+}
+
+#[test]
 fn names_that_only_look_the_same_get_a_warning() {
     let maker = KeyPair::new();
     let mut book = CoinBook::default();
