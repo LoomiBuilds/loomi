@@ -790,9 +790,12 @@ fn show(folder: Option<&Path>) {
         sent.is_over.store(true, Ordering::Relaxed);
     });
     let count = |count: &AtomicUsize| count.load(Ordering::Relaxed);
-    println!("\nthat was {} broken messages in {} seconds. the four machines read {} packets from mallory and the strangers. a \
-        long message takes several, and one that came too fast can get lost. this is how many there were of the ones that used to break something:", sent.count(), start.elapsed().as_secs(),
-        count(&town.read));
+    println!("\nthat was {} broken messages in {} seconds.", sent.count(), start.elapsed().as_secs());
+    if folder.is_none() {
+        println!("the four machines read {} packets from mallory and the strangers. a long message takes several, and one that \
+            came too fast can get lost.", count(&town.read));
+    }
+    println!("this is how many there were of the ones that used to break something:");
     println!("  a strange date: {}", count(&sent.dates));
     println!("  a piece of an old turn: {}", count(&sent.old_pieces));
     println!("  impossible stakes for a wallet: {}", count(&sent.impossible));
