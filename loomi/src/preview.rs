@@ -71,7 +71,7 @@ impl Preview {
 
     /// The last turn to sign for. That is a little more, in case the way through the network takes long.
     pub fn last(&self) -> u64 {
-        self.end + if self.is_quick { ON_ITS_WAY } else { ROUND }
+        self.end + ON_ITS_WAY
     }
 
     pub fn explain(&self, coin: &str) -> Vec<String> {
