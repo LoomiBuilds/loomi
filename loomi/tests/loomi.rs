@@ -17394,7 +17394,7 @@ fn a_running_network_goes_over_to_markets_in_the_same_turn() {
     let books = SecondBooks::count(machines[0].history(), &network.stakes());
     assert_eq!(books.rules().iter().map(|(_, version)| *version).collect::<Vec<_>>(), vec![2, 3, 4]);
     assert_eq!(machines[0].version_at(2 * first + 30), MARKETS);
-    let newest = network.with_rules(VERSION);
+    let newest = network.with_rules(MARKETS);
     let mut wallet = Wallet::new(KeyPair::new(), newest.seed, newest.stakes(), &[]).unwrap();
     wallet.learn(&newest);
     assert_eq!(wallet.too_old(), None);
