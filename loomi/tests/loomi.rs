@@ -4801,7 +4801,7 @@ fn a_wallet_never_names_the_coin_it_spends() {
     assert_eq!(public as u64 + acc.hidden_total, 1_000);
     let lines = explain_person(machine.history(), &seed, &carol);
     assert_eq!(lines.len(), 2);
-    assert!(lines[1].contains(&format!("gives {} 3 in public", short(&carol))), "{:?}", lines);
+    assert!(lines[1].contains(&format!("gives {} 3 threads in public", short(&carol))), "{:?}", lines);
 }
 
 #[test]
