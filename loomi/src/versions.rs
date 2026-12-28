@@ -73,6 +73,12 @@ pub const MARKETS: u32 = 4;
 /// the ledger in pages, and one has to fit in a packet. So one long turn, and no wallet could read past it any more.
 pub const SHORT_TURNS: u32 = 5;
 
+/// From this version on, a market settles its orders in every turn, from the first one on, so whoever comes early can get
+/// a better price than whoever comes later. A new pool counts `pool::FIRST_THREADS`. A market
+/// from before keeps the number that it opened with. If orders wait in it, they are settled when they were
+/// told, and it goes over after that. If nobody waits, it goes over at once.
+pub const EVERY_TURN: u32 = 6;
+
 /// The new rules start this many periods after the one in which enough confirmed that they are ready. With
 /// ordinary periods, everyone knows of it for fifty minutes before.
 pub const NOTICE: u64 = 6;
