@@ -95,6 +95,8 @@ pub struct Node {
     machine: Arc<Mutex<Machine>>,
     /// How many are waiting to use the machine from outside.
     visitors: Arc<AtomicUsize>,
+    /// What a `Guest` handed in, and nobody took to the machine yet.
+    handed: Arc<Mutex<Vec<Event>>>,
     thread: JoinHandle<Arc<Mutex<Machine>>>,
 }
 
@@ -174,7 +176,6 @@ impl Node {
             wire,
             neighbours: Arc::new(RwLock::new(neighbours)),
             findings: Arc::default(),
-            skipped: Arc::default(),
         };
         let machine = Arc::new(Mutex::new(machine));
         let visitors = Arc::new(AtomicUsize::new(0));
@@ -202,12 +203,6 @@ impl Node {
     /// blame. See `finding`.
     pub fn take_findings(&self) -> Vec<(Option<SocketAddr>, Finding)> {
         self.link.findings.lock().unwrap().take()
-    }
-
-    /// How many messages came in that made no sense, or that whoever sent them may not say here. It is only a number.
-    /// Who they were from isn't kept.
-    pub fn skipped(&self) -> usize {
-        self.link.skipped.load(Ordering::Relaxed)
     }
 
     /// Say whose machine should be at an address that was given to `start`. If it moved since then, this
@@ -278,8 +273,6 @@ struct Link {
     wire: Wire,
     neighbours: Arc<RwLock<Neighbours>>,
     findings: Arc<Mutex<Findings>>,
-    /// See `Node::skipped`.
-    skipped: Arc<AtomicUsize>,
 }
 
 impl Link {
@@ -495,11 +488,11 @@ fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
         if let Ok((bytes, from, sender)) = link.wire.receive(&mut buffer) {
             link.notice(&from, sender);
             // Anyone can send anything here. What doesn't make sense is skipped.
-            match deserialize(&bytes).ok().filter(|message| link.is_welcome(message, &from, sender)) {
-                Some(message) => if !inbox.add(message, from, bytes.len()) {
+            if let Ok(message) = deserialize(&bytes) {
+                let is_welcome = link.is_welcome(&message, &from, sender);
+                if is_welcome && !inbox.add(message, from, bytes.len()) {
                     debug!("no room for a message from {}", from);
-                },
-                None => drop(link.skipped.fetch_add(1, Ordering::Relaxed)),
+                }
             }
         }
     }
