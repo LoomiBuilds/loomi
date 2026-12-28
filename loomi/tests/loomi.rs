@@ -16172,6 +16172,7 @@ fn a_running_network_goes_over_to_coins_with_names() {
     assert!(machines[0].hand_on(boat(first - 2), true, first - 2).is_empty());
     live_through(&mut machines, &all, first - 1);
     assert!(machines.iter().all(|machine| machine.too_old().is_none()));
+    assert!(!has(&machines[0], &early));
     let known = machines[3].history().to_vec();
 
     // From the first turn with the new rules on it works. The old coin has the first number, and can be sent.
