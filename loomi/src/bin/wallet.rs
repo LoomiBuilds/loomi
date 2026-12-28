@@ -584,9 +584,9 @@ fn collect(wallet: &str, place: &str) -> Result<()> {
     match own.collect(&pocket.wallet, &pocket.secret) {
         Some((event, tokens)) => {
             pocket.send(&[event])?;
-            println!("{} is hidden in your wallet now. everyone can see that your machine sent it into \
-                hiding, but not to whom. if you pay somebody the same amount right after, they can \
-                guess.", tokens);
+            println!("your machine's {} went to your wallet. that is in your wallet now, and it is hidden there. everyone \
+                can see that your machine sent it into hiding, but not to whom. if you pay somebody the same \
+                amount right after, they can guess.", threads(tokens));
             Ok(())
         }
         None => wrong(format!("your machine has {}, and that isn't more than the fee", own.open)),
