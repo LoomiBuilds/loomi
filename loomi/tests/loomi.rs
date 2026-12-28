@@ -24,7 +24,7 @@ use solana::balance_tree::BalanceTree;
 use solana::balances::Balances;
 use solana::branches::Branches;
 use solana::breaker::{every_event, every_message, Breaker};
-use solana::chart::{cap, Candle, Chart};
+use solana::chart::{cap, About, Candle, Candles, Chart};
 use solana::checked::{Checked, Signatures};
 use solana::coin_card::CoinCard;
 use solana::coin_finder;
