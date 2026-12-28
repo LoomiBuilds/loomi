@@ -895,6 +895,9 @@ fn check_programs(
     if !programs.are_on() {
         give_up("a machine stopped by itself");
     }
+    if (0..HONEST.len()).any(|i| programs.screen(i).contains("there seems to be a router")) {
+        give_up("mallory made a machine tell its owner that there is a router");
+    }
     println!("all four machines are still on, and no part of them broke and had to start again.");
 
     println!("\na fifth machine comes in, with a new key and an empty folder. it only knows ann's address, and reads everything \
