@@ -481,7 +481,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize, coins: &CoinNames) 
             amount,
             price,
         }) => {
-            let (coin, offer) = (short(&coin), short(&tr.sig));
+            let (coin, offer) = (coins.show(&coin), short(&tr.sig));
             return format!(
                 "{} offers {} of the coin {} for {}, as {}",
                 from, amount, coin, threads(price), offer
