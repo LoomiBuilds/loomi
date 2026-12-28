@@ -16164,7 +16164,9 @@ fn a_running_network_goes_over_to_coins_with_names() {
     // somebody puts it in line everywhere, nobody writes it down.
     let old_coin = Transaction::new_coin(&ann, 7, stamps.make(0));
     machines[0].submit(Event::Transaction(old_coin.clone())).unwrap();
-    assert!(machines.iter_mut().all(|machine| machine.submit(boat(0)).is_none()));
+    let early = boat(0);
+    assert!(machines.iter_mut().all(|machine| machine.hand_on(early.clone(), true, 0).is_empty()));
+    machines.iter_mut().for_each(|machine| drop(machine.submit(early.clone())));
     (0..first - 1).for_each(|turn| live_through(&mut machines, &all, turn));
     assert_eq!(machines.iter().map(Machine::next_version).collect::<Vec<_>>(), vec![Some((first, NAMED_COINS)); 4]);
     assert!(machines[0].submit(boat(first - 1)).is_none());
