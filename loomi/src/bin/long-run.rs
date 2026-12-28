@@ -404,9 +404,16 @@ struct Town<'a> {
     markets: Mutex<Vec<String>>,
     look: String,
     counts: Mutex<BTreeMap<String, usize>>,
+    /// How many threads one is, whenever somebody pays one.
+    unit: u64,
 }
 
 impl<'a> Town<'a> {
+    /// How to say so much money to a wallet, in one word.
+    fn money(&self, amount: u64) -> String {
+        if self.unit == 1 { amount.to_string() } else { format!("{}loom", amount) }
+    }
+
     fn turn(&self) -> u64 {
         self.clock.turn().unwrap_or(0)
     }
