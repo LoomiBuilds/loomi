@@ -205,6 +205,9 @@ impl Story {
     fn tell(&mut self, event: &Event, entry_index: usize) -> (Vec<String>, Vec<PublicKey>) {
         if let Event::Transaction(ref tr) = *event {
             self.coins.hear(tr);
+            if let (Some(trades), Some(turn)) = (self.trades.as_mut(), entry_index.checked_sub(2)) {
+                trades.hear(tr, turn as u64);
+            }
         }
         let mut lines = vec![format!("  {}", explain_event(event, entry_index, &self.coins))];
         let mut paid = vec![];
