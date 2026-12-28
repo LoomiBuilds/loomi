@@ -161,6 +161,38 @@ BOAT-1 open-... 25:
 
   cargo run --release --bin wallet send-coin my-wallet my-machine
 
+a coin can also have a market, where anybody can buy and sell it. what your wallet does there belongs to another key for each
+coin. everyone sees what that key buys and sells, when and how much, but not that it is yours. these coins are for
+playing. nobody promises that somebody else wants them later.
+
+9. make a coin with a market. put how many there should be, a ticker and a name at the end, such as
+1000000 BOAT Paper Boat. to say something about it, write that in a file, and put the word about and the name of the
+file behind it:
+
+  cargo run --release --bin wallet open-market my-wallet my-machine
+
+all of it is in the market then, and you have none. in the first 120 turns everybody who buys pays the same price,
+whoever is first. a turn takes a second. after that, there is one price for all in every 10 turns.
+
+10. see what you would get. this only looks. put the coin at the end, then buy or sell, and how much, such as
+BOAT-1 buy 40:
+
+  cargo run --release --bin wallet price my-wallet my-machine
+
+11. buy some. put the coin and how many threads you bring at the end, such as BOAT-1 40:
+
+  cargo run --release --bin wallet buy my-wallet my-machine
+
+12. sell some, whenever you like. put the coin and how many at the end, such as BOAT-1 all:
+
+  cargo run --release --bin wallet sell my-wallet my-machine
+
+if many people sell in the same moment, or if you have a lot of it, you get much less than you paid.
+
+13. see how the price of a coin came about. put its ticker and number at the end:
+
+  cargo run --release --bin explorer market my-machine
+
 what others can see: that your machine is there, and its address on the internet. the machines that it talks to
 can guess that a payment or a wish came from it, and one person runs the first four. of a payment in secret, the ledger shows
 that somebody paid, but not who, to whom or how much. each one hides its coin among 8, and that is a small crowd.
