@@ -185,6 +185,11 @@ impl CoinBook {
         Ok(())
     }
 
+    /// See `MarketBook::count_in_looms`.
+    pub(crate) fn count_in_looms(&mut self) {
+        self.markets.count_in_looms();
+    }
+
     /// See `MarketBook::settle_every_turn`.
     pub(crate) fn settle_every_turn(&mut self) {
         self.markets.settle_every_turn();
