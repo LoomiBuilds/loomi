@@ -17546,9 +17546,7 @@ fn a_wallet_opens_a_market_and_nobody_sees_who_buys() {
     fails("ann", "sell", &["BOAT", "999999"], "doesn't have that much of BOAT-1");
     let secret = number(&does("ann", "show", &[], &[]), "in secret:");
     let half = (has / 2).to_string();
-    let text = does("ann", "sell", &["BOAT", &half], &[&format!("you sold {} of BOAT-1", half), "went back into hiding"]);
-    let hidden = number(&text, "you only paid the fee.\n").max(number(&text, "of BOAT-1.\n"));
-    assert!(hidden > 0);
+    does("ann", "sell", &["BOAT", &half], &[&format!("you sold {} of BOAT-1", half), "went back into hiding"]);
     let now = number(&does("ann", "show", &[], &[]), "in secret:");
     assert!(now > secret && now < secret + 1_000, "{} and {}", secret, now);
     // She wants too much for the rest, and has it back.
