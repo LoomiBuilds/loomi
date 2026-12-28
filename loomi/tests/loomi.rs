@@ -16803,8 +16803,8 @@ fn whoever_comes_last_in_the_opening_pays_what_the_first_one_pays() {
     let told = explain(machines[0].history(), &network.seed).join("\n");
     assert!(told.contains("Paper Boat, BOAT-1") && told.contains("and all 1000000 of it are in its market"), "{}", told);
 
-    // Then everybody wants to get out at the same time. All coins go back, and all get the same for them. It is less than
-    // they paid, and the rest is still in there.
+    // Then everybody wants to get out at the same time. All coins go back, and all get the same for them. That pushes the
+    // price down for all of them, so it is much less than they paid. The rest is still in there.
     let now = ends + ROUND + 5;
     for who in people[..5].iter().chain(Some(ann)) {
         hand_in(&mut machines, order(who, sell(share), now + 100, now), now);
