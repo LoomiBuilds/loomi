@@ -299,36 +299,33 @@ class Ledger {
     }
 
     // What more than two thirds of the stake pledged. See certain in agreement.rs.
-    #decided(votes) {
+    #decided(votes, known) {
         const said = votes.join();
-        if (!this.#votes.has(said)) {
-            const [counts, voters] = [new Map(), this.#opening.voters];
-            const total = [...voters.values()].reduce((sum, stake) => sum + stake, 0n);
-            if (votes.length > 2 * voters.size) throw caught('more votes than there are machines');
-            for (const bytes of new Set(votes)) {
+        if (known !== this.#voters || !this.#votes.has(said)) {
+            const all = votes.map((bytes) => {
                 const reader = new Reader(unhex(bytes));
-                const voter = key32(reader);
-                const start = reader.at;
-                const slot = reader.size();
-                key32(reader);
-                const [root, balances, holdings] = [0, 0, 0].map(() => reader.maybe((r) => hex(key32(r))));
-                const choice = reader.since(start);
-                const [sig, stake] = [reader.sized(64), voters.get(hex(voter)) || 0n];
+                const vote = readVote(reader);
                 reader.end();
+                return vote;
+            });
+            // They are all for the same thing, or something is wrong.
+            const [first] = all;
+            if (!first || all.some((vote) => !same(vote.choice, first.choice))) throw caught('votes that do not fit together');
+            const voters = known.for(first.slot);
+            if (!voters || all.length > voters.size) throw caught('more votes than anybody can count');
+            const [enough, signed] = [2n * total(voters.values()), new Map()];
+            for (const vote of all) {
+                const stake = voters.get(vote.voter) || 0n;
                 // Somebody with more than two thirds alone doesn't have to wait for anybody before a pledge.
-                const labels = 3n * stake > 2n * total ? ['loomi pledge', 'loomi vote'] : ['loomi pledge'];
-                if (!stake || !labels.some((label) => signedBy(voter, cat(text(label), choice), sig))) continue;
-                const count = counts.get(hex(choice)) || { voters: new Map(), turns: slot, root, balances, holdings };
-                counts.set(hex(choice), count);
-                count.voters.set(hex(voter), stake);
+                const labels = 3n * stake > enough ? ['loomi pledge', 'loomi vote'] : ['loomi pledge'];
+                if (stake && !signed.has(vote.voter) && labels.some((label) => isSigned(vote, label))) signed.set(vote.voter, stake);
             }
-            const enough = [...counts.values()].filter((count) => 3n * [...count.voters.values()].reduce((a, b) => a + b) > 2n * total);
-            if (enough.length !== 1) {
-                throw caught('too few votes. or others vote in this network now than at its start, and this wallet does not know them yet');
-            }
+            if (3n * total(signed.values()) <= enough) throw caught('too few votes');
+            const vote = { turns: first.slot, root: first.root, balances: first.balances, holdings: first.holdings };
+            if (known !== this.#voters) return this.#notOlder(vote);
             // The last few are enough. Everybody asks for the same ones.
             if (this.#votes.size > 4) this.#votes.clear();
-            this.#votes.set(said, enough[0]);
+            this.#votes.set(said, vote);
         }
         const vote = this.#votes.get(said);
         if (vote.turns < this.turns) throw caught('something older than what this wallet has seen');
