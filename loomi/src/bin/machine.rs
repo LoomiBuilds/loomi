@@ -111,9 +111,9 @@ pub fn run(args: &[OsString]) {
         (Some(&"join"), 3) => join(Path::new(&args[1]), Path::new(&args[2])),
         (Some(&"join"), 4) => join_at(Path::new(&args[1]), words[2], words[3]),
         (Some(&"move"), 3) => move_to(Path::new(&args[1]), words[2]),
-        (Some(&"start"), 2) => start(Path::new(&args[1]), false, None),
-        (Some(&"start"), 3) if words[2] == "aloud" => start(Path::new(&args[1]), true, None),
-        (Some(&"start"), 4) if words[2] == "tap" => start_tap(Path::new(&args[1]), Path::new(&args[3])),
+        (Some(&"start"), n) if n >= 2 && Extras::read(&args[2..]).is_some() => {
+            Extras::read(&args[2..]).map_or(Ok(()), |extras| start_with(Path::new(&args[1]), &extras))
+        }
         (Some(&"open"), n) if n > 4 => {
             let (rules, count) = Rules::read(&words[4..]);
             open(Path::new(&args[1]), Path::new(&args[2]), words[3], &rules, &args[4 + count..])
