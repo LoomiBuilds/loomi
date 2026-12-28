@@ -195,6 +195,124 @@ impl Town {
     }
 }
 
+/// The machines that get all of it. They are threads in here, or programs of their own.
+enum Machines {
+    Threads(Vec<Node>),
+    Programs(Programs),
+}
+
+impl Machines {
+    /// One to look at from here. Mallory can see the same with a machine of her own.
+    fn window(&self) -> &Node {
+        match *self {
+            Machines::Threads(ref nodes) => &nodes[0],
+            Machines::Programs(ref programs) => &programs.guest,
+        }
+    }
+
+    /// What was new, for the owners of these machines, and if one of them refused a whole turn by this leader for what is
+    /// in it.
+    fn hear(&self, findings: &Mutex<Vec<Finding>>, by: &PublicKey) -> bool {
+        match *self {
+            Machines::Threads(ref nodes) => {
+                let new: Vec<Finding> =
+                    nodes.iter().flat_map(|node| node.take_findings()).map(|(_, finding)| finding).collect();
+                let is_refused = new.iter().any(|finding| match *finding {
+                    Finding::Impossible { ref leader, .. } => leader == by,
+                    _ => false,
+                });
+                findings.lock().unwrap().extend(new);
+                is_refused
+            }
+            Machines::Programs(ref programs) => {
+                let start = format!("{} signed turn ", spelled::open(by));
+                (0..HONEST.len()).any(|i| programs.screen(i).lines().any(|line| {
+                    line.starts_with(&start) && line.contains("something in it can't be done")
+                }))
+            }
+        }
+    }
+}
+
+/// Real machines, each a process with a folder. They end when this program does, however that happens.
+struct Programs {
+    folder: PathBuf,
+    running: Mutex<Vec<Option<Child>>>,
+    /// Without a stake, and only here to look at. It has no part in any of the results at the end.
+    guest: Node,
+}
+
+/// The name of whoever has machine `i`. The last one comes later.
+fn name(i: usize) -> &'static str {
+    HONEST.get(i).cloned().unwrap_or("the fifth machine")
+}
+
+fn home_of(folder: &Path, i: usize) -> PathBuf {
+    folder.join(format!("machine-{}", i + 1))
+}
+
+impl Programs {
+    fn start(&self, i: usize) {
+        let path = self.folder.join(format!("screen-{}", i + 1));
+        let screen = good(OpenOptions::new().create(true).append(true).open(path));
+        let mut command = Command::new(good(current_exe()));
+        command.arg(testnet_program::ONE).arg(home_of(&self.folder, i));
+        command.stdin(Stdio::piped()).stdout(good(screen.try_clone())).stderr(screen);
+        let machine = good(command.spawn());
+        let mut running = self.running.lock().unwrap();
+        while running.len() <= i {
+            running.push(None);
+        }
+        running[i] = Some(machine);
+    }
+
+    /// It gets no time to put anything away.
+    fn kill(&self, i: usize) {
+        if let Some(mut machine) = self.running.lock().unwrap()[i].take() {
+            good(machine.kill());
+            good(machine.wait());
+        }
+    }
+
+    /// Everything that this machine printed.
+    fn screen(&self, i: usize) -> String {
+        read_to_string(self.folder.join(format!("screen-{}", i + 1))).unwrap_or_default()
+    }
+
+    fn are_on(&self) -> bool {
+        self.running.lock().unwrap().iter_mut().all(|machine| match *machine {
+            Some(ref mut machine) => good(machine.try_wait()).is_none(),
+            None => false,
+        })
+    }
+
+    /// Kill one, wait a while, start it again and pass on what it says about its ledger.
+    fn crash(&self, i: usize) {
+        self.kill(i);
+        println!("{}'s machine is killed, in the middle of all this. only its folder is left", name(i));
+        sleep(OFF);
+        let before = self.screen(i).lines().count();
+        self.start(i);
+        let began = Instant::now();
+        let said = loop {
+            let screen = self.screen(i);
+            let line = screen.lines().skip(before).find(|line| line.contains("turns in its ledger"));
+            if let Some(line) = line {
+                break line.to_string();
+            }
+            if began.elapsed() > PATIENCE {
+                give_up("a machine didn't come back");
+            }
+            sleep(Duration::from_millis(50));
+        };
+        println!("{}'s machine is started again. it says: {}", name(i), said);
+    }
+
+    fn sighting(&self, i: usize, now: u64) -> Option<Sighting> {
+        Sighting::read(name(i), &home_of(&self.folder, i).join("ledger"), now)
+    }
+}
+
 /// What was sent so far.
 #[derive(Default)]
 struct Sent {
