@@ -15512,7 +15512,7 @@ fn a_machine_gets_a_say_and_nobody_sees_whose_it_is() {
     };
     assert_eq!(earned % 10, 0);
     let text = says(&["collect", &bank, dan_home]);
-    assert!(text.contains("is hidden in your wallet now"), "{}", text);
+    assert!(text.contains("in your wallet now, and it is hidden there"), "{}", text);
     let (is_done, text) = wallet_says("otter", &["unstake", &bank, dan_home, "1001"]);
     assert!(!is_done && text.contains("only has 1000"), "{}", text);
     assert!(says(&["unstake", &bank, dan_home, "all"]).contains("leave your machine on"));
