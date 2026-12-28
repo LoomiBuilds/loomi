@@ -59,7 +59,8 @@ impl SecondMarket {
         if coins < SUPPLY.0 || coins > SUPPLY.1 {
             return None;
         }
-        Some(SecondMarket { threads: NOT_THERE, coins, opened: turn, waiting: vec![] })
+        let (threads, opened) = (NOT_THERE, turn);
+        Some(SecondMarket { threads, coins, opened, maker, traded: 0, maker_got: 0, waiting: vec![] })
     }
 
     /// Is this the last turn of the opening, or of a round after it?
