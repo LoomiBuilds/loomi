@@ -17,6 +17,7 @@ use hidden_withdrawal::HiddenWithdrawal;
 use historian::Historian;
 use holding::Holdings;
 use ledger::verify_slice;
+use machine::LONGEST_ENTRY;
 use market::TradeError;
 use mint::Mint;
 use plan::{Plan, Witness};
