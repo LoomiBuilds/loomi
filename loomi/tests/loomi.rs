@@ -18350,7 +18350,11 @@ fn thousands_of_broken_messages_stop_no_machine() {
         }
     }
     assert!(broke.is_empty(), "{} broke something: {:?}", broke.len(), &broke[..broke.len().min(20)]);
-    assert!(readable > 5_000, "only {} could be read at all", readable);
+    assert!(readable > count / 6, "only {} could be read at all", readable);
+
+    let later = machines[0].history()[2 + now as usize..].iter().map(|entry| entry.events.len()).sum::<usize>();
+    println!("{} broken, {} could be read, {} checks, {} findings, {} caught, {} new things in the ledger", count, readable,
+        machines[0].checks(), machines[0].take_findings().len(), machines[0].caught().len(), later);
 
     // The three are still a network. They settle a payment, and have the same history and the same balances.
     let dave = KeyPair::new().pubkey();
