@@ -586,8 +586,11 @@ impl<'a> Person<'a> {
         let has_time = self.town.turn() + OPEN_FOR <= self.town.turns;
         if markets.is_empty() || (markets.len() < MARKETS && what < 12) {
             let more = ["1000000", "BOAT", "Paper", "Boat", "about", &self.town.look];
-            return Some(("open-market", words(&more), "opens a market for a new coin".to_string()))
-                .filter(|_| has_time && what < 50);
+            if has_time && what < 50 {
+                return Some(("open-market", words(&more), "opens a market for a new coin".to_string()));
+            }
+            // Whoever opened one may have closed the wallet before it said the number.
+            return Some(("find-coin", words(&["BOAT"]), "looks for a market".to_string()));
         }
         let coin = &markets[pick % markets.len()][..];
         let has_some = self.bought.iter().any(|bought| bought == coin);
