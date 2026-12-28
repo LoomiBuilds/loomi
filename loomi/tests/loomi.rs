@@ -13226,7 +13226,7 @@ fn a_machine_that_took_a_wrong_turn_does_not_ask_the_same_for_ever() {
 
     // It has the turns up to 119 and names some of them, but not the last one that the others have too. So the first
     // answer is full of turns that it knows.
-    for turn in 200..206 {
+    for turn in 460..470 {
         let mut asks = guest.take_turn(turn);
         let said = live_and_be_heard(&mut machines, turn);
         said.into_iter().for_each(|message| asks.extend(guest.receive(message, turn)));
