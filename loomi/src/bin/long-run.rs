@@ -573,6 +573,43 @@ impl<'a> Person<'a> {
         }
     }
 
+    /// What somebody wants at a market now, if they want anything there: what to say to the wallet, and the same in plain
+    /// words. It always takes as many dice.
+    fn trade(&mut self, friend: &str, open: &str) -> Option<(&'static str, Vec<String>, String)> {
+        let (wants, what) = (self.trader.below(100), self.trader.below(100));
+        let (pick, amount) = (self.trader.below(1_000) as usize, self.trader.between(5, 120).to_string());
+        let markets = self.town.markets.lock().unwrap().clone();
+        if wants >= 45 || !self.has_asked {
+            return None;
+        }
+        let words = |all: &[&str]| all.iter().map(|word| word.to_string()).collect::<Vec<String>>();
+        let has_time = self.town.turn() + OPEN_FOR <= self.town.turns;
+        if markets.is_empty() || (markets.len() < MARKETS && what < 12) {
+            let more = ["1000000", "BOAT", "Paper", "Boat", "about", &self.town.look];
+            return Some(("open-market", words(&more), "opens a market for a new coin".to_string()))
+                .filter(|_| has_time && what < 50);
+        }
+        let coin = &markets[pick % markets.len()][..];
+        let has_some = self.bought.iter().any(|bought| bought == coin);
+        Some(match what {
+            // Out of the opening, and in it too: then it is a bet on how many others buy.
+            45..=59 if has_some => ("sell", words(&[coin, "all"]), format!("sells all of {}", coin)),
+            60..=74 if has_some => {
+                let some = (amount.parse::<u64>().unwrap_or(1) * 20).to_string();
+                ("sell", words(&[coin, &some]), format!("sells {} of {}", some, coin))
+            }
+            75..=79 if has_some => {
+                ("send-coin", words(&[coin, open, &amount]), format!("sends {} {} of {}", friend, amount, coin))
+            }
+            80..=87 => {
+                ("buy", words(&[coin, &amount, "900000"]), format!("wants nearly all of {} for {}", coin, amount))
+            }
+            88..=91 => ("price", words(&[coin, "buy", &amount]), format!("asks what {} costs", coin)),
+            92..=99 => ("take-home", vec![], "takes home what came back from markets".to_string()),
+            _ => ("buy", words(&[coin, &amount]), format!("buys {} for {}", coin, amount)),
+        })
+    }
+
     /// One thing after the other, until the hard days are over.
     fn live(&mut self) {
         let jar_text = self.town.folder.join("jar.txt").display().to_string();
