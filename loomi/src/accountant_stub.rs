@@ -34,6 +34,11 @@ const MAX_TIMEOUT_MS: u64 = 2_400;
 /// Give up on everything after this many silences in a row. That takes about 45 seconds.
 const MAX_SILENCES: usize = 20;
 
+/// Whoever is at that address can send anything.
+fn no_answer<E: ToString>(why: E) -> io::Error {
+    io::Error::new(ErrorKind::InvalidData, why.to_string())
+}
+
 pub struct AccountantStub {
     pub addr: String,
     pub socket: UdpSocket,
