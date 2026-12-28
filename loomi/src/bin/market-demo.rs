@@ -31,7 +31,6 @@ use solana::plan::Plan;
 use solana::pool::{Order, Side};
 use solana::reader::{read, Reading};
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
-use solana::spelled;
 use solana::test_network::guide;
 use solana::threads::{self, threads};
 use solana::user_coin::{CoinAction, CoinId};
