@@ -34,6 +34,10 @@ pub struct CoinCard {
     pub made_in_turn: u64,
     /// The labels of all other coins with the same ticker or name.
     pub like: Vec<String>,
+    /// A link with the whole picture inside, see `Picture::to_link`. A page can put it where the address of a picture goes.
+    pub picture: Option<String>,
+    /// Coins that somebody made without a market have none.
+    pub market: Option<MarketCard>,
     /// Which network this is in, and the last turn that this knows of.
     pub network: String,
     pub up_to_turn: u64,
