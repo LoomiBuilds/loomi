@@ -273,6 +273,9 @@ impl Accountant {
         if let Event::Transaction(ref tr) = entry1.events[0] {
             acc.time_sources.insert(tr.from);
         }
+        if rules_in(entry1) >= LOOMS {
+            acc.coins.count_in_looms();
+        }
         acc.look_at_the_rules();
         acc
     }
