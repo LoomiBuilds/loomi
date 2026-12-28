@@ -715,6 +715,7 @@ fn show(folder: Option<&Path>) {
 
     let (start, mut paid) = (Instant::now(), (0, 0));
     let mut number = 0;
+    let (mut proven, sightings) = (vec![], Mutex::new(vec![]));
     scope(|scope| {
         scope.spawn(|| gang.flood());
         scope.spawn(|| listen(&her_ears, &impossible, &sent));
