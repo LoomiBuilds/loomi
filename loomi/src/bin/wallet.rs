@@ -673,8 +673,8 @@ fn settle(
 }
 
 fn pay(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
-    let (to, amount) = (spelled::read_hidden(to).or_else(wrong)?, read_amount(amount)?);
-    let pocket = Pocket::open(wallet, place)?;
+    let (typed, to, amount) = (amount, spelled::read_hidden(to).or_else(wrong)?, read_money(amount)?);
+    let pocket = Pocket::open_for(wallet, place, typed)?;
     pocket.check_secret(amount)?;
     match pocket.wallet.pay_hidden(&pocket.secret, &to, amount) {
         Some(event) => pocket.send(&[event])?,
