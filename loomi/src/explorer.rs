@@ -6,6 +6,9 @@
 //!
 //! The ledger says who called a program, but not what the program did. A program always does the
 //! same with the same calls, so the explorer runs them again to find out.
+//!
+//! A coin that has a name is shown as BOAT-2 with the start of its id behind it, see `coin_finder`. The number is only
+//! there if the entries begin where the ledger does. Otherwise nobody can count the coins before.
 
 use commitment::Commitment;
 use entry::Entry;
@@ -23,10 +26,41 @@ use program_text;
 use retell::{introduce, retell, retell_spending, Told};
 use signature::PublicKey;
 use stake_book::StakeAction;
+use std::collections::HashMap;
 use threads::threads;
 use transaction::Transaction;
 use two_stories::TwoStories;
 use user_coin::{CoinAction, CoinId};
+
+/// What to call the coins that people made, as far as these entries show it.
+struct CoinNames {
+    labels: HashMap<CoinId, String>,
+    /// How many were made so far. None if there may be some that these entries don't show.
+    count: Option<u64>,
+}
+
+impl CoinNames {
+    fn hear(&mut self, tr: &Transaction) {
+        let name = match tr.plan {
+            Plan::Coin(CoinAction::Create { .. }) => None,
+            Plan::Coin(CoinAction::CreateNamed { ref name, .. }) => Some(name),
+            _ => return,
+        };
+        self.count = self.count.map(|count| count + 1);
+        if let Some(name) = name {
+            let number = self.count.map_or(String::new(), |count| format!("-{}", count));
+            self.labels.insert(tr.sig, format!("{}{}", name.ticker(), number));
+        }
+    }
+
+    /// A coin without a name only has the start of its id.
+    fn show(&self, coin: &CoinId) -> String {
+        match self.labels.get(coin) {
+            Some(label) => format!("{} ({})", label, short(coin)),
+            None => short(coin),
+        }
+    }
+}
 
 /// The ledger's clock, as far as these entries show it.
 struct Clock {
@@ -132,6 +166,7 @@ pub fn explain_person(entries: &[Entry], start: &Hash, person: &PublicKey) -> Ve
 struct Story {
     programs: ProgramBook,
     clock: Clock,
+    coins: CoinNames,
     /// Does anything cost a fee here?
     has_fees: bool,
 }
@@ -141,17 +176,24 @@ impl Story {
         Story {
             programs: ProgramBook::default(),
             clock: Clock::new(entries),
+            coins: CoinNames {
+                labels: HashMap::new(),
+                count: Clock::new(entries).source.map(|_| 0),
+            },
             has_fees: entries.get(1).map_or(0, price_in) > 0,
         }
     }
 
     /// The lines about an event, and everyone whom a program paid because of it.
     fn tell(&mut self, event: &Event, entry_index: usize) -> (Vec<String>, Vec<PublicKey>) {
-        let mut lines = vec![format!("  {}", explain_event(event, entry_index))];
+        if let Event::Transaction(ref tr) = *event {
+            self.coins.hear(tr);
+        }
+        let mut lines = vec![format!("  {}", explain_event(event, entry_index, &self.coins))];
         let mut paid = vec![];
         match *event {
             Event::Transaction(ref tr) => {
-                let (details, receivers) = explain_program(tr, &mut self.programs, &self.clock, self.has_fees);
+                let (details, receivers) = explain_program(tr, &mut self.programs, &self.clock, &self.coins, self.has_fees);
                 lines.extend(details.iter().map(|line| format!("    {}", line)));
                 paid = receivers;
             }
@@ -162,9 +204,9 @@ impl Story {
     }
 }
 
-fn explain_event(event: &Event, entry_index: usize) -> String {
+fn explain_event(event: &Event, entry_index: usize, coins: &CoinNames) -> String {
     match *event {
-        Event::Transaction(ref tr) => explain_transaction(tr, entry_index),
+        Event::Transaction(ref tr) => explain_transaction(tr, entry_index, coins),
         Event::Signature { from, tx_sig, .. } => {
             format!("{} signs for {}", short(&from), short(&tx_sig))
         }
@@ -263,6 +305,7 @@ fn explain_program(
     tr: &Transaction,
     programs: &mut ProgramBook,
     clock: &Clock,
+    coins: &CoinNames,
     has_fees: bool,
 ) -> (Vec<String>, Vec<PublicKey>) {
     match tr.plan {
@@ -310,14 +353,14 @@ fn explain_program(
             // Coins only come with the first call.
             let brought = brought.iter().map(|coins| coins.0).collect();
             let mut lines: Vec<String> = meaning.into_iter().collect();
-            lines.extend(explain_work(&done[0], "it", brought, programs));
+            lines.extend(explain_work(&done[0], "it", brought, programs, coins));
             // The programs did their work in the order in which they were called.
             let calls = done.iter().flat_map(|work| &work.calls);
             for (work, call) in done[1..].iter().zip(calls) {
                 let name = format!("the program {}", short(&work.program));
                 let called = programs.get(&work.program);
                 lines.extend(called.and_then(|program| retell_spending(program, &call.input)));
-                lines.extend(explain_work(work, &name, vec![], programs));
+                lines.extend(explain_work(work, &name, vec![], programs, coins));
             }
             if has_fees && steps_of_work(&done) > 0 {
                 lines.push(explain_cost(tr, &done));
@@ -353,13 +396,14 @@ fn explain_work(
     name: &str,
     mut moved: Vec<CoinId>,
     programs: &ProgramBook,
+    coins: &CoinNames,
 ) -> Vec<String> {
     let mut lines = vec![];
     for payment in &work.payments {
         lines.push(format!("{} pays {} {}", name, short(&payment.to), threads(payment.tokens)));
     }
     for payment in &work.coin_payments {
-        let (to, coin) = (short(&payment.to), short(&payment.coin));
+        let (to, coin) = (short(&payment.to), coins.show(&payment.coin));
         lines.push(format!("{} pays {} {} of the coin {}", name, to, payment.amount, coin));
         // Name each coin that came or went only once at the end.
         if !moved.contains(&payment.coin) {
@@ -367,13 +411,13 @@ fn explain_work(
         }
     }
     for call in &work.calls {
-        let (program, said) = (short(&call.program), explain_input(&call.input));
+        let (program, said) = (short(&call.program), explain_input(&call.input, coins));
         lines.push(format!("{} calls the program {} with {}{}", name, program, threads(call.tokens), said));
     }
     lines.push(format!("{} holds {} now", name, threads(work.held)));
     let program = programs.get(&work.program).expect("it was just called");
     for coin in &moved {
-        let (held, coin) = (program.coins(coin), short(coin));
+        let (held, coin) = (program.coins(coin), coins.show(coin));
         lines.push(format!("{} holds {} of the coin {} now", name, held, coin));
     }
     lines
@@ -392,8 +436,8 @@ fn explain_cost(tr: &Transaction, done: &[Work]) -> String {
     format!("this took {} steps{}, so it costs as much as {} payments", steps, notes, payments)
 }
 
-fn explain_input(input: &[Value]) -> String {
-    let said: Vec<_> = input.iter().map(explain_value).collect();
+fn explain_input(input: &[Value], coins: &CoinNames) -> String {
+    let said: Vec<_> = input.iter().map(|value| explain_value(value, coins)).collect();
     if said.is_empty() {
         String::new()
     } else {
@@ -401,16 +445,16 @@ fn explain_input(input: &[Value]) -> String {
     }
 }
 
-fn explain_value(value: &Value) -> String {
+fn explain_value(value: &Value, coins: &CoinNames) -> String {
     match *value {
         Value::Number(n) => n.to_string(),
         Value::Person(ref person) => short(person),
         // This can be a coin or a program, and only the program it is said to knows which.
-        Value::Coin(ref coin) => short(coin),
+        Value::Coin(ref coin) => coins.show(coin),
     }
 }
 
-fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
+fn explain_transaction(tr: &Transaction, entry_index: usize, coins: &CoinNames) -> String {
     let from = short(&tr.from);
     let ways = match tr.plan {
         // The second entry is where the money comes from. See `Accountant::new_from_entries`.
@@ -425,12 +469,11 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             return format!("{} makes a new coin, {}, and has all {} of it", from, coin, supply);
         }
         Plan::Coin(CoinAction::CreateNamed { supply, ref name }) => {
-            let coin = short(&tr.sig);
-            return format!("{} makes a new coin, {} ({}), {}, and has all {} of it", from, name.name(), name.ticker(),
-                coin, supply);
+            let coin = coins.show(&tr.sig);
+            return format!("{} makes a new coin, {}, {}, and has all {} of it", from, name.name(), coin, supply);
         }
         Plan::Coin(CoinAction::Send { coin, amount, to }) => {
-            let (to, coin) = (short(&to), short(&coin));
+            let (to, coin) = (short(&to), coins.show(&coin));
             return format!("{} sends {} {} of the coin {}", from, to, amount, coin);
         }
         Plan::Coin(CoinAction::Offer {
@@ -438,7 +481,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             amount,
             price,
         }) => {
-            let (coin, offer) = (short(&coin), short(&tr.sig));
+            let (coin, offer) = (coins.show(&coin), short(&tr.sig));
             return format!(
                 "{} offers {} of the coin {} for {}, as {}",
                 from, amount, coin, threads(price), offer
@@ -474,9 +517,9 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
         Plan::Program(ref action) => {
             let (program, brought, input) = action.as_call().expect("the rest are calls");
             let brought = brought.map_or(String::new(), |(coin, amount)| {
-                format!(" and {} of the coin {}", amount, short(&coin))
+                format!(" and {} of the coin {}", amount, coins.show(&coin))
             });
-            let said = explain_input(input);
+            let said = explain_input(input, coins);
             let program = short(program);
             return format!(
                 "{} calls the program {} with {}{}{}",

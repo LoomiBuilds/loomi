@@ -13220,6 +13220,81 @@ fn a_wallet_sends_a_coin_by_its_ticker_and_stops_when_two_have_it() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn the_explorer_shows_a_coin_and_prints_it_for_a_website() {
+    let folder = std::env::temp_dir().join(format!("loomi-explorer-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = homes_in(&folder, &["machine"], 6_000).remove(0);
+    let keys: Vec<KeyPair> = ["ann", "bob"].iter()
+        .map(|name| key_file::open_or_create_locked(&folder.join(name), "otter").unwrap()).collect();
+    let stakes = Some((home.card().key, 1_000)).into_iter().collect();
+    let network = Network::open_with_stakes(&keys[0], 10_000, &stakes, 2, 600, 0).with_rules(VERSION);
+    let paper = Invitation::new(network, Duration::from_millis(200), vec![home.card().clone()]);
+    home.join(&paper).unwrap();
+    paper.write(&folder.join("paper")).unwrap();
+    let place = folder.join("machine");
+    let machine = OnItsOwn::start(&place, folder.join("said"));
+    machine.wait_until_it_says("settled up to turn");
+    let wallet = |who: &str, what: &str, more: &[&str]| {
+        let wallet = folder.join(who);
+        let mut words = vec![what, wallet.to_str().unwrap(), place.to_str().unwrap()];
+        words.extend(more);
+        let (is_done, text) = wallet_says("otter", &words);
+        assert!(is_done, "{}", text);
+    };
+    let bob = spelled::open(&keys[1].pubkey());
+    // One coin has more than a browser can count, and one has no name, as from before there were any.
+    let most = i64::max_value().to_string();
+    wallet("ann", "make-coin", &[&most, "BOAT", "Paper Boat"]);
+    wallet("ann", "make-coin", &["7"]);
+    wallet("ann", "send-coin", &["BOAT", &bob, "5"]);
+    wallet("ann", "pay-openly", &[&bob, "10"]);
+
+    // No wallet and no password. What it prints and what it complains about are kept apart.
+    let explorer = |words: &[&str]| {
+        let mut explorer = Command::new(env!("CARGO_BIN_EXE_explorer"));
+        let done = explorer.args(words).current_dir(&folder).output().unwrap();
+        let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+        (done.status.success(), text(done.stdout), text(done.stderr))
+    };
+    let (is_done, json, problem) = explorer(&["coin-json", "machine", "boat"]);
+    assert!(is_done && problem.is_empty(), "{}", problem);
+    let card: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let ann = spelled::open(&keys[0].pubkey());
+    assert_eq!((&card["label"], &card["number"], &card["ticker"], &card["name"]),
+        (&"BOAT-1".into(), &1.into(), &"BOAT".into(), &"Paper Boat".into()));
+    assert_eq!((&card["maker"], &card["supply"]), (&ann[..].into(), &most[..].into()));
+    assert_eq!(card["like"], serde_json::Value::Array(vec![]));
+    assert_eq!(card["network"], spelled::network(&paper.name())[..]);
+    assert!(card["made_in_turn"].as_u64() < card["up_to_turn"].as_u64(), "{}", json);
+    let id = card["id"].as_str().unwrap().to_string();
+    let (_, json, _) = explorer(&["coin-json", "paper", "2"]);
+    let old: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert!(old["name"].is_null() && old["ticker"].is_null() && old["label"] == "2", "{}", json);
+
+    // Bob copies the name. Now the ticker isn't enough for a website, and it gets nothing instead of the wrong coin.
+    wallet("bob", "make-coin", &["100", "BOAT", "Paper Boat"]);
+    let (is_done, json, problem) = explorer(&["coin-json", "machine", "BOAT"]);
+    assert!(!is_done && json.is_empty() && problem.contains("2 coins have this ticker"), "{}{}", json, problem);
+    let (_, json, _) = explorer(&["coin-json", "machine", &id]);
+    let card: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(card["like"], serde_json::Value::Array(vec!["BOAT-3".into()]));
+    let (_, text, _) = explorer(&["coin", "machine", "BOAT"]);
+    for line in &["coin BOAT-1, Paper Boat", "coin BOAT-3, Paper Boat", "don't mix it up with BOAT-3", "there are 100 of it",
+        &format!("made by {} in turn", ann), &format!("made by {} in turn", bob), &id]
+    {
+        assert!(text.contains(line), "{:?} is missing in\n{}", line, text);
+    }
+    let (_, text, _) = explorer(&["coins", "machine"]);
+    assert!(text.contains("people made 3 coins") && text.contains("coin number 2, without a name. there are 7"), "{}", text);
+    let (_, text, _) = explorer(&["history", "machine"]);
+    assert!(text.contains(&format!("sends {} 5 of the coin BOAT-1 (", short(&keys[1].pubkey()))), "{}", text);
+    assert!(text.contains(&format!("pays {} 10 threads", short(&keys[1].pubkey()))), "{}", text);
+    assert!(!explorer(&["coin", "machine", "TOAD"]).0 && !explorer(&["coin"]).0);
+    drop(machine);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 /// All of them live through this turn like in `live_through`. Returns everything that was said.
 fn live_and_be_heard(machines: &mut [Machine], turn: u64) -> Vec<Message> {
     let mut said: Vec<(usize, Message)> = vec![];
@@ -13335,7 +13410,34 @@ fn a_machine_that_took_a_wrong_turn_does_not_ask_the_same_for_ever() {
         }
     }
     let turns = guest.history().len();
-    assert_eq!(guest.history(), machines[0].history(), "it never gets past turn {}", turns - 3);
+    // This doesn't print the two histories. They are long.
+    assert!(guest.history() == machines[0].history(), "it never gets past turn {}", turns - 3);
+}
+
+#[test]
+fn a_machine_goes_on_asking_while_new_votes_come_in() {
+    let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 10)).collect();
+    let network = Network::open(&bank.keypair(), 10_000, &stakes);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let mut guest = network.machine(KeyPair::new()).unwrap();
+    // It comes back after 300 turns, and nobody ever skips one. So in every turn all the newest votes are for the turn
+    // that is running, and they come in before the first answer does.
+    (0..300).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    for turn in 300..303 {
+        let mut asks = guest.take_turn(turn);
+        let said = live_and_be_heard(&mut machines, turn);
+        said.into_iter().for_each(|message| asks.extend(guest.receive(message, turn)));
+        while !asks.is_empty() {
+            let answers: Vec<Message> = asks.drain(..)
+                .filter(|message| if let Message::Ask(_) = *message { true } else { false })
+                .flat_map(|ask| machines[turn as usize % 4].receive(ask, turn)).collect();
+            answers.into_iter().for_each(|message| asks.extend(guest.receive(message, turn)));
+        }
+    }
+    let turns = guest.history().len() - 2;
+    assert!(guest.history() == machines[0].history(), "after three turns it has {} of 303", turns);
 }
 
 /// This one votes for two versions of the last turn in here.
@@ -16204,7 +16306,14 @@ fn a_coin_has_a_name_that_never_changes() {
     assert_eq!(read.coins.about(&old.sig).unwrap().name, None);
     assert_eq!((read.coins.balance(&hers.id, &ann.pubkey()), read.coins.balance(&hers.id, &bank.pubkey())), (70, 30));
     let told = explain(&ledger, &seed).join("\n");
-    assert!(told.contains(&format!("makes a new coin, Paper Boat (BOAT), {}, and has all 100", short(&hers.id))), "{}", told);
+    assert!(told.contains(&format!("makes a new coin, Paper Boat, BOAT-2 ({}), and has all 100", short(&hers.id))), "{}", told);
+
+    // The explorer tells the two apart in every line. Without the start of the ledger it can't count them, and says no
+    // number at all.
+    let sent = |label: &str| format!("sends {} 30 of the coin {} ({})", short(&bank.pubkey()), label, short(&hers.id));
+    assert!(told.contains(&sent("BOAT-2")) && told.contains(&format!("BOAT-3 ({})", short(&copy.sig))), "{}", told);
+    let part = explain(&ledger[2..], &ledger[1].id).join("\n");
+    assert!(part.contains(&sent("BOAT")) && !part.contains("BOAT-"), "{}", part);
 
     // A ledger from before is read like it always was, because the new kind came after the others.
     let withdraw = CoinAction::Withdraw { offer: Signature::default() };

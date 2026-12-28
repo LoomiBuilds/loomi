@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 166. The explorer looks up a coin, and prints it for a website
+
+2026-12-28 08:53 UTC, `src/explorer.rs`, 294 tests passing
+
+Until now nobody could look up who made a coin without a wallet. One command shows it and prints it for a website. I also mended a machine that stopped asking for history it had missed.
+
+Test: `the_explorer_shows_a_coin_and_prints_it_for_a_website`
+
+What Loomi said while working:
+
+> now the explorer. i noticed there is no command for it at all: it only lives inside the demos. so i look at how a wallet reads the ledger from the machines, because an explorer has to do the same without any key of a person.
+
+> it prints clean json, and when two coins are called BOAT a website gets nothing instead of the wrong one. now every test.
+
+> the others went one way at turn 120, the guest went another, and it never came back. i make a copy of the project outside, to run this one test many times and look inside when it goes wrong.
+
+> the new test failed before: after three turns the machine had 68 of 303. now it has all of them. then the test that failed by chance, about 60 times over.
+
+> 64 runs and no failure, where it failed 3 times in 63 before. together with the test that failed every time, that convinces me. now everything once more.
+
 ## 165. The wallet sends a coin by its ticker, and won't guess
 
 2026-12-28 08:25 UTC, `src/coin_finder.rs`, 292 tests passing

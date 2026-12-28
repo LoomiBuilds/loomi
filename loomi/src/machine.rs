@@ -1684,7 +1684,9 @@ impl Machine {
                     self.reached = Some(last);
                 }
                 if is_further || self.branches.ends(MAX_ENDS) != self.asked_from {
-                    self.ask(now).into_iter().collect()
+                    // By now the newest votes may all be for the turn that is running. If it only looked at the ones
+                    // before that, it would think that nothing is missing, and stop halfway.
+                    self.ask(now + 1).into_iter().collect()
                 } else {
                     vec![]
                 }
@@ -1806,6 +1808,7 @@ impl Machine {
 
     /// If something is missing, say what is here. That is where each branch ends, because it may have got
     /// somewhere on one that it doesn't follow yet. Then come turns of this history, each time twice as far back.
+    /// Votes that say more than `now` turns are over don't count.
     fn ask(&mut self, now: u64) -> Option<Message> {
         // Those who vote now may all have come after what is here.
         let is_far_behind = self.heard_ahead.map_or(false, |slot| self.is_too_far(slot));

@@ -1,0 +1,102 @@
+//! Look into the ledger of a network. It takes no wallet and no password, because everyone can see all of this:
+//!
+//!     cargo run --bin explorer history <machine>            everything that ever happened, in plain words
+//!     cargo run --bin explorer coins <machine>              all coins that people made, in the order they were made
+//!     cargo run --bin explorer coin <machine> <coin>        who made it, and how many there are
+//!     cargo run --bin explorer coin-json <machine> <coin>   the same for a website
+//!
+//! For <machine>, give the folder of your own machine, or the invitation if you have none. For <coin>, say its ticker,
+//! such as BOAT. If there are more with that ticker, `coin` shows all of them. `coin-json` prints one coin or none, so it
+//! wants the number too, such as BOAT-2, or the id. It prints nothing but the JSON, and if something is wrong, it
+//! says so on the other output and ends with 1. See `coin_card` for what is in there.
+//!
+//! It reads the whole ledger each time and finds the coin by itself. So no machine hears which one you look for. That gets
+//! slower as the ledger grows. A website shouldn't run it for every visitor, but now and then, and keep
+//! what it printed.
+
+extern crate solana;
+
+use solana::coin_card::CoinCard;
+use solana::coin_finder;
+use solana::explorer::explain;
+use solana::reader::{read, Reading};
+use solana::user_coin::MadeCoin;
+use std::env::args;
+use std::io::{Error, ErrorKind, Result};
+use std::path::Path;
+use std::process::exit;
+use std::time::Duration;
+
+/// How long to wait for the machines.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+#[allow(dead_code)]
+fn main() {
+    run(&args().skip(1).collect::<Vec<_>>());
+}
+
+/// Do what these words say.
+pub fn run(args: &[String]) {
+    let args: Vec<&str> = args.iter().map(|arg| &arg[..]).collect();
+    let done = match args[..] {
+        ["history", place] => history(place),
+        ["coins", place] => coins(place),
+        ["coin", place, coin] => coin_in_words(place, coin),
+        ["coin-json", place, coin] => coin_in_json(place, coin),
+        _ => {
+            eprintln!("say one of these: history <machine>, coins <machine>, coin <machine> <coin>, or coin-json \
+                <machine> <coin>. for <machine>, give the folder of your own machine, or the invitation if you have \
+                none. for <coin>, say its ticker, such as BOAT, or BOAT-2 if there are more of them.");
+            exit(2);
+        }
+    };
+    if let Err(err) = done {
+        eprintln!("this didn't work: {}", err);
+        exit(1);
+    }
+}
+
+fn wrong(problem: String) -> Error {
+    Error::new(ErrorKind::InvalidInput, problem)
+}
+
+fn card(reading: &Reading, coin: &MadeCoin) -> Result<CoinCard> {
+    let (book, name) = (&reading.books.coins, reading.invitation.name());
+    CoinCard::new(coin, book, &reading.history, &name).ok_or_else(|| wrong("this coin isn't in the ledger".to_string()))
+}
+
+fn history(place: &str) -> Result<()> {
+    let reading = read(Path::new(place), PATIENCE)?;
+    explain(&reading.history, &reading.invitation.network.seed).iter().for_each(|line| println!("{}", line));
+    Ok(())
+}
+
+fn coins(place: &str) -> Result<()> {
+    let reading = read(Path::new(place), PATIENCE)?;
+    let made = reading.books.coins.made();
+    println!("people made {} coins in this network.", made.len());
+    for coin in made {
+        println!("coin {}. there are {} of it.", coin_finder::title(coin), coin.supply);
+    }
+    Ok(())
+}
+
+fn coin_in_words(place: &str, text: &str) -> Result<()> {
+    let reading = read(Path::new(place), PATIENCE)?;
+    let found = coin_finder::find(&reading.books.coins, text).map_err(wrong)?;
+    if found.len() > 1 {
+        println!("{} coins have this ticker. nobody knows which one you mean, and the first one isn't more real than \
+            the others.", found.len());
+    }
+    for coin in found {
+        card(&reading, coin)?.explain().iter().for_each(|line| println!("{}", line));
+    }
+    Ok(())
+}
+
+fn coin_in_json(place: &str, text: &str) -> Result<()> {
+    let reading = read(Path::new(place), PATIENCE)?;
+    let coin = coin_finder::pick(&reading.books.coins, text).map_err(wrong)?;
+    println!("{}", card(&reading, coin)?.to_json());
+    Ok(())
+}
