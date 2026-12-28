@@ -523,7 +523,7 @@ fn show(folder: &Path) {
         them brought {} threads. behind it is what they would have got for that where each order has its own price, one \
         after another, as most places do it. that part is only worked out here:\n", BRINGS);
     println!("  {:<20}{:>10}{:>15}{:>25}", "", "in turn", "got here", "one after another");
-    let mut elsewhere = Elsewhere::new(1_000_000);
+    let mut elsewhere = Elsewhere::like(&found(Pool::counting(1_000_000, FIRST_THREADS_BEFORE)));
     let list: Vec<(String, u64, u64)> = buyers(&reading, &coin).iter().map(|(turn, key, brings)| {
         let there = elsewhere.trade(&Order { side: Side::Buy, brings: *brings, least: 1 });
         let (name, here) = (name(key), has(&reading, key));
