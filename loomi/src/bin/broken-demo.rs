@@ -541,6 +541,7 @@ fn main() {
             let took = began.elapsed().as_millis();
             println!("payment {}, {}: settled after {}.{} seconds. {} broken messages so far", number,
                 if is_private { "in private" } else { "in the open" }, took / 1_000, took % 1_000 / 100, sent.count());
+            sleep(PAUSE);
         }
         sent.is_over.store(true, Ordering::Relaxed);
     });
