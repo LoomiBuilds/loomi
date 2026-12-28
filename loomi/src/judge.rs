@@ -291,6 +291,7 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         private: events().filter(is_private).count(),
         stakes: books.owners().into_iter().map(|owner| (owner, books.staked_by(&owner))).collect(),
         caught,
+        rules: books.rules(),
     }
 }
 
