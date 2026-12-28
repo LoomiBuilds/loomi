@@ -17345,7 +17345,7 @@ fn a_running_network_goes_over_to_markets_in_the_same_turn() {
     // It gets the new program and goes on from its own folder. Then the second one is off for a while in the middle of
     // the opening. Bob's order waits in both of them like in the others.
     machines.truncate(3);
-    machines.push(switch_on(3, VERSION));
+    machines.push(switch_on(3, MARKETS));
     (first + 20..first + 50).for_each(|turn| live_through(&mut machines, &all, turn));
     let cats = Transaction::new_trade(&cat, coin, buy(500), 1_000, stamps.make(first + 50));
     hand_in(&mut machines, &cats, first + 50);
