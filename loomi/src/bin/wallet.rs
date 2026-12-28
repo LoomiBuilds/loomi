@@ -405,7 +405,7 @@ impl Pocket {
             (AccountingError::Program(ProgramError::NoSuchProgram), _) => wrong("there is no program with this name"),
             (AccountingError::Program(ProgramError::TooExpensive), _) => {
                 wrong(format!("this wallet has {} in the open, and that isn't enough for how long the program runs",
-                    self.open))
+                    threads(self.open)))
             }
             (AccountingError::Program(err), _) => {
                 wrong(format!("the program refuses this ({:?}). nothing was sent", err))
