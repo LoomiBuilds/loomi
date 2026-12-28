@@ -17846,7 +17846,9 @@ fn the_checker_counts_every_coin_at_a_market() {
     books.in_markets += 1;
     assert_eq!(books.look_into_markets().len(), 1);
     assert!(books.coins.apply(&keys[0].pubkey(), &coin, &CoinAction::Create { supply: 1 }));
-    assert!(books.look_into_markets()[0].contains("there are 1000001 of the coin"), "{:?}", books.look_into_markets());
+    // Now there is one with ann in place of all that she had.
+    let problems = books.look_into_markets();
+    assert!(problems.len() == 2 && problems[0].contains(&format!("there are {} of", 1_000_001 - (share - 800))), "{:?}", problems);
     fs::remove_dir_all(&folder).unwrap();
 }
 
