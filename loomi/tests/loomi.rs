@@ -17147,11 +17147,15 @@ fn cut_in(is_careful: bool) -> Cutting {
     let market = there.coins.markets().get(&coin).unwrap();
     assert_eq!((market.best_turn(late), market.best_turn(late + 1)), (late, ends + 1));
     hand_in(&mut machines, &trade(&ann, buy(1_000), late), late);
-    (late..close).for_each(|turn| live_through(&mut machines, &all, turn));
-    let before = books(&machines);
+    (late..ends + 1).for_each(|turn| live_through(&mut machines, &all, turn));
+    let opened = books(&machines);
     let has = |acc: &Accountant, who: &KeyPair| acc.coins.balance(&coin, &who.pubkey());
-    let opening = [has(&before, &mallory), has(&before, &robot), many.iter().map(|who| has(&before, who)).sum(),
-        has(&before, &ann)];
+    let opening = [has(&opened, &mallory), has(&opened, &robot), many.iter().map(|who| has(&opened, who)).sum(),
+        has(&opened, &ann)];
+    hand_in(&mut machines, &trade(&robot, sell(opening[1]), ends + 1), ends + 1);
+    (ends + 1..close).for_each(|turn| live_through(&mut machines, &all, turn));
+    let before = books(&machines);
+    let first_out = before.get_balance(&robot.pubkey()).unwrap() as u64;
     let pool = *before.coins.markets().get(&coin).unwrap().pool();
     let threads = |acc: &Accountant| acc.get_balance(&mallory.pubkey()).unwrap();
 
