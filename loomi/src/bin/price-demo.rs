@@ -474,7 +474,8 @@ fn first_minute(town: &Town, mia: KeyPair) -> (CoinId, Chart) {
     // What was there before the coin has no price, so this says nothing about it.
     let mut chart = Chart::new(&reading, coin);
     chart.follow(town, &reading);
-    wallet.hand_in(&made);
+    // The other wallet knows the way to every machine already. This one would have to say hello first.
+    town.wallet.borrow().hand_in(&made);
     let mut orders = vec![town.order(&town.robots[0], &coin, any(Side::Buy, SMALL))];
     println!("\nmia makes a coin for her paper boats. all {} of them are in its market from the start. the first robot hears of it \
         on the way, before it is written down, and orders in the same turn. each robot brings {} threads.", SUPPLY, SMALL);
@@ -498,6 +499,11 @@ fn first_minute(town: &Town, mia: KeyPair) -> (CoinId, Chart) {
             continue;
         }
         turn = town.turn();
+        // A message can get lost, and then it has to be sent again.
+        if turn % 5 == 0 {
+            let is_there = |event: &&Event| reading.history.iter().any(|entry| entry.events.contains(event));
+            Some(&made).into_iter().chain(&orders).filter(|event| !is_there(event)).for_each(|event| town.wallet.borrow().hand_in(event));
+        }
         // Some wait until everybody before them is done.
         let waits = match steps.peek() {
             Some(AnnLooks) => chart.ticks.is_empty(),
