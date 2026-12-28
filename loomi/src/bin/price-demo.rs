@@ -446,6 +446,7 @@ fn show(folder: &Path) {
         cheat.lines_with("would earn nothing").len() + cheat.lines_with("it bought for").len(),
         cheat.lines_with("it bought for").len(), SMALL);
     big_orders(&town, &mut chart, cheat);
+    look_back(&town, &chart);
 
     let reading = town.read();
     let claims = town.people().into_iter().map(|person| {
