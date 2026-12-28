@@ -165,9 +165,9 @@ impl Trades {
                 }
             }
             for closed in trades.end_turn(turn, entry) {
-                let now = trades.markets.get(&closed.coin).map_or(0, |market| market.traded());
-                let before = traded.insert(closed.coin, now).unwrap_or(0);
-                let round = Round::new(&closed, turn, (now - before) as u64);
+                let market = trades.markets.get(&closed.coin).expect("a market never goes away");
+                let before = traded.insert(closed.coin, market.traded()).unwrap_or(0);
+                let round = Round::new(&closed, turn, market.traded() - before, market.pool());
                 rounds.entry(closed.coin).or_insert_with(Vec::new).push(round);
             }
         }
