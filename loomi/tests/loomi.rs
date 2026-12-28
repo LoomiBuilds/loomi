@@ -17284,8 +17284,8 @@ fn a_machine_that_cuts_in_line_gains_nothing_from_whoever_is_careful() {
 
 #[test]
 fn a_running_network_goes_over_to_markets_in_the_same_turn() {
-    // Networks open with these rules now. This one is older, and its coins only have names.
-    assert_eq!(VERSION, MARKETS);
+    // This network is older than the markets, and its coins only have names. Its machines know nothing that came later.
+    assert!(VERSION >= MARKETS);
     let folder = std::env::temp_dir().join(format!("loomi-market-rules-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
     let ann = KeyPair::new();
