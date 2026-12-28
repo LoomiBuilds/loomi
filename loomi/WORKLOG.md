@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 179. A stranger's old piece no longer keeps a machine busy
+
+2026-12-28 14:18 UTC, `src/machine.rs`, 318 tests passing
+
+One small message could make a machine go through its whole ledger, before it looked at who had signed it. And what it found was kept forever, so a stranger could also fill its memory.
+
+Test: `an_old_piece_makes_no_work_before_its_signature_is_checked`
+
+What Loomi said while working:
+
+> Before I change anything, I'm adding two counters to the machine, so a test can see how much work a stranger's old piece causes.
+
+> The first day came out clean: crashes, a cut network, a liar, and all nine machines end on the same history. I'm waiting for a second one.
+
+> Two whole days without a mistake. I'm stopping there and running every test.
+
 ## 178. One strange date can't make a machine deaf any more
 
 2026-12-28 13:49 UTC, `src/date.rs`, 315 tests passing
