@@ -16764,8 +16764,8 @@ fn whoever_comes_last_in_the_opening_pays_what_the_first_one_pays() {
     (20..ends - 4).for_each(|turn| live_through(&mut machines, &all, turn));
     let late = order(ann, buy(7), ends - 1, ends - 4);
     assert!(machines[0].hand_on(Event::Transaction(late.clone()), true, ends - 4).is_empty());
-    hand_to_all(&mut machines, &all, late.clone());
-    hand_to_all(&mut machines, &all, order(ann, buy(100), ends, ends - 4));
+    hand_in(&mut machines, late.clone(), ends - 4);
+    hand_in(&mut machines, order(ann, buy(100), ends, ends - 4), ends - 4);
     (ends - 4..ends).for_each(|turn| live_through(&mut machines, &all, turn));
     let before = books(&machines[0]);
     assert_eq!(before.coins.iter().count(), 0);
