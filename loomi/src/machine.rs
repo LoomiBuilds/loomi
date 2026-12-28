@@ -1684,7 +1684,9 @@ impl Machine {
                     self.reached = Some(last);
                 }
                 if is_further || self.branches.ends(MAX_ENDS) != self.asked_from {
-                    self.ask(now).into_iter().collect()
+                    // By now the newest votes may all be for the turn that is running. If it only looked at the ones
+                    // before that, it would think that nothing is missing, and stop halfway.
+                    self.ask(now + 1).into_iter().collect()
                 } else {
                     vec![]
                 }
