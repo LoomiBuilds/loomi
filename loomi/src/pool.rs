@@ -25,7 +25,7 @@
 //!
 //! The cost is that a big order moves the price about twice as far as with the lowest one, and the pool keeps the
 //! difference. If all who bought want to get out at once, they get much less than they paid. Whoever is in no hurry
-//! does better with small orders in many rounds.
+//! does better with small orders in many turns.
 //!
 //! A pool with no threads in it would have no price. So every pool counts `FIRST_THREADS` that aren't
 //! there. They only set the first price. Nobody put them in, and nobody can get them out: even if every coin came
