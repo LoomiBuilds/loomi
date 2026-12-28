@@ -263,6 +263,34 @@ impl<'a> SecondBooks<'a> {
         self.lumps.iter().filter(|lump| lump.owner == *owner).map(|lump| lump.tokens).sum()
     }
 
+    /// Did a market pay out more than came in, and are there as many of each of their coins as were made? Coins can be
+    /// with somebody, in the market, in an offer or in a program.
+    pub fn look_into_markets(&self) -> Vec<String> {
+        let mut problems = vec![];
+        let mut there: HashMap<Signature, u128> = HashMap::new();
+        for (coin, _, amount) in self.coins.iter() {
+            *there.entry(coin).or_insert(0) += u128::from(amount);
+        }
+        for (coin, market) in &self.markets {
+            if market.threads_here() < 0 {
+                problems.push(format!("the market of the coin {} paid out {} more than anybody brought", short(coin),
+                    -market.threads_here()));
+            }
+            let in_programs: u128 = self.programs.iter().map(|(_, program)| program.coins(coin) as u128).sum();
+            let all = there.get(coin).cloned().unwrap_or(0) + market.coins_here() + in_programs
+                + u128::from(self.coins.in_offers(coin));
+            let made = self.coins.about(coin).map_or(0, |coin| u128::from(coin.supply));
+            if all != made {
+                problems.push(format!("there are {} of the coin {}, and {} were made", all, short(coin), made));
+            }
+        }
+        let inside: i128 = self.markets.values().map(SecondMarket::threads_here).sum();
+        if inside != self.in_markets {
+            problems.push(format!("there should be {} in the markets, and {} are there", self.in_markets, inside));
+        }
+        problems
+    }
+
     /// Everything that can be found, wherever it is.
     pub fn found(&self) -> i128 {
         self.open.values().sum::<i128>() + self.waiting() + self.in_programs + self.in_markets + self.hidden
