@@ -162,6 +162,8 @@ pub struct Quote {
     pub like: Vec<String>,
     pub is_opening: bool,
     pub price_in_threads: Option<String>,
+    pub market_cap_in_threads: Option<String>,
+    pub reached: Vec<Reached>,
     pub threads: String,
     pub threads_traded: String,
     /// The last turn in which anything was settled here.
