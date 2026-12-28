@@ -13,6 +13,7 @@ pub mod check_up;
 pub mod checked;
 pub mod coin_card;
 pub mod coin_finder;
+pub mod coin_look;
 pub mod coin_name;
 pub mod coin_note;
 pub mod coin_record;
