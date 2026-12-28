@@ -399,6 +399,19 @@ impl Accountant {
         }
     }
 
+    /// Is this something that only newer rules have? Machines that don't know them could not read it.
+    fn is_too_early(&self, event: &Event) -> bool {
+        match *event {
+            Event::Transaction(ref tr) => match tr.plan {
+                Plan::Coin(CoinAction::CreateNamed { .. }) => {
+                    self.stakes.version_at(self.stakes.turns()) < NAMED_COINS
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     /// Does a waiting payment change if this person signs it? Try it on a copy, so a signature
     /// that changes nothing can be refused.
     fn is_asked_to_sign(&self, from: PublicKey, tx_sig: &Signature) -> bool {
