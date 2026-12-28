@@ -17166,7 +17166,7 @@ fn cut_in(is_careful: bool) -> Cutting {
     (close..start).for_each(|turn| live_through(&mut machines, &all, turn));
     let order = trade(&ben, buy(2_000), start);
     hand_in(&mut machines, &order, start);
-    let mine = trade(&mallory, buy(2_000), start);
+    let mine = trade(&mallory, buy(CUT), start);
     if is_careful {
         hand_in(&mut machines, &mine, start);
     }
