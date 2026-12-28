@@ -67,7 +67,7 @@ pub fn retell(program: &Program, told: &Told) -> Option<String> {
             short(told.caller),
             order?,
             number(program.memory.get(shop::ORDERS as usize))?.checked_add(1)?,
-            told.tokens
+            threads(told.tokens)
         ),
         shop::ARRIVED if is_buyer => format!(
             "the buyer says that order {} arrived, so the shop has earned {}",
