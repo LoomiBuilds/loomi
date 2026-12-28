@@ -93,7 +93,7 @@ const PATIENCE: Duration = Duration::from_secs(120);
 const PACKET: usize = 65_507;
 
 /// How many payments mallory puts into the turn that is too long.
-const TOO_MANY: usize = 700;
+const TOO_MANY: usize = 480;
 
 const DATE: &str = "2018-03-28T12:00:00Z";
 /// The library that read dates before stopped the thread that listens at this one.
