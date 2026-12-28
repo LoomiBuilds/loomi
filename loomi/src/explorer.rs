@@ -436,8 +436,8 @@ fn explain_cost(tr: &Transaction, done: &[Work]) -> String {
     format!("this took {} steps{}, so it costs as much as {} payments", steps, notes, payments)
 }
 
-fn explain_input(input: &[Value]) -> String {
-    let said: Vec<_> = input.iter().map(explain_value).collect();
+fn explain_input(input: &[Value], coins: &CoinNames) -> String {
+    let said: Vec<_> = input.iter().map(|value| explain_value(value, coins)).collect();
     if said.is_empty() {
         String::new()
     } else {
