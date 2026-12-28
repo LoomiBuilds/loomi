@@ -449,7 +449,7 @@ impl<'a> Gang<'a> {
     fn write_turns(&mut self, now: u64) {
         // The turn before may still be on its way. There are two entries before the first turn.
         let began = Instant::now();
-        while began.elapsed() < TURN / 3 && self.nodes[0].look(|machine| machine.history().len() as u64) < now + 2 {
+        while began.elapsed() < TURN / 3 && self.machines.window().look(|machine| machine.history().len() as u64) < now + 2 {
             sleep(Duration::from_millis(5));
         }
         // If somebody missed a turn, she has to make up for it, or hers is refused for that.
