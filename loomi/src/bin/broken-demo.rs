@@ -225,7 +225,8 @@ impl<'a> Gang<'a> {
         let now = self.town.turn();
         // She could ask any machine for all of this. It is quicker to look.
         let vote = found(self.nodes[0].look(|machine| machine.certain().cloned()));
-        self.events = every_event(&self.key, &self.town.stamps, now, &vote);
+        let key = if self.is_refused() { &self.key } else { &self.other_key };
+        self.events = every_event(key, &self.town.stamps, now, &vote);
         let address = self.town.cards[0].address;
         let paper = Invitation::new(self.town.network.clone(), TURN, self.town.cards.clone()).to_bytes();
         let hashes = self.town.network.hashes_per_turn;
