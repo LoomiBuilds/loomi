@@ -600,17 +600,12 @@ fn ask_mallory_first(town: &Town, mallory: &Card) {
     let key = KeyPair::new();
     let owner = key.pubkey();
     let wallet = town.wallet(key, &[mallory.clone(), town.cards[0].clone()]);
-    let start = Instant::now();
-    while start.elapsed() < PATIENCE {
-        if wallet.balance_of(&owner, PATIENCE) != Some(0) {
-            give_up("a new wallet didn't get the right answer");
-        }
-        if wallet.lies(&mallory.address) > 0 {
-            println!("a new wallet asked mallory first. she showed it stakes of {} threads, three times. it counted that as a \
-                lie, asked ann, and got the right answer", i64::max_value());
-            return;
-        }
-        break;
+    if wallet.balance_of(&owner, PATIENCE) != Some(0) {
+        give_up("a new wallet didn't get the right answer");
     }
-    give_up("the new wallet never heard mallory's lie");
+    if wallet.lies(&mallory.address) == 0 {
+        give_up("the new wallet never heard mallory's lie");
+    }
+    println!("a new wallet asked mallory first. she showed it stakes of {} threads, three times. it counted that as a \
+        lie, asked ann, and got the right answer", i64::max_value());
 }
