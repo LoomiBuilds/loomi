@@ -269,17 +269,6 @@ impl<'a> Person<'a> {
         print(&self.does(start, more));
     }
 
-    /// This has to be refused, for this reason.
-    fn fails_aloud(&self, start: &str, more: &str, why: &str) {
-        let line = self.line(start, more);
-        self.show(&line);
-        let (is_done, text, problem) = self.run(&line);
-        if is_done || !problem.contains(why) {
-            give_up(&format!("this should have been refused: {}\n{}{}", line, text, problem));
-        }
-        print(&problem);
-    }
-
     /// Do this again until all of these are in the answer. What one machine knows can be new to the next one for a
     /// moment.
     fn sees(&self, start: &str, more: &str, all: &[&str]) -> String {
