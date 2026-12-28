@@ -131,7 +131,7 @@ impl MarketCard {
             0 => "  nothing was settled here so far".to_string(),
             count if count < self.rounds => format!("  the newest {} of {} turns in which orders were settled. a longer bar is a dearer \
                 coin:", count, self.rounds),
-            _ => "  every round so far. a longer bar is a dearer coin:".to_string(),
+            _ => "  every turn so far in which orders were settled. a longer bar is a dearer coin:".to_string(),
         }];
         lines.extend(shown.iter().map(|round| {
             let bar = "#".repeat(((price(round) / highest * BAR as f64).round() as usize).max(1));
