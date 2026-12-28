@@ -177,6 +177,13 @@ const MAX_TREES: usize = 32;
 /// How many findings to keep for somebody who never takes them.
 const MAX_FINDINGS: usize = 100;
 
+/// For how many ends of other branches to remember who counts there. The oldest one makes room.
+const MAX_ELSEWHERE: usize = 64;
+
+/// How often in one turn the pieces from one signer may make this machine go through a whole history.
+/// Honest ones hardly ever need it, and what is refused is asked for again.
+const MAX_LOOKS_EACH: usize = 4;
+
 /// It can happen to anyone that it follows one turn that the others then don't vote for.
 const MANY_LEFT: usize = 2;
 
