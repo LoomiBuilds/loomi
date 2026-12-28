@@ -81,7 +81,7 @@ pub fn retell(program: &Program, told: &Told) -> Option<String> {
             "the buyer says that order {} didn't arrive, so {} gets the {} back",
             order?,
             short(told.caller),
-            paid?
+            threads(paid?)
         ),
         shop::MONEY_BACK => format!(
             "the shop gives {} the {} for order {} back",
