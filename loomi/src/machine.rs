@@ -2078,6 +2078,15 @@ impl Machine {
             let voters = voters.unwrap_or_else(|| self.voters_at(next).into_owned());
             let best = self.branches.heaviest_after(&start, &self.vote_ids(), &voters);
             self.meter.switch(work);
+            if ::std::env::var("LOOMI_DEBUG").is_ok() {
+                let ends: Vec<_> = self.branches.ends(6).iter().map(|id| {
+                    let p = self.branches.path(id).unwrap();
+                    (p.iter().rev().take(9).map(|(_, t)| t.number).collect::<Vec<_>>(), p.iter().any(|(i, _)| *i == start), self.branches.support(id, &self.vote_ids(), &voters))
+                }).collect();
+                let v: Vec<_> = self.vote_ids().iter().map(|(k, id)| (voters[k], self.newest_votes[k].slot, self.branches.turn(id).map(|t| t.number))).collect();
+                eprintln!("GO m{} start {:?} best {:?} here {:?} ends {:?} votes {:?} pieces {:?}", self.keypair.pubkey()[0], self.branches.turn(&start).map(|t| t.number), self.branches.turn(&best).map(|t| t.number),
+                    self.next_turn() - 1, ends, v, self.pieces.keys().map(|k| (k.0, self.branches.contains(&k.1))).collect::<Vec<_>>());
+            }
             if best == self.last_id() {
                 return left;
             }
