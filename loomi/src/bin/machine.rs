@@ -24,6 +24,9 @@
 //!
 //!     cargo run --bin machine open <invitation> <wallet> <money> <card> <card> ...
 //!
+//! The money and every other amount can be a number of threads, or looms such as 1000loom, in one word. A market in this network
+//! counts 5,000 LOOM from the start, so with much less money than that, no price in it ever moves.
+//!
 //! With the words `fee 2` after the money, everything that is written costs 2 in this network, or more if
 //! it is big. Without that anyone can fill it up for free. See `fee`.
 //!
