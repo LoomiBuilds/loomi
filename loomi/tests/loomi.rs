@@ -18307,7 +18307,8 @@ fn thousands_of_broken_messages_stop_no_machine() {
     let (number, count) = how_to_break(30_000);
     let mut breaker = Breaker::new(number);
     let address = SocketAddr::from(([127, 0, 0, 1], 10));
-    let mut around = machines[0].neighbours(address, &[SocketAddr::from(([127, 0, 0, 1], 9))], now);
+    let mut turn = 13;
+    let mut around = crowd.machines[0].neighbours(address, &[SocketAddr::from(([127, 0, 0, 1], 9))], turn);
 
     // The fourth machine has a stake like the others. It is off, and somebody has its key.
     let mallory = mints[3].keypair();
