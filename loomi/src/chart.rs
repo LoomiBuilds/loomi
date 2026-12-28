@@ -237,6 +237,50 @@ impl Candles {
         Some(Candles { about, turns_in_each: size, older_ones_left_out, candles })
     }
 
+    /// The newest candles as letters, up to so many, with a price in front of each line.
+    pub fn draw(&self, most: usize) -> Vec<String> {
+        let shown = &self.candles[self.candles.len().saturating_sub(most)..];
+        let (first, last) = match (shown.first(), shown.last()) {
+            (Some(first), Some(last)) => (first, last),
+            _ => return vec!["  nobody traded here so far".to_string()],
+        };
+        let number = |text: &str| text.parse::<f64>().unwrap_or(0.0);
+        let highest = shown.iter().map(|candle| number(&candle.high)).fold(0.0, f64::max);
+        let lowest = shown.iter().map(|candle| number(&candle.low)).fold(highest, f64::min);
+        // A price that never moved only needs one line.
+        let top = if highest > lowest { LINES - 1 } else { 0 };
+        let step = (highest - lowest) / top.max(1) as f64;
+        let line_of = |text: &str| if top == 0 { 0 } else { ((number(text) - lowest) / step).round() as usize };
+        // Three digits after the zeros are enough to tell the lines apart, or more if the price moved very little.
+        let places = (2.0 - (if step > 0.0 { step } else { highest }).log10().floor()).max(0.0).min(15.0) as usize;
+        let mut lines = vec!["  what one of it cost, in threads:".to_string()];
+        lines.extend((0..top + 1).rev().map(|line| {
+            let signs: Vec<&str> = shown.iter().map(|candle| {
+                let (open, close) = (line_of(&candle.open), line_of(&candle.close));
+                let is_up = number(&candle.close) >= number(&candle.open);
+                match line {
+                    _ if line >= open.min(close) && line <= open.max(close) => if is_up { "###" } else { "ooo" },
+                    _ if line >= line_of(&candle.low) && line <= line_of(&candle.high) => " | ",
+                    _ => "   ",
+                }
+            }).collect();
+            format!("  {:.*}  {}", places, lowest + step * line as f64, signs.join(" ")).trim_end().to_string()
+        }));
+        lines.push(format!("  from turn {} to turn {}, with {} turns in each. ### went up, ooo went down, and | is how far it got in \
+            between.", first.first_turn, last.last_turn, self.turns_in_each));
+        let older = self.older_ones_left_out + self.candles.len() - shown.len();
+        if older > 0 {
+            lines.push(format!("  {} older ones aren't shown.", older));
+        }
+        if shown.windows(2).any(|pair| pair[0].last_turn.saturating_add(1) < pair[1].first_turn) {
+            lines.push("  where nobody traded for that long, there is no gap. the price stayed where it was.".to_string());
+        }
+        if !last.is_over {
+            lines.push(format!("  the last one can still change. everything up to turn {} is settled.", self.about.up_to_turn));
+        }
+        lines
+    }
+
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("this is only text and numbers")
     }
