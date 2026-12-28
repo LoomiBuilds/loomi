@@ -62,8 +62,8 @@ const BROKEN: usize = 20_000;
 
 /// How long eve waits before she pays again, and how many broken messages go out at once.
 const PAUSE: Duration = Duration::from_secs(1);
-const AT_ONCE: usize = 48;
-const BREATH: Duration = Duration::from_millis(10);
+const AT_ONCE: usize = 24;
+const BREATH: Duration = Duration::from_millis(25);
 
 /// Every so many payments one is private. Before this payment, a new wallet asks mallory something.
 const PRIVATE: usize = 4;
