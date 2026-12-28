@@ -262,7 +262,7 @@ pub fn every_message(
     messages.extend(events.iter().cloned().map(Message::Quiet));
     messages.push(Message::Events(events.to_vec()));
     // What machines say to each other. The turn has some of the events in it.
-    let turn = Turn::with_events(key, now, last, events[..events.len().min(5)].to_vec(), 50);
+    let turn = Turn::with_events(key, now, last, events[..events.len().min(5)].to_vec(), num_hashes);
     messages.extend(turn.cut(key).unwrap_or_default().into_iter().map(Message::Piece));
     if let Some(vote) = machine.certain() {
         let vote = vote.sign_again(key);
