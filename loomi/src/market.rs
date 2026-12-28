@@ -1,0 +1,224 @@
+//! The `market` crate is where a coin that somebody made can be bought and sold. One transaction makes the coin and
+//! its market, and all of the coin is in there. Its maker has none, and has to buy like everybody else.
+//!
+//! Orders aren't settled when they come. They wait, and what they brought waits with them. The first `OPENING` turns
+//! have one price for all, so a machine that buys in the first second pays what somebody pays who took two minutes to
+//! think. After that, there is one price for every `ROUND` turns. How it is worked out is in `pool`. pump.fun
+//! and most other places to start a coin sell to whoever is first for the lowest price, as far as I know.
+//!
+//! Nobody has a key to a market. It goes from the opening to the rounds by itself, because everyone counts the same
+//! turns. It counts in turns because a clock could be wrong, or somebody could set it.
+//!
+//! Whoever orders signs two limits: the least they want for what they bring, and the last turn in which it may be
+//! settled. An order that can't be settled by then is refused at once. If they would get less than they said, they get
+//! back what they brought, in the same turn. Until then, nobody can take an order back.
+//!
+//! What this doesn't stop: an order that comes in the last turn of a round can be left out by the machine that has
+//! that turn, and then it is settled one round later, maybe for another price. The least somebody wants still
+//! holds. And all orders are in the open: who it was, how much they brought, and the least they want. Somebody can place
+//! a big order that asks for too much, only to look like a crowd. They get everything back, except the fee.
+
+use pool::{Order, Pool, Side};
+use signature::PublicKey;
+use std::collections::{HashMap, HashSet};
+use std::mem::replace;
+use user_coin::CoinId;
+
+/// How many turns the opening has. With one turn in a second that is two minutes. It is the same for every coin, so
+/// nobody can make a short one for their friends.
+pub const OPENING: u64 = 120;
+
+/// After that, the orders of so many turns are settled together. If it was one, then whoever has a turn could always
+/// buy before an order that it leaves for the next one.
+pub const ROUND: u64 = 10;
+
+/// The numbers of a market that votes cover, so a wallet can check them.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Hash, Clone, Copy)]
+pub enum MarketPart {
+    /// What is in the pool, without the orders that wait.
+    Threads,
+    Coins,
+    WaitingThreads,
+    WaitingCoins,
+    /// The last turn of the opening. Zero if there is no such market.
+    OpeningEnds,
+}
+
+pub const PARTS: [MarketPart; 5] = [
+    MarketPart::Threads,
+    MarketPart::Coins,
+    MarketPart::WaitingThreads,
+    MarketPart::WaitingCoins,
+    MarketPart::OpeningEnds,
+];
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum TradeError {
+    NoSuchMarket,
+    /// It would be settled after the last turn that whoever signed agreed to.
+    TooLate,
+    /// They don't have what they want to sell.
+    NotEnough,
+}
+
+/// How an order ended.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub struct Settled {
+    pub coin: CoinId,
+    pub owner: PublicKey,
+    pub order: Order,
+    /// None if they wanted more than that. Then they have back what they brought.
+    pub gets: Option<u64>,
+}
+
+impl Settled {
+    /// The threads that belong to the owner now.
+    pub fn threads(&self) -> u64 {
+        match (self.order.side, self.gets) {
+            (Side::Sell, Some(gets)) => gets,
+            (Side::Buy, None) => self.order.brings,
+            _ => 0,
+        }
+    }
+
+    /// The same for coins.
+    pub fn coins(&self) -> u64 {
+        match (self.order.side, self.gets) {
+            (Side::Buy, Some(gets)) => gets,
+            (Side::Sell, None) => self.order.brings,
+            _ => 0,
+        }
+    }
+}
+
+pub struct Market {
+    pool: Pool,
+    opening_ends: u64,
+    /// These are all settled in the same turn.
+    waiting: Vec<(PublicKey, Order)>,
+}
+
+impl Market {
+    pub fn pool(&self) -> &Pool {
+        &self.pool
+    }
+
+    pub fn waiting(&self) -> &[(PublicKey, Order)] {
+        &self.waiting
+    }
+
+    /// The last turn of the opening.
+    pub fn opening_ends(&self) -> u64 {
+        self.opening_ends
+    }
+
+    /// At the end of which turn is an order settled that is written in `turn`?
+    pub fn settles_in(&self, turn: u64) -> u64 {
+        let after = turn.saturating_sub(self.opening_ends);
+        self.opening_ends + (after + ROUND - 1) / ROUND * ROUND
+    }
+
+    pub fn part(&self, part: MarketPart) -> u64 {
+        let waits = |side: Side| -> u64 {
+            self.waiting.iter().filter(|(_, order)| order.side == side).map(|(_, order)| order.brings).sum()
+        };
+        match part {
+            MarketPart::Threads => self.pool.threads(),
+            MarketPart::Coins => self.pool.coins(),
+            MarketPart::WaitingThreads => waits(Side::Buy),
+            MarketPart::WaitingCoins => waits(Side::Sell),
+            MarketPart::OpeningEnds => self.opening_ends,
+        }
+    }
+}
+
+/// All markets. What is in here belongs to nobody, and only an order that is settled gets something out.
+#[derive(Default)]
+pub struct MarketBook {
+    markets: HashMap<CoinId, Market>,
+    /// Which markets have orders to settle at the end of a turn.
+    due: HashMap<u64, Vec<CoinId>>,
+    /// All threads in here, also the ones that wait.
+    threads: u64,
+    changed: HashSet<CoinId>,
+}
+
+impl MarketBook {
+    pub fn get(&self, coin: &CoinId) -> Option<&Market> {
+        self.markets.get(coin)
+    }
+
+    pub fn iter<'a>(&'a self) -> impl Iterator<Item = (&'a CoinId, &'a Market)> + 'a {
+        self.markets.iter()
+    }
+
+    pub fn threads(&self) -> u64 {
+        self.threads
+    }
+
+    pub(crate) fn take_changed(&mut self) -> HashSet<CoinId> {
+        replace(&mut self.changed, HashSet::new())
+    }
+
+    /// Returns false, and does nothing, if a coin of this size can't have one, or has one already.
+    pub(crate) fn open(&mut self, coin: CoinId, supply: u64, turn: u64) -> bool {
+        match Pool::new(supply) {
+            Some(pool) if !self.markets.contains_key(&coin) => {
+                self.markets.insert(coin, Market { pool, opening_ends: turn + OPENING - 1, waiting: vec![] });
+                self.changed.insert(coin);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Would an order be settled in time if it was written now?
+    pub fn check(&self, coin: &CoinId, last: u64, turn: u64) -> Result<(), TradeError> {
+        let market = self.markets.get(coin).ok_or(TradeError::NoSuchMarket)?;
+        if market.settles_in(turn) > last {
+            return Err(TradeError::TooLate);
+        }
+        Ok(())
+    }
+
+    /// The caller takes what the order brings away from its owner, and makes sure that it is there.
+    pub(crate) fn add(
+        &mut self,
+        coin: CoinId,
+        owner: PublicKey,
+        order: Order,
+        last: u64,
+        turn: u64,
+    ) -> Result<(), TradeError> {
+        self.check(&coin, last, turn)?;
+        let market = self.markets.get_mut(&coin).ok_or(TradeError::NoSuchMarket)?;
+        if market.waiting.is_empty() {
+            self.due.entry(market.settles_in(turn)).or_insert_with(Vec::new).push(coin);
+        }
+        if order.side == Side::Buy {
+            self.threads += order.brings;
+        }
+        market.waiting.push((owner, order));
+        self.changed.insert(coin);
+        Ok(())
+    }
+
+    /// This turn is over. Settle what is due. The caller hands out what the owners get. Every order here paid its
+    /// fee when it came, and settling it takes about as long as sorting it.
+    pub(crate) fn end_turn(&mut self, turn: u64) -> Vec<Settled> {
+        let mut done = vec![];
+        for coin in self.due.remove(&turn).unwrap_or_default() {
+            let market = self.markets.get_mut(&coin).expect("a market never goes away");
+            let waiting = replace(&mut market.waiting, vec![]);
+            let orders: Vec<Order> = waiting.iter().map(|(_, order)| *order).collect();
+            let round = market.pool.settle(&orders);
+            for ((owner, order), gets) in waiting.into_iter().zip(round.gets) {
+                let settled = Settled { coin, owner, order, gets };
+                self.threads -= settled.threads();
+                done.push(settled);
+            }
+            self.changed.insert(coin);
+        }
+        done
+    }
+}
