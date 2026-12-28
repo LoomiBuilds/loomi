@@ -180,7 +180,7 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
             let left: Vec<_> = payment.outputs.iter().map(|output| output.amount).collect();
             format!(
                 "someone takes {} out of hidden coins {} for {}, and what is left in {} is hidden",
-                withdrawal.tokens,
+                threads(withdrawal.tokens),
                 coin_names(&payment.inputs),
                 short(&withdrawal.to),
                 coin_names(&left)
