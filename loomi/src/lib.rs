@@ -88,6 +88,7 @@ pub mod road;
 pub mod sealed;
 pub mod seen;
 pub mod settled;
+pub mod shelf;
 pub mod shop;
 pub mod signature;
 pub mod spelled;
