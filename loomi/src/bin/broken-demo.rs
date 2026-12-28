@@ -556,18 +556,38 @@ fn main() {
             wallet.it_is(town.turn());
             let is_private = number % PRIVATE == 0;
             let (opening, hashes) = (&town.network.opening, town.network.hashes_per_turn);
-            // To pay in private, a wallet reads the whole ledger first. That isn't in the time below.
-            let purse = if is_private { wallet.purse(opening, hashes, PATIENCE) } else { None };
-            let began = Instant::now();
-            let payment = if is_private {
+            let mut began = Instant::now();
+            loop {
+                wallet.it_is(town.turn());
+                let payment = if is_private {
+                    // To pay in private, a wallet reads the whole ledger first. That isn't in the time below.
+                    let purse = found(wallet.purse(opening, hashes, PATIENCE));
+                    began = Instant::now();
+                    found(wallet.pay_hidden(&purse, &baker_keys.address(), PRICE_PRIVATE))
+                } else {
+                    wallet.pay(baker.pubkey(), PRICE_OPEN)
+                };
+                // It asks for proof until there is some, or until nobody can write the payment down any more.
+                let is_settled = loop {
+                    if wallet.prove(&payment, 2 * TURN).is_some() {
+                        break true;
+                    }
+                    if wallet.ask_for_rules(hashes, 2 * TURN) && wallet.is_too_late(&payment) {
+                        break wallet.prove(&payment, 2 * TURN).is_some();
+                    }
+                    if began.elapsed() > PATIENCE {
+                        give_up("a payment wasn't settled");
+                    }
+                };
+                if is_settled {
+                    break;
+                }
+                println!("payment {} ran out before anybody wrote it down. eve pays again", number);
+            }
+            if is_private {
                 paid.1 += PRICE_PRIVATE;
-                found(wallet.pay_hidden(&found(purse), &baker_keys.address(), PRICE_PRIVATE))
             } else {
                 paid.0 += PRICE_OPEN;
-                wallet.pay(baker.pubkey(), PRICE_OPEN)
-            };
-            if wallet.prove(&payment, PATIENCE).is_none() {
-                give_up("a payment wasn't settled");
             }
             let took = began.elapsed().as_millis();
             println!("payment {}, {}: settled after {}.{} seconds. {} broken messages so far", number,
