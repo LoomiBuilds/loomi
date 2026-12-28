@@ -352,6 +352,6 @@ const openWallet = (secret) => {
 
 globalThis.loom = {
     sha256, sha512, cat, hex, unhex, decode, encode, stamp, openAddress, readOpen, readHidden, openWallet, sendCoin, buy, sell,
-    openLedger: (...said) => Ledger.open(...said),
+    newWords, spellWords, seedOf, readWords, openLedger: (...said) => Ledger.open(...said),
 };
 "###;
