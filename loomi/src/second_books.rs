@@ -638,6 +638,28 @@ impl<'a> SecondBooks<'a> {
         }
     }
 
+    /// Three quarters of those who count next have to know the next version. They must have said so before this period,
+    /// because only that is confirmed now. One change at a time.
+    fn change_rules(&mut self, period: u64) {
+        let next: Vec<(PublicKey, u64)> = self.voters_in(period + 2).iter()
+            .filter(|(voter, _)| !self.is_culprit(voter))
+            .map(|(voter, stake)| (*voter, *stake))
+            .collect();
+        self.knows.retain(|voter, _| next.iter().any(|(other, _)| other == voter));
+        let (from, version) = self.rules[self.rules.len() - 1];
+        if from > period {
+            return;
+        }
+        let is_ready = |voter: &PublicKey| {
+            self.knows.get(voter).map_or(false, |(known, when)| *known > version && *when < period)
+        };
+        let all: u128 = next.iter().map(|(_, stake)| *stake as u128).sum();
+        let ready: u128 = next.iter().filter(|(voter, _)| is_ready(voter)).map(|(_, stake)| *stake as u128).sum();
+        if all > 0 && ready * 4 >= all * 3 {
+            self.rules.push((period + NOTICE, version + 1));
+        }
+    }
+
     /// Whoever wasn't there in two periods that were confirmed loses what they would have earned.
     fn fine(&mut self, absent: Vec<(PublicKey, i128)>) {
         let before = ::std::mem::replace(&mut self.missed, absent.iter().map(|(voter, _)| *voter).collect());
