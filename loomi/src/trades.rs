@@ -133,7 +133,7 @@ impl Trades {
         done
     }
 
-    /// Everything that was ever settled in a whole ledger, for each coin, and the oldest first. A round without orders
+    /// Everything that was ever settled in a whole ledger, for each coin, and the oldest first. A turn without orders
     /// isn't in there.
     pub fn read(history: &[Entry]) -> HashMap<CoinId, Vec<Round>> {
         let mut trades = Trades::default();
