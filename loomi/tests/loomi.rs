@@ -16753,7 +16753,7 @@ fn whoever_comes_last_in_the_opening_pays_what_the_first_one_pays() {
     for robot in &people[..5] {
         hand_in(&mut machines, order(robot, buy(100), 1_000, 5), 5);
     }
-    hand_to_all(&mut machines, &all, order(picky, Order { least: 500_000, ..buy(100) }, 1_000, 5));
+    hand_in(&mut machines, order(picky, Order { least: 500_000, ..buy(100) }, 1_000, 5), 5);
     (5..20).for_each(|turn| live_through(&mut machines, &all, turn));
     let books = |machine: &Machine| Accountant::replay(machine.history(), &network.seed, None).unwrap();
     let ends = books(&machines[0]).coins.markets().get(&coin).map(Market::opening_ends).unwrap();
