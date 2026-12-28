@@ -34,6 +34,9 @@ impl CoinName {
     pub fn new(name: &str, ticker: &str) -> Result<Self, String> {
         let coin_name = CoinName { name: name.to_string(), ticker: ticker.to_string() };
         coin_name.check()?;
+        if coin_name.sounds_like_looms() {
+            return Err("only the network's own money is called LOOM".to_string());
+        }
         Ok(coin_name)
     }
 
