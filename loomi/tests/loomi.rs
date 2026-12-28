@@ -19209,7 +19209,7 @@ fn run_in_node(folder: &std::path::Path, script: &str, said: &serde_json::Value)
     serde_json::from_str(&text).unwrap_or_else(|_| panic!("this isn't an answer: {}", text))
 }
 
-fn in_hex(bytes: &[u8]) -> String {
+fn bytes_in_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{:02x}", byte)).collect()
 }
 
