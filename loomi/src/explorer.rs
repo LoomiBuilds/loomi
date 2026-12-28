@@ -156,6 +156,7 @@ pub fn explain_person(entries: &[Entry], start: &Hash, person: &PublicKey) -> Ve
         let is_good = entry.verify(&last_id);
         if !is_good {
             heading += " (this doesn't add up)";
+            story.trades = None;
         }
         let mut found = vec![];
         for event in &entry.events {
