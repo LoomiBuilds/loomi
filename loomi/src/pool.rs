@@ -188,6 +188,7 @@ impl Pool {
         }
 
         let mut gets = vec![None; orders.len()];
+        let mut traded = 0;
         for buy in &buys {
             let amount = (buy.threads * coins / threads) as u64;
             self.threads += orders[buy.place].brings;
