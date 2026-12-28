@@ -505,6 +505,9 @@ fn main() {
     show_one(&mut breaker, &mallory_key);
     println!("  among them are four that used to work: a date that made a machine deaf for good, pieces of old turns that kept \
         it busy, stakes that crashed a wallet, and a turn so long that no wallet could read past it.\n");
+    let own = Wire::locked(own_socket, me);
+    let nameless = Wire::locked(quiet, Me::nobody(&town.id()));
+    let (her_ears, their_ears, impossible) = (own.clone(), nameless.clone(), impossible_page(&town, &vote));
     let gang = Gang {
         strange_date: strange_date(&mallory_key),
         town: &town,
