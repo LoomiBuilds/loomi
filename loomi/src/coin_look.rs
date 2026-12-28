@@ -85,6 +85,16 @@ impl CoinLook {
         Ok(look)
     }
 
+    /// Read a file that somebody typed: first what they say, on one or more lines, then an empty line, and then the
+    /// picture, see `Picture::read`. The picture can be left out.
+    pub fn read(file: &str) -> Result<Self, String> {
+        let lines: Vec<&str> = file.lines().map(str::trim).collect();
+        let end = lines.iter().position(|line| line.is_empty()).unwrap_or(lines.len());
+        let rest = lines[end..].join("\n");
+        let picture = if rest.trim().is_empty() { None } else { Some(Picture::read(&rest)?) };
+        Self::new(&lines[..end].join(" "), picture)
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }
