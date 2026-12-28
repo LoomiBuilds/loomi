@@ -246,6 +246,12 @@ impl Neighbours {
             _ => return vec![],
         };
         let card = sign();
+        if !can_be_at(&card.address) {
+            return vec![];
+        }
+        let is_shared = self.all().len() < 2 || self.list.iter().enumerate().any(|(j, other)| {
+            j != i && other.own.as_ref().map_or(false, |own| own.address.ip() == card.address.ip())
+        });
         // Some routers have a new address for everyone, and that isn't news each time.
         let is_news = match self.outside {
             Some((address, told)) => {
