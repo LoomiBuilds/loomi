@@ -335,6 +335,7 @@ impl<'a> Gang<'a> {
     fn listen(&self, buffer: &mut [u8]) {
         // The machines send a lot. A question from a wallet is somewhere in between.
         let began = Instant::now();
+        let _ = self.nameless.receive(buffer);
         while began.elapsed() < 10 * PAUSE / 1_000 || (self.own.road().has_more() && began.elapsed() < PAUSE / 5) {
             let _ = self.nameless.receive(buffer);
             if let Ok((bytes, from, Sender::Nameless)) = self.own.receive(buffer) {
