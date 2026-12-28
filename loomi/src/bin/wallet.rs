@@ -524,7 +524,7 @@ fn hide(wallet: &str, place: &str, amount: &str) -> Result<()> {
     // Nothing was sent yet.
     pocket.check_open(amount, events.len())?;
     pocket.send(&events)?;
-    println!("{} is hidden now, in {} coins. everyone can see that you did this and how much it \
+    println!("you hid {}, in {} coins. everyone can see that you did this and how much it \
         was, but not what happens to it from here on.", amount, events.len());
     Ok(())
 }
