@@ -53,6 +53,9 @@ const MARKETS: u32 = 4;
 const SHORT_TURNS: u32 = 5;
 const LONGEST: usize = 57_600;
 
+/// From this version on, a market settles its orders in every turn.
+const NO_ROUNDS: u32 = 6;
+
 /// What kind of thing went wrong.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Wrong {
