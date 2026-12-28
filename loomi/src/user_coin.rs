@@ -39,6 +39,9 @@ pub enum CoinAction {
     Buy { offer: Signature },
     /// Take back an offer of your own that nobody bought.
     Withdraw { offer: Signature },
+    /// Make a new coin that has a name. This is the last one here, so that the others are still written like before.
+    /// It counts from `versions::NAMED_COINS` on.
+    CreateNamed { supply: u64, name: CoinName },
 }
 
 impl CoinAction {
