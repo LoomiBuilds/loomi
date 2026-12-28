@@ -2,8 +2,8 @@
 //!
 //! A price alone can fool people. One small order in an empty market makes a price too, and it says nothing about what
 //! somebody would get who wants to sell a lot. So the price never comes alone: next to it is how many threads
-//! are really in there, and how many ever changed sides. In the opening there is no price yet, because
-//! nobody paid one.
+//! are really in there, and how many ever changed sides. The price is always the one that the pool has after the newest
+//! turn. Only a market with the old rules has none in its opening, because nobody paid one yet.
 
 use coin_finder;
 use entry::Entry;
