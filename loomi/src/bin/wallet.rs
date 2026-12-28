@@ -1111,8 +1111,8 @@ fn read_value(text: &str) -> Result<Value> {
 }
 
 fn pay_openly(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
-    let (to, amount) = (spelled::read_open(to).or_else(wrong)?, read_amount(amount)?);
-    let pocket = Pocket::open(wallet, place)?;
+    let (typed, to, amount) = (amount, spelled::read_open(to).or_else(wrong)?, read_money(amount)?);
+    let pocket = Pocket::open_for(wallet, place, typed)?;
     pocket.check_open(amount, 1)?;
     pocket.send(&[pocket.wallet.pay(to, amount as i64)])?;
     println!("you paid {}. everyone can see who paid, who got it and how much it was.", threads(amount));
