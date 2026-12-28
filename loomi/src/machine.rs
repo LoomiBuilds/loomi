@@ -2011,8 +2011,14 @@ impl Machine {
     }
 
     /// Go to the history with the most votes. Returns what was written on the ones that it left.
+    ///
+    /// Who has how much of a say is written in the history itself. So while nothing is decided, one road can look
+    /// better by the stakes on the other, and that one by the stakes on the first. A machine that went by that alone
+    /// would jump between them for ever. When it notices, it only leaves a road by the stakes at the turn where they
+    /// part, until something is decided. Those are the same on both, and for every machine.
     fn go_to_best(&mut self) -> Vec<Event> {
         let mut left = vec![];
+        let mut seen: HashSet<Hash> = Some(self.last_id()).into_iter().collect();
         loop {
             // What has the most votes may go on with rules that it doesn't know.
             if self.stopped.is_some() {
