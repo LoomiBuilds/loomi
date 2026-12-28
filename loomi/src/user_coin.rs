@@ -42,6 +42,14 @@ pub enum CoinAction {
     /// Make a new coin that has a name. This is the last one here, so that the others are still written like before.
     /// It counts from `versions::NAMED_COINS` on.
     CreateNamed { supply: u64, name: CoinName },
+    /// Make a new coin, and its `market` with all of it inside. This one and the next two count from
+    /// `versions::MARKETS` on.
+    CreateWithMarket { supply: u64, name: CoinName },
+    /// Bring the transaction's `tokens` to the market of a coin, and get coins. Whoever signs wants at least
+    /// `least` of them, and it has to be settled in the turn `last` or before.
+    MarketBuy { coin: CoinId, least: u64, last: u64 },
+    /// Bring some of a coin to its market, and get at least `least` ordinary tokens.
+    MarketSell { coin: CoinId, amount: u64, least: u64, last: u64 },
 }
 
 impl CoinAction {
