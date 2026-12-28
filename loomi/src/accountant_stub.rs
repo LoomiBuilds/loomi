@@ -178,7 +178,7 @@ impl AccountantStub {
         self.socket.send_to(&data, &self.addr)?;
         let mut buf = vec![0u8; 1024];
         self.socket.recv_from(&mut buf)?;
-        let resp = deserialize(&buf).expect("deserialize Id");
+        let resp = deserialize(&buf).map_err(no_answer)?;
         if let Response::Id { id, .. } = resp {
             return Ok(id);
         }
