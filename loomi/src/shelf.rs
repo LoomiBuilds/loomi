@@ -7,6 +7,11 @@
 //!
 //! What it says about a price or a coin has no proof with it. Whoever doesn't trust the machine can ask another one too, or read
 //! the ledger, as `explorer` does.
+//!
+//! A wallet needs more than that. For it there is everything that was written down, and what everybody has, with the votes of the
+//! machines. It gets the same as all others and looks for its own part by itself, see `browser_ledger`. That is how light wallets
+//! work in Zcash. Nothing is left out to make it shorter, so whoever comes for the first time has a lot to read when the
+//! ledger is long.
 
 use accountant::Accountant;
 use chart::{Candles, Chart, Since};
