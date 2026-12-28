@@ -731,7 +731,7 @@ impl Machine {
     fn follow_settled(&mut self, old: Option<Settled>) {
         // The ones from somebody who has no say are left out. But who has one is written in the history, so look at all of
         // them again when it got further.
-        for _ in 0..1 {
+        for _ in 0..MAX_LOOKS {
             let before = self.last_id();
             if let Some(ref old) = old {
                 old.caught.iter().cloned().for_each(|stories| self.catch(stories));
