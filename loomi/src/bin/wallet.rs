@@ -632,7 +632,8 @@ fn call(wallet: &str, place: &str, program: &str, tokens: &str, input: &[&str]) 
     let mut pocket = Pocket::open(wallet, place)?;
     let event = pocket.wallet.call(program, tokens as i64, input);
     pocket.try_and_send(event)?;
-    println!("the program did it, and {} went into it. everyone can see who called it and what they said to it.", tokens);
+    println!("the program did it, with {} from you. everyone can see who called it and what they said to it.",
+        threads(tokens));
     Ok(())
 }
 
