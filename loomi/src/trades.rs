@@ -44,7 +44,7 @@ pub struct Round {
 }
 
 impl Round {
-    fn new(closed: &Closed, turn: u64, is_opening: bool, traded: u64) -> Self {
+    fn new(closed: &Closed, turn: u64, traded: u64) -> Self {
         let count = |side: Side| closed.orders.iter()
             .filter(|settled| settled.gets.is_some() && settled.order.side == side).count();
         let (buys, sells) = (count(Side::Buy), count(Side::Sell));
