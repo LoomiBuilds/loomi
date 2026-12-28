@@ -3975,7 +3975,7 @@ fn a_person_can_be_looked_up_in_the_whole_history() {
         "    it holds 0 threads now".to_string(),
     ]);
     let lines = explain_person(&history, &seed, &bank.pubkey());
-    let first = format!("  {} starts with all the money, 1000", m);
+    let first = format!("  {} starts with all the money, 1000 threads", m);
     assert_eq!(lines[..2], ["at the start:".to_string(), first]);
 
     // Nothing is said about a stranger, unless somebody changed the history.
