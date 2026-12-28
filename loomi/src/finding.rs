@@ -34,6 +34,9 @@ pub enum Finding {
     Impossible { turn: u64, leader: PublicKey },
     /// It had this many turns that the votes of the others weren't for, and went over to theirs.
     Left { turns: usize },
+    /// Something broke the thread that listens, and there is a new one now. That is a mistake in this program,
+    /// whoever sent it.
+    Deaf,
 }
 
 impl Finding {
