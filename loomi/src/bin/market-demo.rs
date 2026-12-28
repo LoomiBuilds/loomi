@@ -310,9 +310,10 @@ impl<'a> Person<'a> {
     }
 }
 
-/// Four ports in a row that nobody uses.
+/// Four ports in a row that nobody uses. Two of these programs that start in the same moment have neighbouring numbers, so
+/// each number has sixteen ports of its own. The machines of mia and ann need some too.
 fn free_address() -> SocketAddr {
-    let first = 20_000 + ((id() + 7_500) % 10_000) as u16;
+    let first = 20_000 + (id() % 600 * 16) as u16;
     let port = (first..32_000).find(|port| (0..MACHINES as u16).all(|i| is_free(port + i)));
     SocketAddr::from(([127, 0, 0, 1], found(port)))
 }
