@@ -450,7 +450,7 @@ fn explain_value(value: &Value, coins: &CoinNames) -> String {
         Value::Number(n) => n.to_string(),
         Value::Person(ref person) => short(person),
         // This can be a coin or a program, and only the program it is said to knows which.
-        Value::Coin(ref coin) => short(coin),
+        Value::Coin(ref coin) => coins.show(coin),
     }
 }
 
