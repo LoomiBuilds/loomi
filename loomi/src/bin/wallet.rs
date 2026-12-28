@@ -12,7 +12,8 @@
 //! Anyone can make a coin of their own, and use a program that lives in the ledger. All of this is paid with open
 //! money, and everyone sees who does it. There are no hidden ones of these coins yet:
 //!
-//!     cargo run --bin wallet make-coin <wallet> <machine> <how many>
+//!     cargo run --bin wallet make-coin <wallet> <machine> <how many> <ticker> <name>
+//!     cargo run --bin wallet find-coin <wallet> <machine> <coin>            who made it, and how many there are
 //!     cargo run --bin wallet send-coin <wallet> <machine> <coin> <open address> <how many>
 //!     cargo run --bin wallet publish <wallet> <machine> <file>              a program in plain words
 //!     cargo run --bin wallet call <wallet> <machine> <program> <money> <what to say to it> ...
