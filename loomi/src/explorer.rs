@@ -504,7 +504,7 @@ fn explain_way(condition: &Condition, payment: &Payment) -> String {
         Condition::Signature(ref from) => format!("once {} signs", short(from)),
         Condition::Timestamp(ref dt) => format!("from {}", dt),
     };
-    format!("{} gets {} {}", short(&payment.to), payment.tokens, when)
+    format!("{} gets {} {}", short(&payment.to), threads(payment.tokens), when)
 }
 
 fn explain_hidden(payment: &HiddenPayment) -> String {
