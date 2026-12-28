@@ -18111,5 +18111,14 @@ fn a_machine_that_went_deaf_notices_and_listens_again() {
     assert_eq!(told.len(), 1);
     let told = finding::explain(&told[0].0, &told[0].1);
     assert!(told.contains("the part of it that listens broke"), "{}", told);
+    assert!(node.is_running());
     node.stop();
+
+    // If what breaks is more than that, whoever started it can see it.
+    let (node, _) = alone_on(fragile(true), &[stranger.local_addr().unwrap()]);
+    let start = Instant::now();
+    while node.is_running() {
+        assert!(start.elapsed() < Duration::from_secs(20), "it should have stopped");
+        sleep(Duration::from_millis(10));
+    }
 }
