@@ -118,7 +118,9 @@ where
         // What the others say doesn't matter now, but without their answers there is no line to them.
         let again = Instant::now();
         while again.elapsed() < SAY_AGAIN {
-            let _ = wire.receive(&mut buffer);
+            if let Ok((_, _, Sender::Machine(key))) = wire.receive(&mut buffer) {
+                told.entry(key).or_insert(0);
+            }
         }
     }
     Ok(lie)
