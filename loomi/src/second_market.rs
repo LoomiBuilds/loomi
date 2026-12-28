@@ -46,6 +46,10 @@ pub type Paid = (PublicKey, u64, u64);
 pub struct SecondMarket {
     /// With the ones that aren't there.
     threads: u128,
+    not_there: u128,
+    /// Do the rules have rounds, and does this market still go by them? It can do that a little longer.
+    rules_have_rounds: bool,
+    has_rounds: bool,
     coins: u128,
     opened: u64,
     maker: PublicKey,
