@@ -387,7 +387,7 @@ impl Pocket {
         let fee = self.secret.price().saturating_mul(things as u64);
         if amount.saturating_add(fee) > self.open {
             return wrong(format!("this wallet has {} in the open, and that isn't enough for {} and \
-                the fee of {}", self.open, amount, fee));
+                the fee of {}", threads(self.open), threads(amount), threads(fee)));
         }
         Ok(())
     }
