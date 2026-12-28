@@ -16818,15 +16818,30 @@ fn a_cheating_machine_earns_little_from_an_order_with_a_close_limit() {
     assert_eq!((small.usual(), small.squeezed(small.least())), (5, 0));
     assert!(all.squeezed(1) > all.squeezed(all.least()) && all.usual() < 5, "{:?}", all);
 
-    // A close limit costs something too. Ten robots buy in the first turns, one after another, and ann has looked right before
-    // each of them. She isn't settled as long as they push, and gets hers with more room.
+    // A close limit costs something too. Ten robots rush into a new market with 100 threads each, two in every turn. An order of
+    // ann needs two turns after she looked. While they push she isn't settled, and with more room she is.
+    let mut pool = Pool::new(1_000_000).unwrap();
+    let mut shown = vec![];
+    let mut got = vec![];
+    for turn in 0..8 {
+        if turn > 1 {
+            let gets = |least: u64| pool.clone().settle(&[Order { least, ..buy(40) }]).gets[0];
+            let before: u64 = shown[turn - 2];
+            let within = |percent: u64| (before * (100 - percent) + 99) / 100;
+            got.push((gets(within(5)).is_some(), gets(within(20)).is_some()));
+            println!("turn {}: ann was shown {}, and it would be {} now", turn, before, gets(1).unwrap());
+        }
+        shown.push(pool.clone().settle(&[buy(40)]).gets[0].unwrap());
+        if turn < 5 {
+            let robots = pool.settle(&[buy(100), buy(100)]).gets;
+            println!("turn {}: two robots get {:?} each", turn, robots[0].unwrap());
+        }
+    }
+    println!("settled within 5 and within 20 percent: {:?}", got);
+    assert_eq!(got.iter().map(|got| got.0).collect::<Vec<_>>(), vec![false, false, false, false, false, true]);
+    assert!(got.iter().all(|got| got.1));
     let quiet = look(&one, Side::Buy, 40);
-    let mut pool = *one.books().coins.markets().get(&coin).unwrap().pool();
-    pool.settle(&[buy(100), buy(100), buy(100)]);
-    let gets = |least: u64| pool.clone().settle(&[Order { least, ..buy(40) }]).gets[0];
-    assert_eq!((quiet.usual(), gets(quiet.least())), (5, None));
-    assert!(gets(quiet.within(20)).unwrap() >= quiet.within(20));
-    assert_eq!((quiet.within(0), quiet.within(100), quiet.within(500)), (quiet.gets, 1, 1));
+    assert_eq!((quiet.usual(), quiet.within(0), quiet.within(100), quiet.within(500)), (5, quiet.gets, 1, 1));
 
     // The wallet says all of this before it signs, and doesn't take another word for a number.
     let told = look(&one, Side::Buy, 400);
