@@ -195,7 +195,7 @@ impl<'a> SecondBooks<'a> {
                         books.lumps.push(Lump::new(owner, tokens as i128, None));
                     }
                 }
-                Event::Rules(_) => {}
+                Event::Rules(version) => books.rules = vec![(0, version)],
                 _ => books.wrong(Wrong::Unknown, "the opening has something in it that doesn't belong there"),
             }
         }
