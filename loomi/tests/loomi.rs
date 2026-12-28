@@ -13378,8 +13378,14 @@ fn a_machine_remembers_votes_of_those_who_joined_later() {
     let gift = Transaction::new(&bank.keypair(), eve.pubkey(), 3_000, stamps.make(0));
     machines[0].submit(Event::Transaction(gift));
     (0..5).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
-    machines[0].submit(Event::Transaction(Transaction::new_stake(&eve, 3_000, stamps.make(5))));
-    (5..55).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
+    // A road that leads nowhere, so the ledger alone doesn't say which way it went on.
+    machines[0].submit(Event::Transaction(Transaction::new(&bank.keypair(), eve.pubkey(), 1, stamps.make(5))));
+    for turn in 5..18 {
+        live_through(&mut machines, &[0], turn);
+        live_through(&mut machines, &[1, 2, 3, 4], turn);
+    }
+    machines[1].submit(Event::Transaction(Transaction::new_stake(&eve, 3_000, stamps.make(18))));
+    (18..75).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
     assert_eq!(machines[0].stake(&eve.pubkey()), 3_000);
     let settled = machines[0].certain().unwrap().slot - 1;
     assert!(settled > 50);
