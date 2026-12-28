@@ -673,6 +673,9 @@ impl<'a> Person<'a> {
                 Ending::Done(text) => {
                     self.learn(what, &text);
                     self.has_asked |= what == "ask";
+                    if what == "buy" {
+                        self.bought.push(more[0].to_string());
+                    }
                     self.town.count(format!("{} worked", what));
                     "that worked".to_string()
                 }
