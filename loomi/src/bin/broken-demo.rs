@@ -1,11 +1,12 @@
 //! A network settles payments while thousands of broken messages come in. Some are from strangers. Others are from mallory,
 //! who has a machine with a stake and signs whatever she likes. Four of these messages used to stop a machine or a
-//! wallet, or hide a part of the ledger for good. Run it with `cargo run --bin broken-demo`. It takes about a minute, and makes
-//! new keys each time.
+//! wallet, or hide a part of the ledger for good. Run it with `cargo run --bin broken-demo`. It takes about a minute and a half,
+//! and makes new keys each time.
 //!
-//! The machines are real ones, each with its own thread, and they talk over connections of this computer that are
-//! locked. How the messages are broken is in `breaker`. At the end a machine that wasn't there before comes in, reads
-//! everything and has to come to the same as the others.
+//! The machines are the real program, each a process of its own with a folder of its own. They talk over connections of this
+//! computer that are locked. How the messages are broken is in `breaker`. In the middle of the flood one machine is killed,
+//! and starts again from what is in its folder. At the end one that wasn't there before comes in and reads everything.
+//! Then all are switched off, and a checker that believes none of them reads the five folders, see `judge`.
 //!
 //! This doesn't prove that there is no message left that breaks something. It only shows that these don't.
 
@@ -13,15 +14,19 @@ extern crate bincode;
 extern crate chrono;
 extern crate solana;
 
+#[path = "machine.rs"]
+mod machine_program;
+
 use bincode::{deserialize, serialize};
 use chrono::prelude::*;
 use solana::agreement::SignedVote;
 use solana::breaker::{every_event, every_message, Breaker};
 use solana::entry::{next_hash, Entry};
 use solana::event::Event;
-use solana::finding::Finding;
 use solana::hash::Hash;
-use solana::home::{Card, Invitation};
+use solana::home::{Card, Home, Invitation};
+use solana::key_file;
+use solana::judge::{judge, Claim, Evidence, Sighting};
 use solana::leader_schedule::LeaderSchedule;
 use solana::machine::Message;
 use solana::network_file::Network;
@@ -30,10 +35,8 @@ use solana::noise::Me;
 use solana::one_time_address::ReceiverKeys;
 use solana::page::Page;
 use solana::plan::{Payment, Plan};
-use solana::purse::Purse;
-use solana::road::Road;
-use solana::second_books::SecondBooks;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
+use solana::spelled;
 use solana::stamp::Stamps;
 use solana::threads::threads;
 use solana::transaction::Transaction;
@@ -41,15 +44,19 @@ use solana::turn::{Turn, TurnRules};
 use solana::versions::VERSION;
 use solana::wallet::Wallet;
 use solana::wire::{Sender, Wire};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+use std::env::{args_os, current_exe, temp_dir};
+use std::ffi::OsString;
 use std::fmt::Display;
-use std::io;
+use std::fs::{create_dir, read_to_string, remove_dir_all, OpenOptions};
+use std::io::{copy, sink, stdin};
 use std::net::{SocketAddr, UdpSocket};
-use std::process::exit;
+use std::panic::resume_unwind;
+use std::path::{Path, PathBuf};
+use std::process::{exit, id, Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
-use std::thread::{scope, sleep};
-use std::time::{Duration, Instant, SystemTime};
+use std::thread::{scope, sleep, spawn};
+use std::time::{Duration, Instant};
 
 const HONEST: [&str; 4] = ["ann", "ben", "cat", "dan"];
 const TURN: Duration = Duration::from_millis(700);
@@ -60,6 +67,13 @@ const BANK: i64 = 100_000;
 /// The flood goes on until there were at least so many payments and so many broken messages.
 const PAYMENTS: usize = 12;
 const BROKEN: usize = 20_000;
+
+/// Whose machine is killed, and after how many more payments it starts again. The flood goes on for as many after that.
+const KILLED: usize = 2;
+const WITHOUT: usize = 4;
+
+/// The first word for a process that is a machine.
+const MACHINE: &str = "machine";
 
 /// How long eve waits before she pays again, and how many broken messages go out at once.
 const PAUSE: Duration = Duration::from_secs(1);
@@ -93,52 +107,107 @@ fn found<T>(answer: Option<T>) -> T {
     answer.unwrap_or_else(|| give_up("this took too long, or something is missing"))
 }
 
+/// This switches off everything that is still running, because each `Running` is dropped on the way.
 fn give_up(problem: &str) -> ! {
     println!("\nsomething went wrong: {}. i stop here.", problem);
-    exit(1);
+    resume_unwind(Box::new(()))
 }
 
-/// Who sends broken things, once they do.
-#[derive(Default)]
-struct Attackers(RwLock<HashSet<SocketAddr>>);
+/// It is gone when the demo is over, also when something went wrong.
+struct Folder(PathBuf);
 
-/// A socket that counts what came from the attackers and was really read here. The computer throws some of it away.
-struct Counting {
-    socket: UdpSocket,
-    attackers: Arc<Attackers>,
-    count: Arc<AtomicUsize>,
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = remove_dir_all(&self.0);
+    }
 }
 
-impl Road for Counting {
-    fn send_to(&self, packet: &[u8], to: SocketAddr) -> io::Result<usize> {
-        self.socket.send_to(packet, to)
+/// The program `machine`, with a folder of its own. What it says goes to a file next to that.
+struct Running {
+    process: Child,
+    home: PathBuf,
+    screen: PathBuf,
+    /// How long the file was when this one started.
+    from: usize,
+}
+
+impl Running {
+    fn start(home: &Path) -> Self {
+        let screen = home.with_extension("screen");
+        let file = good(OpenOptions::new().create(true).append(true).open(&screen));
+        let from = good(read_to_string(&screen)).len();
+        let errors = good(file.try_clone());
+        let mut command = Command::new(good(current_exe()));
+        command.args(&[MACHINE, "start"]).arg(home);
+        // It keeps the other end of this pipe open, and stops when that is gone. So no machine is left behind.
+        let process = good(command.stdin(Stdio::piped()).stdout(file).stderr(errors).spawn());
+        Running { process, home: home.to_path_buf(), screen, from }
     }
 
-    fn recv_from(&self, buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
-        let (len, from) = self.socket.recv_from(buffer)?;
-        if self.attackers.0.read().unwrap().contains(&from) {
-            self.count.fetch_add(1, Ordering::Relaxed);
+    fn ledger(&self) -> PathBuf {
+        self.home.join("ledger")
+    }
+
+    /// Everything that it said, also before it was killed.
+    fn said(&self) -> String {
+        good(read_to_string(&self.screen))
+    }
+
+    /// The first line with this in it, since it was started.
+    fn wait_for(&mut self, what: &str) -> String {
+        let start = Instant::now();
+        loop {
+            let text = self.said();
+            if let Some(line) = text[self.from..].lines().find(|line| line.contains(what)) {
+                return line.to_string();
+            }
+            if !self.is_on() || start.elapsed() > PATIENCE {
+                give_up(&format!("no {:?} in\n{}", what, text));
+            }
+            sleep(Duration::from_millis(50));
         }
-        Ok((len, from))
     }
 
-    fn has_more(&self) -> bool {
-        Road::has_more(&self.socket)
+    fn is_on(&mut self) -> bool {
+        good(self.process.try_wait()).is_none()
     }
 
-    fn local_addr(&self) -> io::Result<SocketAddr> {
-        self.socket.local_addr()
+    /// Like pulling the plug, whatever it is doing right now.
+    fn kill(&mut self) {
+        good(self.process.kill());
+        good(self.process.wait());
+    }
+
+    /// How many messages it skipped, as far as it said so. It begins at zero each time it starts.
+    fn skipped(&self) -> usize {
+        let (mut all, mut last) = (0, 0);
+        for line in self.said().lines() {
+            let count = line.strip_prefix("it skipped ").and_then(|rest| rest.split(' ').next()?.parse().ok());
+            if let Some(count) = count {
+                if count < last {
+                    all += last;
+                }
+                last = count;
+            }
+        }
+        all + last
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
     }
 }
 
 struct Town {
+    invitation: Invitation,
     network: Network,
     clock: Clock,
     stamps: Stamps,
     /// The honest ones, and mallory's is the last.
     cards: Vec<Card>,
-    attackers: Arc<Attackers>,
-    read: Arc<AtomicUsize>,
 }
 
 impl Town {
@@ -150,11 +219,13 @@ impl Town {
         self.network.opening[1].id
     }
 
-    fn start(&self, key: KeyPair, socket: UdpSocket, others: &[SocketAddr]) -> Node {
+    /// Mallory needs to see the ledger. Anybody can have a machine without a stake that reads along, so she has one too.
+    fn spy(&self) -> Node {
+        let socket = good(UdpSocket::bind("127.0.0.1:0"));
         good(socket.set_read_timeout(Some(Duration::from_millis(10))));
-        let road = Counting { socket, attackers: self.attackers.clone(), count: self.read.clone() };
-        let machine = self.network.machine(key).unwrap_or_else(|_| give_up("the opening isn't valid"));
-        good(Node::start_on(machine, Arc::new(road), others, self.clock))
+        let machine = self.network.machine(KeyPair::new()).unwrap_or_else(|_| give_up("the opening isn't valid"));
+        let addrs: Vec<SocketAddr> = self.cards[..HONEST.len()].iter().map(|card| card.address).collect();
+        good(Node::start_locked(machine, socket, &addrs, self.clock))
     }
 
     /// A wallet that asks these machines, in this order.
@@ -199,12 +270,22 @@ fn add(count: &AtomicUsize) {
     count.fetch_add(1, Ordering::Relaxed);
 }
 
+/// When eve is done, or something went wrong, the others have to stop as well.
+struct Over<'a>(&'a Sent);
+
+impl<'a> Drop for Over<'a> {
+    fn drop(&mut self) {
+        self.0.is_over.store(true, Ordering::Relaxed);
+    }
+}
+
 /// Everything that mallory and the strangers use.
 struct Gang<'a> {
     town: &'a Town,
-    nodes: &'a [Node],
+    spy: &'a Node,
     sent: &'a Sent,
-    findings: &'a Mutex<Vec<Finding>>,
+    /// What the honest machines say.
+    screens: Vec<PathBuf>,
     key: KeyPair,
     /// Among the good messages is proof that whoever signed them told two stories. Until her long turn was refused,
     /// mallory uses this key for them, or she would be caught too soon.
@@ -224,15 +305,14 @@ impl<'a> Gang<'a> {
     /// Payments run out after a while, so this has to be done again and again.
     fn make_good_ones(&mut self) {
         let now = self.town.turn();
-        // She could ask any machine for all of this. It is quicker to look.
-        let vote = found(self.nodes[0].look(|machine| machine.certain().cloned()));
+        let vote = found(self.spy.look(|machine| machine.certain().cloned()));
         let key = if self.is_refused() { &self.key } else { &self.other_key };
         self.events = every_event(key, &self.town.stamps, now, &vote);
         let address = self.town.cards[0].address;
-        let paper = Invitation::new(self.town.network.clone(), TURN, self.town.cards.clone()).to_bytes();
+        let paper = self.town.invitation.to_bytes();
         let hashes = self.town.network.hashes_per_turn;
         let events = &self.events;
-        let made = self.nodes[0].look(|machine| every_message(machine, key, address, events, paper, now, hashes));
+        let made = self.spy.look(|machine| every_message(machine, key, address, events, paper, now, hashes));
         let mut messages: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
         for bytes in made.iter().map(|message| good(serialize(message))) {
             // The first number is the kind of message. In an event, the kind of event is next.
@@ -291,11 +371,11 @@ impl<'a> Gang<'a> {
         // A piece of a turn that would follow an entry from long ago, and another entry each time.
         let now = self.town.turn();
         // In her own turn that would be a second story.
-        if !self.is_refused() && self.nodes[0].look(|machine| machine.leader(now)) == self.key.pubkey() {
+        if !self.is_refused() && self.spy.look(|machine| machine.leader(now)) == self.key.pubkey() {
             return;
         }
         let history = self.breaker.below(now.max(3) - 2);
-        let id = self.nodes[0].look(|machine| machine.history().get(history as usize + 1).map(|entry| entry.id));
+        let id = self.spy.look(|machine| machine.history().get(history as usize + 1).map(|entry| entry.id));
         if let Some(id) = id {
             let turn = Turn::with_events(&self.key, now, id, vec![], 1);
             for piece in turn.cut(&self.key).into_iter().flat_map(|pieces| pieces.into_iter().take(1)) {
@@ -310,11 +390,11 @@ impl<'a> Gang<'a> {
     fn write_turns(&mut self, now: u64) {
         // The turn before may still be on its way. There are two entries before the first turn.
         let began = Instant::now();
-        while began.elapsed() < TURN / 3 && self.nodes[0].look(|machine| machine.history().len() as u64) < now + 2 {
+        while began.elapsed() < TURN / 3 && self.spy.look(|machine| machine.history().len() as u64) < now + 2 {
             sleep(Duration::from_millis(5));
         }
         // If somebody missed a turn, she has to make up for it, or hers is refused for that.
-        let (history, stakes): (Vec<Entry>, HashMap<PublicKey, i64>) = self.nodes[0].look(|machine| {
+        let (history, stakes): (Vec<Entry>, HashMap<PublicKey, i64>) = self.spy.look(|machine| {
             (machine.history().to_vec(), machine.staked().into_iter().map(|key| (key, machine.stake(&key))).collect())
         });
         let network = &self.town.network;
@@ -361,15 +441,13 @@ impl<'a> Gang<'a> {
             }
             if now != last_turn {
                 last_turn = now;
-                for finding in self.nodes.iter().flat_map(|node| node.take_findings()).map(|(_, finding)| finding) {
-                    if let Finding::Impossible { ref leader, .. } = finding {
-                        if *leader == self.key.pubkey() {
-                            self.sent.is_long_refused.store(true, Ordering::Relaxed);
-                        }
-                    }
-                    self.findings.lock().unwrap().push(finding);
+                if !self.is_refused() {
+                    let refused = format!("{} signed turn ", spelled::open(&self.key.pubkey()));
+                    let is_it = |line: &str| line.contains(&refused) && line.contains("can't be done");
+                    let says_so = |screen: &PathBuf| good(read_to_string(screen)).lines().any(is_it);
+                    self.sent.is_long_refused.store(self.screens.iter().any(says_so), Ordering::Relaxed);
                 }
-                if self.nodes[0].look(|machine| machine.leader(now)) == self.key.pubkey() {
+                if self.spy.look(|machine| machine.leader(now)) == self.key.pubkey() {
                     self.write_turns(now);
                 }
             }
@@ -431,22 +509,6 @@ fn show_one(breaker: &mut Breaker, key: &KeyPair) {
     }
 }
 
-/// Everything that one machine has at the end.
-#[derive(PartialEq)]
-struct State {
-    history: Vec<Entry>,
-    balances: Vec<i64>,
-    hidden: u64,
-}
-
-fn state_of(node: &Node, people: &[PublicKey]) -> State {
-    node.look(|machine| State {
-        history: machine.history().to_vec(),
-        balances: people.iter().map(|person| machine.balance(person)).collect(),
-        hidden: machine.hidden_total(),
-    })
-}
-
 /// Read the whole ledger from this machine. How long is the longest message with a page in it?
 fn longest_page(node: &Node, town: &Town) -> usize {
     let (mut end, mut longest) = (None, 0);
@@ -458,30 +520,53 @@ fn longest_page(node: &Node, town: &Town) -> usize {
     longest
 }
 
+/// Six ports in a row that nobody uses. Two of these programs that start in the same moment have neighbouring numbers, so each
+/// number has sixteen ports of its own.
+fn free_addresses() -> Vec<SocketAddr> {
+    let first = 20_000 + (id() % 600 * 16) as u16;
+    let count = HONEST.len() as u16 + 2;
+    let is_free = |port: u16| UdpSocket::bind(("127.0.0.1", port)).is_ok();
+    let first = found((first..32_000).find(|port| (0..count).all(|i| is_free(port + i))));
+    (first..first + count).map(|port| SocketAddr::from(([127, 0, 0, 1], port))).collect()
+}
+
 fn main() {
-    let (bank, eve, baker) = (KeyPair::new(), KeyPair::new(), KeyPair::new());
-    let mut keys: Vec<KeyPair> = (0..=HONEST.len()).map(|_| KeyPair::new()).collect();
-    let sockets: Vec<UdpSocket> = keys.iter().map(|_| good(UdpSocket::bind("127.0.0.1:0"))).collect();
-    let cards: Vec<Card> = keys.iter().zip(&sockets).map(|(key, socket)| {
-        Card { key: key.pubkey(), address: good(socket.local_addr()) }
-    }).collect();
+    // Every machine that this starts is this same program, with one more word in front.
+    if args_os().nth(1).map_or(false, |word| word == MACHINE) {
+        spawn(|| {
+            let _ = copy(&mut stdin(), &mut sink());
+            exit(0);
+        });
+        return machine_program::run(&args_os().skip(2).collect::<Vec<OsString>>());
+    }
+    let folder = Folder(temp_dir().join(format!("loomi-broken-demo-{}", id())));
+    good(create_dir(&folder.0));
+    show(&folder.0);
+}
+
+fn show(folder: &Path) {
+    let (bank, baker) = (KeyPair::new(), KeyPair::new());
+    let eve = good(key_file::open_or_create(&folder.join("eve")));
+    let addrs = free_addresses();
+    let homes: Vec<Home> = HONEST.iter().zip(&addrs).map(|(name, addr)| good(Home::create(&folder.join(name), *addr))).collect();
+    let (mallory_key, her_address, door) = (KeyPair::new(), addrs[HONEST.len()], addrs[HONEST.len() + 1]);
+    let mallory = Card { key: mallory_key.pubkey(), address: her_address };
+    let cards: Vec<Card> = homes.iter().map(|home| home.card().clone()).chain(Some(mallory.clone())).collect();
     let stakes: HashMap<PublicKey, i64> = cards.iter().map(|card| (card.key, STAKE)).collect();
     let network = Network::open_with_stakes(&bank, BANK, &stakes, 0, PERIOD, 0).with_rules(VERSION);
+    let invitation = Invitation::new(network.clone(), TURN, cards.clone());
+    homes.iter().for_each(|home| good(home.join(&invitation)));
     let town = Town {
-        clock: Clock::new(SystemTime::now(), TURN),
+        clock: invitation.clock(),
         stamps: Stamps::with_period(&network.seed, &stakes, PERIOD),
+        invitation,
         network,
         cards,
-        attackers: Arc::default(),
-        read: Arc::default(),
     };
     println!("five people open a network. each has the same stake, and a turn takes 0.7 seconds. ann, ben, cat and dan switch \
-        their machines on. the fifth is mallory, and she has other plans.");
-    let mallory_key = found(keys.pop());
-    let addrs: Vec<SocketAddr> = town.cards.iter().map(|card| card.address).collect();
-    let mut sockets = sockets.into_iter();
-    let nodes: Vec<Node> = keys.into_iter().zip(&mut sockets).map(|(key, socket)| town.start(key, socket, &addrs)).collect();
-    let mallory = town.cards[HONEST.len()].clone();
+        their machines on. each is a program of its own, with its own folder. the fifth is mallory, and she has other plans.");
+    let mut running: Vec<Running> = HONEST.iter().map(|name| Running::start(&folder.join(name))).collect();
+    running.iter_mut().for_each(|machine| drop(machine.wait_for("it is on")));
     let honest = &town.cards[..HONEST.len()];
 
     let bank_wallet = town.wallet(bank, honest);
@@ -491,7 +576,8 @@ fn main() {
         give_up("the first payments weren't written down");
     }
     let baker_keys = ReceiverKeys::from_keypair(&baker);
-    let mut wallet = town.wallet(eve, honest);
+    let eve_key = good(key_file::open_or_create(&folder.join("eve")));
+    let mut wallet = town.wallet(eve_key, honest);
     let hidden: Vec<Event> = (0..9).map(|_| wallet.hide(20)).collect();
     if !hidden.iter().all(|event| wallet.prove(event, PATIENCE).is_some()) {
         give_up("eve couldn't hide any money");
@@ -500,15 +586,20 @@ fn main() {
     // A new wallet has to read what happened since the opening once two periods are over. Mallory waits for that.
     town.wait_for_turn(2 * PERIOD + 2);
 
-    // Mallory never runs a real machine. All she needs is its address, its key and its stake.
+    // Mallory never switches on the machine that has the stake. All she needs is its address and its key.
     let sent = Sent::default();
-    let findings = Mutex::new(vec![]);
-    let own_socket = found(sockets.next());
+    let spy = town.spy();
+    let start = Instant::now();
+    while !spy.look(|machine| machine.certain().map_or(false, |vote| vote.slot > PERIOD)) {
+        if start.elapsed() > PATIENCE {
+            give_up("the machine that reads along doesn't get the ledger");
+        }
+        sleep(Duration::from_millis(50));
+    }
+    let own_socket = good(UdpSocket::bind(her_address));
     let (quiet, open) = (good(UdpSocket::bind("127.0.0.1:0")), good(UdpSocket::bind("127.0.0.1:0")));
-    let bad = [mallory.address, good(quiet.local_addr()), good(open.local_addr())];
-    town.attackers.0.write().unwrap().extend(bad.iter());
     [&own_socket, &quiet].iter().for_each(|socket| good(socket.set_read_timeout(Some(Duration::from_millis(1)))));
-    let vote = found(nodes[0].look(|machine| machine.certain().cloned()));
+    let vote = found(spy.look(|machine| machine.certain().cloned()));
     let me = Me::new(&mallory_key, &town.id());
     let mut breaker = Breaker::new(1);
     println!("\nnow mallory and two strangers begin. they take a good message of every kind, break it, and send it to one \
@@ -522,9 +613,9 @@ fn main() {
     let gang = Gang {
         strange_date: strange_date(&mallory_key),
         town: &town,
-        nodes: &nodes,
+        spy: &spy,
         sent: &sent,
-        findings: &findings,
+        screens: running.iter().map(|machine| machine.screen.clone()).collect(),
         key: mallory_key,
         other_key: KeyPair::new(),
         own,
@@ -537,17 +628,45 @@ fn main() {
 
     let (start, mut paid) = (Instant::now(), (0, 0));
     let mut number = 0;
+    // After which payment the machine was killed, and whether it is back.
+    let (mut killed_at, mut is_back): (Option<usize>, bool) = (None, false);
+    // What somebody saw settled on the way, and what eve had proof of. The checker looks if it is still there at the end.
+    let (mut sightings, mut proven): (Vec<Sighting>, Vec<(String, Vec<u8>)>) = (vec![], vec![]);
     scope(|scope| {
-        scope.spawn(|| gang.flood());
+        let over = Over(&sent);
+        let flood = scope.spawn(|| gang.flood());
         scope.spawn(|| listen(&her_ears, &impossible, &sent));
         scope.spawn(|| listen(&their_ears, &impossible, &sent));
-        let is_done = |number: usize| {
-            number >= PAYMENTS && sent.count() >= BROKEN && sent.is_long_refused.load(Ordering::Relaxed)
-                && nodes[0].look(|machine| machine.stake(&mallory.key)) == 0
+        let has_no_say = || spy.look(|machine| machine.stake(&mallory.key)) == 0;
+        let is_done = |number: usize, killed_at: Option<usize>, is_back: bool| {
+            is_back && number >= PAYMENTS.max(killed_at.unwrap_or(0) + 2 * WITHOUT) && sent.count() >= BROKEN
         };
-        while !is_done(number) {
+        while !is_done(number, killed_at, is_back) {
             if start.elapsed() > PATIENCE * 4 {
                 give_up("the flood took too long");
+            }
+            if flood.is_finished() {
+                give_up("mallory's part broke down");
+            }
+            for (name, machine) in HONEST.iter().zip(&mut running) {
+                if !machine.is_on() && (killed_at.is_none() || is_back || *name != HONEST[KILLED]) {
+                    give_up(&format!("the machine of {} stopped by itself:\n{}", name, machine.said()));
+                }
+                sightings.extend(Sighting::read(name, &machine.ledger(), town.turn()));
+            }
+            // With mallory's stake still there, three of five wouldn't be enough to settle anything.
+            if killed_at.is_none() && number >= ASKS_MALLORY && has_no_say() {
+                running[KILLED].kill();
+                killed_at = Some(number);
+                println!("mallory was caught and has no say any more. in the middle of all this, somebody pulls the plug of {}'s \
+                    machine", HONEST[KILLED]);
+            }
+            if killed_at.map_or(false, |at| number == at + WITHOUT) && !is_back {
+                let home = running[KILLED].home.clone();
+                running[KILLED] = Running::start(&home);
+                is_back = true;
+                let found = running[KILLED].wait_for("turns in its ledger");
+                println!("{}'s machine is switched on again, while the flood goes on. it says: {}", HONEST[KILLED], found);
             }
             number += 1;
             if number == ASKS_MALLORY {
@@ -579,6 +698,7 @@ fn main() {
                     }
                 };
                 if is_settled {
+                    proven.push(("eve".to_string(), payment.seal()));
                     break;
                 }
                 println!("payment {} ran out before anybody wrote it down. eve pays again", number);
@@ -593,12 +713,14 @@ fn main() {
                 if is_private { "in private" } else { "in the open" }, took / 1_000, took % 1_000 / 100, sent.count());
             sleep(PAUSE);
         }
-        sent.is_over.store(true, Ordering::Relaxed);
+        drop(over);
     });
     let count = |count: &AtomicUsize| count.load(Ordering::Relaxed);
-    println!("\nthat was {} broken messages in {} seconds. the four machines read {} packets from mallory and the strangers. a \
-        long message takes several, and one that came too fast can get lost. this is how many there were of the ones that used to break something:", sent.count(), start.elapsed().as_secs(),
-        count(&town.read));
+    // The machines say this now and then, so it can be a few more.
+    let skipped: usize = running.iter().map(Running::skipped).sum();
+    println!("\nthat was {} broken messages in {} seconds. the four machines read {} messages that made no sense or were none of \
+        their business, and skipped them. the rest looked good enough to be checked, or got lost on the way. this is how many \
+        there were of the ones that used to break something:", sent.count(), start.elapsed().as_secs(), skipped);
     println!("  a strange date: {}", count(&sent.dates));
     println!("  a piece of an old turn: {}", count(&sent.old_pieces));
     println!("  impossible stakes for a wallet: {}", count(&sent.impossible));
@@ -606,56 +728,66 @@ fn main() {
     println!("  turns that mallory signed, with broken things in them: {}", count(&sent.strange_turns));
 
     // Did anything break that mended itself?
-    let mut all = findings.into_inner().unwrap();
-    all.extend(nodes.iter().flat_map(|node| node.take_findings()).map(|(_, finding)| finding));
-    let deaf = all.iter().filter(|finding| **finding == Finding::Deaf).count();
-    if deaf > 0 || !nodes.iter().all(Node::is_running) {
+    let broke = |machine: &Running| machine.said().contains("the part of it that listens broke");
+    if running.iter().any(broke) || !running.iter_mut().all(Running::is_on) {
         give_up("a part of a machine broke");
     }
-    println!("all four machines are still on, and no part of them broke and had to start again.");
+    println!("all four machines are still on, and no part of them broke by itself.");
 
     println!("\na fifth machine comes in, with a new key. it only knows ann's address, and reads everything from the \
         first turn on, also what mallory wrote.");
-    let newcomer = town.start(KeyPair::new(), good(UdpSocket::bind("127.0.0.1:0")), &addrs[..1]);
-    let machines: Vec<&Node> = nodes.iter().chain(Some(&newcomer)).collect();
-    let people = [wallet.pubkey(), baker.pubkey(), mallory.key, bank_wallet.pubkey()];
+    let fay = good(Home::create(&folder.join("fay"), door));
+    good(fay.join_at(&town.invitation, town.cards[0].address));
+    running.push(Running::start(&folder.join("fay")));
+    let names: Vec<&str> = HONEST.iter().cloned().chain(Some("fay")).collect();
     let (waiting, after) = (Instant::now(), town.turn() + 3);
-    let state = loop {
-        // They don't all have the newest turn in the same moment.
-        let states: Vec<State> = machines.iter().map(|node| state_of(node, &people)).collect();
-        let is_far = |node: &&Node| node.look(|machine| machine.certain().map_or(false, |vote| vote.slot > after));
-        if states.iter().all(|state| *state == states[0]) && machines.iter().all(is_far) {
-            break states.into_iter().next();
+    loop {
+        let now: Vec<Sighting> = names.iter().zip(&running)
+            .filter_map(|(name, machine)| Sighting::read(name, &machine.ledger(), town.turn())).collect();
+        if now.len() == names.len() && now.iter().all(|sighting| sighting.turn > after) {
+            sightings.extend(now);
+            break;
         }
         if waiting.elapsed() > PATIENCE {
-            give_up("the machines don't have the same history");
+            let said: Vec<String> = running.iter().map(Running::said).collect();
+            give_up(&format!("not all machines got to the same turn:\n{}", said.join("\n---\n")));
         }
-        sleep(Duration::from_millis(20));
+        sleep(Duration::from_millis(100));
+    }
+    let longest = longest_page(&spy, &town);
+    drop(spy.stop());
+
+    // Nobody can tell the checker anything now but the files.
+    running.iter_mut().for_each(Running::kill);
+    let ledgers: Vec<(String, PathBuf)> =
+        names.iter().zip(&running).map(|(name, machine)| (name.to_string(), machine.ledger())).collect();
+    let claim = |who: &str, key: &KeyPair, open: i64, secret: u64| Claim {
+        who: who.to_string(), owner: key.pubkey(), keys: ReceiverKeys::from_keypair(key), open: open as u64, secret, coins: vec![],
     };
-    let state = found(state);
-    let things: usize = state.history.iter().map(|entry| entry.events.len()).sum();
-    println!("\nall five machines have the same {} turns with {} things in them, and the same balances:",
-        state.history.len() - 2, things);
-    let secret = Purse::new(&state.history, &baker.pubkey(), &baker_keys).total();
-    println!("  the baker has {} in the open and {} in secret. eve paid exactly that, in {} payments.", state.balances[1], secret,
-        number);
-    if (state.balances[1], secret) != paid {
-        give_up("the baker has something else than what eve paid");
+    // This is worked out from what eve did, and not from any ledger.
+    let hidden = 9 * 20;
+    let claims = vec![
+        claim("the baker", &baker, paid.0, paid.1),
+        claim("eve", &eve, 1_000 - hidden as i64 - paid.0, hidden - paid.1),
+    ];
+    let payments = proven.len();
+    let verdict = judge(&Evidence { network: &town.network, ledgers, sightings, proven, claims, awake: vec![], patience: 0 });
+    if !verdict.is_good() {
+        give_up(&format!("the checker found something:\n{}", verdict.explain().join("\n")));
     }
-    let books = SecondBooks::count(&state.history, &town.network.stakes());
-    if let Some((_, problem)) = books.problems.first() {
-        give_up(&format!("the checker found something: {}", problem));
-    }
-    println!("  a checker of its own went through the ledger. every turn follows the rules, and no thread is missing or made up.");
+    println!("\nthen the plug is pulled on all of them. a checker that believes no machine reads the five folders. all five \
+        machines have the same history, with {} turns and {} things in it. it says:", found(verdict.settled) + 1, verdict.written);
+    // It wasn't told when enough machines were on, so it can't say anything about that.
+    verdict.explain().iter().filter(|line| !line.contains("the network went on")).for_each(|line| println!("  {}", line));
+    println!("  the baker has {} in the open and {} in secret. eve paid exactly that, in {} payments, and no thread is missing or \
+        made up.", paid.0, paid.1, payments);
     println!("  mallory had a fifth of the votes. she signed two things that can't both be true, the others caught her, and now \
         she has none.");
-    let longest = longest_page(&nodes[0], &town);
     if longest > PACKET {
         give_up("there is a page that nobody can send");
     }
     println!("  the longest page of the ledger is {} bytes, and {} fit in a packet. so every wallet can read all of it.", longest,
         PACKET);
-    nodes.into_iter().chain(Some(newcomer)).for_each(|node| drop(node.stop()));
 
     println!("\nwhat this doesn't show: these are four kinds of trouble that i know, and many broken messages made by chance. \
         there can be others that i don't know. somebody who sends far more than a computer can read still slows it down, and \
