@@ -547,7 +547,8 @@ fn show(folder: &Path) {
         computer.");
 }
 
-/// All who have some of the coin sell it in the same moment, and one robot wants to sell what it doesn't have.
+/// Mallory and the robots sell all they have in the same round, and one robot wants to sell what it doesn't have. Ann sells the
+/// rest of hers after them.
 fn everybody_out(
     town: &Town,
     wallet: &mut Wallet,
