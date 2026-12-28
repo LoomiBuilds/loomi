@@ -339,7 +339,7 @@ impl Pocket {
             that is a small crowd.", self.secret.crowd(), RING_SIZE);
         if self.secret.price() > 0 {
             println!("a payment costs {} now, for everyone the same. one that needs more than two of your \
-                coins costs more. it goes up a little while the network is full. nobody gets the fee.", self.secret.price());
+                coins costs more. it goes up a little while the network is full. nobody gets the fee.", threads(self.secret.price()));
         }
         if let Ok(own) = self.machine() {
             println!("your machine has a stake of {}. {} of its stake counts now.", own.stake, own.counts);
