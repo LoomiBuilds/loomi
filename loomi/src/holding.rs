@@ -21,6 +21,7 @@
 use balance_tree::BalanceTree;
 use bincode::serialize;
 use hash::{hash, Hash};
+use market::{MarketPart, PARTS};
 use program::Value;
 use program_book::{ProgramBook, ProgramId};
 use signature::PublicKey;
