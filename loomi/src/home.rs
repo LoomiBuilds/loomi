@@ -266,6 +266,16 @@ impl Invitation {
         Clock::new(start, Duration::from_millis(self.turn_length))
     }
 
+    /// When the first turn started, in milliseconds since 1970.
+    pub fn started_at(&self) -> u64 {
+        self.start
+    }
+
+    /// How many milliseconds each turn takes.
+    pub fn turn_length(&self) -> u64 {
+        self.turn_length
+    }
+
     pub fn addrs(&self) -> Vec<SocketAddr> {
         self.machines.iter().map(|card| card.address).collect()
     }
