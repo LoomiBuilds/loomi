@@ -19,6 +19,8 @@ pub struct Counts {
     /// How many things are written down in the ledgers, and how many of those are private payments.
     pub written: u64,
     pub private: u64,
+    /// How many orders were settled at markets.
+    pub orders: u64,
 }
 
 impl Add for Counts {
