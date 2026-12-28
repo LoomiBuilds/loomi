@@ -369,6 +369,20 @@ impl<'a> Gang<'a> {
     }
 }
 
+/// Read what comes back, or there are no lines. If a wallet asks mallory for the newest turns, it gets impossible stakes. A
+/// wallet doesn't wait for long, so this has a thread of its own.
+fn listen(wire: &Wire, impossible: &Message, sent: &Sent) {
+    let mut buffer = vec![0; PACKET + 1];
+    while !sent.is_over.load(Ordering::Relaxed) {
+        if let Ok((bytes, from, Sender::Nameless)) = wire.receive(&mut buffer) {
+            if let Ok(Message::Read(None)) = deserialize(&bytes) {
+                let _ = wire.answer(&good(serialize(impossible)), from);
+                add(&sent.impossible);
+            }
+        }
+    }
+}
+
 /// The page that a wallet gets from mallory: a turn in which somebody puts up more money than there is, three times.
 fn impossible_page(town: &Town, vote: &SignedVote) -> Message {
     let (key, last) = (KeyPair::new(), town.id());
