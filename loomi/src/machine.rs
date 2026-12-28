@@ -1038,6 +1038,12 @@ impl Machine {
         self.disk_waits
     }
 
+    /// How many times it went through a whole history from the opening again, to follow another road or to see who
+    /// has a say on it. The longer the history is, the longer this takes.
+    pub fn walks(&self) -> usize {
+        self.walks
+    }
+
     /// How long it was busy with each kind of work since it was made.
     pub fn meter(&self) -> &Meter {
         &self.meter
