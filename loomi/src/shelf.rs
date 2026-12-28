@@ -263,7 +263,7 @@ impl Shelf {
         let (events, turns, next) = self.written.from(turn as usize, sure.turns as usize);
         let next = next as u64;
         let votes = Some(all_in_hex(&sure.votes)).filter(|_| next == sure.turns);
-        Ok(Written { network: self.network(), up_to_turn: sure.turns - 1, ask_next_from_turn: next, events, votes })
+        Ok(Written { network: self.network(), up_to_turn: sure.turns - 1, ask_next_from_turn: next, events, turns, votes })
     }
 
     /// Everybody whose key starts like this. It says nothing about which of them somebody wants to know about.
