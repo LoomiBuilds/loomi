@@ -56,8 +56,8 @@ pub const VERSION: u32 = 3;
 pub const HIDDEN_SENDERS: u32 = 2;
 
 /// From this version on, a coin that somebody makes can have a name. A program that only knows the rules before
-/// that can't even read such a message, so nobody may write one down earlier. This program doesn't say that it
-/// is ready for these rules yet.
+/// that can't even read such a message, so nobody may write one down earlier. Coins that
+/// were made before have none, and go on as they are.
 pub const NAMED_COINS: u32 = 3;
 
 /// The new rules start this many periods after the one in which enough confirmed that they are ready. With
