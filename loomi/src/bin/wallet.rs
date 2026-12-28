@@ -385,6 +385,9 @@ impl Pocket {
                 println!("of the coin {}: {}", spelled::coin(&coin.id), amount);
                 coin_finder::warn(&self.books.coins, coin).into_iter().for_each(|line| println!("  {}.", line));
             }
+            if let Some(market) = self.books.coins.markets().get(&coin.id) {
+                self.show_trades(coin, market);
+            }
         }
         println!("there are {} secret coins in the ledger to hide among, and each payment uses {}. \
             that is a small crowd.", self.secret.crowd(), RING_SIZE);
