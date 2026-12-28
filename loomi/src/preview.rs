@@ -1,0 +1,101 @@
+//! The `preview` crate says what an order at a `market` would do, before anybody signs it.
+//!
+//! It takes the pool and the orders that wait as they are now, and settles them with this one added, on a copy. What
+//! others bring until the round is over isn't in there, because nobody can know that. So an order needs a limit too.
+//!
+//! A big order moves the price a lot, see `pool`. People find that out too late if nobody tells them. So this says two
+//! things in plain numbers: how much worse the price is than the one that stands there now, and what would be
+//! left if they sold all of it again right away.
+
+use market::{Market, ROUND};
+use pool::{Order, Pool, Side};
+use threads::threads;
+
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Preview {
+    pub side: Side,
+    pub brings: u64,
+    /// So many coins or threads, if nobody else comes.
+    pub gets: u64,
+    /// How much worse that is than the price before, in percent.
+    pub worse: u64,
+    /// The threads that a buyer would have back after selling all of it alone in the next round.
+    pub back: u64,
+    pub is_opening: bool,
+    /// The first turn in which it's good to send it, and the one at whose end it is settled.
+    pub start: u64,
+    pub end: u64,
+}
+
+impl Preview {
+    /// None if this is too little to get anything.
+    pub fn new(market: &Market, side: Side, brings: u64, turn: u64) -> Option<Self> {
+        let start = market.best_turn(turn);
+        let mut pool: Pool = *market.pool();
+        let mut orders: Vec<Order> = market.waiting().iter().map(|(_, order)| *order).collect();
+        if start > turn {
+            // Those are settled before this one comes.
+            pool.settle(&orders);
+            orders.clear();
+        }
+        let (threads_in, coins_in) = pool.price();
+        orders.push(Order { side, brings, least: 1 });
+        let gets = pool.settle(&orders).gets.pop()??;
+        let (threads_in, coins_in) = (u128::from(threads_in), u128::from(coins_in));
+        let (brought, got) = (u128::from(brings), u128::from(gets));
+        let (worse, back) = match side {
+            Side::Buy => {
+                let back = pool.settle(&[Order { side: Side::Sell, brings: gets, least: 1 }]).gets[0];
+                ((brought * coins_in * 100 / (got * threads_in)).saturating_sub(100), back.unwrap_or(0))
+            }
+            Side::Sell => (100 - (got * coins_in * 100 / (brought * threads_in)).min(100), 0),
+        };
+        let is_opening = start <= market.opening_ends();
+        Some(Preview { side, brings, gets, worse: worse as u64, back, is_opening, start, end: market.settles_in(start) })
+    }
+
+    /// What to insist on if somebody doesn't say it. In the opening many others may still come, and each of them makes it
+    /// dearer for all, so this only asks for half.
+    pub fn least(&self) -> u64 {
+        let part = if self.is_opening { 50 } else { 95 };
+        ((u128::from(self.gets) * part / 100) as u64).max(1)
+    }
+
+    /// The last turn to sign for. One round more, in case the way through the network takes long.
+    pub fn last(&self) -> u64 {
+        self.end + ROUND
+    }
+
+    pub fn explain(&self, coin: &str) -> Vec<String> {
+        let mut lines = vec![match self.side {
+            Side::Buy => format!("for {} you would get {} of {}, if nobody else comes", threads(self.brings), self.gets, coin),
+            Side::Sell => format!("for {} of {} you would get {}, if nobody else comes", self.brings, coin, threads(self.gets)),
+        }];
+        lines.push(match self.worse {
+            0 | 1 => "that is about the price that it has now".to_string(),
+            worse => format!("an order of this size moves the price. you pay for that: it is {} percent worse than the \
+                price now", worse),
+        });
+        if self.side == Side::Buy {
+            lines.push(format!("if you sold all of it again right after, you would have {} left", threads(self.back)));
+        }
+        lines.push(if self.is_opening {
+            format!("this is the opening. everybody who buys until the end of turn {} pays the same price, whoever is \
+                first. the more come, the fewer coins each one gets", self.end)
+        } else {
+            format!("all orders up to turn {} get the same price", self.end)
+        });
+        lines
+    }
+}
+
+/// What the coin costs now, for somebody who wants very little of it.
+pub fn price(pool: &Pool) -> String {
+    let (threads_in, coins_in) = pool.price();
+    let round = |number: f64| if number < 100.0 { format!("{:.1}", number) } else { format!("{:.0}", number) };
+    if coins_in >= threads_in {
+        format!("one thread is worth about {} of it", round(coins_in as f64 / threads_in as f64))
+    } else {
+        format!("one of it is worth about {} threads", round(threads_in as f64 / coins_in as f64))
+    }
+}
