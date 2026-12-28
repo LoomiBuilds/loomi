@@ -195,7 +195,9 @@ impl CoinBook {
 
     /// What may have changed since the last time that somebody asked.
     pub(crate) fn take_changed<'a>(&'a mut self) -> impl Iterator<Item = Holding> + 'a {
-        self.changed.drain().map(|(coin, owner)| Holding::Coin { coin, owner })
+        let markets = self.markets.take_changed().into_iter()
+            .flat_map(|coin| PARTS.iter().map(move |part| Holding::Market { coin, part: *part }));
+        self.changed.drain().map(|(coin, owner)| Holding::Coin { coin, owner }).chain(markets)
     }
 
     fn set(&mut self, coin: CoinId, owner: PublicKey, amount: u64) {
