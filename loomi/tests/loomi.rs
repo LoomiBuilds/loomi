@@ -3971,7 +3971,7 @@ fn a_person_can_be_looked_up_in_the_whole_history() {
     assert_eq!(lines[lines.len() - 4..], [
         "turn 6:".to_string(),
         format!("  {} calls the program {} with 0 threads", d, p),
-        format!("    it pays {} 50", s),
+        format!("    it pays {} 50 threads", s),
         "    it holds 0 now".to_string(),
     ]);
     let lines = explain_person(&history, &seed, &bank.pubkey());
