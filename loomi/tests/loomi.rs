@@ -12920,7 +12920,7 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     let (is_done, text) = open("paper", &["fee", "2", "gift", "2"]);
     assert!(!is_done && text.contains("more than what a payment costs") && !home("paper").exists(), "{}", text);
     let (is_done, text) = open("paper", &["fee", "2", "gift", "100"]);
-    assert!(is_done && text.contains("100 to each who asks"), "{}", text);
+    assert!(is_done && text.contains("100 test threads to each who asks"), "{}", text);
     let paper = Invitation::read(&home("paper")).unwrap();
     assert_eq!(paper.gift, Some(100));
     // How much it is belongs to the name, and a network without gifts keeps the one it had.
