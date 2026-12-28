@@ -46,7 +46,7 @@ use std::io::{copy, sink, stdin};
 use std::net::{SocketAddr, UdpSocket};
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
-use std::process::{exit, id, Child, Command, Stdio};
+use std::process::{exit, id, Child, Command, Output, Stdio};
 use std::thread::{sleep, spawn};
 use std::time::{Duration, Instant};
 
