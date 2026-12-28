@@ -8,7 +8,7 @@
 //! hidden, put up as stake, paid as a fee, or destroyed.
 //!
 //! What it doesn't do by itself: programs run in the same `program_book` as on the machines, and coins that people
-//! made are counted by the same `user_coin`. It doesn't check who said that they are ready for new rules.
+//! made are counted by the same `user_coin`.
 
 use bincode::serialized_size;
 use chrono::prelude::*;
