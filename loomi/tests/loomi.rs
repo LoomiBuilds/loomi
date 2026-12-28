@@ -14994,12 +14994,6 @@ fn a_turn_that_got_lost_doesnt_make_a_machine_slow_to_start() {
 
     // Nobody hears one of ben's turns, so the others go on without it. It stays in his ledger, before the ones that
     // count.
-    let is_bens = |machines: &[Machine], turn| machines[0].leader(turn) == mints[1].pubkey();
-    let lost = (2..19).find(|turn| is_bens(&machines, *turn) && !is_bens(&machines, turn + 1));
-    let lost = match lost {
-        Some(lost) => lost,
-        None => return a_turn_that_got_lost_doesnt_make_a_machine_slow_to_start(),
-    };
     (0..lost).for_each(|turn| live_through(&mut machines, &all, turn));
     all.iter().for_each(|i| live_through(&mut machines, &[*i], lost));
     assert_ne!(machines[1].history().last(), machines[2].history().last());
