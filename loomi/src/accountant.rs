@@ -387,6 +387,9 @@ impl Accountant {
         if self.is_too_early(event) {
             return Err(AccountingError::TooEarly);
         }
+        if self.is_called_loom(event) {
+            return Err(AccountingError::InvalidTransfer);
+        }
         match *event {
             Event::Transaction(ref tr) => {
                 if self.get_balance(&tr.from).unwrap_or(0) < tr.tokens {
