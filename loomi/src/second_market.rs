@@ -4,12 +4,15 @@
 
 use signature::PublicKey;
 
-/// So many threads are counted in every pool, and aren't there.
-const NOT_THERE: u128 = 1_000;
+/// So many threads are counted in every pool, and aren't there. The first number is for a market that opens now, and the
+/// other one for those that opened while there were still rounds.
+const NOT_THERE: u128 = 5_000;
+const NOT_THERE_BEFORE: u128 = 1_000;
 
 /// So many of a coin have to be there for a market, at least and at most.
 const SUPPLY: (u128, u128) = (1_000, 1_000_000_000_000_000);
 
+/// Now every turn is settled by itself. Before, there was one price for the first turns, and then one for every few.
 const OPENING: u64 = 120;
 const ROUND: u64 = 10;
 
@@ -43,6 +46,10 @@ pub type Paid = (PublicKey, u64, u64);
 pub struct SecondMarket {
     /// With the ones that aren't there.
     threads: u128,
+    not_there: u128,
+    /// Do the rules have rounds, and does this market still go by them? It can do that a little longer.
+    rules_have_rounds: bool,
+    has_rounds: bool,
     coins: u128,
     opened: u64,
     maker: PublicKey,
@@ -54,20 +61,29 @@ pub struct SecondMarket {
 
 impl SecondMarket {
     /// None if there are too few coins, or too many.
-    pub fn open(maker: PublicKey, supply: u64, turn: u64) -> Option<Self> {
+    pub fn open(maker: PublicKey, supply: u64, turn: u64, has_rounds: bool) -> Option<Self> {
         let coins = u128::from(supply);
         if coins < SUPPLY.0 || coins > SUPPLY.1 {
             return None;
         }
-        let (threads, opened) = (NOT_THERE, turn);
-        Some(SecondMarket { threads, coins, opened, maker, traded: 0, maker_got: 0, waiting: vec![] })
+        let not_there = if has_rounds { NOT_THERE_BEFORE } else { NOT_THERE };
+        let (threads, opened, rules_have_rounds) = (not_there, turn, has_rounds);
+        Some(SecondMarket {
+            threads, not_there, rules_have_rounds, has_rounds, coins, opened, maker, traded: 0, maker_got: 0, waiting: vec![],
+        })
+    }
+
+    /// The rules have no rounds any more. Whoever waits here is still settled when they were told.
+    pub fn end_rounds(&mut self) {
+        self.rules_have_rounds = false;
+        self.has_rounds = !self.waiting.is_empty();
     }
 
     /// The threads that are really here, also the ones that buyers brought and that aren't settled yet. Below zero if it
     /// paid out more than it got.
     pub fn threads_here(&self) -> i128 {
         let waits: u128 = self.waiting.iter().filter(|wish| wish.is_buy).map(|wish| wish.brings).sum();
-        self.threads as i128 + waits as i128 - NOT_THERE as i128
+        self.threads as i128 + waits as i128 - self.not_there as i128
     }
 
     /// The same for coins.
@@ -75,8 +91,11 @@ impl SecondMarket {
         self.coins + self.waiting.iter().filter(|wish| !wish.is_buy).map(|wish| wish.brings).sum::<u128>()
     }
 
-    /// Is this the last turn of the opening, or of a round after it?
+    /// Are orders settled at the end of this turn?
     pub fn is_over(&self, turn: u64) -> bool {
+        if !self.has_rounds {
+            return true;
+        }
         let turns = turn + 1 - self.opened;
         turns >= OPENING && (turns - OPENING) % ROUND == 0
     }
@@ -97,6 +116,7 @@ impl SecondMarket {
             return vec![];
         }
         let wishes: Vec<Wish> = self.waiting.drain(..).collect();
+        self.has_rounds = self.rules_have_rounds;
         let mut counts: Vec<bool> = wishes.iter().map(|wish| wish.weight() > 0).collect();
         loop {
             let sum = |is_buy: bool| -> u128 {

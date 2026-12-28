@@ -2,8 +2,8 @@
 //!
 //! A price alone can fool people. One small order in an empty market makes a price too, and it says nothing about what
 //! somebody would get who wants to sell a lot. So the price never comes alone: next to it is how many threads
-//! are really in there, and how many ever changed sides. In the opening there is no price yet, because
-//! nobody paid one.
+//! are really in there, and how many ever changed sides. The price is always the one that the pool has after the newest
+//! turn. Only a market with the old rules has none in its opening, because nobody paid one yet.
 
 use coin_finder;
 use entry::Entry;
@@ -25,8 +25,8 @@ const BAR: usize = 30;
 /// Threads and coins are text, because a browser rounds big numbers.
 #[derive(Serialize, Debug, PartialEq, Eq, Clone)]
 pub struct MarketCard {
-    /// Everybody who buys until the end of this turn pays the same price.
-    pub opening_until_turn: u64,
+    /// Only in a market with the old rules: everybody who buys until the end of this turn pays the same price.
+    pub opening_until_turn: Option<u64>,
     pub is_opening: bool,
     /// What one coin costs now, for somebody who wants very little of it. It is missing in the opening.
     pub price_in_threads: Option<String>,
@@ -36,8 +36,10 @@ pub struct MarketCard {
     pub waiting_threads: String,
     pub waiting_coins: String,
     pub threads_traded: String,
-    /// With the key that made the coin. Nobody can see what they bought with another key.
-    pub maker_bought_in_opening: String,
+    /// How many the maker bought until the end of this turn, with the key that made the coin. Nobody can see what they
+    /// bought with another key.
+    pub maker_counted_until_turn: u64,
+    pub maker_bought_early: String,
     pub maker_got: String,
     /// In how many rounds anybody ordered something.
     pub rounds: usize,
@@ -55,7 +57,7 @@ impl MarketCard {
         let part = |part: MarketPart| market.part(part).to_string();
         let price = market.pool().price();
         let price = (u128::from(price.0), u128::from(price.1));
-        let is_opening = now <= market.opening_ends();
+        let is_opening = market.is_opening(now);
         MarketCard {
             opening_until_turn: market.opening_ends(),
             is_opening,
@@ -65,7 +67,8 @@ impl MarketCard {
             waiting_threads: part(MarketPart::WaitingThreads),
             waiting_coins: part(MarketPart::WaitingCoins),
             threads_traded: part(MarketPart::Traded),
-            maker_bought_in_opening: part(MarketPart::MakerBought),
+            maker_counted_until_turn: market.counted_until(),
+            maker_bought_early: part(MarketPart::MakerBought),
             maker_got: market.maker_got().to_string(),
             rounds: rounds.len(),
             newest_rounds: rounds[rounds.len().saturating_sub(NEWEST)..].to_vec(),
@@ -76,17 +79,22 @@ impl MarketCard {
 
     pub fn explain(&self) -> Vec<String> {
         let count = |text: &str| threads(text.parse::<u64>().unwrap_or(0));
+        let early = match self.opening_until_turn {
+            Some(_) => "in the opening".to_string(),
+            None => format!("until turn {}", self.maker_counted_until_turn),
+        };
         vec![
-            if self.is_opening {
-                format!("  its market is opening. everybody who buys until the end of turn {} pays the same price. it is \
-                    turn {} now", self.opening_until_turn, self.now)
-            } else {
-                format!("  it has a market. {}", price_in_words(self.price))
+            match self.opening_until_turn {
+                Some(ends) if self.is_opening => {
+                    format!("  its market is opening. everybody who buys until the end of turn {} pays the same price. it \
+                        is turn {} now", ends, self.now)
+                }
+                _ => format!("  it has a market. {}", price_in_words(self.price)),
             },
             format!("  {} and {} of the coin are in there. nobody can take them out without a trade", count(&self.threads),
                 self.coins),
-            format!("  its maker bought {} of it in the opening with the key that made it, and got {} from the trades of \
-                everybody. nobody can see what they bought with another key", self.maker_bought_in_opening,
+            format!("  its maker bought {} of it {} with the key that made it, and got {} from the trades of \
+                everybody. nobody can see what they bought with another key", self.maker_bought_early, early,
                 count(&self.maker_got)),
         ]
     }

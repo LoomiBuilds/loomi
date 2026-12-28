@@ -1,51 +1,57 @@
 //! The `market` crate is where a coin that somebody made can be bought and sold. One transaction makes the coin and
 //! its market, and all of the coin is in there. Its maker has none, and has to buy like everybody else.
 //!
-//! Orders aren't settled when they come. They wait, and what they brought waits with them. The first `OPENING` turns
-//! have one price for all, so a machine that buys in the first second pays what somebody pays who took two minutes to
-//! think. After that, there is one price for every `ROUND` turns. How it is worked out is in `pool`. pump.fun
-//! and most other places to start a coin sell to whoever is first for the lowest price, as far as I know.
+//! Every turn settles the orders that are in it, from the first one on, so the price can move about once in a second.
+//! All orders in one turn get one price, in whatever order they stand there, and it is the price that the pool has
+//! afterwards. How it is worked out is in `pool`. When people buy, whoever came a turn earlier paid less. That is
+//! on purpose. So a program that orders in the very first turn, before people have seen the coin, does get
+//! the best price.
 //!
 //! What the maker earns is a part of each trade, in threads, for as long as people trade. The market pays it by itself,
 //! and it is the same for every coin. On Ethereum, as far as I know, a maker's part is often only a request, which
 //! whoever runs the shop can leave out. Here there is no way around it. So a maker gets nothing for a coin that nobody
-//! wants, and has no pile of free coins to throw at the others. What they buy in the opening is counted, and everybody
-//! can see it. Makers trade a little cheaper than others, because their part comes back to them, but
+//! wants, and has no pile of free coins to throw at the others. What they buy in the first `COUNTED` turns is counted,
+//! and everybody can see it. Makers trade a little cheaper than others, because their part comes back to them, but
 //! trading with themselves still costs them something.
 //!
-//! What that can't catch is a maker who buys with a second wallet. Nobody can know that it is the same person.
+//! What that can't catch is a maker who buys with another key, or who waits until the counting is over. Nobody can
+//! know that it is the same person.
 //!
-//! Nobody has a key to a market. It goes from the opening to the rounds by itself, because everyone counts the same
-//! turns. It counts in turns because a clock could be wrong, or somebody could set it.
+//! Nobody has a key to a market. It counts in turns because a clock could be wrong, or somebody could set it.
 //!
 //! Whoever orders signs two limits: the least they want for what they bring, and the last turn in which it may be
 //! settled. An order that can't be settled by then is refused at once. If they would get less than they said, they get
-//! back what they brought, in the same turn. Until then, nobody can take an order back.
+//! back what they brought, in the same turn. Nobody can take an order back.
 //!
-//! Being first in a turn is worth nothing. Being a round earlier is. If an order comes in the last turn of a round, the
-//! machine that has that turn can leave it out and buy for itself, and sell again when that order has made the coin
-//! dearer. What it earns comes out of the pool. No rule can stop that, because nobody can prove that it had heard of the order. But whoever orders can: they
-//! wait for the next round when this one has fewer than `SPARE` turns left, see `best_turn`. Then the machines of all those
-//! turns would have to cheat together. The least that somebody wants holds in any case.
+//! Being first in a turn is worth nothing. Being a turn earlier can be. One machine decides over a whole turn: it can
+//! leave an order out, buy in its own turn, and sell after that order made the coin dearer in the next one. No rule
+//! can stop that, because nobody can prove that it had heard of the order. The least that somebody wants still holds,
+//! so an order that is content with much less than the price it saw is the one that is worth waiting for.
 //!
-//! What stays: a machine that has all of those turns can still do it. And all orders are in the open: who it was, how much they brought, and the least they want. Somebody can place
-//! a big order that asks for too much, only to look like a crowd. They get everything back, except the fee.
+//! What stays: all orders are in the open, who it was, how much they brought, and the least they want. Somebody can
+//! place a big order that asks for too much, only to look like a crowd. They get everything back, except the fee.
+//!
+//! Before `versions::EVERY_TURN` it was different. The first `OPENING` turns had one price for all, and after that there
+//! was one for every `ROUND` turns. Old ledgers have that in them, so it is still in here. A market from
+//! that time first settles what waits in it when it was told, and then goes over, see `settle_every_turn`.
 
-use pool::{Order, Pool, Side};
+use pool::{Order, Pool, Side, FIRST_THREADS_BEFORE};
 use signature::PublicKey;
 use std::collections::{HashMap, HashSet};
 use std::mem::replace;
 use user_coin::CoinId;
 
-/// How many turns the opening has. With one turn in a second that is two minutes. It is the same for every coin, so
-/// nobody can make a short one for their friends.
+/// In the first so many turns, what the maker buys is counted, with the key that made the coin. That is about an hour. It
+/// was the opening before, two minutes, but there is no opening any more. With so few turns a maker could just wait a moment.
+pub const COUNTED: u64 = 3_600;
+
+/// How many turns the opening had, before `versions::EVERY_TURN`.
 pub const OPENING: u64 = 120;
 
-/// After that, the orders of so many turns are settled together. If it was one, then whoever has a turn could always
-/// buy before an order that it leaves for the next one.
+/// After that, the orders of so many turns were settled together in the old rules.
 pub const ROUND: u64 = 10;
 
-/// With fewer turns than this after it, an order should wait for the next round. With four equal machines, one of them
+/// With fewer turns than this after it, an order should wait for the next round, in the old rules. With four equal machines, one of them
 /// has the last turn in one round of four, and the last four turns in one of 256.
 pub const SPARE: u64 = 4;
 
@@ -61,9 +67,10 @@ pub enum MarketPart {
     Coins,
     WaitingThreads,
     WaitingCoins,
-    /// The last turn of the opening. Zero if there is no such market.
-    OpeningEnds,
-    /// How many coins the maker bought in the opening, with the key that made the coin.
+    /// The last turn in which the maker is counted. In the old rules that is the end of the opening. Zero if there is
+    /// no such market.
+    CountedUntil,
+    /// How many coins the maker bought until then, with the key that made the coin.
     MakerBought,
     /// All threads that ever changed sides here.
     Traded,
@@ -74,7 +81,7 @@ pub const PARTS: [MarketPart; 7] = [
     MarketPart::Coins,
     MarketPart::WaitingThreads,
     MarketPart::WaitingCoins,
-    MarketPart::OpeningEnds,
+    MarketPart::CountedUntil,
     MarketPart::MakerBought,
     MarketPart::Traded,
 ];
@@ -118,10 +125,19 @@ impl Settled {
     }
 }
 
+/// Which orders were settled together. The first two are from the old rules.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Kind {
+    Opening,
+    Round,
+    Turn,
+}
+
 /// What happened when the orders of a market were settled together.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Closed {
     pub coin: CoinId,
+    pub kind: Kind,
     /// So many threads for so many coins.
     pub price: (u128, u128),
     /// In the order in which they were written.
@@ -136,7 +152,9 @@ pub struct Market {
     maker: PublicKey,
     maker_bought: u64,
     traded: u128,
-    opening_ends: u64,
+    counted_until: u64,
+    /// Does it settle in every turn? A market from before may still have to go over to that.
+    is_quick: bool,
     /// These are all settled in the same turn.
     waiting: Vec<(PublicKey, Order)>,
 }
@@ -150,22 +168,39 @@ impl Market {
         &self.waiting
     }
 
-    /// The last turn of the opening.
-    pub fn opening_ends(&self) -> u64 {
-        self.opening_ends
+    /// Does it settle its orders in every turn?
+    pub fn is_quick(&self) -> bool {
+        self.is_quick
+    }
+
+    /// The last turn in which it is counted what the maker buys.
+    pub fn counted_until(&self) -> u64 {
+        self.counted_until
+    }
+
+    /// The last turn of the opening. Only a market with the old rules has one.
+    pub fn opening_ends(&self) -> Option<u64> {
+        if self.is_quick { None } else { Some(self.counted_until) }
+    }
+
+    /// Would an order that is written in `turn` be in the opening?
+    pub fn is_opening(&self, turn: u64) -> bool {
+        self.opening_ends().map_or(false, |ends| turn <= ends)
     }
 
     /// At the end of which turn is an order settled that is written in `turn`?
     pub fn settles_in(&self, turn: u64) -> u64 {
-        let after = turn.saturating_sub(self.opening_ends);
-        self.opening_ends + (after + ROUND - 1) / ROUND * ROUND
+        match self.opening_ends() {
+            Some(ends) => ends + (turn.saturating_sub(ends) + ROUND - 1) / ROUND * ROUND,
+            None => turn,
+        }
     }
 
-    /// When should somebody hand in an order who wants to do it in `turn`? At once, or in the first turn of the next round.
-    /// Until then they shouldn't show it to anybody.
+    /// When should somebody hand in an order who wants to do it in `turn`? At once. In the old rules, sometimes only in the
+    /// first turn of the next round. Until then they shouldn't show it to anybody.
     pub fn best_turn(&self, turn: u64) -> u64 {
         let end = self.settles_in(turn);
-        if end - turn < SPARE { end + 1 } else { turn }
+        if !self.is_quick && end - turn < SPARE { end + 1 } else { turn }
     }
 
     pub fn maker(&self) -> &PublicKey {
@@ -196,11 +231,17 @@ impl Market {
         self.traded += round.traded;
         let maker_part = self.maker_got() - got;
         self.pool.take_out(maker_part);
-        if turn == self.opening_ends {
-            let theirs = orders.iter().filter(|settled| settled.owner == self.maker);
-            self.maker_bought = theirs.map(Settled::coins).sum();
+        if turn <= self.counted_until {
+            // In each turn that is less than there are of the coin, so all of them together are far from too many to count.
+            let theirs = orders.iter().filter(|settled| settled.owner == self.maker && settled.order.side == Side::Buy);
+            self.maker_bought += theirs.map(Settled::coins).sum::<u64>();
         }
-        Closed { coin, price: round.price, orders, maker: self.maker, maker_part }
+        let kind = match self.opening_ends() {
+            None => Kind::Turn,
+            Some(ends) if ends == turn => Kind::Opening,
+            Some(_) => Kind::Round,
+        };
+        Closed { coin, kind, price: round.price, orders, maker: self.maker, maker_part }
     }
 
     pub fn part(&self, part: MarketPart) -> u64 {
@@ -212,7 +253,7 @@ impl Market {
             MarketPart::Coins => self.pool.coins(),
             MarketPart::WaitingThreads => waits(Side::Buy),
             MarketPart::WaitingCoins => waits(Side::Sell),
-            MarketPart::OpeningEnds => self.opening_ends,
+            MarketPart::CountedUntil => self.counted_until,
             MarketPart::MakerBought => self.maker_bought,
             MarketPart::Traded => self.traded.min(u128::from(u64::max_value())) as u64,
         }
@@ -223,6 +264,8 @@ impl Market {
 #[derive(Default)]
 pub struct MarketBook {
     markets: HashMap<CoinId, Market>,
+    /// Does the next turn have the rules of `versions::EVERY_TURN`?
+    every_turn: bool,
     /// Which markets have orders to settle at the end of a turn.
     due: HashMap<u64, Vec<CoinId>>,
     /// All threads in here, also the ones that wait.
@@ -247,12 +290,27 @@ impl MarketBook {
         replace(&mut self.changed, HashSet::new())
     }
 
+    /// From the next turn on, orders are settled in the turn in which they are written. A market where some wait
+    /// already first settles those when it was told, together with whoever still comes until then. So
+    /// nobody loses an order, and none is settled in another turn than its owner was shown.
+    pub(crate) fn settle_every_turn(&mut self) {
+        if !self.every_turn {
+            self.every_turn = true;
+            self.markets.values_mut().filter(|market| market.waiting.is_empty()).for_each(|market| market.is_quick = true);
+        }
+    }
+
     /// Returns false, and does nothing, if a coin of this size can't have one, or has one already.
     pub(crate) fn open(&mut self, coin: CoinId, maker: PublicKey, supply: u64, turn: u64) -> bool {
-        match Pool::new(supply) {
+        let is_quick = self.every_turn;
+        let (pool, counted) = match is_quick {
+            true => (Pool::new(supply), COUNTED),
+            false => (Pool::counting(supply, FIRST_THREADS_BEFORE), OPENING),
+        };
+        match pool {
             Some(pool) if !self.markets.contains_key(&coin) => {
-                let opening_ends = turn + OPENING - 1;
-                let market = Market { pool, maker, maker_bought: 0, traded: 0, opening_ends, waiting: vec![] };
+                let (maker_bought, traded, waiting) = (0, 0, vec![]);
+                let market = Market { pool, maker, maker_bought, traded, counted_until: turn + counted - 1, is_quick, waiting };
                 self.markets.insert(coin, market);
                 self.changed.insert(coin);
                 true
@@ -299,6 +357,7 @@ impl MarketBook {
         for coin in self.due.remove(&turn).unwrap_or_default() {
             let market = self.markets.get_mut(&coin).expect("a market never goes away");
             let closed = market.close(coin, turn);
+            market.is_quick = self.every_turn;
             self.threads -= closed.orders.iter().map(Settled::threads).sum::<u64>() + closed.maker_part;
             done.push(closed);
             self.changed.insert(coin);

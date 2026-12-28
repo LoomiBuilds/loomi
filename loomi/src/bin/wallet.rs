@@ -582,8 +582,12 @@ impl Pocket {
     }
 
     fn market(&self, coin: &MadeCoin) -> Result<&Market> {
+        self.market_in(&self.books, coin)
+    }
+
+    fn market_in<'a>(&self, books: &'a Accountant, coin: &MadeCoin) -> Result<&'a Market> {
         let problem = format!("{} has no market. only a coin that was made with open-market has one", coin_finder::title(coin));
-        self.books.coins.markets().get(&coin.id).map_or_else(|| wrong(problem), Ok)
+        books.coins.markets().get(&coin.id).map_or_else(|| wrong(problem), Ok)
     }
 
     /// The books again, with what was sent just now in them.
@@ -862,11 +866,17 @@ fn open_market(wallet: &str, place: &str, amount: &str, ticker: &str, words: &[&
     let id = pocket.try_and_send(event)?;
     let books = pocket.read_again()?;
     let coin = books.coins.about(&id).map_or_else(|| wrong("the coin isn't in the ledger"), Ok)?;
-    let ends = books.coins.markets().get(&id).map_or(0, Market::opening_ends);
+    let market = pocket.market_in(&books, coin)?;
     println!("you made {}, and its market is open. all {} of it are in there, and you have none. there will never be \
         more.", coin_finder::title(coin), coin.supply);
-    println!("everybody who buys in the first {} turns pays the same price, whoever is first. that is until the end of \
-        turn {}, and it is turn {} now. if you want some, buy like everybody else.", OPENING, ends, pocket.now());
+    match market.opening_ends() {
+        Some(ends) => println!("everybody who buys in the first {} turns pays the same price, whoever is first. that is \
+            until the end of turn {}, and it is turn {} now. if you want some, buy like everybody else.", OPENING, ends,
+            pocket.now()),
+        None => println!("anybody can buy it now, and every turn can move the price. whoever buys before others pays less \
+            than they do. if you want some, buy like everybody else. what you buy with the key that made it is counted until \
+            turn {}, and everybody can see that.", market.counted_until()),
+    }
     println!("you get one thread for every 200 that people trade there, in the open. nobody can change the coin, its \
         name or what you said about it, and nobody can close the market.");
     println!("anyone can make another one with the same words, so tell people the number too: {}",

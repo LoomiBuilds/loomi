@@ -3,21 +3,23 @@
 //!
 //! The ledger only has the orders. The price comes out of a rule that everybody knows, see `pool`, so writing it down as
 //! well would only be a second place where it could be wrong. A machine keeps what a `market` has now, and forgets
-//! the rounds before. Whoever wants to see them works them out again with this, and no machine has to do it for them.
+//! what was before. Whoever wants to see them works them out again with this, and no machine has to do it for them.
 //!
 //! This doesn't look at who had the money. The accountant does that. It only leaves out what can't be, so that a
 //! ledger that somebody made up can't break the sums.
 
 use entry::Entry;
-use market::{Closed, MarketBook};
+use market::{Closed, Kind, MarketBook};
 use plan::Plan;
 use pool::{Order, Side};
 use preview::price_in_words;
 use signature::PublicKey;
+use stake_book::StakeBook;
 use std::collections::HashMap;
 use threads::threads;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinId};
+use versions::EVERY_TURN;
 
 /// What came out when the orders of one market were settled together. It says how many orders there were, and
 /// not whose. Everybody can look that up, see `explorer`, but a page about a coin doesn't have to be a list of people.
@@ -28,7 +30,7 @@ pub struct Round {
     /// It was settled at the end of this turn.
     pub turn: u64,
     pub is_opening: bool,
-    /// What one coin cost, for everybody in this round.
+    /// What one coin cost, for everybody who was settled together.
     pub price_in_threads: String,
     pub buys: usize,
     pub sells: usize,
@@ -42,13 +44,13 @@ pub struct Round {
 }
 
 impl Round {
-    fn new(closed: &Closed, turn: u64, is_opening: bool, traded: u64) -> Self {
+    fn new(closed: &Closed, turn: u64, traded: u64) -> Self {
         let count = |side: Side| closed.orders.iter()
             .filter(|settled| settled.gets.is_some() && settled.order.side == side).count();
         let (buys, sells) = (count(Side::Buy), count(Side::Sell));
         Round {
             turn,
-            is_opening,
+            is_opening: closed.kind == Kind::Opening,
             price_in_threads: decimal(closed.price),
             buys,
             sells,
@@ -69,13 +71,28 @@ pub fn decimal((threads, coins): (u128, u128)) -> String {
 }
 
 /// The markets in a ledger, one turn after the other from its beginning.
-#[derive(Default)]
 pub struct Trades {
     markets: MarketBook,
+    /// The voters decide when the rules change, and with that, when orders are settled.
+    voters: StakeBook,
     supplies: HashMap<CoinId, u64>,
 }
 
 impl Trades {
+    /// `opening` is the entry that says who has all the money.
+    pub fn new(opening: &Entry) -> Self {
+        let (markets, supplies) = (MarketBook::default(), HashMap::new());
+        let mut trades = Trades { markets, voters: StakeBook::new(opening), supplies };
+        trades.look_at_the_rules(0);
+        trades
+    }
+
+    fn look_at_the_rules(&mut self, turn: u64) {
+        if self.voters.version_at(turn) >= EVERY_TURN {
+            self.markets.settle_every_turn();
+        }
+    }
+
     /// This was written in `turn`. Everything that isn't about a market is left out.
     pub fn hear(&mut self, tr: &Transaction, turn: u64) {
         let (coin, order, last) = match tr.plan {
@@ -108,19 +125,21 @@ impl Trades {
         }
     }
 
-    /// Everything that is settled at the end of this turn, and whether that was the opening.
-    pub fn end_turn(&mut self, turn: u64) -> Vec<(Closed, bool)> {
+    /// Everything that is settled at the end of this turn. `entry` is all that was written in it.
+    pub fn end_turn(&mut self, turn: u64, entry: &Entry) -> Vec<Closed> {
         let done = self.markets.end_turn(turn);
-        done.into_iter().map(|closed| {
-            let is_opening = self.markets.get(&closed.coin).map_or(false, |market| market.opening_ends() == turn);
-            (closed, is_opening)
-        }).collect()
+        self.voters.read(entry);
+        self.look_at_the_rules(turn + 1);
+        done
     }
 
-    /// Everything that was ever settled in a whole ledger, for each coin, and the oldest first. A round without orders
+    /// Everything that was ever settled in a whole ledger, for each coin, and the oldest first. A turn without orders
     /// isn't in there.
     pub fn read(history: &[Entry]) -> HashMap<CoinId, Vec<Round>> {
-        let mut trades = Trades::default();
+        let mut trades = match history.get(1) {
+            Some(opening) => Trades::new(opening),
+            None => return HashMap::new(),
+        };
         let mut rounds: HashMap<CoinId, Vec<Round>> = HashMap::new();
         let mut traded: HashMap<CoinId, u128> = HashMap::new();
         for (turn, entry) in history.iter().skip(2).enumerate() {
@@ -130,10 +149,10 @@ impl Trades {
                     trades.hear(tr, turn);
                 }
             }
-            for (closed, is_opening) in trades.end_turn(turn) {
+            for closed in trades.end_turn(turn, entry) {
                 let now = trades.markets.get(&closed.coin).map_or(0, |market| market.traded());
                 let before = traded.insert(closed.coin, now).unwrap_or(0);
-                let round = Round::new(&closed, turn, is_opening, (now - before) as u64);
+                let round = Round::new(&closed, turn, (now - before) as u64);
                 rounds.entry(closed.coin).or_insert_with(Vec::new).push(round);
             }
         }
@@ -141,11 +160,10 @@ impl Trades {
     }
 }
 
-/// Tell in plain words how a round ended. `name` is what to call the coin, and `short` what to call somebody. With
+/// Tell in plain words how some orders were settled. `name` is what to call the coin, and `short` what to call somebody. With
 /// `only`, it leaves out everybody else, and there is nothing to tell if that one had no part in it.
 pub fn tell(
     closed: &Closed,
-    is_opening: bool,
     name: &str,
     only: Option<&PublicKey>,
     short: fn(&[u8]) -> String,
@@ -165,9 +183,12 @@ pub fn tell(
         lines.push(format!("    {} made this coin, and gets {} for it", short(&closed.maker), threads(closed.maker_part)));
     }
     if !lines.is_empty() {
-        let what = if is_opening { "the opening" } else { "a round" };
-        lines.insert(0, format!("  {} of the market of {} is over, with one price for all: {}", what, name,
-            price_in_words(closed.price)));
+        let price = price_in_words(closed.price);
+        lines.insert(0, match closed.kind {
+            Kind::Opening => format!("  the opening of the market of {} is over, with one price for all: {}", name, price),
+            Kind::Round => format!("  a round of the market of {} is over, with one price for all: {}", name, price),
+            Kind::Turn => format!("  the market of {} settles this turn, with one price for all: {}", name, price),
+        });
     }
     lines
 }

@@ -25,6 +25,7 @@ use solana::home::{Home, Invitation};
 use solana::judge::{judge, Claim, Evidence};
 use solana::key_file;
 use solana::market::{Market, OPENING};
+use solana::pool::{Pool, FIRST_THREADS_BEFORE};
 use solana::network_file::Network;
 use solana::one_time_address::ReceiverKeys;
 use solana::plan::Plan;
@@ -34,7 +35,7 @@ use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::test_network::guide;
 use solana::threads::{self, threads};
 use solana::user_coin::{CoinAction, CoinId};
-use solana::versions::VERSION;
+use solana::versions::SHORT_TURNS;
 use solana::wallet::{market_key, Wallet};
 use std::env::{args, args_os, current_exe, temp_dir};
 use std::ffi::OsString;
@@ -58,6 +59,9 @@ const MACHINES: usize = 4;
 const TURN: Duration = Duration::from_millis(700);
 
 const ROBOTS: usize = 10;
+
+/// This is a market as it was before `versions::EVERY_TURN`, with an opening and rounds.
+const RULES: u32 = SHORT_TURNS;
 
 /// Everybody has a little more than they bring to the market.
 const GIFT: u64 = 500;
@@ -338,7 +342,7 @@ impl Town {
         }).collect();
         let cards: Vec<_> = homes.iter().map(|home| home.card().clone()).collect();
         let stakes = cards.iter().map(|card| (card.key, 1_000)).collect();
-        let network = Network::open_with_stakes(bank, 1_000_000, &stakes, 2, 600, 0).with_rules(VERSION);
+        let network = Network::open_with_stakes(bank, 1_000_000, &stakes, 2, 600, 0).with_rules(RULES);
         let invitation = good(Invitation::new(network, TURN, cards).with_gift(GIFT));
         good(invitation.write(&folder.join("invitation")));
         homes.iter().for_each(|home| good(home.join(&invitation)));
@@ -400,6 +404,9 @@ fn rush(town: &Town, wallet: &mut Wallet, robots: &[KeyPair]) -> (CoinId, Vec<Ev
     let mallorys = town.invitation.machines[MACHINES - 1].key;
     let turn = found((town.turn() + 2..).find(|turn| schedule.leader(*turn) == mallorys));
     town.wait_for_turn(turn - 1);
+    // Whoever has the turn before writes it at its start. On a busy computer that can take a moment, and then a robot that
+    // is quick gets into that one, and mallory never sees it waiting.
+    sleep(TURN / 3);
     wallet.it_is(turn);
     let order = Order { side: Side::Buy, brings: BRINGS, least: 1 };
     let orders: Vec<Event> = robots.iter().map(|robot| wallet.trade(Some(robot), coin, order, turn + 2 * OPENING)).collect();
@@ -480,7 +487,7 @@ fn show(folder: &Path) {
             robots.join().unwrap_or_else(|_| give_up("the robots broke down"))
         })
     };
-    let ends = market(&town.read(), &coin).opening_ends();
+    let ends = found(market(&town.read(), &coin).opening_ends());
     running[MACHINES - 1].wait_for("in front of");
     println!("\nthe robots were watching. all {} have ordered by now, for {} threads each, and they sent that to every \
         machine. mallory's machine had the next turn. it saw their orders waiting, and this is what it says:\n",
@@ -519,7 +526,7 @@ fn show(folder: &Path) {
         them brought {} threads. behind it is what they would have got for that where each order has its own price, one \
         after another, as most places do it. that part is only worked out here:\n", BRINGS);
     println!("  {:<20}{:>10}{:>15}{:>25}", "", "in turn", "got here", "one after another");
-    let mut elsewhere = Elsewhere::new(1_000_000);
+    let mut elsewhere = Elsewhere::like(&found(Pool::counting(1_000_000, FIRST_THREADS_BEFORE)));
     let list: Vec<(String, u64, u64)> = buyers(&reading, &coin).iter().map(|(turn, key, brings)| {
         let there = elsewhere.trade(&Order { side: Side::Buy, brings: *brings, least: 1 });
         let (name, here) = (name(key), has(&reading, key));

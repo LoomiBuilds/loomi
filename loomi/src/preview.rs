@@ -1,15 +1,21 @@
 //! The `preview` crate says what an order at a `market` would do, before anybody signs it.
 //!
-//! It takes the pool and the orders that wait as they are now, and settles them with this one added, on a copy. What
-//! others bring until the round is over isn't in there, because nobody can know that. So an order needs a limit too.
+//! It takes the pool as it is after the newest turn, and settles this order on a copy. The price can move in every turn,
+//! so until the order has its own turn, what it gets can change. Nobody can know that before. So an order needs a limit too.
+//! In a market that still goes by the old rules, the orders that wait already are settled together with it.
 //!
 //! A big order moves the price a lot, see `pool`. People find that out too late if nobody tells them. So this says two
 //! things in plain numbers: how much worse the price is than the one that stands there now, and what would be
 //! left if they sold all of it again right away.
 
-use market::{Market, ROUND};
+use market::Market;
 use pool::{Order, Pool, Side};
 use threads::threads;
+
+/// An order may take so many turns longer than it should. It goes through a few machines quietly first, some of them may be
+/// off or busy, and the wallet needs a moment to sign. It was 10 before, and on a slow computer some orders ran out on the
+/// way. Longer costs nothing: whenever it is settled, the least that somebody wants still holds.
+pub const ON_ITS_WAY: u64 = 60;
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Preview {
@@ -19,8 +25,10 @@ pub struct Preview {
     pub gets: u64,
     /// How much worse that is than the price before, in percent.
     pub worse: u64,
-    /// The threads that a buyer would have back after selling all of it alone in the next round.
+    /// The threads that a buyer would have back after selling all of it alone right after.
     pub back: u64,
+    /// Is it settled in the turn in which it is written?
+    pub is_quick: bool,
     pub is_opening: bool,
     /// The first turn in which it's good to send it, and the one at whose end it is settled.
     pub start: u64,
@@ -50,8 +58,8 @@ impl Preview {
             }
             Side::Sell => (100 - (got * coins_in * 100 / (brought * threads_in)).min(100), 0),
         };
-        let is_opening = start <= market.opening_ends();
-        Some(Preview { side, brings, gets, worse: worse as u64, back, is_opening, start, end: market.settles_in(start) })
+        let (is_quick, is_opening, end) = (market.is_quick(), market.is_opening(start), market.settles_in(start));
+        Some(Preview { side, brings, gets, worse: worse as u64, back, is_quick, is_opening, start, end })
     }
 
     /// What to insist on if somebody doesn't say it. In the opening many others may still come, and each of them makes it
@@ -61,9 +69,9 @@ impl Preview {
         ((u128::from(self.gets) * part / 100) as u64).max(1)
     }
 
-    /// The last turn to sign for. One round more, in case the way through the network takes long.
+    /// The last turn to sign for. That is a little more, in case the way through the network takes long.
     pub fn last(&self) -> u64 {
-        self.end + ROUND
+        self.end + ON_ITS_WAY
     }
 
     pub fn explain(&self, coin: &str) -> Vec<String> {
@@ -79,7 +87,10 @@ impl Preview {
         if self.side == Side::Buy {
             lines.push(format!("if you sold all of it again right after, you would have {} left", threads(self.back)));
         }
-        lines.push(if self.is_opening {
+        lines.push(if self.is_quick {
+            "that is at the newest price. every turn can move it, so it can change until your order has its turn. all orders \
+                in one turn get the same price".to_string()
+        } else if self.is_opening {
             format!("this is the opening. everybody who buys until the end of turn {} pays the same price, whoever is \
                 first. the more come, the fewer coins each one gets", self.end)
         } else {

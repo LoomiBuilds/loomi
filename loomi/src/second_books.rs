@@ -53,6 +53,9 @@ const MARKETS: u32 = 4;
 const SHORT_TURNS: u32 = 5;
 const LONGEST: usize = 57_600;
 
+/// From this version on, a market settles its orders in every turn.
+const NO_ROUNDS: u32 = 6;
+
 /// What kind of thing went wrong.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Wrong {
@@ -114,6 +117,7 @@ pub struct SecondBooks<'a> {
     /// In the pools, and what buyers brought that isn't settled yet.
     pub in_markets: i128,
     markets: BTreeMap<Signature, SecondMarket>,
+    has_rounds: bool,
     pub traded: Traded,
     pub hidden: i128,
     pub fees: i128,
@@ -158,6 +162,11 @@ impl<'a> SecondBooks<'a> {
         let mut books = Self::open(history, stakes);
         for (i, entry) in history.iter().enumerate().skip(2) {
             books.turn = i as u64 - 2;
+            if books.has_rounds && books.rules_now() >= NO_ROUNDS {
+                books.has_rounds = false;
+                books.coins.settle_every_turn();
+                books.markets.values_mut().for_each(SecondMarket::end_rounds);
+            }
             for event in &entry.events {
                 books.read(event, history);
             }
@@ -175,6 +184,7 @@ impl<'a> SecondBooks<'a> {
             in_programs: 0,
             in_markets: 0,
             markets: BTreeMap::new(),
+            has_rounds: true,
             traded: Traded::default(),
             hidden: 0,
             fees: 0,
@@ -463,7 +473,7 @@ impl<'a> SecondBooks<'a> {
             }
             Plan::Coin(CoinAction::CreateWithMarket { supply, ref name, ref look }) => {
                 self.market_rules();
-                let market = SecondMarket::open(tr.from, supply, self.turn);
+                let market = SecondMarket::open(tr.from, supply, self.turn, self.has_rounds);
                 let is_open = self.coins
                     .open_market(tr.sig, tr.from, supply, name.clone(), look.clone(), self.turn);
                 match market {

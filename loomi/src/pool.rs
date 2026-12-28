@@ -7,15 +7,16 @@
 //! paid for.
 //!
 //! There, each trade has its own price, and whoever puts them in order can put their own in front of somebody else's.
-//! Here all trades of a round are settled together, at one price. The order in which they came isn't even in the
+//! Here all trades of a turn are settled together, at one price. The order in which they came isn't even in the
 //! sum. Settling in batches is an old idea against being first (Budish, Cramton and Shim, 2015), and Penumbra and CoW
 //! Swap do it on other chains, as far as I know.
 //!
 //! It matters which price that is. My first one was the lowest that the rule above allows: all threads with the
-//! buyers' ones, divided by all coins with the sellers' ones. But after such a round the pool itself asks for much more
-//! than everybody just paid. So whoever sold first in the next round made money, and the others paid for it. I found that
-//! when I let a machine try it, see `cutter`. Now a round has the price that the pool has afterwards. Nobody can buy
-//! together with somebody else, sell right after, and be better off. This comes from Canidio and Fritsch (2023), who
+//! buyers' ones, divided by all coins with the sellers' ones. But after that the pool itself asks for much more
+//! than everybody just paid. So whoever sold first in the next turn made money, and the others paid for it. I found that
+//! when I let a machine try it, see `cutter`. Now everybody gets the price that the pool has afterwards. Nobody can buy
+//! together with somebody else in one turn, sell right after, and be better off. Whoever buys a turn before somebody
+//! else can be, because the price moves in between. This comes from Canidio and Fritsch (2023), who
 //! call it a function-maximizing market maker.
 //!
 //! With T threads and C coins in the pool, A threads from buyers and S coins from sellers, that price is
@@ -24,7 +25,7 @@
 //!
 //! The cost is that a big order moves the price about twice as far as with the lowest one, and the pool keeps the
 //! difference. If all who bought want to get out at once, they get much less than they paid. Whoever is in no hurry
-//! does better with small orders in many rounds.
+//! does better with small orders in many turns.
 //!
 //! A pool with no threads in it would have no price. So every pool counts `FIRST_THREADS` that aren't
 //! there. They only set the first price. Nobody put them in, and nobody can get them out: even if every coin came
@@ -35,8 +36,12 @@
 use std::cmp::Ordering;
 
 /// What a new pool counts as if it was there. It is the same for every coin, so there is nothing to set up in
-/// a clever way. With a small number, the first few trades would already move the price a lot.
-pub const FIRST_THREADS: u64 = 1_000;
+/// a clever way. With a small number, the first few trades would already move the price a lot. A million coins start
+/// at 0.005 threads each with this.
+pub const FIRST_THREADS: u64 = 5_000;
+
+/// The same for markets that opened before `versions::EVERY_TURN`. They keep it for good.
+pub const FIRST_THREADS_BEFORE: u64 = 1_000;
 
 /// How much of each trade stays in the pool, in thousandths. It is taken from the threads, on both sides, and
 /// rounded up.
@@ -63,7 +68,7 @@ pub struct Order {
     pub least: u64,
 }
 
-/// How a round ended.
+/// What came out when some orders were settled together.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Round {
     /// The price was so many threads for so many coins.
@@ -74,11 +79,12 @@ pub struct Round {
     pub traded: u128,
 }
 
-/// The threads are `FIRST_THREADS` more than are really there.
+/// The threads are more than are really there, by those that are only `counted`.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
 pub struct Pool {
     threads: u64,
     coins: u64,
+    counted: u64,
 }
 
 /// What is left of some threads without the part that stays here.
@@ -134,15 +140,20 @@ fn drop_last(limits: &mut Vec<Limit>, count: fn(&Limit) -> u128) -> u128 {
 impl Pool {
     /// A pool with all of a new coin in it, and no threads. None if there are too few or too many.
     pub fn new(supply: u64) -> Option<Self> {
+        Pool::counting(supply, FIRST_THREADS)
+    }
+
+    /// The same with another number of threads that are only counted.
+    pub fn counting(supply: u64, counted: u64) -> Option<Self> {
         if supply < SUPPLY.0 || supply > SUPPLY.1 {
             return None;
         }
-        Some(Pool { threads: FIRST_THREADS, coins: supply })
+        Some(Pool { threads: counted, coins: supply, counted })
     }
 
     /// How many threads are really in here.
     pub fn threads(&self) -> u64 {
-        self.threads - FIRST_THREADS
+        self.threads - self.counted
     }
 
     pub fn coins(&self) -> u64 {

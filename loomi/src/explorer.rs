@@ -126,7 +126,7 @@ fn explain_from(entries: &[Entry], start: &Hash, first_turn: Option<u64>) -> Vec
         for event in &entry.events {
             told.extend(story.tell(event, i).0);
         }
-        told.extend(story.end_entry(i, None));
+        told.extend(story.end_entry(i, entry, None));
         if told.is_empty() {
             heading += " nothing happened";
         }
@@ -166,7 +166,7 @@ pub fn explain_person(entries: &[Entry], start: &Hash, person: &PublicKey) -> Ve
                 found.extend(told);
             }
         }
-        found.extend(story.end_entry(i, Some(person)));
+        found.extend(story.end_entry(i, entry, Some(person)));
         if !found.is_empty() || !is_good {
             lines.push(heading);
             lines.extend(found);
@@ -190,7 +190,7 @@ struct Story {
 impl Story {
     fn new(entries: &[Entry]) -> Self {
         Story {
-            trades: Clock::new(entries).source.map(|_| Trades::default()),
+            trades: Clock::new(entries).source.map(|_| Trades::new(&entries[1])),
             programs: ProgramBook::default(),
             clock: Clock::new(entries),
             coins: CoinNames {
@@ -224,13 +224,13 @@ impl Story {
     }
 
     /// All events of this entry were told. What was settled at the markets now? With `only`, just what that person got.
-    fn end_entry(&mut self, entry_index: usize, only: Option<&PublicKey>) -> Vec<String> {
+    fn end_entry(&mut self, entry_index: usize, entry: &Entry, only: Option<&PublicKey>) -> Vec<String> {
         let done = match (self.trades.as_mut(), entry_index.checked_sub(2)) {
-            (Some(trades), Some(turn)) => trades.end_turn(turn as u64),
+            (Some(trades), Some(turn)) => trades.end_turn(turn as u64, entry),
             _ => return vec![],
         };
-        done.iter().flat_map(|(closed, is_opening)| {
-            trades::tell(closed, *is_opening, &self.coins.show(&closed.coin), only, short)
+        done.iter().flat_map(|closed| {
+            trades::tell(closed, &self.coins.show(&closed.coin), only, short)
         }).collect()
     }
 }

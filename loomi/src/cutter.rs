@@ -13,7 +13,7 @@ use home::Home;
 use machine::Machine;
 use node::{Node, PAUSE};
 use plan::Plan;
-use pool::{Order, Side, FIRST_THREADS, POOL_PART};
+use pool::{Order, Pool, Side, POOL_PART};
 use price::period_in;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use stamp::Stamps;
@@ -97,15 +97,17 @@ pub fn cut_once<F: FnMut(String)>(home: &Home, key: &KeyPair, threads: u64, tell
 }
 
 /// A pool where each trade has its own price, the way that Uniswap made known (2018) and that most places use, as far as I
-/// know. It starts like ours, and as much of each trade stays in it.
+/// know. It can start like ours, and as much of each trade stays in it.
 pub struct Elsewhere {
     pub threads: u128,
     pub coins: u128,
 }
 
 impl Elsewhere {
-    pub fn new(supply: u64) -> Self {
-        Elsewhere { threads: u128::from(FIRST_THREADS), coins: u128::from(supply) }
+    /// With as much in it as this one has now.
+    pub fn like(pool: &Pool) -> Self {
+        let (threads, coins) = pool.price();
+        Elsewhere { threads: u128::from(threads), coins: u128::from(coins) }
     }
 
     /// Whoever comes next gets this. Threads times coins stays the same, apart from the part that is left here.
