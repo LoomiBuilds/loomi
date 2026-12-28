@@ -340,24 +340,6 @@ impl<'a> Gang<'a> {
         }
     }
 
-    /// Without reading what comes back there are no lines. If a wallet asks for the newest turns, it gets impossible stakes.
-    fn listen(&self, buffer: &mut [u8]) {
-        // The machines send a lot. A question from a wallet is somewhere in between.
-        let began = Instant::now();
-        let _ = self.nameless.receive(buffer);
-        while began.elapsed() < 10 * PAUSE / 1_000 || (self.own.road().has_more() && began.elapsed() < PAUSE / 5) {
-            if self.nameless.road().has_more() {
-                let _ = self.nameless.receive(buffer);
-            }
-            if let Ok((bytes, from, Sender::Nameless)) = self.own.receive(buffer) {
-                if let Ok(Message::Read(None)) = deserialize(&bytes) {
-                    let _ = self.own.answer(&good(serialize(&self.impossible)), from);
-                    add(&self.sent.impossible);
-                }
-            }
-        }
-    }
-
     fn flood(mut self) {
         let (mut buffer, mut last_turn, mut was_refused) = (vec![0; PACKET + 1], 0, false);
         while !self.sent.is_over.load(Ordering::Relaxed) {
