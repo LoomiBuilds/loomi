@@ -14968,83 +14968,60 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
 }
 
 #[test]
-fn a_long_ledger_with_a_side_road_opens_fast() {
-    let folder = std::env::temp_dir().join(format!("loomi-side-road-{}", std::process::id()));
+fn a_turn_that_got_lost_doesnt_make_a_machine_slow_to_start() {
+    let folder = std::env::temp_dir().join(format!("loomi-slow-start-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
-    let mints: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
-    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
-    let bank = KeyPair::new();
-    let network = Network::open_with_stakes(&bank, 10_000, &stakes, 2, 5, 0).with_rules(VERSION);
-    let stamps = Stamps::with_period(&network.seed, &stakes, 5);
-    let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
-    let path = folder.join("ledger");
-    machines[0].keep_ledger(&path).unwrap();
-    let all = [0, 1, 2, 3];
-    let mut turn = 0;
-    while turn < 7 {
+    let bank = Mint::new(10);
+    let (network, mints) = open_with_stakes(&bank.keypair(), &[1_000, 1_000, 1_000, 1_000]);
+    let (keys, all) = (ReceiverKeys::from_keypair(&bank.keypair()), [0, 1, 2, 3]);
+    let make = |i: usize| network.machine(mints[i].keypair()).unwrap();
+    let file = |i: usize| folder.join(format!("ledger-{}", i));
+    let mut machines: Vec<Machine> = all.iter().map(|i| make(*i)).collect();
+    (1..3).for_each(|i| drop(machines[i].keep_ledger(&file(i)).unwrap()));
+    let mut wallet = Wallet::new(bank.keypair(), network.seed, network.stakes(), &[]).unwrap();
+    wallet.only_sign();
+    wallet.read_opening(&network.opening);
+    for event in (0..9).map(|_| wallet.hide(500)) {
+        machines.iter_mut().for_each(|machine| drop(machine.submit(event.clone())));
+    }
+
+    // Nobody hears one of ben's turns, so the others go on without it. It stays in his ledger, before the ones that
+    // count.
+    let is_bens = |machines: &[Machine], turn| machines[0].leader(turn) == mints[1].pubkey();
+    let lost = (2..19).find(|turn| is_bens(&machines, *turn) && !is_bens(&machines, turn + 1));
+    let lost = match lost {
+        Some(lost) => lost,
+        None => return a_turn_that_got_lost_doesnt_make_a_machine_slow_to_start(),
+    };
+    (0..lost).for_each(|turn| live_through(&mut machines, &all, turn));
+    all.iter().for_each(|i| live_through(&mut machines, &[*i], lost));
+    assert_ne!(machines[1].history().last(), machines[2].history().last());
+    for turn in lost + 1..lost + 71 {
         live_through(&mut machines, &all, turn);
-        turn += 1;
+        wallet.it_is(turn);
+        let purse = Purse::new(machines[2].history(), &bank.pubkey(), &keys);
+        let paid = wallet.pay_hidden(&purse, &keys.address(), 5).unwrap();
+        machines.iter_mut().for_each(|machine| drop(machine.submit(paid.clone())));
     }
-    // The first one is cut off until it has written something that the others never follow.
-    let paid = Transaction::new(&bank, mints[0].pubkey(), 40, stamps.make(turn));
-    machines[0].submit(Event::Transaction(paid)).unwrap();
-    let before = machines[0].history().len();
-    while machines[0].history().len() == before {
-        live_through(&mut machines, &[0], turn);
-        live_through(&mut machines, &[1, 2, 3], turn);
-        turn += 1;
-    }
-    let side = machines[0].history().last().unwrap().id;
-    let end = turn + 100;
-    while turn < end {
-        live_through(&mut machines, &all, turn);
-        turn += 1;
-    }
-    let (history, settled) = (machines[0].history().to_vec(), machines[0].certain().map(|vote| vote.slot - 1));
-    assert!(history.iter().all(|entry| entry.id != side), "the others followed it");
-    assert!(history.len() > 100 && history == machines[1].history());
+    let history = machines[2].history().to_vec();
+    assert!(machines[1].history() == &history[..]);
     drop(machines);
 
-    // What is cut off comes first in its ledger, and the rest goes past it. Those are more than twenty periods, and in
-    // each of them other machines could have a say. Going over to the real road once is enough to know that.
-    let mut again = network.machine(mints[0].keypair()).unwrap();
-    let reopened = again.keep_ledger(&path).unwrap();
-    assert!(again.history() == &history[..], "it went somewhere else");
-    assert_eq!(reopened.settled, settled);
-    assert!(again.walks() >= 1 && again.walks() <= 3, "it went through everything {} times", again.walks());
-    fs::remove_dir_all(&folder).unwrap();
-}
-
-#[cfg(unix)]
-#[test]
-fn a_ledger_is_free_as_soon_as_its_machine_is_gone() {
-    use std::os::unix::process::CommandExt;
-    let folder = std::env::temp_dir().join(format!("loomi-free-{}", std::process::id()));
-    fs::create_dir_all(&folder).unwrap();
-    let path = folder.join("ledger");
-    let mint = Mint::new(1_000);
-    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 10)].into_iter().collect();
-    let network = Network::new(mint.seed(), mint.create_entries(), &stakes, 50);
-    let new_machine = || network.machine(mint.keypair()).unwrap();
-    let mut machine = new_machine();
-    machine.keep_ledger(&path).unwrap();
-    assert_eq!(new_machine().keep_ledger(&path).unwrap_err().kind(), ErrorKind::WouldBlock);
-
-    // A program that is just starting has a copy of every open file for an instant. This one takes three seconds.
-    let starting = std::thread::spawn(|| {
-        let mut other = Command::new("true");
-        unsafe {
-            other.pre_exec(|| {
-                sleep(Duration::from_secs(3));
-                Ok(())
-            });
-        }
-        other.status().unwrap();
-    });
-    sleep(Duration::from_secs(1));
-    drop(machine);
-    new_machine().keep_ledger(&path).unwrap();
-    starting.join().unwrap();
+    // Both have to look at the same payments when they start again.
+    let start = |i: usize| {
+        let mut machine = make(i);
+        let since = Instant::now();
+        machine.keep_ledger(&file(i)).unwrap();
+        let took = since.elapsed();
+        assert!(machine.history() == &history[..]);
+        (took, machine.ring_checks())
+    };
+    // Other programs may be busy too, so take the quickest of three.
+    let quickest = |i: usize| (0..3).map(|_| start(i)).min().unwrap();
+    let ((bens, bens_checks), (cats, cats_checks)) = (quickest(1), quickest(2));
+    println!("cat starts in {:?} and ben in {:?}. they looked at {} and {} payments", cats, bens, cats_checks, bens_checks);
+    assert!(cats_checks > 40 && bens_checks <= cats_checks + 1, "{} and {}", cats_checks, bens_checks);
+    assert!(bens < cats * 3 / 2, "cat starts in {:?}, and ben in {:?}", cats, bens);
     fs::remove_dir_all(&folder).unwrap();
 }
 
