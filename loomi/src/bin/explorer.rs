@@ -93,7 +93,13 @@ fn coins(place: &str) -> Result<()> {
     let made = reading.books.coins.made();
     println!("people made {} coins in this network.", made.len());
     for coin in made {
-        println!("coin {}. there are {} of it.", coin_finder::title(coin), coin.supply);
+        let price = reading.books.coins.markets().get(&coin.id).map_or(String::new(), |market| {
+            match reading.history.len() as u64 - 2 <= market.opening_ends() {
+                true => " its market is opening.".to_string(),
+                false => format!(" {}.", price(market.pool())),
+            }
+        });
+        println!("coin {}. there are {} of it.{}", coin_finder::title(coin), coin.supply, price);
     }
     Ok(())
 }
