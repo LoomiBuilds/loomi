@@ -197,6 +197,8 @@ impl Prices {
                 like: coin_finder::like(book, coin).into_iter().map(coin_finder::label).collect(),
                 is_opening: card.is_opening,
                 price_in_threads: card.price_in_threads,
+                market_cap_in_threads: card.market_cap_in_threads,
+                reached: card.reached,
                 threads: card.threads,
                 threads_traded: card.threads_traded,
                 last_settled: rounds.last().map(|round| round.turn),
