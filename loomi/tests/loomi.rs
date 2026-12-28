@@ -14986,6 +14986,8 @@ fn a_long_ledger_with_a_side_road_opens_fast() {
         turn += 1;
     }
     // The first one is cut off until it has written something that the others never follow.
+    let paid = Transaction::new(&bank, mints[0].pubkey(), 40, stamps.make(turn));
+    machines[0].submit(Event::Transaction(paid)).unwrap();
     let before = machines[0].history().len();
     while machines[0].history().len() == before {
         live_through(&mut machines, &[0], turn);
