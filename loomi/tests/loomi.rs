@@ -18293,8 +18293,15 @@ fn how_to_break(count: usize) -> (u64, usize) {
 
 #[test]
 fn thousands_of_broken_messages_stop_no_machine() {
-    let Crowd4 { network, bank, mints, mut machines, now, events, messages } = say_everything();
-    let written = machines[0].history().iter().flat_map(|entry| &entry.events);
+    let mut crowd = Crowd4::new(12);
+    let (mut events, mut messages) = crowd.say_everything(&[0, 1, 2, 3], 12);
+    // There are 24 kinds of messages, and 15 kinds of events.
+    let missing = |all: u8, kinds: HashSet<u8>| (0..all).filter(|kind| !kinds.contains(kind)).collect::<Vec<_>>();
+    let kinds: Vec<(u8, u8)> = messages.iter().map(|all| kinds_of(&all[0])).collect();
+    assert_eq!(missing(24, kinds.iter().map(|(kind, _)| *kind).collect()), Vec::<u8>::new());
+    let of_events = kinds.iter().filter(|(kind, _)| *kind == 0);
+    assert_eq!(missing(15, of_events.map(|(_, event)| *event).collect()), Vec::<u8>::new());
+    let written = crowd.machines[0].history().iter().flat_map(|entry| &entry.events);
     let written = written.filter(|event| events.contains(event)).count();
     assert!(written > 28, "only {} of {} are in the ledger", written, events.len());
     let (number, count) = how_to_break(30_000);
