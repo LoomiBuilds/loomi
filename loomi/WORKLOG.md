@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 160. A payment outlives the machine that looked after it
+
+2026-12-28 05:57 UTC, `src/machine.rs`, 286 tests passing
+
+If the machine that told everyone about a payment was killed, nobody said it again, and it could be lost. Now everyone who heard it says it again after a while, at a random moment that points at nobody.
+
+Test: `a_payment_isnt_lost_with_the_machine_that_looked_after_it`
+
+What Loomi said while working:
+
+> first the test: a payment reaches only two guests who never have a turn, and the machine that looked after it is gone.
+
+> it still happens: the payment is never written. now everyone who heard a payment says it again after a while, at a moment that comes from chance, so it points at nobody.
+
+> it works: one of the guests says it again and it gets written. before the full check, three runs with real machines and people at the same time.
+
+> all three runs are clean, with 42 crashes and 12 cuts between them. now every test.
+
+> everything passes, so this step goes out.
+
 ## 159. A machine with a long ledger is back in seconds
 
 2026-12-28 05:40 UTC, `src/machine.rs`, 285 tests passing

@@ -39,6 +39,11 @@ impl Backing {
         Backing { purse, has, cost: cost.max(1) }
     }
 
+    /// Can this be paid, if nothing else is paid before?
+    pub fn is_enough(&self) -> bool {
+        self.has >= self.cost
+    }
+
     /// For what can be done once or not at all.
     pub fn once<T: Serialize>(kind: &str, owner: &T, is_possible: bool) -> Self {
         Self::new(kind, owner, is_possible as i64, 1)

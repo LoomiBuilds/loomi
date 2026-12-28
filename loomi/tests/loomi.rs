@@ -11608,7 +11608,13 @@ fn a_program_that_works_longer_costs_more() {
 
 /// Everyone in `on` lives through this turn, and hears all that the others say.
 fn live_through(machines: &mut [Machine], on: &[usize], turn: u64) {
+    live_and_listen(machines, on, turn);
+}
+
+/// The same, and return who said what.
+fn live_and_listen(machines: &mut [Machine], on: &[usize], turn: u64) -> Vec<(usize, Message)> {
     let mut said: Vec<(usize, Message)> = vec![];
+    let mut heard = vec![];
     for &i in on {
         said.extend(machines[i].take_turn(turn).into_iter().map(|message| (i, message)));
     }
@@ -11618,7 +11624,9 @@ fn live_through(machines: &mut [Machine], on: &[usize], turn: u64) {
             let answers = machines[i].receive(message.clone(), turn);
             said.extend(answers.into_iter().map(|message| (i, message)));
         }
+        heard.push((from, message));
     }
+    heard
 }
 
 #[test]
@@ -14974,6 +14982,43 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
         }
     }
     assert!(late.is_empty(), "with these numbers it took so many turns: {:?}", late);
+}
+
+#[test]
+fn a_payment_isnt_lost_with_the_machine_that_looked_after_it() {
+    let bank = Mint::new(10_000);
+    let mints: Vec<Mint> = (0..6).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = mints[..4].iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::new(bank.seed(), bank.create_entries(), &stakes, 50);
+    let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let all = [0, 1, 2, 3, 4, 5];
+    (0..3).for_each(|turn| live_through(&mut machines, &all, turn));
+
+    // The network is cut in two. The payment came to machine 4, and that told everyone it could reach: only the two
+    // guests. They have no turns of their own. Then it is killed, and forgets it.
+    let (bob, poor) = (KeyPair::new().pubkey(), KeyPair::new());
+    let paid = Event::Transaction(Transaction::new(&bank.keypair(), bob, 40, network.seed));
+    let unpaid = Event::Transaction(Transaction::new(&poor, bob, 7, network.seed));
+    for i in 4..6 {
+        for event in &[&paid, &unpaid] {
+            assert!(machines[i].receive(Message::Event((*event).clone()), 3).is_empty());
+        }
+    }
+    // What the guests say again, and when.
+    let mut said = vec![];
+    for turn in 3..60 {
+        for (i, message) in live_and_listen(&mut machines, &all, turn) {
+            if let Message::Event(event) = message {
+                assert!(event == paid, "it says something again that nobody can pay");
+                said.push((i, turn));
+            }
+        }
+    }
+    assert_eq!(machines[0].balance(&bob), 40, "nobody ever wrote it down");
+    // It isn't said at once, or it would show who had it first. When one of them said it, everyone had it. Both can
+    // pick the same turn.
+    println!("the guests said it again: {:?}", said);
+    assert!(said.len() >= 1 && said.len() <= 2 && said.iter().all(|(i, turn)| *i >= 4 && *turn >= 8), "{:?}", said);
 }
 
 #[test]

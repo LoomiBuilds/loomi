@@ -50,6 +50,7 @@ use bincode::{serialize, serialized_size};
 use branches::Branches;
 use check_up::{CheckUp, Untrue};
 use checked::{Checked, Signatures};
+use crowd::random_below;
 use entry::Entry;
 use event::Event;
 use finding::Finding;
@@ -124,6 +125,10 @@ const MAX_SAID_AGAIN: usize = 800;
 
 /// How often to say the same event again. If nobody wrote it by then, it may not be possible.
 const MAX_REPEATS: usize = 5;
+
+/// If a payment that somebody else told everyone about waits for so many turns, say it again, or up to two times as
+/// many. After that it takes twice as long each time.
+const LONG_WAIT: u64 = 8;
 
 /// So many turns of a saved ledger are looked at together when the machine starts. More would make the sums only a
 /// little shorter, and `checked` has to remember all that is in them.
@@ -280,6 +285,12 @@ struct Handed {
     repeats: usize,
 }
 
+/// How many turns to wait before saying again what somebody else said, if that was done so many times already.
+fn long_wait(repeats: usize) -> u64 {
+    let least = LONG_WAIT << repeats;
+    least + random_below(least + 1)
+}
+
 type Stakes = HashMap<PublicKey, i64>;
 
 /// All amounts at the end of the history whose last entry is `id`.
@@ -351,6 +362,9 @@ pub struct Machine {
     tap: Option<Tap>,
     /// The ones of those that nobody else may know of, the longest ago first.
     handed: VecDeque<Handed>,
+    /// The ones that somebody else told everyone about, and that machine may be gone by now. Here `said` is the
+    /// turn from which on to say it again.
+    overheard: VecDeque<Handed>,
     /// The newest turn of somebody else that could have had more in it.
     had_room: Option<u64>,
     /// The turn it was when it last heard something.
@@ -470,6 +484,7 @@ impl Machine {
             wishes: HashMap::new(),
             tap: None,
             handed: VecDeque::new(),
+            overheard: VecDeque::new(),
             had_room: None,
             now: 0,
             checked: Checked::default(),
@@ -1466,7 +1481,27 @@ impl Machine {
             handed.repeats += 1;
             Message::Event(handed.event.clone())
         });
-        lost.collect()
+        let mut lost: Vec<Message> = lost.collect();
+        lost.extend(self.say_overheard(had_room, now));
+        lost
+    }
+
+    /// Whoever told everyone about a payment looks after it. But that machine can be killed right then. If the
+    /// network was cut in two, maybe only those have the payment who never get a turn. So everyone who has it says it
+    /// again after a while. When that is comes from chance, and in the same way for all of them, so it says
+    /// nothing about whose wallet it came from. What nobody could pay now stays where it is.
+    fn say_overheard(&mut self, had_room: u64, now: u64) -> Vec<Message> {
+        let (waiting, rules, accountant) = (&self.waiting, &self.rules, &self.accountant);
+        self.overheard.retain(|other| {
+            other.repeats < MAX_REPEATS && rules.allows(&other.event, now) && waiting.contains(&other.event)
+        });
+        let due = self.overheard.iter_mut().filter(|other| other.said < had_room);
+        let due = due.filter(|other| accountant.backing(&other.event).map_or(false, |backing| backing.is_enough()));
+        due.take(MAX_SAID_AGAIN).map(|other| {
+            other.repeats += 1;
+            other.said = now + long_wait(other.repeats);
+            Message::Event(other.event.clone())
+        }).collect()
     }
 
     /// Have its last vote written down, if nobody did that in this period yet. It earns something for
@@ -1606,7 +1641,9 @@ impl Machine {
             }
             Message::Events(events) => {
                 for event in self.keep_good(events) {
-                    self.wait(event);
+                    if self.wait(event.clone()) && self.overheard.len() < MAX_WAITING {
+                        self.overheard.push_back(Handed { event, said: now + long_wait(0), repeats: 0 });
+                    }
                 }
                 self.make_room();
                 vec![]
