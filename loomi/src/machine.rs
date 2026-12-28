@@ -1195,9 +1195,11 @@ impl Machine {
         if self.leaves_what_is_certain(&piece.after) {
             return false;
         }
-        let signatures = &mut self.signatures;
-        let mut possible = self.stakes.keys().chain(self.branches.stakers());
-        let signer = possible.find(|key| piece.verify_with(key, signatures)).cloned();
+        let signer = {
+            let signatures = &mut self.signatures;
+            let mut possible = self.stakes.keys().chain(self.branches.stakers());
+            possible.find(|key| piece.verify_with(key, signatures)).cloned()
+        };
         let signer = match signer {
             Some(signer) => signer,
             None => {
