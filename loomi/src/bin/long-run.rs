@@ -952,8 +952,8 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     let liar = plan.liar.filter(|_| lie.is_some()).map(|(liar, _)| homes[liar].card().key);
     for one in &verdict.caught {
         println!("machine {} was caught. machine {} had the proof written down in turn {}. of the {} that it put up, \
-            {} are still locked in the end", number_of(&one.liar), number_of(&one.by), one.turn, STAKE,
-            verdict.stakes.get(&one.liar).cloned().unwrap_or(0));
+            {} are still locked in the end", number_of(&one.liar), number_of(&one.by), one.turn,
+            threads(STAKE as u64 * unit), threads(verdict.stakes.get(&one.liar).cloned().unwrap_or(0)));
         if Some(one.liar) != liar {
             problems.push(format!("machine {} was punished, and it told no lie", number_of(&one.liar)));
         }
