@@ -1113,7 +1113,7 @@ impl Machine {
         let needed = self.accountant.stakes.turns_before(turn);
         let mut history = self.branches.history(after)?;
         history.truncate(needed as usize + 2);
-        let key = (history.last()?.id, self.accountant.stakes.turns_before(turn));
+        let key = (history.last()?.id, needed);
         if !self.elsewhere.contains_key(&key) {
             let stakes = Accountant::stakes_after(&history);
             self.elsewhere.insert(key, stakes.map(|stakes| stakes.voters_at(turn).clone()));
