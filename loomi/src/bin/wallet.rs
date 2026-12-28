@@ -1009,7 +1009,8 @@ fn trade(wallet: &str, place: &str, coin: &str, side: Side, amount: &str, limit:
     match side {
         Side::Buy if left > had => println!("you bought {} of {} for {}.", left - had, label, threads(amount)),
         Side::Sell if left < had => println!("you sold {} of {}.", had - left, label),
-        _ => println!("the price was worse than what you wanted, so nothing happened. you only paid the fee."),
+        _ => println!("the price was worse than what you wanted, so nothing happened. you only paid the fee. if the \
+            price moves fast, put within and a bigger number behind your order."),
     }
     if let Some(key) = key {
         if let Some(tokens) = pocket.hide_from(key, &books)? {
