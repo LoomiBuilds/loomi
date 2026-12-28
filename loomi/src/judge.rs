@@ -282,6 +282,7 @@ pub fn judge(evidence: &Evidence) -> Verdict {
             open: books.open.values().sum(),
             waiting: books.waiting(),
             in_programs: books.in_programs,
+            in_markets: books.in_markets,
             hidden: books.hidden,
             staked: books.staked(),
             fees: books.fees,
