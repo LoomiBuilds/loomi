@@ -339,7 +339,7 @@ impl Town {
         }).collect();
         let cards: Vec<_> = homes.iter().map(|home| home.card().clone()).collect();
         let stakes = cards.iter().map(|card| (card.key, 1_000)).collect();
-        let network = Network::open_with_stakes(bank, 1_000_000, &stakes, 2, 600, 0).with_rules(VERSION);
+        let network = Network::open_with_stakes(bank, 1_000_000, &stakes, 2, 600, 0).with_rules(RULES);
         let invitation = good(Invitation::new(network, TURN, cards).with_gift(GIFT));
         good(invitation.write(&folder.join("invitation")));
         homes.iter().for_each(|home| good(home.join(&invitation)));
