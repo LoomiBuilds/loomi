@@ -631,7 +631,7 @@ impl<'a> Person<'a> {
                 ("send-coin", words(&[coin, open, &amount]), format!("sends {} {} of {}", friend, amount, coin))
             }
             80..=87 => {
-                ("buy", words(&[coin, &amount, "900000"]), format!("wants nearly all of {} for {}", coin, amount))
+                ("buy", words(&[coin, &money, "900000"]), format!("wants nearly all of {} for {}", coin, money))
             }
             88..=91 => ("price", words(&[coin, "buy", &amount]), format!("asks what {} costs", coin)),
             92..=99 => ("take-home", vec![], "takes home what came back from markets".to_string()),
