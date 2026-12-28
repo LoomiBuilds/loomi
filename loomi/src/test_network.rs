@@ -197,6 +197,19 @@ if many people sell in the same moment, or if you have a lot of it, you get much
 
   cargo run --release --bin explorer market my-machine
 
+14. see that as a drawing, and what all of the coin would cost together. put the coin at the end and how many turns go into each
+stroke, such as BOAT-1 60 for a minute:
+
+  cargo run --release --bin explorer candles my-machine
+
+what all of it would cost is a big number that takes little money. look at how much is really in the market.
+
+15. if you have a website, these two print the prices for a program. the first one is the whole picture, and it ends like the
+one before. the other one is what is new since a turn, such as BOAT-1 0 for everything, and it says which turn to ask for next time:
+
+  cargo run --release --bin explorer candles-json my-machine
+  cargo run --release --bin explorer since-json my-machine
+
 what others can see: that your machine is there, and its address on the internet. the machines that it talks to
 can guess that a payment or a wish came from it, and one person runs the first four. of a payment in secret, the ledger shows
 that somebody paid, but not who, to whom or how much. each one hides its coin among 8, and that is a small crowd.

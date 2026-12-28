@@ -5,7 +5,8 @@
 //!     cargo run --bin explorer coin <machine> <coin>        who made it, and how many there are
 //!     cargo run --bin explorer coin-json <machine> <coin>   the same for a website, with the picture in it
 //!     cargo run --bin explorer market <machine> <coin>      what it costs, and how that changed
-//!     cargo run --bin explorer candles-json <machine> <coin> <turns>   the same as candles, with so many turns in each
+//!     cargo run --bin explorer candles <machine> <coin> <turns>        a drawing of the price, with so many turns in each stroke
+//!     cargo run --bin explorer candles-json <machine> <coin> <turns>   the same for a website that draws it better
 //!     cargo run --bin explorer since-json <machine> <coin> <turn>      every price from this turn on
 //!     cargo run --bin explorer prices-json <machine>        every coin that has a market, for a website that lists them
 //!     cargo run --bin explorer picture <machine> <coin>     its picture, here in the terminal
@@ -46,8 +47,11 @@ use std::time::Duration;
 /// How long to wait for the machines.
 const PATIENCE: Duration = Duration::from_secs(60);
 
-/// How many rounds fit on a page.
-const ROUNDS: usize = 20;
+/// How many prices fit on a page.
+const PRICES: usize = 20;
+
+/// How many candles fit next to each other.
+const CANDLES: usize = 24;
 
 #[allow(dead_code)]
 fn main() {
@@ -63,6 +67,7 @@ pub fn run(args: &[String]) {
         ["coin", place, coin] => coin_in_words(place, coin),
         ["coin-json", place, coin] => coin_in_json(place, coin),
         ["market", place, coin] => market(place, coin),
+        ["candles", place, coin, turns] => candles_in_words(place, coin, turns),
         ["candles-json", place, coin, turns] => candles_in_json(place, coin, turns),
         ["since-json", place, coin, turn] => since_in_json(place, coin, turn),
         ["prices-json", place] => prices_in_json(place),
@@ -70,7 +75,8 @@ pub fn run(args: &[String]) {
         ["picture", place, coin, file] => picture(place, coin, Some(file)),
         _ => {
             eprintln!("say one of these: history <machine>, coins <machine>, coin <machine> <coin>, coin-json \
-                <machine> <coin>, market <machine> <coin>, candles-json <machine> <coin> <turns in each>, since-json <machine> <coin> \
+                <machine> <coin>, market <machine> <coin>, candles <machine> <coin> <turns in each>, candles-json <machine> <coin> \
+                <turns in each>, since-json <machine> <coin> \
                 <turn>, prices-json <machine>, or picture <machine> <coin>, with the \
                 name of a new file after it if you want one. for <machine>, give the folder of your own machine, or the invitation if you have \
                 none. for <coin>, say its ticker, such as BOAT, or BOAT-2 if there are more of them.");
@@ -133,7 +139,7 @@ fn market(place: &str, text: &str) -> Result<()> {
     let market = card(&reading, coin)?.market.ok_or_else(|| wrong("this coin has no market".to_string()))?;
     println!("coin {}", coin_finder::title(coin));
     coin_finder::warn(&reading.books.coins, coin).into_iter().for_each(|line| println!("  {}.", line));
-    market.explain().iter().chain(&market.explain_cap()).chain(&market.draw(ROUNDS)).for_each(|line| println!("{}", line));
+    market.explain().iter().chain(&market.explain_cap()).chain(&market.draw(PRICES)).for_each(|line| println!("{}", line));
     println!("  {} ever changed sides here", threads(market.threads_traded.parse::<u64>().unwrap_or(0)));
     Ok(())
 }
@@ -146,6 +152,21 @@ fn chart<T, F: Fn(&MadeCoin, &Chart, u64, &Reading) -> Option<T>>(place: &str, t
     let chart = Chart::new(coin, &reading.books.coins, &reading.history);
     let chart = chart.ok_or_else(|| wrong("this coin has no market".to_string()))?;
     show(coin, &chart, number, &reading).ok_or_else(|| wrong("a candle has at least one turn".to_string()))
+}
+
+/// The price as a drawing, and what all of the coin would cost at the newest one.
+fn candles_in_words(place: &str, text: &str, turns: &str) -> Result<()> {
+    let lines = chart(place, text, turns, |coin, chart, turns, reading| {
+        let candles = Candles::new(coin, chart, turns, &reading.invitation)?;
+        let market = card(reading, coin).ok()?.market?;
+        let mut lines = vec![format!("coin {}", coin_finder::title(coin))];
+        lines.extend(coin_finder::warn(&reading.books.coins, coin).map(|line| format!("  {}.", line)));
+        lines.extend(candles.draw(CANDLES));
+        lines.extend(market.explain_cap());
+        Some(lines)
+    })?;
+    lines.iter().for_each(|line| println!("{}", line));
+    Ok(())
 }
 
 fn candles_in_json(place: &str, text: &str, turns: &str) -> Result<()> {

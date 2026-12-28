@@ -1,14 +1,18 @@
 //! Mia makes a coin, and its price moves from the first turn on, about once in a second. You see it go up and down while ten
-//! robots, ann and ben buy at different times. After that, a machine that cheats squeezes a big order. Run it with
-//! `cargo run --bin price-demo`. It takes less than a minute, and makes new keys each time.
+//! robots, ann and ben buy at different times. After that, a machine that cheats squeezes a big order. In the end somebody
+//! who wasn't there draws all of it with the explorer. Run it with `cargo run --bin price-demo`. It takes about a minute, and
+//! makes new keys each time.
 //!
 //! The four machines are the real program, each a process of its own, and the fourth one belongs to mallory, see
 //! `cutter::squeeze_orders`. Everything that is shown about prices is worked out from the ledger, while it is written.
 //! The orders are signed right here, with the limits that a wallet picks, see `preview`. A real wallet does more: it takes
 //! the threads out of hiding first, and orders with a key that is only for this one coin, see `market-demo`.
 
+extern crate serde_json;
 extern crate solana;
 
+#[path = "explorer.rs"]
+mod explorer_program;
 #[path = "machine.rs"]
 mod machine_program;
 
@@ -28,7 +32,7 @@ use solana::pool::{Order, Pool, Side};
 use solana::preview::{Preview, ON_ITS_WAY};
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::threads::threads;
-use solana::trades::Trades;
+use solana::trades::{decimal, Trades};
 use solana::user_coin::CoinId;
 use solana::versions::VERSION;
 use solana::visitor::Visitor;
@@ -42,7 +46,7 @@ use std::io::{copy, sink, stdin};
 use std::net::{SocketAddr, UdpSocket};
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
-use std::process::{exit, id, Child, Command, Stdio};
+use std::process::{exit, id, Child, Command, Output, Stdio};
 use std::thread::{sleep, spawn};
 use std::time::{Duration, Instant};
 
@@ -73,6 +77,9 @@ const BAR: f64 = 14.0;
 /// How often to try again if mallory's machine was too slow.
 const TRIES: usize = 4;
 
+/// How many turns go into one stroke of the drawing.
+const STROKE: u64 = 5;
+
 /// The first word for the machine that cheats.
 const CHEAT: &str = "cheat";
 
@@ -84,6 +91,7 @@ fn main() {
             stop_with_the_demo();
             machine_program::run(&rest);
         }
+        Some("explorer") => explorer_program::run(&rest.iter().map(|word| word.to_string_lossy().into_owned()).collect::<Vec<_>>()),
         Some(CHEAT) => {
             stop_with_the_demo();
             let key = good(key_file::open_or_create(Path::new(&rest[1])));
@@ -438,6 +446,7 @@ fn show(folder: &Path) {
         cheat.lines_with("would earn nothing").len() + cheat.lines_with("it bought for").len(),
         cheat.lines_with("it bought for").len(), SMALL);
     big_orders(&town, &mut chart, cheat);
+    look_back(&town, &chart);
 
     let reading = town.read();
     let claims = town.people().into_iter().map(|person| {
@@ -715,6 +724,84 @@ fn worst_time<F: Fn(&Preview) -> u64>(town: &Town, chart: &mut Chart, cheat: &Ru
         go_out(town, chart, who);
     }
     give_up("mallory's machine is always too slow");
+}
+
+/// What the explorer prints for these words. It is a process of its own, and knows nothing about this one.
+fn explorer(town: &Town, words: &[&str]) -> String {
+    let mut command = Command::new(good(current_exe()));
+    let Output { status, stdout, stderr } = good(command.arg("explorer").args(words).current_dir(&town.folder).output());
+    if !status.success() {
+        give_up(&String::from_utf8_lossy(&stderr));
+    }
+    good(String::from_utf8(stdout))
+}
+
+fn json(town: &Town, words: &[&str]) -> serde_json::Value {
+    good(serde_json::from_str(&explorer(town, words)))
+}
+
+/// The number that a website finds under this name. The big ones are text.
+fn number(value: &serde_json::Value) -> f64 {
+    found(value.as_f64().or_else(|| value.as_str()?.parse().ok()))
+}
+
+/// Somebody who wasn't there draws the price. Then compare what a website would get with what was shown here before.
+fn look_back(town: &Town, chart: &Chart) {
+    // The price of every turn in which something changed sides, as this program saw it, and how many bought and sold.
+    let seen: Vec<(u64, String, u64, u64)> = chart.ticks.iter().filter_map(|tick| {
+        let count = |side: Side| {
+            tick.orders.iter().filter(|settled| settled.order.side == side && settled.gets.is_some()).count() as u64
+        };
+        let (buys, sells) = (count(Side::Buy), count(Side::Sell));
+        let (threads, coins) = tick.price;
+        if buys + sells > 0 { Some((tick.turn, decimal((threads.into(), coins.into())), buys, sells)) } else { None }
+    }).collect();
+    // One machine can be a moment behind the others.
+    let start = Instant::now();
+    let since = loop {
+        let since = json(town, &["since-json", "machine-1", "BOAT", "0"]);
+        if number(&since["up_to_turn"]) as usize + 1 >= chart.turns {
+            break since;
+        }
+        if start.elapsed() > PATIENCE {
+            give_up("the first machine doesn't have all of it");
+        }
+        sleep(TURN);
+    };
+
+    println!("\ndan wasn't there. he has no wallet, and nobody wrote down a price anywhere. he only has the orders in the ledger of \
+        machine 1, and works it out from those:\n");
+    let stroke = STROKE.to_string();
+    println!("dan types: cargo run --release --bin explorer candles machine-1 BOAT {}\n", stroke);
+    println!("{}", explorer(town, &["candles", "machine-1", "BOAT", &stroke]).trim_end());
+
+    let list = |value: &serde_json::Value| found(value.as_array()).clone();
+    let told: Vec<(u64, String, u64, u64)> = list(&since["prices"]).iter().map(|moved| {
+        let price = found(moved["price_in_threads"].as_str()).to_string();
+        (number(&moved["turn"]) as u64, price, number(&moved["buys"]) as u64, number(&moved["sells"]) as u64)
+    }).collect();
+    if told != seen {
+        give_up("the explorer tells other prices than the ones that were shown here");
+    }
+    let candles = list(&json(town, &["candles-json", "machine-1", "BOAT", &stroke])["candles"]);
+    let sum = |name: &str| candles.iter().map(|candle| number(&candle[name]) as u64).sum::<u64>();
+    let (buys, sells) = (seen.iter().map(|tick| tick.2).sum::<u64>(), seen.iter().map(|tick| tick.3).sum::<u64>());
+    // Each one has to have the highest and the lowest of the prices in it, and those can be where it opened.
+    let is_right = |candle: &serde_json::Value| {
+        let (first, last) = (number(&candle["first_turn"]) as u64, number(&candle["last_turn"]) as u64);
+        let inside = seen.iter().filter(|tick| tick.0 >= first && tick.0 <= last);
+        let prices: Vec<f64> = inside.map(|tick| good(tick.1.parse())).collect();
+        let (open, close) = (number(&candle["open"]), number(&candle["close"]));
+        prices.last() == Some(&close) && prices.iter().cloned().fold(open, f64::max) == number(&candle["high"])
+            && prices.iter().cloned().fold(open, f64::min) == number(&candle["low"])
+    };
+    let is_joined = candles.windows(2).all(|pair| pair[0]["close"] == pair[1]["open"]);
+    if (sum("buys"), sum("sells")) != (buys, sells) || !is_joined || !candles.iter().all(is_right) {
+        give_up("the candles don't fit the prices that were shown here");
+    }
+    println!("\na website gets the same as numbers. its {} prices are the ones that you saw above, turn by turn. none is missing, and \
+        none was added. the {} strokes have all {} buys and {} sales in them. nothing in there says who bought or sold.", told.len(),
+        candles.len(), buys, sells);
 }
 
 /// Let somebody who believes no machine read what all of them left behind.

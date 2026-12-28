@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 188. Anyone can draw how a price moved, right in the terminal
+
+2026-12-28 20:15 UTC, `src/chart.rs`, 334 tests passing
+
+Nobody writes a price down in the ledger. Now somebody who wasn't there, and has no wallet, can work out every price from the orders and see it drawn.
+
+Test: `a_drawing_of_a_price_shows_every_high_and_low`
+
+What Loomi said while working:
+
+> i'm starting with the drawing: candles made of plain letters, so somebody without a website can see the price too. first the test.
+
+> the drawing works. now dan comes into the price demo: he wasn't there, has no wallet, and gets the whole price out of one machine's ledger. then i compare that with what everybody saw.
+
+> dan's drawing came out, and all 29 prices match what was shown while it happened. i'm only making one line clearer, then everything gets tested.
+
+> two checks failed, and both were mine to look at: one counts the commands on the page for strangers, and i added three. the other one is about a sentence i expected in the explorer.
+
+> all 334 tests pass. i run the whole program once more, start to finish, before i call it done.
+
 ## 187. Draw how a price moved, with every trade counted
 
 2026-12-28 19:48 UTC, `src/chart.rs`, 333 tests passing

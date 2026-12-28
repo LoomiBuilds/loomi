@@ -24,7 +24,7 @@ use solana::balance_tree::BalanceTree;
 use solana::balances::Balances;
 use solana::branches::Branches;
 use solana::breaker::{every_event, every_message, Breaker};
-use solana::chart::{cap, Candle, Chart};
+use solana::chart::{cap, About, Candle, Candles, Chart};
 use solana::checked::{Checked, Signatures};
 use solana::coin_card::CoinCard;
 use solana::coin_finder;
@@ -13855,11 +13855,11 @@ fn a_whole_test_network_opens_with_one_command() {
     let lines: Vec<Vec<String>> = page.lines()
         .filter_map(|line| line.trim().strip_prefix("cargo run --release --bin "))
         .map(|line| line.split_whitespace().map(String::from).collect()).collect();
-    // The three after the first six are about coins, see `a_stranger_makes_a_coin_with_the_lines_on_the_page`. The last five
-    // are about markets. Mia and ann type those in `market-demo`.
-    assert_eq!(lines.len(), 9 + 5);
+    // The three after the first six are about coins, see `a_stranger_makes_a_coin_with_the_lines_on_the_page`. The last eight
+    // are about markets. Mia and ann type the first five of those in `market-demo`, and dan types the next one in `price-demo`.
+    assert_eq!(lines.len(), 9 + 8);
     let last: Vec<&str> = lines[9..].iter().map(|line| &line[1][..]).collect();
-    assert_eq!(last, vec!["open-market", "price", "buy", "sell", "market"]);
+    assert_eq!(last, vec!["open-market", "price", "buy", "sell", "market", "candles", "candles-json", "since-json"]);
     let program = |name: &str| match name {
         "machine" => env!("CARGO_BIN_EXE_machine"),
         "wallet" => env!("CARGO_BIN_EXE_wallet"),
@@ -18106,7 +18106,7 @@ fn the_explorer_shows_how_a_price_came_about() {
     let bars: Vec<usize> = drawn[1..3].iter().map(|line| line.matches('#').count()).collect();
     assert!(bars[0] == 30 && bars[1] < 30 && bars[1] > 0, "{}", drawn.join("\n"));
     assert!(drawn[1].contains("the opening") && drawn[1].contains("2 bought, 0 sold, 1 wanted more"), "{}", drawn[1]);
-    assert!(card.market.unwrap().draw(1)[0].contains("the newest 1 of 2 rounds"));
+    assert!(card.market.unwrap().draw(1)[0].contains("the newest 1 of 2 turns in which orders were settled"));
 }
 
 /// What the test saw itself when some orders were settled.
@@ -18314,7 +18314,7 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
     };
     assert_eq!(json["market"]["newest_rounds"][0]["price_in_threads"], "0.00698");
     let (is_done, text, _) = explorer(&["market", "machine", "BOAT"]);
-    for line in &["coin BOAT-2, Paper Boat", "it has a market", "every round so far", "##############################  turn",
+    for line in &["coin BOAT-2, Paper Boat", "it has a market", "every turn so far in which orders were settled", "##############################  turn",
         "one thread is worth about 143 of it. 1 bought, 0 sold", "1000 threads ever changed sides here"]
     {
         assert!(is_done && text.contains(line), "{:?} is missing in\n{}", line, text);
@@ -18329,6 +18329,18 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
     assert_eq!(drawn["first_turn_at_ms"], paper.started_at());
     assert_eq!((&candle["first_turn"], &candle["open"]), (&(turn / 5 * 5).into(), &"0.005".into()));
     assert_eq!((&candle["close"], &candle["high"], &candle["low"]), (&candle["high"], &json["market"]["price_in_threads"], &candle["open"]));
+    let (is_done, text, _) = explorer(&["candles", "machine", "BOAT", "5"]);
+    // One order for a thousand threads moved this from 5,000 to nearly 7,000.
+    let all = json["market"]["market_cap_in_threads"].as_str().unwrap();
+    assert_eq!(all, "6985");
+    for line in &["coin BOAT-2, Paper Boat", "### went up", &format!("all of it together would cost {} threads", all)] {
+        assert!(is_done && text.contains(line), "{:?} is missing in\n{}", line, text);
+    }
+    // Whoever only has the page finds all of these on it.
+    let page = guide(&home.card().address, &paper);
+    for words in &["candles", "candles-json", "since-json"] {
+        assert!(page.contains(&format!("  cargo run --release --bin explorer {} my-machine\n", words)), "{}", page);
+    }
     let (is_done, text, _) = explorer(&["since-json", "machine", "BOAT", &turn.to_string()]);
     let since: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert!(is_done && since["prices"].as_array().unwrap().len() == 1 && since["prices"][0]["turn"] == turn, "{}", text);
@@ -18374,6 +18386,68 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
 }
 
 #[test]
+fn a_drawing_of_a_price_shows_every_high_and_low() {
+    let candle = |first_turn: u64, prices: [&str; 4]| Candle {
+        first_turn,
+        last_turn: first_turn + 4,
+        is_over: first_turn < 20,
+        open: prices[0].to_string(),
+        high: prices[1].to_string(),
+        low: prices[2].to_string(),
+        close: prices[3].to_string(),
+        threads_traded: "7".to_string(),
+        buys: 1,
+        sells: 0,
+    };
+    let drawing = |candles: Vec<Candle>, most: usize| {
+        let about = About {
+            label: "BOAT-1".to_string(),
+            id: String::new(),
+            network: String::new(),
+            up_to_turn: 22,
+            first_turn_at_ms: 0,
+            turn_ms: 1_000,
+            note: "",
+        };
+        Candles { about, turns_in_each: 5, older_ones_left_out: 0, candles }.draw(most)
+    };
+    // It goes up, falls a lot after it was even higher, and stays where it is in the end. Nobody traded from turn 10 to 14.
+    let all = vec![candle(0, ["0.005", "0.012", "0.005", "0.011"]), candle(5, ["0.011", "0.016", "0.007", "0.008"]),
+        candle(15, ["0.008", "0.009", "0.006", "0.007"]), candle(20, ["0.007", "0.007", "0.007", "0.007"])];
+    let lines = drawing(all.clone(), 24);
+    let text = lines.join("\n");
+    // In front of each line is a price, and behind that every candle has four signs.
+    let rows: Vec<(f64, Vec<char>)> = lines.iter().filter_map(|line| {
+        let price = line.split_whitespace().next()?.parse().ok()?;
+        Some((price, line.chars().collect()))
+    }).collect();
+    assert!(rows.len() == 12 && rows.windows(2).all(|pair| pair[0].0 > pair[1].0), "{}", text);
+    assert_eq!((rows[0].0, rows[11].0), (0.016, 0.005));
+    let left = rows[11].1.iter().position(|c| *c == '#').unwrap();
+    let number = |text: &str| text.parse::<f64>().unwrap();
+    for (i, candle) in all.iter().enumerate() {
+        let prices = |signs: &str| -> Vec<f64> {
+            rows.iter().filter(|(_, row)| row.get(left + i * 4 + 1).map_or(false, |c| signs.contains(*c))).map(|row| row.0).collect()
+        };
+        let is_near = |one: f64, other: f64| (one - other).abs() < 0.000_51;
+        let (whole, body) = (prices("#o|"), prices("#o"));
+        assert!(is_near(whole[0], number(&candle.high)) && is_near(whole[whole.len() - 1], number(&candle.low)), "{}\n{}", i, text);
+        let (open, close) = (number(&candle.open), number(&candle.close));
+        assert!(is_near(body[0], open.max(close)) && is_near(body[body.len() - 1], open.min(close)), "{}\n{}", i, text);
+        assert_eq!(prices("o").is_empty(), close >= open, "{}\n{}", i, text);
+    }
+    assert!(text.contains("from turn 0 to turn 24") && text.contains("nobody traded") && text.contains("can still change"), "{}", text);
+
+    // With less room, it shows the newest ones and says what is missing. It also draws a price that never moved, or none.
+    let lines = drawing(all.clone(), 2);
+    assert!(lines.iter().any(|line| line.contains("from turn 15 to turn 24")), "{}", lines.join("\n"));
+    assert!(lines.iter().any(|line| line.contains("2 older ones")), "{}", lines.join("\n"));
+    let flat = drawing(vec![all[3].clone()], 24).join("\n");
+    assert!(flat.contains("0.007") && flat.matches("###").count() == 2, "{}", flat);
+    assert_eq!(drawing(vec![], 24), vec!["  nobody traded here so far"]);
+}
+
+#[test]
 fn robots_and_a_machine_that_cuts_in_line_pay_the_same_as_ann() {
     let demo = Command::new(env!("CARGO_BIN_EXE_market-demo")).output().unwrap();
     let text = String::from_utf8(demo.stdout).unwrap();
@@ -18406,7 +18480,7 @@ fn robots_and_a_machine_that_cuts_in_line_pay_the_same_as_ann() {
         "yes: every machine has the same history",
         "yes: all the money adds up",
         "yes: every wallet has what the ledger says",
-        "25 orders were settled at 1 markets, in 4 rounds",
+        "25 orders were settled at 1 markets, in 4 goes with one price each",
         "what this doesn't do",
     ] {
         let place = rest.find(line);
@@ -18464,6 +18538,12 @@ fn a_price_moves_from_the_first_turn_and_a_cheat_gains_little_from_a_careful_ord
         "ann buys ",
         "her wallet said: if it comes to less than ",
         "so the same machine made ",
+        "dan types: cargo run --release --bin explorer candles machine-1 BOAT 5",
+        "coin BOAT-1, Paper Boat",
+        "### went up",
+        "that was 10000 threads for the first time in turn ",
+        "are the ones that you saw above, turn by turn. none is missing, and none was added",
+        "nothing in there says who bought or sold",
         "yes: every machine has the same history",
         "yes: all the money adds up",
         "yes: every wallet has what the ledger says",
@@ -18569,7 +18649,7 @@ fn the_checker_counts_every_coin_at_a_market() {
     let verdict = judge(&all);
     assert!(verdict.is_good(), "{:?}", verdict.explain());
     assert_eq!((verdict.traded.markets, verdict.traded.rounds, verdict.traded.orders), (1, 2, 3));
-    assert!(verdict.explain().contains(&"3 orders were settled at 1 markets, in 2 rounds".to_string()));
+    assert!(verdict.explain().contains(&"3 orders were settled at 1 markets, in 2 goes with one price each".to_string()));
     // Many runs are added up from what each of them printed.
     let run = Run::read(&format!("the number of this run is 7. to play it again: long-run 7 200\n  {}\nnothing went wrong in \
         this run\n", verdict.explain().join("\n  "))).unwrap();

@@ -17,7 +17,7 @@ use threads::threads;
 use trades::{decimal, Round, Trades};
 use user_coin::{CoinBook, CoinId};
 
-/// A card has the newest rounds, up to so many. A market that runs for years has millions.
+/// A card has the newest prices, up to so many. A market that runs for years has millions.
 pub const NEWEST: usize = 100;
 
 /// How long the longest bar of a drawing is.
@@ -46,7 +46,7 @@ pub struct MarketCard {
     pub maker_counted_until_turn: u64,
     pub maker_bought_early: String,
     pub maker_got: String,
-    /// In how many rounds anybody ordered something.
+    /// How often orders were settled here. Each time is one turn, or ten with the old rules, and has one price for everybody.
     pub rounds: usize,
     /// The oldest of these comes first.
     pub newest_rounds: Vec<Round>,
@@ -122,15 +122,16 @@ impl MarketCard {
         lines
     }
 
-    /// The newest rounds, one on each line, with a bar for the price. The longest bar is the dearest of them.
+    /// What was settled last, one turn on each line, with a bar for the price. The longest bar is the dearest of them.
     pub fn draw(&self, most: usize) -> Vec<String> {
         let shown = &self.newest_rounds[self.newest_rounds.len().saturating_sub(most)..];
         let price = |round: &Round| round.price.0 as f64 / round.price.1 as f64;
         let highest = shown.iter().map(price).fold(0.0, f64::max);
         let mut lines = vec![match shown.len() {
             0 => "  nothing was settled here so far".to_string(),
-            count if count < self.rounds => format!("  the newest {} of {} rounds. a longer bar is a dearer coin:", count, self.rounds),
-            _ => "  every round so far. a longer bar is a dearer coin:".to_string(),
+            count if count < self.rounds => format!("  the newest {} of {} turns in which orders were settled. a longer bar is a dearer \
+                coin:", count, self.rounds),
+            _ => "  every turn so far in which orders were settled. a longer bar is a dearer coin:".to_string(),
         }];
         lines.extend(shown.iter().map(|round| {
             let bar = "#".repeat(((price(round) / highest * BAR as f64).round() as usize).max(1));
@@ -217,7 +218,7 @@ impl Prices {
     }
 }
 
-/// The rounds of one coin, or none.
+/// Everything that was settled for one coin, or nothing.
 pub fn rounds_of(rounds: &HashMap<CoinId, Vec<Round>>, coin: &CoinId) -> Vec<Round> {
     rounds.get(coin).cloned().unwrap_or_default()
 }
