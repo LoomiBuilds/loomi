@@ -18,7 +18,7 @@ pub enum Witness {
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub enum Condition {
-    Timestamp(DateTime<Utc>),
+    Timestamp(#[serde(with = "date")] DateTime<Utc>),
     Signature(PublicKey),
 }
 
