@@ -10581,7 +10581,7 @@ fn a_wallet_pays_in_private_unless_told_otherwise() {
     refuses("teapot", &["show", "/no/such/wallet", paper], "there is no wallet");
 
     // The bank has only open money at first. It isn't used in secret behind somebody's back.
-    does("otter", &["show", bank_file, paper], &["in secret: 0", "in the open: 1000"]);
+    does("otter", &["show", bank_file, paper], &["in secret: 0 threads", "in the open: 1000 threads"]);
     refuses("otter", &["pay", bank_file, paper, &hidden, "35"], "hide some first");
     refuses("otter", &["hide", bank_file, paper, "1001"], "only has 1000");
     // Nobody has hidden anything yet, so it makes all eight coins of the first crowd.
