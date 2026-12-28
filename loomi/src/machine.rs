@@ -388,6 +388,8 @@ pub struct Machine {
     /// The last turn that was decided and that this machine has. Its history goes on from there while it
     /// waits for the turns up to a newer one.
     firm: Option<Hash>,
+    /// Two roads that start after this turn each look better from the other one, see `go_to_best`.
+    torn_after: Option<Hash>,
     /// The votes that `decided` comes from, to show to a machine that didn't hear them.
     deciding_votes: Vec<SignedVote>,
     /// This machine's newest pledge.
