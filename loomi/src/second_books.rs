@@ -484,7 +484,9 @@ impl<'a> SecondBooks<'a> {
             }
             Plan::Coin(CoinAction::CreateWithMarket { supply, ref name, ref look }) => {
                 self.market_rules();
+                self.check_name(name);
                 let market = SecondMarket::open(tr.from, supply, self.turn, self.has_rounds);
+                let market = if self.counts_in_looms() { market.map(SecondMarket::in_looms) } else { market };
                 let is_open = self.coins
                     .open_market(tr.sig, tr.from, supply, name.clone(), look.clone(), self.turn);
                 match market {
