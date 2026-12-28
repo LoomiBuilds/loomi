@@ -55,6 +55,11 @@ pub const VERSION: u32 = 2;
 /// have an address. Whoever does this shows which old coin it was, one last time. No new ones can be made.
 pub const HIDDEN_SENDERS: u32 = 2;
 
+/// From this version on, a coin that somebody makes can have a name. A program that only knows the rules before
+/// that can't even read such a message, so nobody may write one down earlier. This program doesn't say that it
+/// is ready for these rules yet.
+pub const NAMED_COINS: u32 = 3;
+
 /// The new rules start this many periods after the one in which enough confirmed that they are ready. With
 /// ordinary periods, everyone knows of it for fifty minutes before.
 pub const NOTICE: u64 = 6;
