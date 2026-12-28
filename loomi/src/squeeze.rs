@@ -77,9 +77,9 @@ fn best(pool: &Pool, order: &Order, cheat: &Cheat) -> Squeeze {
         let step = ((to - from) / TRIES).max(1);
         let mut brings = from;
         while brings <= to {
-            let gains = gains(pool, order, brings);
+            let (parts, gains) = gains(pool, order, brings, cheat);
             if gains > best.gains {
-                best = Squeeze { brings, gains };
+                best = Squeeze { brings, parts, gains };
             }
             brings += step;
         }
