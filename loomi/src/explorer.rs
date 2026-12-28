@@ -193,7 +193,7 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
             let outputs = payment.hidden.payment.outputs.iter();
             let created: Vec<_> = outputs.map(|output| output.amount).collect();
             let payout = payment.payout.as_ref().map(|payout| {
-                format!(", and gives {} {} in public", short(&payout.to), payout.tokens)
+                format!(", and gives {} {} in public", short(&payout.to), threads(payout.tokens))
             });
             let fee = match payment.fee {
                 0 => String::new(),
