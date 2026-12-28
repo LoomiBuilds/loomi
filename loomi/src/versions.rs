@@ -64,8 +64,8 @@ pub const HIDDEN_SENDERS: u32 = 2;
 pub const NAMED_COINS: u32 = 3;
 
 /// From this version on, a coin can be made together with a `market`, and everybody can trade there. Coins that were
-/// made before go on as they are, and never get one. Whatever I change about the price or the rounds from now on
-/// needs another version, because a network may run with these rules already.
+/// made before go on as they are, and never get one. In these rules a market has one price for its first 120 turns,
+/// and then one for every 10 turns. That is over since `EVERY_TURN`.
 pub const MARKETS: u32 = 4;
 
 /// From this version on, a turn may not be longer than a machine makes it by itself. Before, everybody took any length
