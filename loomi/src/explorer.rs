@@ -126,7 +126,7 @@ fn explain_from(entries: &[Entry], start: &Hash, first_turn: Option<u64>) -> Vec
         for event in &entry.events {
             told.extend(story.tell(event, i).0);
         }
-        told.extend(story.end_entry(i, None));
+        told.extend(story.end_entry(i, entry, None));
         if told.is_empty() {
             heading += " nothing happened";
         }
