@@ -57,7 +57,7 @@ impl MarketCard {
         let part = |part: MarketPart| market.part(part).to_string();
         let price = market.pool().price();
         let price = (u128::from(price.0), u128::from(price.1));
-        let is_opening = now <= market.opening_ends();
+        let is_opening = market.is_opening(now);
         MarketCard {
             opening_until_turn: market.opening_ends(),
             is_opening,
