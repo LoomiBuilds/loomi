@@ -54,7 +54,7 @@ pub enum Side {
     Sell,
 }
 
-/// Somebody wants to trade.
+/// Somebody wants to trade. Nobody can want more than `SUPPLY.1` coins, because there never are that many.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy)]
 pub struct Order {
     pub side: Side,
