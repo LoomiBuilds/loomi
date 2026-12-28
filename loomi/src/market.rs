@@ -266,6 +266,8 @@ pub struct MarketBook {
     markets: HashMap<CoinId, Market>,
     /// Does the next turn have the rules of `versions::EVERY_TURN`?
     every_turn: bool,
+    /// Does this network count its money in looms? See `versions::LOOMS`.
+    in_looms: bool,
     /// Which markets have orders to settle at the end of a turn.
     due: HashMap<u64, Vec<CoinId>>,
     /// All threads in here, also the ones that wait.
