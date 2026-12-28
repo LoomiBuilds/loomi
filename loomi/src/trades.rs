@@ -65,6 +65,9 @@ impl Round {
             threads_traded: traded.to_string(),
             maker_got: closed.maker_part,
             price: closed.price,
+            after: pool.price(),
+            threads_in_market: pool.threads(),
+            traded,
         }
     }
 }
