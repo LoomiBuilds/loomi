@@ -519,9 +519,9 @@ impl<'a> SecondBooks<'a> {
     /// Work out what the markets pay at the end of this turn, and look whether the machines' own way comes to the same.
     fn settle_markets(&mut self) {
         let mut theirs: BTreeMap<Signature, Vec<Paid>> = BTreeMap::new();
-        for settled in self.coins.end_turn(self.turn) {
-            let paid = (settled.owner, settled.threads(), settled.coins());
-            theirs.entry(settled.coin).or_insert_with(Vec::new).push(paid);
+        for closed in self.coins.end_turn(self.turn) {
+            let paid = closed.orders.iter().map(|settled| (settled.owner, settled.threads(), settled.coins()));
+            theirs.insert(closed.coin, paid.chain(Some((closed.maker, closed.maker_part, 0))).collect());
         }
         let turn = self.turn;
         let mine: BTreeMap<Signature, Vec<Paid>> = self.markets.iter_mut()
