@@ -15414,7 +15414,7 @@ fn a_stranger_joins_with_one_line() {
     let to_bob = text.split_whitespace().find(|word| word.starts_with("hidden-")).unwrap();
     let (is_done, text) =
         wallet_says("otter", &["pay", bank, stranger.to_str().unwrap(), to_bob, "35"]);
-    assert!(is_done && text.contains("35 is paid in secret"), "{}", text);
+    assert!(is_done && text.contains("you paid 35 threads in secret"), "{}", text);
     assert!(!text.contains("no machine of your own"), "{}", text);
 
     // The next stranger can come in through this one. And it starts again like any other.
