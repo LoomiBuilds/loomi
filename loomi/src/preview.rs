@@ -16,7 +16,7 @@
 use market::Market;
 use pool::{Order, Pool, Side};
 use squeeze::squeeze;
-use threads::threads;
+use threads::{threads, LOOM};
 
 /// An order may take so many turns longer than it should. It goes through a few machines quietly first, some of them may be
 /// off or busy, and the wallet needs a moment to sign. It was 10 before, and on a slow computer some orders ran out on the
