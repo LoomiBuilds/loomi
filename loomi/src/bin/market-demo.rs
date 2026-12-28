@@ -357,20 +357,6 @@ impl Town {
         good(read(&self.folder.join("invitation"), PATIENCE))
     }
 
-    /// Read it again until this is there.
-    fn read_until<T, F: Fn(&Reading) -> Option<T>>(&self, what: F) -> T {
-        let start = Instant::now();
-        loop {
-            if let Some(answer) = what(&self.read()) {
-                return answer;
-            }
-            if start.elapsed() > PATIENCE {
-                give_up("this never came into the ledger");
-            }
-            sleep(Duration::from_millis(100));
-        }
-    }
-
     /// Read it again until it is like this.
     fn read_when<F: Fn(&Reading) -> bool>(&self, is_ready: F) -> Reading {
         let start = Instant::now();
