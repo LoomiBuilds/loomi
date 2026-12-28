@@ -17272,6 +17272,124 @@ fn a_machine_that_cuts_in_line_gains_nothing_from_whoever_is_careful() {
 }
 
 #[test]
+fn a_running_network_goes_over_to_markets_in_the_same_turn() {
+    // Networks open with these rules now. This one is older, and its coins only have names.
+    assert_eq!(VERSION, MARKETS);
+    let folder = std::env::temp_dir().join(format!("loomi-market-rules-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ann = KeyPair::new();
+    let (network, mints) = open_with_stakes(&ann, &[1_000; 4]);
+    let network = network.with_rules(MARKETS - 1);
+    let ledger = |i: usize| folder.join(format!("ledger-{}", i));
+    let switch_on = |i: usize, version| {
+        let mut machine = network.machine(mints[i].keypair()).unwrap();
+        machine.know_version(version);
+        machine.keep_ledger(&ledger(i)).unwrap();
+        machine.keep_promises(&folder.join(format!("promises-{}", i))).unwrap();
+        machine
+    };
+    // Nobody gave the fourth machine the new program. The others have the one that everybody gets.
+    let old = MARKETS - 1;
+    let mut machines: Vec<Machine> = (0..4).map(|i| switch_on(i, if i < 3 { VERSION } else { old })).collect();
+    let all = [0, 1, 2, 3];
+    let first = (1 + NOTICE) * 10;
+    let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
+    let hand_in = |machines: &mut Vec<Machine>, tr: &Transaction, turn: u64| {
+        let event = Event::Transaction(tr.clone());
+        machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Event(event.clone()), turn)));
+    };
+    let has = |machine: &Machine, tr: &Transaction| {
+        let event = Event::Transaction(tr.clone());
+        machine.history().iter().any(|entry| entry.events.contains(&event))
+    };
+    let name = |ticker| CoinName::new("Paper Boat", ticker).unwrap();
+    let (bob, cat) = (KeyPair::new(), KeyPair::new());
+
+    // Before the change a coin works like it always did, and nobody writes a market down.
+    let plain = Transaction::new_named_coin(&ann, 100, name("BOAT"), stamps.make(0));
+    let early = Transaction::new_coin_with_market(&ann, 1_000_000, name("SHIP"), stamps.make(0));
+    let gifts: Vec<Transaction> =
+        [&bob, &cat].iter().map(|who| Transaction::new(&ann, who.pubkey(), 1_000, stamps.make(0))).collect();
+    gifts.iter().chain(vec![&plain, &early]).for_each(|tr| hand_in(&mut machines, tr, 0));
+    (0..first - 1).for_each(|turn| live_through(&mut machines, &all, turn));
+    let last_one = Transaction::new_coin_with_market(&ann, 1_000_000, name("SHIP"), stamps.make(first - 1));
+    hand_in(&mut machines, &last_one, first - 1);
+    live_through(&mut machines, &all, first - 1);
+    assert_eq!(machines.iter().map(Machine::next_version).collect::<Vec<_>>(), vec![None; 4]);
+    assert_eq!(machines[0].version_at(first - 1), old);
+    assert!(has(&machines[0], &plain) && !has(&machines[0], &early) && !has(&machines[0], &last_one));
+
+    // In the first turn with the new rules a coin opens with its market. The fourth machine stops right before that.
+    let ship = Transaction::new_coin_with_market(&ann, 1_000_000, name("SHIP"), stamps.make(first));
+    let coin = ship.sig;
+    hand_in(&mut machines, &ship, first);
+    live_through(&mut machines, &all, first);
+    assert_eq!(machines[0].version_at(first), MARKETS);
+    let bobs = Transaction::new_trade(&bob, coin, buy(500), 1_000, stamps.make(first + 1));
+    hand_in(&mut machines, &bobs, first + 1);
+    (first + 1..first + 20).for_each(|turn| live_through(&mut machines, &all, turn));
+    assert!(machines[..3].iter().all(|machine| has(machine, &ship) && has(machine, &bobs)));
+    assert_eq!((machines[3].too_old(), machines[3].history().len() as u64), (Some((first, MARKETS)), first + 2));
+
+    // It gets the new program and goes on from its own folder. Then the second one is off for a while in the middle of
+    // the opening. Bob's order waits in both of them like in the others.
+    machines.truncate(3);
+    machines.push(switch_on(3, VERSION));
+    (first + 20..first + 50).for_each(|turn| live_through(&mut machines, &all, turn));
+    let cats = Transaction::new_trade(&cat, coin, buy(500), 1_000, stamps.make(first + 50));
+    hand_in(&mut machines, &cats, first + 50);
+    (first + 50..first + 60).for_each(|turn| live_through(&mut machines, &all, turn));
+    machines[1] = switch_on(1, VERSION);
+    let books = |machine: &Machine| Accountant::replay(machine.history(), &network.seed, None).unwrap();
+    for machine in &machines {
+        let books = books(machine);
+        let market = books.coins.markets().get(&coin).unwrap();
+        assert_eq!((market.waiting().len(), books.coins.balance(&coin, &bob.pubkey())), (2, 0));
+    }
+    let ends = books(&machines[0]).coins.markets().get(&coin).unwrap().opening_ends();
+    (first + 60..ends + 15).for_each(|turn| live_through(&mut machines, &all, turn));
+
+    // All of them paid out the same, and the old coin is still where it was. It has no market.
+    let share = 495 * 1_000_000 / (FIRST_THREADS + 2 * 2 * 495);
+    for machine in &machines {
+        assert!(machine.history() == machines[0].history() && machine.too_old().is_none());
+        let books = books(machine);
+        let coins = |who: &KeyPair| books.coins.balance(&coin, &who.pubkey());
+        assert_eq!((coins(&bob), coins(&cat), coins(&ann)), (share, share, 0));
+        assert_eq!(books.coins.balance(&plain.sig, &ann.pubkey()), 100);
+        assert!(books.coins.markets().get(&plain.sig).is_none());
+    }
+
+    // The checker reads what they left on the disk. It comes to what the voters signed, and to the same turn for the
+    // change.
+    drop(machines);
+    let paths: Vec<_> = (0..4).map(ledger).collect();
+    let ledgers: Vec<(&str, &std::path::Path)> = vec!["one", "two", "three", "four"].into_iter()
+        .zip(paths.iter().map(|path| &path[..])).collect();
+    let verdict = judge(&evidence(&network, &ledgers));
+    assert!(verdict.is_good(), "{}", verdict.explain().join("\n"));
+    assert_eq!(verdict.rules, vec![(0, old), (first, MARKETS)]);
+    assert_eq!(verdict.money.in_markets, 1_000 - 5);
+    fs::remove_dir_all(&folder).unwrap();
+
+    // A network that slept through a change goes through both, one after the other. And a wallet that only knows the
+    // rules before stops paying.
+    let (network, mints) = open_with_stakes(&ann, &[1_000; 3]);
+    let network = network.with_rules(MARKETS - 2);
+    let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    (0..2 * first + 30).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+    let books = SecondBooks::count(machines[0].history(), &network.stakes());
+    assert_eq!(books.rules().iter().map(|(_, version)| *version).collect::<Vec<_>>(), vec![2, 3, 4]);
+    assert_eq!(machines[0].version_at(2 * first + 30), MARKETS);
+    let newest = network.with_rules(VERSION);
+    let mut wallet = Wallet::new(KeyPair::new(), newest.seed, newest.stakes(), &[]).unwrap();
+    wallet.learn(&newest);
+    assert_eq!(wallet.too_old(), None);
+    wallet.know_version(old);
+    assert_eq!(wallet.too_old(), Some((0, MARKETS)));
+}
+
+#[test]
 fn the_networks_own_money_is_called_threads() {
     assert_eq!((threads(1u64), threads(0i64), test_threads(100)),
         ("1 thread".to_string(), "0 threads".to_string(), "100 test threads".to_string()));
