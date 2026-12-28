@@ -139,7 +139,7 @@ fn tell_owner(event: &Event, owner: &PublicKey, used: u64, got: u64) -> Option<S
         Event::HiddenDeposit(ref deposit) => {
             return match (deposit.from == *owner, got) {
                 (true, 0) => Some(format!("you hide {} for someone", threads(deposit.tokens))),
-                (true, _) => Some(format!("you hide {}. everyone can see that", got)),
+                (true, _) => Some(format!("you hide {}. everyone can see that", threads(got))),
                 (false, 0) => None,
                 (false, _) => {
                     let from = short(&deposit.from);
