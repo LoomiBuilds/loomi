@@ -230,6 +230,7 @@ impl Shelf {
             return false;
         }
         self.log.read(entry);
+        self.written.add(entry);
         self.made_in.resize(self.books.coins.made().len(), self.turns);
         self.turns += 1;
         self.remembered.borrow_mut().clear();
