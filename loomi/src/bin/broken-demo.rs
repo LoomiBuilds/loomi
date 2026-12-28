@@ -641,6 +641,10 @@ fn show(folder: Option<&Path>) {
     };
     println!("five people open a network. each has the same stake, and a turn takes 0.7 seconds. ann, ben, cat and dan switch \
         their machines on. the fifth is mallory, and she has other plans.");
+    if folder.is_some() {
+        println!("each of the four is the real machine program: a program of its own, with its own folder and its own ledger on \
+            the disk.");
+    }
     let mallory_key = found(keys.pop());
     let addrs: Vec<SocketAddr> = town.cards.iter().map(|card| card.address).collect();
     let mut sockets = sockets.into_iter();
