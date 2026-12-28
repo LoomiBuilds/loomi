@@ -364,7 +364,7 @@ impl<'a> Gang<'a> {
             }
             (0..AT_ONCE).for_each(|_| self.send_broken());
             self.send_old_enemies();
-            self.listen(&mut buffer);
+            sleep(BREATH);
         }
     }
 }
