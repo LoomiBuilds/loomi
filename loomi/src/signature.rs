@@ -1,5 +1,6 @@
 //! The `signature` crate provides functionality for public and private keys
 
+use curve25519_dalek::edwards::EdwardsPoint;
 use generic_array::GenericArray;
 use generic_array::typenum::{U32, U64};
 use ring::signature::Ed25519KeyPair;
