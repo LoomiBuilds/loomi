@@ -19067,9 +19067,15 @@ fn nobody_can_write_a_turn_that_a_wallet_cannot_read() {
     assert_eq!(machines[0].balance(&mallory.pubkey()), 0);
 
     // The honest ones still fill their turns as far as they always did, and all of them take that.
-    let (now, dave) = (hers + 12, KeyPair::new().pubkey());
+    // These need four turns, and mallory is off. Turns are drawn by chance, so take nine where the honest ones have enough.
+    let hers_of_nine = |now: &u64| (*now..now + 9).filter(|turn| machines[0].leader(*turn) == mallory.pubkey()).count();
+    let now = (hers + 12..).find(|now| hers_of_nine(now) <= 4).unwrap();
+    (hers + 12..now).for_each(|turn| live_through(&mut machines, &honest, turn));
+    let dave = KeyPair::new().pubkey();
+    // The clock of the first machine still says the turn before. If a new period begins now, it would refuse as too early
+    // what was signed in this one. That happened when this began in turn 20.
     let crowd: Vec<Event> = (0..1_000).map(|_| {
-        Event::Transaction(Transaction::new(&bank, dave, 1, stamps.make(now)))
+        Event::Transaction(Transaction::new(&bank, dave, 1, stamps.make(now - 1)))
     }).collect();
     machines[0].submit_all(crowd.clone());
     for i in 1..3 {
