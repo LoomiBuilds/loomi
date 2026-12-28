@@ -12293,7 +12293,7 @@ fn a_new_network_opens_with_the_newest_rules() {
         let mut reader = network.machine(KeyPair::new()).unwrap();
         reader.know_version(1);
         let check_up = reader.check_ledger(&ledger).unwrap();
-        assert_eq!((check_up.unknown, check_up.is_whole()), (Some((0, 2, 5)), true));
+        assert_eq!((check_up.unknown, check_up.is_whole()), (Some((0, VERSION, 5)), true));
 
         // Somebody has a network that is newer than this program. It says so before anything else, to a
         // machine and to a wallet, because both read this file.
