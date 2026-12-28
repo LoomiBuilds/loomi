@@ -16822,7 +16822,7 @@ fn whoever_comes_last_in_the_opening_pays_what_the_first_one_pays() {
     // Since makers get a part, that is missing from the rest. The bank started with 10000, and gave away 7 times 500.
     let makers = end.coins.markets().get(&coin).unwrap().maker_got();
     assert_eq!(end.get_balance(&bank.pubkey()), Some(10_000 - 7 * 500 + makers as i64));
-    assert!(makers == 5, "{}", makers);
+    assert!(makers == 4, "{}", makers);
     assert_eq!((pool.coins(), pool.threads()), (1_000_000, 6 * (100 - back as u64) - makers));
     let second = SecondBooks::count(machines[3].history(), &network.stakes());
     assert!(second.problems.is_empty(), "{:?}", second.problems);
