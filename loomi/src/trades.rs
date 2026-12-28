@@ -9,7 +9,7 @@
 //! ledger that somebody made up can't break the sums.
 
 use entry::Entry;
-use market::{Closed, MarketBook};
+use market::{Closed, Kind, MarketBook};
 use plan::Plan;
 use pool::{Order, Side};
 use preview::price_in_words;
