@@ -864,6 +864,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         markets: Mutex::default(),
         look: look.display().to_string(),
         counts: Mutex::default(),
+        unit,
     };
     let mut people: Vec<Person> = (0..NAMES.len()).map(|i| Person::new(i, &town, number)).collect();
     all_at_once(&mut people, &mut machines, |person| person.live());
