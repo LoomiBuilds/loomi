@@ -28,7 +28,7 @@
 //! does better with small orders in many turns.
 //!
 //! A pool with no threads in it would have no price. So every pool counts `FIRST_THREADS` that aren't
-//! there. They only set the first price. Nobody put them in, and nobody can get them out: even if every coin came
+//! there, or `FIRST_LOOMS`. They only set the first price. Nobody put them in, and nobody can get them out: even if every coin came
 //! back, that takes no more than the buyers paid.
 //!
 //! All rounding is in favor of the pool, so cutting a trade into many small ones never gives more.
