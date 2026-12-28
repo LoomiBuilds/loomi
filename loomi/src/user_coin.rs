@@ -46,7 +46,7 @@ pub enum CoinAction {
     CreateNamed { supply: u64, name: CoinName },
     /// Make a new coin, and its `market` with all of it inside. The maker can say and show something about it. This one and the next two count from
     /// `versions::MARKETS` on.
-    CreateWithMarket { supply: u64, name: CoinName },
+    CreateWithMarket { supply: u64, name: CoinName, look: CoinLook },
     /// Bring the transaction's `tokens` to the market of a coin, and get coins. Whoever signs wants at least
     /// `least` of them, and it has to be settled in the turn `last` or before.
     MarketBuy { coin: CoinId, least: u64, last: u64 },
