@@ -67,6 +67,7 @@ pub mod proof;
 pub mod purse;
 pub mod quiet;
 pub mod range_proof;
+pub mod reader;
 pub mod receipt;
 pub mod recorder;
 pub mod result;
