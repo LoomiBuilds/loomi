@@ -343,17 +343,17 @@ impl Desk {
         self.is_closed.store(true, Ordering::SeqCst);
     }
 
-    /// Somebody is here. If there are too many, whoever came first has to go.
-    fn seat(&self, number: u64, stream: &TcpStream) -> io::Result<()> {
-        let own = stream.try_clone()?;
+    /// Is there room for one more? If not, whoever came first has to go, once they had their moment.
+    fn has_room(&self) -> bool {
         let mut talks = enter(&self.talks);
-        while talks.len() >= MOST_AT_ONCE {
-            if let Some((_, oldest)) = talks.pop_front() {
+        let is_full = talks.len() >= MOST_AT_ONCE;
+        if is_full && talks.front().map_or(false, |(_, since, _)| since.elapsed() > MOMENT) {
+            if let Some((_, _, oldest)) = talks.pop_front() {
                 let _ = oldest.shutdown(Shutdown::Both);
+                return true;
             }
         }
-        talks.push_back((number, own));
-        Ok(())
+        !is_full
     }
 
     fn talk(&self, stream: &mut TcpStream) {
