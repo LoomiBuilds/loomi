@@ -13206,7 +13206,7 @@ fn a_machine_that_took_a_wrong_turn_does_not_ask_the_same_for_ever() {
     let mut machines: Vec<Machine> =
         mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
     let mut guest = network.machine(KeyPair::new()).unwrap();
-    for turn in 0..58 {
+    for turn in 0..120 {
         live_and_be_heard(&mut machines, turn).into_iter().for_each(|message| drop(guest.receive(message, turn)));
     }
     // Then the guest only hears the first machine, and that one hears nobody. The other three go on without them.
