@@ -24,8 +24,10 @@ pub struct Preview {
     pub gets: u64,
     /// How much worse that is than the price before, in percent.
     pub worse: u64,
-    /// The threads that a buyer would have back after selling all of it alone in the next round.
+    /// The threads that a buyer would have back after selling all of it alone right after.
     pub back: u64,
+    /// Is it settled in the turn in which it is written?
+    pub is_quick: bool,
     pub is_opening: bool,
     /// The first turn in which it's good to send it, and the one at whose end it is settled.
     pub start: u64,
