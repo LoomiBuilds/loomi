@@ -19804,6 +19804,10 @@ fn a_wallet_in_a_page_comes_back_with_twelve_words() {
         read_from(shelf, machine);
         assert!(machine.history().iter().rev().take(5).any(|entry| entry.events.len() >= count), "not everything was written down");
     };
+    let stamp = || {
+        let turn = machine.borrow().2;
+        stamps.make(turn)
+    };
     let coins: Vec<Transaction> = ["BOAT", "KITE"].iter().map(|ticker| {
         Transaction::new_coin_with_market(&bank, 1_000_000, CoinName::new("Paper Toy", ticker).unwrap(), stamps.make(0))
     }).collect();
