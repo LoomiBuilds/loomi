@@ -152,7 +152,7 @@ impl Pool {
 
     /// How many threads are really in here.
     pub fn threads(&self) -> u64 {
-        self.threads - FIRST_THREADS
+        self.threads - self.counted
     }
 
     pub fn coins(&self) -> u64 {
