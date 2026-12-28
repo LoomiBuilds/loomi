@@ -473,10 +473,15 @@ fn explain_transaction(tr: &Transaction, entry_index: usize, coins: &CoinNames) 
             let coin = coins.show(&tr.sig);
             return format!("{} makes a new coin, {}, {}, and has all {} of it", from, name.name(), coin, supply);
         }
-        Plan::Coin(CoinAction::CreateWithMarket { supply, ref name }) => {
+        Plan::Coin(CoinAction::CreateWithMarket { supply, ref name, ref look }) => {
             let coin = coins.show(&tr.sig);
-            return format!("{} makes a new coin, {}, {}, and all {} of it are in its market", from, name.name(), coin,
-                supply);
+            let picture = look.picture().map_or("", |_| ". it has a picture");
+            let said = match look.text() {
+                "" => String::new(),
+                text => format!(". its maker says: {}", text),
+            };
+            return format!("{} makes a new coin, {}, {}, and all {} of it are in its market{}{}", from, name.name(),
+                coin, supply, picture, said);
         }
         Plan::Coin(CoinAction::MarketBuy { coin, least, .. }) => {
             return format!("{} brings {} to the market, and wants at least {} of the coin {}", from,
