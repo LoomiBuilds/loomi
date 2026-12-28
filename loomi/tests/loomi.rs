@@ -14858,7 +14858,7 @@ fn the_rules_change_while_machines_stop_and_start() {
         sleep(Duration::from_millis(20));
     };
     assert_eq!(status.code(), Some(3));
-    fs::remove_file(place("ben").join("old-rules")).unwrap();
+    fs::write(place("ben").join("old-rules"), "2").unwrap();
     let ben = start("ben", "said-ben-again");
     ben.wait_until_it_says("all of them are right");
     let settled = |name: &str| Sighting::read(name, &place(name).join("ledger"), 0).map_or(0, |seen| seen.turn);
