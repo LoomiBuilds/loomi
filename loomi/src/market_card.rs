@@ -31,6 +31,10 @@ pub struct MarketCard {
     pub is_opening: bool,
     /// What one coin costs now, for somebody who wants very little of it. It is missing in the opening.
     pub price_in_threads: Option<String>,
+    /// What all of the coin would cost at that price. Nobody ever paid this much, and nobody can get it out, see `chart`.
+    pub market_cap_in_threads: Option<String>,
+    /// When it first got to certain numbers.
+    pub reached: Vec<Reached>,
     /// What is in the market, without the orders that wait.
     pub threads: String,
     pub coins: String,
