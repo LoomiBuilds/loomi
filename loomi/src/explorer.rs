@@ -495,7 +495,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             explain_way(&otherwise.0, &otherwise.1)
         ),
     };
-    format!("{} sets {} aside as {}: {}", from, tr.tokens, short(&tr.sig), ways)
+    format!("{} sets {} aside as {}: {}", from, threads(tr.tokens), short(&tr.sig), ways)
 }
 
 /// One way for a waiting payment to end.
