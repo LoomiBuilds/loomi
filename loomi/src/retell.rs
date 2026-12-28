@@ -104,7 +104,7 @@ pub fn retell_spending(program: &Program, input: &[Value]) -> Option<String> {
         return None;
     }
     let (to, tokens) = (name(input.get(1))?, number(input.get(2))?);
-    Some(format!("the shop spends {} of its earnings on {}", tokens, to))
+    Some(format!("the shop spends {} of its earnings on {}", threads(tokens), to))
 }
 
 fn retell_to_members(program: &Program, told: &Told, rules: &members::Rules) -> Option<String> {
