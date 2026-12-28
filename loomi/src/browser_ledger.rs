@@ -285,7 +285,7 @@ class Ledger {
         // Who votes that far ahead is in turns that it hasn't read.
         if (!this.#voters.for(answer.up_to_turn + 1)) await this.catchUp();
         return believe('an amount without proof', () => {
-            const vote = this.#decided(answer.votes);
+            const vote = this.#decided(answer.votes, this.#voters);
             for (const group of answer.groups) {
                 const accounts = group.accounts.map((account) => readAccount(unhex(account)));
                 // Each one names the next, so a gap shows that somebody has nothing.
