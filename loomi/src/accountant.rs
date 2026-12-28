@@ -411,15 +411,32 @@ impl Accountant {
 
     /// Is this something that only newer rules have? Machines that don't know them could not read it.
     fn is_too_early(&self, event: &Event) -> bool {
-        match *event {
+        let needs = match *event {
             Event::Transaction(ref tr) => match tr.plan {
-                Plan::Coin(CoinAction::CreateNamed { .. }) => {
-                    self.stakes.version_at(self.stakes.turns()) < NAMED_COINS
-                }
-                _ => false,
+                Plan::Coin(CoinAction::CreateNamed { .. }) => NAMED_COINS,
+                Plan::Coin(CoinAction::CreateWithMarket { .. })
+                | Plan::Coin(CoinAction::MarketBuy { .. })
+                | Plan::Coin(CoinAction::MarketSell { .. }) => MARKETS,
+                _ => return false,
             },
-            _ => false,
-        }
+            _ => return false,
+        };
+        self.stakes.version_at(self.stakes.turns()) < needs
+    }
+
+    /// Is this an order that can't be settled in time any more? If it is, it will never be again.
+    fn is_too_late(&self, event: &Event) -> bool {
+        let (coin, last) = match *event {
+            Event::Transaction(ref tr) => match tr.plan {
+                Plan::Coin(CoinAction::MarketBuy { coin, last, .. })
+                | Plan::Coin(CoinAction::MarketSell { coin, last, .. }) => (coin, last),
+                _ => return false,
+            },
+            _ => return false,
+        };
+        let turn = self.stakes.turns();
+        // The market itself may still be on its way.
+        last < turn || self.coins.markets().check(&coin, last, turn) == Err(TradeError::TooLate)
     }
 
     /// Does a waiting payment change if this person signs it? Try it on a copy, so a signature
