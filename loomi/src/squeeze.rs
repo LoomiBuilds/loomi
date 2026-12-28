@@ -16,8 +16,9 @@
 use market::MAKER_PART;
 use pool::{Order, Pool, Side};
 
-/// In so many turns it gets out again. Selling all in one turn would push the price back down against itself.
-const PARTS: u64 = 10;
+/// In so many turns it can get out again. Selling all in one turn pushes the price back down against itself. But what each
+/// part brings is rounded down to whole threads, so with little to sell, fewer parts are better. It tries all of these.
+const PARTS: [u64; 6] = [1, 2, 3, 4, 6, 10];
 
 /// How many sizes to try, and then again close to the best one.
 const TRIES: u64 = 60;
