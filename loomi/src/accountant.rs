@@ -17,6 +17,7 @@ use hidden_withdrawal::HiddenWithdrawal;
 use historian::Historian;
 use holding::Holdings;
 use ledger::verify_slice;
+use market::TradeError;
 use mint::Mint;
 use plan::{Plan, Witness};
 use price::Prices;
