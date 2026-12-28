@@ -12289,7 +12289,7 @@ fn a_new_network_opens_with_the_newest_rules() {
         let mut old = network.machine(mint.keypair()).unwrap();
         old.know_version(1);
         assert!(old.take_turn(0).is_empty() && old.submit(paid).is_none());
-        assert_eq!((old.too_old(), old.history().len()), (Some((0, 2)), 2));
+        assert_eq!((old.too_old(), old.history().len()), (Some((0, VERSION)), 2));
         let mut reader = network.machine(KeyPair::new()).unwrap();
         reader.know_version(1);
         let check_up = reader.check_ledger(&ledger).unwrap();
