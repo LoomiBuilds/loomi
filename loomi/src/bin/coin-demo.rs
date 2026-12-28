@@ -337,7 +337,7 @@ fn show(folder: &Path) {
     print(&ben.coins(&["coin BOAT-1, Paper Boat", ": 250\n"]));
     // Sending costs a little.
     mia.does("wallet pay", &format!("{} 10", ben.address("hidden")));
-    println!("\nmia also pays him 10 threads in secret, so that he can send something too.");
+    println!("\nmia also pays him 10 LOOM in secret, so that he can send something too.");
 
     let rex = Person::new(folder, "rex", &page);
     println!("\nnow rex comes. he wants people to take his coin for mia's. first he tries it with a zero in the ticker:");
