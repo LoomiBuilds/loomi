@@ -675,7 +675,7 @@ impl<'a> Person<'a> {
                 75..=84 => match jar {
                     None => ("publish", vec![&jar_text[..]], "publishes a jar".to_string()),
                     Some(ref jar) if is_even => {
-                        ("call", vec![&jar[..], &amount[..], "0"], format!("puts {} into a jar", amount))
+                        ("call", vec![&jar[..], &money[..], "0"], format!("puts {} into a jar", money))
                     }
                     Some(ref jar) => ("call", vec![&jar[..], "0", &amount[..]], format!("takes {} out of a jar", amount)),
                 },
