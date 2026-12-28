@@ -207,7 +207,7 @@ impl CoinBook {
         if !self.places.contains_key(&id) {
             self.places.insert(id, self.made.len());
             let number = self.made.len() as u64 + 1;
-            self.made.push(MadeCoin { id, number, maker, supply, name });
+            self.made.push(MadeCoin { id, number, maker, supply, name, look });
         }
     }
 
