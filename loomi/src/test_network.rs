@@ -171,8 +171,8 @@ file behind it:
 
   cargo run --release --bin wallet open-market my-wallet my-machine
 
-all of it is in the market then, and you have none. in the first 120 turns everybody who buys pays the same price,
-whoever is first. a turn takes a second. after that, there is one price for all in every 10 turns.
+all of it is in the market then, and you have none. every turn can move the price, from the first one on, and a turn takes
+a second. so whoever buys before others pays less than they do. all orders in one turn get the same price.
 
 10. see what you would get. this only looks. put the coin at the end, then buy or sell, and how much, such as
 BOAT-1 buy 40:
