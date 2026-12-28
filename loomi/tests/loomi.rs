@@ -16206,6 +16206,13 @@ fn a_coin_has_a_name_that_never_changes() {
     let told = explain(&ledger, &seed).join("\n");
     assert!(told.contains(&format!("makes a new coin, Paper Boat, BOAT-2 ({}), and has all 100", short(&hers.id))), "{}", told);
 
+    // The explorer tells the two apart in every line. Without the start of the ledger it can't count them, and says no
+    // number at all.
+    let sent = |label: &str| format!("sends {} 30 of the coin {} ({})", short(&bank.pubkey()), label, short(&hers.id));
+    assert!(told.contains(&sent("BOAT-2")) && told.contains(&format!("BOAT-3 ({})", short(&copy.sig))), "{}", told);
+    let part = explain(&ledger[2..], &ledger[1].id).join("\n");
+    assert!(part.contains(&sent("BOAT")) && !part.contains("BOAT-"), "{}", part);
+
     // A ledger from before is read like it always was, because the new kind came after the others.
     let withdraw = CoinAction::Withdraw { offer: Signature::default() };
     assert_eq!(serialize(&withdraw).unwrap()[..4], [4, 0, 0, 0]);
