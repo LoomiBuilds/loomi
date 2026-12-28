@@ -1135,8 +1135,13 @@ impl Machine {
     }
 
     fn is_too_far(&self, slot: u64) -> bool {
+        self.is_turn_too_far(slot.saturating_sub(1))
+    }
+
+    /// Anyone can name any turn, also the largest number there is. So nothing is added to it here.
+    fn is_turn_too_far(&self, turn: u64) -> bool {
         let stakes = &self.accountant.stakes;
-        stakes.is_open() && !stakes.is_fixed(slot.saturating_sub(1))
+        stakes.is_open() && !stakes.is_fixed(turn)
     }
 
     /// Everyone whose vote counts now.
