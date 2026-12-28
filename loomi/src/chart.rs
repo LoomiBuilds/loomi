@@ -21,6 +21,7 @@ use entry::Entry;
 use home::Invitation;
 use serde_json;
 use spelled;
+use std::borrow::Cow;
 use trades::{decimal, Round, Trades};
 use user_coin::{CoinBook, MadeCoin};
 
