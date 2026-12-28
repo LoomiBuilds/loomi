@@ -487,7 +487,7 @@ fn ask(wallet: &str, place: &str) -> Result<()> {
     };
     println!("your computer has to work for it a little, so that nobody can take all of it at once.");
     let mut wish = wallet.wish(gift, LEAST_WORK);
-    println!("it asks for {} now. the wish says which new coin to pay into, but not whose it is.", gift);
+    println!("it asks for {} now. the wish says which new coin to pay into, but not whose it is.", test_threads(gift));
     let start = Instant::now();
     while start.elapsed() < WAIT_FOR_GIFT {
         // The machine passes the same one on only once.
