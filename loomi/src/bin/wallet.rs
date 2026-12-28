@@ -114,7 +114,12 @@ pub fn run(args: &[String]) {
         ["hide", wallet, place, amount] => hide(wallet, place, amount),
         ["unhide", wallet, place, amount] => unhide(wallet, place, amount),
         ["pay-openly", wallet, place, to, amount] => pay_openly(wallet, place, to, amount),
-        ["make-coin", wallet, place, amount] => make_coin(wallet, place, amount),
+        ["make-coin", wallet, place, amount] => make_coin(wallet, place, amount, None),
+        ["make-coin", wallet, place, amount, ticker, ref name @ ..] => {
+            let name = CoinName::new(&name.join(" "), ticker).or_else(wrong);
+            name.and_then(|name| make_coin(wallet, place, amount, Some(name)))
+        }
+        ["find-coin", wallet, place, coin] => find_coin(wallet, place, coin),
         ["send-coin", wallet, place, coin, to, amount] => send_coin(wallet, place, coin, to, amount),
         ["publish", wallet, place, file] => publish(wallet, place, file),
         ["call", wallet, place, program, tokens, ref input @ ..] => call(wallet, place, program, tokens, input),
