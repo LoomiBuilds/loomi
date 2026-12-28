@@ -446,7 +446,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             return format!("{} takes back the offer {}", from, short(&offer));
         }
         Plan::Stake(StakeAction::Put) => {
-            return format!("{} puts up {} as its stake", from, tr.tokens);
+            return format!("{} puts up {} as its stake", from, threads(tr.tokens));
         }
         Plan::Stake(StakeAction::Take(tokens)) => {
             return format!("{} asks to get {} of its stake back", from, tokens);
