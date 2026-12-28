@@ -63,6 +63,8 @@ pub fn run(args: &[String]) {
         ["coin", place, coin] => coin_in_words(place, coin),
         ["coin-json", place, coin] => coin_in_json(place, coin),
         ["market", place, coin] => market(place, coin),
+        ["candles-json", place, coin, turns] => candles_in_json(place, coin, turns),
+        ["since-json", place, coin, turn] => since_in_json(place, coin, turn),
         ["prices-json", place] => prices_in_json(place),
         ["picture", place, coin] => picture(place, coin, None),
         ["picture", place, coin, file] => picture(place, coin, Some(file)),
