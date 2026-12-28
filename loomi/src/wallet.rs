@@ -47,6 +47,16 @@ use versions::{rules_in, VERSION};
 use visitor::Visitor;
 use wish::{Wish, LEAST_WORK};
 
+/// The key that whoever has this key uses at the market of one coin. See `Wallet::market_key`.
+pub fn market_key(keypair: &KeyPair, coin: &CoinId) -> KeyPair {
+    // Whoever has this signature has all of these keys, so never sign it for anyone.
+    let secret = keypair.sign(b"loomi market keys, never sign this for anyone");
+    let seed = hash(&serialize(&("loomi market key", secret.as_ref(), coin)).unwrap());
+    let mut bytes = [0; 32];
+    bytes.copy_from_slice(&seed);
+    from_secret(&bytes)
+}
+
 pub struct Wallet {
     keypair: KeyPair,
     /// For hidden coins. They come from the keypair.
