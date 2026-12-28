@@ -686,7 +686,7 @@ fn show(folder: Option<&Path>) {
     let bad = [mallory.address, good(quiet.local_addr()), good(open.local_addr())];
     town.attackers.0.write().unwrap().extend(bad.iter());
     [&own_socket, &quiet].iter().for_each(|socket| good(socket.set_read_timeout(Some(Duration::from_millis(1)))));
-    let vote = found(nodes[0].look(|machine| machine.certain().cloned()));
+    let vote = found(machines.window().look(|machine| machine.certain().cloned()));
     let me = Me::new(&mallory_key, &town.id());
     let mut breaker = Breaker::new(1);
     println!("\nnow mallory and two strangers begin. they take a good message of every kind, break it, and send it to one \
