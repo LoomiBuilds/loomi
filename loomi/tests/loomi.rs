@@ -15493,9 +15493,11 @@ fn a_turn_that_got_lost_doesnt_make_a_machine_slow_to_start() {
         assert!(machine.history() == &history[..]);
         (took, machine.ring_checks())
     };
-    // Other programs may be busy too, so take the quickest of three.
-    let quickest = |i: usize| (0..3).map(|_| start(i)).min().unwrap();
-    let ((bens, bens_checks), (cats, cats_checks)) = (quickest(1), quickest(2));
+    // Other programs may be busy too, so take the quickest of five. The two take turns, or a busy moment could hit all
+    // tries of one and none of the other. That happened once.
+    let tries: Vec<_> = (0..5).map(|_| (start(1), start(2))).collect();
+    let (bens, bens_checks) = tries.iter().map(|(ben, _)| *ben).min().unwrap();
+    let (cats, cats_checks) = tries.iter().map(|(_, cat)| *cat).min().unwrap();
     println!("cat starts in {:?} and ben in {:?}. they looked at {} and {} payments", cats, bens, cats_checks, bens_checks);
     assert!(cats_checks > 40 && bens_checks <= cats_checks + 1, "{} and {}", cats_checks, bens_checks);
     assert!(bens < cats * 3 / 2, "cat starts in {:?}, and ben in {:?}", cats, bens);
