@@ -630,8 +630,9 @@ fn show(folder: Option<&Path>) {
     })).collect();
     let stakes: HashMap<PublicKey, i64> = cards.iter().map(|card| (card.key, STAKE)).collect();
     let network = Network::open_with_stakes(&bank, BANK, &stakes, 0, PERIOD, 0).with_rules(VERSION);
+    let invitation = Invitation::new(network.clone(), TURN, cards.clone());
     let town = Town {
-        clock: Clock::new(SystemTime::now(), TURN),
+        clock: invitation.clock(),
         stamps: Stamps::with_period(&network.seed, &stakes, PERIOD),
         network,
         cards,
