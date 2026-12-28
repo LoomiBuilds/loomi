@@ -49,6 +49,10 @@ const NAMES: u32 = 3;
 /// From this version on, a coin can have a market.
 const MARKETS: u32 = 4;
 
+/// From this version on, a turn may not be longer than this many bytes. A wallet couldn't read it.
+const SHORT_TURNS: u32 = 5;
+const LONGEST: usize = 57_600;
+
 /// What kind of thing went wrong.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Wrong {
