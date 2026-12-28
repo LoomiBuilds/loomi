@@ -152,7 +152,9 @@ pub struct Market {
     maker: PublicKey,
     maker_bought: u64,
     traded: u128,
-    opening_ends: u64,
+    counted_until: u64,
+    /// Does it settle in every turn? A market from before may still have to go over to that.
+    is_quick: bool,
     /// These are all settled in the same turn.
     waiting: Vec<(PublicKey, Order)>,
 }
