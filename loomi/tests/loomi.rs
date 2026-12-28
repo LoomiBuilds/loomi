@@ -12304,7 +12304,7 @@ fn a_new_network_opens_with_the_newest_rules() {
         let problem = Invitation::read(&paper).unwrap_err().to_string();
         assert!(problem.contains("version 4") && problem.contains("get the new version"), "{}", problem);
         // Saying the same twice changes nothing.
-        assert!(network.clone().with_rules(2) == *network);
+        assert!(network.clone().with_rules(VERSION) == *network);
     }
 
     // Only the opening can say it, once, and not if it is the first version anyway.
