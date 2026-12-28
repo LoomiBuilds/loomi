@@ -17075,6 +17075,9 @@ fn a_maker_earns_from_trades_and_shows_a_picture_that_never_changes() {
     assert_eq!((books.in_markets, books.found()), (read.coins.markets().threads() as i128, 11_000));
 }
 
+/// With this much a cheat earns the most from ben. With as much as he brings, it would already lose.
+const CUT: u64 = 800;
+
 /// What came out when a machine tried to earn something by cutting in line.
 #[derive(Debug)]
 struct Cutting {
