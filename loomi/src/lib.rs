@@ -62,6 +62,7 @@ pub mod person;
 pub mod piece;
 pub mod plan;
 pub mod pool;
+pub mod preview;
 pub mod price;
 pub mod program;
 pub mod program_book;
