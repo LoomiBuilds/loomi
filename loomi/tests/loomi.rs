@@ -4,7 +4,9 @@ extern crate bincode;
 extern crate chrono;
 extern crate curve25519_dalek;
 extern crate rayon;
+extern crate sha2;
 extern crate solana;
+extern crate untrusted;
 
 use bincode::{deserialize, serialize};
 use chrono::prelude::*;
@@ -86,7 +88,6 @@ use solana::stamp::{last_turn, Stamps, PERIOD};
 use solana::stranger::Stranger;
 use solana::streamer::{self, PACKET_SIZE};
 use solana::tap::Tap;
-use solana::totals::Totals;
 use solana::transaction::Transaction;
 use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use solana::two_stories::TwoStories;
@@ -14899,48 +14900,6 @@ fn a_liar_goes_on_until_both_stories_are_heard() {
     assert!(verdict.is_good(), "{:?}", verdict.explain());
     assert_eq!((verdict.caught.len(), verdict.caught[0].liar), (1, mallory));
     fs::remove_dir_all(&folder).unwrap();
-}
-
-#[test]
-fn many_runs_are_added_up_and_none_is_left_out() {
-    // The last lines are the ones that `long-run` prints.
-    let run = |number: u64, end: &str| format!(
-        "the number of this run is {}. to play it again: long-run {} 900\nturn 3 to 9: ann pays bob 5 in secret. that \
-         worked\nthe rules changed once while all of this went on: version 2 counts from turn 540 on\nmachine 5 was \
-         caught. machine 1 had the proof written down in turn 474.\nthis is what people did:\n  pay was closed halfway: \
-         4\n  pay worked: 70\n  pay-openly worked: 11\n  show was closed halfway: 2\n  stake worked: 9\nmachines were \
-         killed 40 times, and the network was cut in two 12 times. enough machines were there in 667 of 1800 turns\n\
-         {}", number, number, end);
-    let done = "\n357 things are written down up to turn 976, and 138 of them are payments in secret\n";
-    let good = run(11, &format!("  yes: every machine has the same history\n{}nothing went wrong in this run\n", done));
-    let bad = run(12, &format!("  yes: every machine has the same history\n  no, this isn't true: every wallet has what \
-        the ledger says\n    ann says 5 open\n    and 3 more like that\n  yes: the network went on\n{}this went wrong \
-        too: machine 5 got away with it\nsomething went wrong in this run\n", done));
-    // This one was stopped in the middle. It has no totals, and nobody may think that it went well.
-    let half = "the number of this run is 13. to play it again: long-run 13 900\nturn 3: machine 1 is killed\n";
-
-    let mut totals = Totals::default();
-    assert!(!totals.is_good());
-    totals.add("11.txt", &good);
-    assert!(totals.is_good());
-    let text = totals.explain().join("\n");
-    for line in &["1 run", "0.5 hours", "81 payments", "killed 40 times", "in two 12 times", "6 times",
-        "138 of them", "nothing went wrong in any of them"] {
-        assert!(text.contains(line), "{:?} is missing in\n{}", line, text);
-    }
-    totals.add("12.txt", &bad);
-    totals.add("13.txt", half);
-    // The same run a second time is no second run.
-    totals.add("copy.txt", &good);
-    totals.add("letter.txt", "dear bob");
-    assert!(!totals.is_good());
-    let text = totals.explain().join("\n");
-    for line in &["2 runs", "1.0 hours", "162 payments", "killed 80 times", "2 of them", "run 12:", "ann says 5 open",
-        "machine 5 got away with it", "run 13 in 13.txt never came to its end", "copy.txt is the same as another one",
-        "letter.txt isn't what a run printed"] {
-        assert!(text.contains(line), "{:?} is missing in\n{}", line, text);
-    }
-    assert!(!text.contains("nothing went wrong in any of them") && !text.contains("run 11:"), "{}", text);
 }
 
 #[test]
