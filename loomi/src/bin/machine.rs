@@ -343,7 +343,13 @@ fn join_at(folder: &Path, door: &str, name: &str) -> Result<()> {
     }
 }
 
-fn start_tap(folder: &Path, wallet: &Path) -> Result<()> {
+fn start_with(folder: &Path, extras: &Extras) -> Result<()> {
+    let door = extras.door.map(read_address).transpose()?;
+    let tap = extras.tap.map(open_tap).transpose()?;
+    start(folder, extras.is_aloud, tap, door)
+}
+
+fn open_tap(wallet: &Path) -> Result<KeyPair> {
     if !wallet.exists() {
         let problem = format!("there is no wallet called {}", wallet.display());
         return Err(Error::new(ErrorKind::NotFound, problem));
