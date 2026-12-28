@@ -1,9 +1,11 @@
 //! The `signature` crate provides functionality for public and private keys
 
+use curve25519_dalek::edwards::EdwardsPoint;
 use generic_array::GenericArray;
 use generic_array::typenum::{U32, U64};
 use ring::signature::Ed25519KeyPair;
 use ring::{rand, signature};
+use sha2::{Digest, Sha512};
 use untrusted;
 
 pub type KeyPair = Ed25519KeyPair;
@@ -27,6 +29,19 @@ impl KeyPairUtil for Ed25519KeyPair {
     fn pubkey(&self) -> PublicKey {
         GenericArray::clone_from_slice(self.public_key_bytes())
     }
+}
+
+/// The key that always comes from the same secret bytes. The library only makes keys out of a whole file, and
+/// that has the public key in it too. So this puts one together, and the library checks that both belong together.
+pub fn from_secret(secret: &[u8; 32]) -> KeyPair {
+    let rng = rand::SystemRandom::new();
+    let mut pkcs8 = signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+    let mut scalar = [0; 32];
+    scalar.copy_from_slice(&Sha512::digest(secret)[..32]);
+    let public = EdwardsPoint::mul_base_clamped(scalar).compress();
+    pkcs8[16..48].copy_from_slice(secret);
+    pkcs8[53..].copy_from_slice(public.as_bytes());
+    signature::Ed25519KeyPair::from_pkcs8(untrusted::Input::from(&pkcs8)).expect("the two keys belong together")
 }
 
 pub trait SignatureUtil {

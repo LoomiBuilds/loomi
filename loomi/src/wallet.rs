@@ -8,11 +8,13 @@
 
 use accountant::Accountant;
 use addressed_payment::AddressedPayment;
+use bincode::serialize;
+use coin_look::CoinLook;
 use coin_name::CoinName;
 use coin_note::CoinNote;
 use entry::Entry;
 use event::Event;
-use hash::Hash;
+use hash::{hash, Hash};
 use hidden_deposit::HiddenDeposit;
 use hidden_payment::Coin;
 use holding::Holding;
@@ -21,6 +23,7 @@ use key_file;
 use machine::Message;
 use network_file::Network;
 use one_time_address::{Address, ReceiverKeys};
+use pool::Order;
 use price::period_in;
 use program::{Op, SomeCoins, Value};
 use program_book::ProgramId;
@@ -28,7 +31,7 @@ use proof::Proof;
 use purse::{with_change, Purse};
 use ring_payment::{Payout, RingPayment, RING_SIZE};
 use road::Road;
-use signature::{KeyPair, KeyPairUtil, PublicKey};
+use signature::{from_secret, KeyPair, KeyPairUtil, PublicKey};
 use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
@@ -259,6 +262,34 @@ impl Wallet {
     pub fn send_coin(&self, coin: CoinId, to: PublicKey, amount: u64) -> Event {
         let id = self.new_id();
         self.submit(Transaction::new_coin_payment(&self.keypair, coin, to, amount, id))
+    }
+
+    /// Make a coin that is all in its own market. See `market`.
+    pub fn open_market(&self, supply: u64, name: CoinName, look: CoinLook) -> Event {
+        self.submit(Transaction::new_coin_with_look(&self.keypair, supply, name, look, self.new_id()))
+    }
+
+    /// A key that this wallet only uses at the market of one coin. Orders are in the open, and with the ordinary key,
+    /// everyone could see what somebody buys next to everything else that they do. Nobody else can tell that
+    /// this one belongs to the same person. It always comes out the same, so there is nothing more to keep.
+    pub fn market_key(&self, coin: &CoinId) -> KeyPair {
+        // Whoever has this signature has all of these keys, so never sign it for anyone.
+        let secret = self.keypair.sign(b"loomi market keys, never sign this for anyone");
+        let seed = hash(&serialize(&("loomi market key", secret.as_ref(), coin)).unwrap());
+        let mut bytes = [0; 32];
+        bytes.copy_from_slice(&seed);
+        from_secret(&bytes)
+    }
+
+    /// Buy or sell at the market of a coin, with one of the keys of this wallet. None is the ordinary one.
+    pub fn trade(&self, key: Option<&KeyPair>, coin: CoinId, order: Order, last: u64) -> Event {
+        let key = key.unwrap_or(&self.keypair);
+        self.submit(Transaction::new_trade(key, coin, order, last, self.new_id()))
+    }
+
+    /// The same as `send_coin`, for coins that belong to another key of this wallet.
+    pub fn send_coin_from(&self, key: &KeyPair, coin: CoinId, to: PublicKey, amount: u64) -> Event {
+        self.submit(Transaction::new_coin_payment(key, coin, to, amount, self.new_id()))
     }
 
     /// Put a program in the ledger. The signature of this event is its address.

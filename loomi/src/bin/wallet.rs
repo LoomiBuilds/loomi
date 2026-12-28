@@ -18,6 +18,18 @@
 //!     cargo run --bin wallet publish <wallet> <machine> <file>              a program in plain words
 //!     cargo run --bin wallet call <wallet> <machine> <program> <money> <what to say to it> ...
 //!
+//! A coin can also have a market, where anybody can buy and sell it. See `market` for how that is fair:
+//!
+//!     cargo run --bin wallet open-market <wallet> <machine> <how many> <ticker> <name> [about <file>]
+//!     cargo run --bin wallet price <wallet> <machine> <coin> [buy or sell] [<amount>]     only look
+//!     cargo run --bin wallet buy <wallet> <machine> <coin> <threads> [<the fewest you take>]
+//!     cargo run --bin wallet sell <wallet> <machine> <coin> <how many or all> [<the fewest threads you take>]
+//!     cargo run --bin wallet take-home <wallet> <machine>                   hide what came back from markets
+//!
+//! What somebody buys is paid with secret money, by a key that this wallet only uses for that one coin. Everyone sees what
+//! this key does, but not whose it is. What a sale brings goes back into hiding. The file for `about` has what
+//! you say about the coin, then an empty line, and then a picture if you like, see `coin_look`.
+//!
 //! For <coin>, say its ticker, such as BOAT. Somebody else can make a coin with the same one. Then add its number,
 //! such as BOAT-2, or give its id. Whoever has nothing in the open can still make a coin and send it: the fee comes
 //! out of hiding first, and nothing more. See `coin_finder`.
@@ -55,6 +67,7 @@ extern crate solana;
 
 use solana::accountant::{Accountant, AccountingError};
 use solana::coin_finder;
+use solana::coin_look::CoinLook;
 use solana::coin_name::CoinName;
 use solana::event::Event;
 use solana::home::{Card, Home, Invitation};
@@ -62,21 +75,24 @@ use solana::key_file;
 use solana::one_time_address::ReceiverKeys;
 use solana::owner::Owned;
 use solana::password;
+use solana::market::{Market, MarketPart, OPENING};
 use solana::plan::Plan;
+use solana::pool::{Order, Side, SUPPLY};
+use solana::preview::{self, Preview};
 use solana::price::period_in;
 use solana::program::{ProgramError, Value};
 use solana::program_text;
 use solana::purse::Purse;
 use solana::ring_payment::RING_SIZE;
 use solana::seen::Seen;
-use solana::signature::{KeyPair, KeyPairUtil, Signature};
+use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
 use solana::spelled;
 use solana::stake_book::{stakes_in, LOCKED};
 use solana::stamp::PERIOD;
 use solana::threads::{test_threads, threads};
 use solana::unsent::Unsent;
-use solana::user_coin::{CoinAction, MadeCoin};
-use solana::versions::{explain_wallet_change, explain_wallet_stop, NAMED_COINS, VERSION};
+use solana::user_coin::{CoinAction, CoinId, MadeCoin};
+use solana::versions::{explain_wallet_change, explain_wallet_stop, MARKETS, NAMED_COINS, VERSION};
 use solana::visitor::WAIT;
 use solana::wallet::Wallet;
 use solana::wish::LEAST_WORK;
@@ -96,6 +112,9 @@ const PATIENCE: Duration = Duration::from_secs(60);
 /// How long to wait for test money, and how many numbers to try between two looks.
 const WAIT_FOR_GIFT: Duration = Duration::from_secs(300);
 const TRIES: u64 = 500_000;
+
+/// If an order is settled in so many turns or fewer, wait for it.
+const SOON: u64 = 30;
 
 /// How long to look for one that is on.
 const HELLO: Duration = Duration::from_secs(15);
@@ -121,6 +140,17 @@ pub fn run(args: &[String]) {
             let name = CoinName::new(&name.join(" "), ticker).or_else(wrong);
             name.and_then(|name| make_coin(wallet, place, amount, Some(name)))
         }
+        ["open-market", wallet, place, amount, ticker, ref words @ ..] => {
+            open_market(wallet, place, amount, ticker, words)
+        }
+        ["price", wallet, place, coin] => show_price(wallet, place, coin, None),
+        ["price", wallet, place, coin, "buy", amount] => show_price(wallet, place, coin, Some((Side::Buy, amount))),
+        ["price", wallet, place, coin, "sell", amount] => show_price(wallet, place, coin, Some((Side::Sell, amount))),
+        ["buy", wallet, place, coin, amount] => trade(wallet, place, coin, Side::Buy, amount, None),
+        ["buy", wallet, place, coin, amount, least] => trade(wallet, place, coin, Side::Buy, amount, Some(least)),
+        ["sell", wallet, place, coin, amount] => trade(wallet, place, coin, Side::Sell, amount, None),
+        ["sell", wallet, place, coin, amount, least] => trade(wallet, place, coin, Side::Sell, amount, Some(least)),
+        ["take-home", wallet, place] => take_home(wallet, place),
         ["find-coin", wallet, place, coin] => find_coin(wallet, place, coin),
         ["send-coin", wallet, place, coin, to, amount] => send_coin(wallet, place, coin, to, amount),
         ["publish", wallet, place, file] => publish(wallet, place, file),
@@ -135,6 +165,10 @@ pub fn run(args: &[String]) {
                 unhide <wallet> <machine> <amount>, \
                 pay-openly <wallet> <machine> <address> <amount>, make-coin <wallet> <machine> <how many> <ticker> <name>, \
                 find-coin <wallet> <machine> <coin>, \
+                open-market <wallet> <machine> <how many> <ticker> <name>, and about <file> behind it if you like, \
+                price <wallet> <machine> <coin>, and buy <threads> or sell <how many> behind it if you like, \
+                buy <wallet> <machine> <coin> <threads>, sell <wallet> <machine> <coin> <how many or all>, \
+                take-home <wallet> <machine>, \
                 send-coin <wallet> <machine> <coin> <address> <how many>, publish <wallet> <machine> <file>, \
                 call <wallet> <machine> <program> <money> <what to say to it>, or forget <wallet>. with a \
                 machine of your own: stake <wallet> <machine> <amount>, unstake <wallet> <machine> \
@@ -351,6 +385,9 @@ impl Pocket {
                 println!("of the coin {}: {}", spelled::coin(&coin.id), amount);
                 coin_finder::warn(&self.books.coins, coin).into_iter().for_each(|line| println!("  {}.", line));
             }
+            if let Some(market) = self.books.coins.markets().get(&coin.id) {
+                self.show_trades(coin, market);
+            }
         }
         println!("there are {} secret coins in the ledger to hide among, and each payment uses {}. \
             that is a small crowd.", self.secret.crowd(), RING_SIZE);
@@ -371,6 +408,37 @@ impl Pocket {
         println!("your hidden address: {}", spelled::hidden(&self.wallet.hidden_address()));
         println!("your open address: {}", spelled::open(&self.wallet.pubkey()));
         Ok(())
+    }
+
+    /// What the key has that is only for this coin.
+    fn show_trades(&self, coin: &MadeCoin, market: &Market) {
+        let key = self.wallet.market_key(&coin.id).pubkey();
+        let amount = self.books.coins.balance(&coin.id, &key);
+        if amount > 0 {
+            println!("from the market of {}: {} of it. they belong to a key that is only for this coin. {}",
+                coin_finder::title(coin), amount, preview::price(market.pool()));
+        }
+        for (_, order) in market.waiting().iter().filter(|(owner, _)| *owner == key) {
+            let brings = match order.side {
+                Side::Buy => threads(order.brings),
+                Side::Sell => format!("{} of it", order.brings),
+            };
+            println!("an order of yours waits at the market of {}, with {}. it is settled after turn {}",
+                coin_finder::title(coin), brings, market.settles_in(self.now()));
+        }
+        let back = self.open_of(&key);
+        if back > 0 {
+            println!("{} came back from the market of {}. say take-home to hide that.", threads(back),
+                coin_finder::title(coin));
+        }
+    }
+
+    fn open_of(&self, key: &PublicKey) -> u64 {
+        self.books.get_balance(key).unwrap_or(0).max(0) as u64
+    }
+
+    fn now(&self) -> u64 {
+        self.invitation.clock().turn().unwrap_or(0)
     }
 
     fn maker(&self, coin: &MadeCoin) -> String {
@@ -424,17 +492,23 @@ impl Pocket {
             Event::Transaction(ref tr) => tr.clone(),
             _ => return wrong("this can't be tried out"),
         };
-        let (sig, plan) = (tr.sig, tr.plan.clone());
+        let (sig, from, plan) = (tr.sig, tr.from, tr.plan.clone());
         let gift = match plan {
+            Plan::Coin(_) if tr.from != self.wallet.pubkey() => self.bring_to(tr.from, &event, tr.tokens as u64)?,
             Plan::Coin(_) => self.bring_fee(&event),
             _ => None,
         };
         if let Some(Event::RingPayment { ref payment, last_id }) = gift {
             let taken = self.books.process_ring_payment(payment.clone(), last_id);
             taken.or_else(|err| wrong(format!("the fee for this can't come out of hiding ({:?})", err)))?;
-            println!("there isn't enough in the open for the fee, so {} come out of hiding first. everyone can see \
-                that your open address gets that, but not from where.", threads(payment.payout.as_ref()
-                .map_or(0, |payout| payout.tokens)));
+            let tokens = threads(payment.payout.as_ref().map_or(0, |payout| payout.tokens));
+            if tr.from == self.wallet.pubkey() {
+                println!("there isn't enough in the open for the fee, so {} come out of hiding first. everyone can see \
+                    that your open address gets that, but not from where.", tokens);
+            } else {
+                println!("{} come out of hiding for this, to a key that this wallet only uses for this coin. everyone can \
+                    see that, but not whose key it is.", tokens);
+            }
         }
         self.books.process_transaction(tr).or_else(|err| match (err, plan) {
             (AccountingError::Program(ProgramError::NoSuchProgram), _) => wrong("there is no program with this name"),
@@ -446,13 +520,17 @@ impl Pocket {
                 wrong(format!("the program refuses this ({:?}). nothing was sent", err))
             }
             (AccountingError::InsufficientFunds, Plan::Coin(CoinAction::Send { coin, amount, .. }))
-                if self.books.coins.balance(&coin, &self.wallet.pubkey()) < amount =>
+                if self.books.coins.balance(&coin, &from) < amount =>
             {
                 wrong("this wallet doesn't have that much of this coin")
             }
             (AccountingError::InsufficientFunds, _) => {
                 wrong(format!("this wallet has {} in the open, and that isn't enough for this and the fee",
                     threads(self.open)))
+            }
+            (AccountingError::TooEarly, Plan::Coin(CoinAction::CreateWithMarket { .. })) => {
+                wrong(format!("this network doesn't have markets yet. they begin with version {} of the rules, and its \
+                    machines have to agree on that first", MARKETS))
             }
             (AccountingError::TooEarly, _) => {
                 wrong(format!("this network doesn't have names for coins yet. they begin with version {} of the rules, \
@@ -474,6 +552,37 @@ impl Pocket {
             return None;
         }
         self.wallet.unhide(&self.secret, self.wallet.pubkey(), missing)
+    }
+
+    /// What a key needs that is only for one coin, out of hiding: so many tokens and the fee. None if it has that already.
+    fn bring_to(&self, key: PublicKey, event: &Event, tokens: u64) -> Result<Option<Event>> {
+        let missing = tokens.saturating_add(self.secret.fee_of(event)).saturating_sub(self.open_of(&key));
+        if missing == 0 {
+            return Ok(None);
+        }
+        self.check_secret(missing)?;
+        let gift = self.wallet.unhide(&self.secret, key, missing);
+        gift.map_or_else(|| wrong("this can't be paid with the coins in here"), |gift| Ok(Some(gift)))
+    }
+
+    /// Hide what this key has in the open. Returns how much that is, or None if it isn't more than the fee.
+    fn hide_from(&self, key: KeyPair, books: &Accountant) -> Result<Option<u64>> {
+        match Owned::new(key, books).collect(&self.wallet, &self.secret) {
+            Some((event, tokens)) => self.send(&[event]).map(|_| Some(tokens)),
+            None => Ok(None),
+        }
+    }
+
+    /// Which key has so many of this coin? The one from its market comes first. None is the ordinary one.
+    fn key_with(&self, coin: &CoinId, amount: u64) -> Option<KeyPair> {
+        let key = self.wallet.market_key(coin);
+        let has = |owner: &PublicKey| self.books.coins.balance(coin, owner);
+        if has(&key.pubkey()) >= amount || has(&self.wallet.pubkey()) < amount { Some(key) } else { None }
+    }
+
+    fn market(&self, coin: &MadeCoin) -> Result<&Market> {
+        let problem = format!("{} has no market. only a coin that was made with open-market has one", coin_finder::title(coin));
+        self.books.coins.markets().get(&coin.id).map_or_else(|| wrong(problem), Ok)
     }
 
     /// The books again, with what was sent just now in them.
@@ -681,7 +790,15 @@ fn send_coin(wallet: &str, place: &str, coin: &str, to: &str, amount: &str) -> R
     let mut pocket = Pocket::open(wallet, place)?;
     // From here on it is the id that counts. Nobody can slip in another coin with the same ticker.
     let coin = coin_finder::pick(&pocket.books.coins, coin).or_else(wrong)?.clone();
-    let event = pocket.wallet.send_coin(coin.id, to, amount);
+    // Coins that were bought at a market belong to another key. The two never go together, because that would show that
+    // both are the same person.
+    let has = |key: &PublicKey| pocket.books.coins.balance(&coin.id, key) >= amount;
+    let key = pocket.wallet.market_key(&coin.id);
+    let event = if !has(&pocket.wallet.pubkey()) && has(&key.pubkey()) {
+        pocket.wallet.send_coin_from(&key, coin.id, to, amount)
+    } else {
+        pocket.wallet.send_coin(coin.id, to, amount)
+    };
     pocket.try_and_send(event)?;
     println!("you sent {} of {}, to {}", amount, coin_finder::title(&coin), spelled::open(&to));
     println!("everyone can see who sent them, who got them and how many. the id of the coin is {}",
@@ -704,7 +821,190 @@ fn find_coin(wallet: &str, place: &str, text: &str) -> Result<()> {
         println!("  there are {} of it, and there will never be more. you have {}", coin.supply,
             coins.balance(&coin.id, &pocket.wallet.pubkey()));
         coin_finder::warn(coins, coin).into_iter().for_each(|line| println!("  {}.", line));
+        if let Some(ref look) = coin.look {
+            if !look.text().is_empty() {
+                println!("  its maker says: {}", look.text());
+            }
+            if look.picture().is_some() {
+                println!("  it has a picture");
+            }
+        }
+        if let Some(market) = coins.markets().get(&coin.id) {
+            show_market(market, pocket.now());
+        }
         println!("  its id is {}", spelled::coin(&coin.id));
+    }
+    Ok(())
+}
+
+fn show_market(market: &Market, now: u64) {
+    if now <= market.opening_ends() {
+        println!("  its market is opening. everybody who buys until the end of turn {} pays the same price. it is turn {} \
+            now", market.opening_ends(), now);
+    } else {
+        println!("  it has a market. {}", preview::price(market.pool()));
+    }
+    println!("  {} and {} of the coin are in there. nobody can take them out without a trade", threads(market.pool().threads()),
+        market.pool().coins());
+    let bought = market.part(MarketPart::MakerBought);
+    println!("  its maker bought {} of it in the opening with the key that made it, and got {} from the trades of \
+        everybody. nobody can see what they bought with another key", bought, threads(market.maker_got()));
+}
+
+fn open_market(wallet: &str, place: &str, amount: &str, ticker: &str, words: &[&str]) -> Result<()> {
+    let (words, look) = match *words {
+        [ref words @ .., "about", file] => (words, CoinLook::read(&read_to_string(file)?).or_else(wrong)?),
+        _ => (words, CoinLook::default()),
+    };
+    let (amount, name) = (read_amount(amount)?, CoinName::new(&words.join(" "), ticker).or_else(wrong)?);
+    if amount < SUPPLY.0 || amount > SUPPLY.1 {
+        return wrong(format!("a coin with a market needs at least {} and at most {} of it", SUPPLY.0, SUPPLY.1));
+    }
+    let mut pocket = Pocket::open(wallet, place)?;
+    let event = pocket.wallet.open_market(amount, name, look);
+    let id = pocket.try_and_send(event)?;
+    let books = pocket.read_again()?;
+    let coin = books.coins.about(&id).map_or_else(|| wrong("the coin isn't in the ledger"), Ok)?;
+    let ends = books.coins.markets().get(&id).map_or(0, Market::opening_ends);
+    println!("you made {}, and its market is open. all {} of it are in there, and you have none. there will never be \
+        more.", coin_finder::title(coin), coin.supply);
+    println!("everybody who buys in the first {} turns pays the same price, whoever is first. that is until the end of \
+        turn {}, and it is turn {} now. if you want some, buy like everybody else.", OPENING, ends, pocket.now());
+    println!("you get one thread for every 200 that people trade there, in the open. nobody can change the coin, its \
+        name or what you said about it, and nobody can close the market.");
+    println!("anyone can make another one with the same words, so tell people the number too: {}",
+        coin_finder::label(coin));
+    coin_finder::warn(&books.coins, coin).into_iter().for_each(|line| println!("{}.", line));
+    println!("nobody can copy its id. it is called {}", spelled::coin(&id));
+    Ok(())
+}
+
+fn too_little<T>() -> Result<T> {
+    wrong("that is too little to get anything for it")
+}
+
+/// Only look. Nothing is sent.
+fn show_price(wallet: &str, place: &str, coin: &str, order: Option<(Side, &str)>) -> Result<()> {
+    let order = match order {
+        Some((side, amount)) => Some((side, read_amount(amount)?)),
+        None => None,
+    };
+    let pocket = Pocket::open(wallet, place)?;
+    let coin = coin_finder::pick(&pocket.books.coins, coin).or_else(wrong)?;
+    let market = pocket.market(coin)?;
+    println!("coin {}", coin_finder::title(coin));
+    show_market(market, pocket.now());
+    if let Some((side, amount)) = order {
+        let preview = Preview::new(market, side, amount, pocket.now()).map_or_else(too_little, Ok)?;
+        preview.explain(&coin_finder::label(coin)).into_iter().for_each(|line| println!("{}.", line));
+    }
+    println!("this only looked, and sent nothing.");
+    Ok(())
+}
+
+fn trade(wallet: &str, place: &str, coin: &str, side: Side, amount: &str, least: Option<&str>) -> Result<()> {
+    let asked = if side == Side::Sell && amount == "all" { None } else { Some(read_amount(amount)?) };
+    let least = match least {
+        Some(least) => Some(read_amount(least)?),
+        None => None,
+    };
+    let mut pocket = Pocket::open(wallet, place)?;
+    // From here on it is the id that counts, as in `send_coin`.
+    let coin = coin_finder::pick(&pocket.books.coins, coin).or_else(wrong)?.clone();
+    let (own, label) = (pocket.wallet.market_key(&coin.id), coin_finder::label(&coin));
+    let has = |books: &Accountant, key: &PublicKey| books.coins.balance(&coin.id, key);
+    let (key, amount) = match (side, asked) {
+        (Side::Buy, _) => (Some(own), asked.unwrap_or(0)),
+        (Side::Sell, Some(amount)) => (pocket.key_with(&coin.id, amount), amount),
+        // All that one key has. The other one comes the next time.
+        (Side::Sell, None) => match has(&pocket.books, &own.pubkey()) {
+            0 => (None, has(&pocket.books, &pocket.wallet.pubkey())),
+            all => (Some(own), all),
+        },
+    };
+    let owner = key.as_ref().map_or(pocket.wallet.pubkey(), |key| key.pubkey());
+    if side == Side::Sell && (amount == 0 || has(&pocket.books, &owner) < amount) {
+        return wrong(format!("this wallet doesn't have that much of {}", label));
+    }
+    let preview = Preview::new(pocket.market(&coin)?, side, amount, pocket.now()).map_or_else(too_little, Ok)?;
+    preview.explain(&label).into_iter().for_each(|line| println!("{}.", line));
+    let least = least.unwrap_or_else(|| preview.least());
+    println!("if it comes to less than {}, you get back what you brought.", match side {
+        Side::Buy => format!("{} of {}", least, label),
+        Side::Sell => threads(least),
+    });
+
+    // Nobody hears of this order before that, see `Market::best_turn`.
+    if preview.start > pocket.now() {
+        println!("this round is nearly over, so this wallet waits for the next one. then no single machine can leave the \
+            order out and buy first.");
+        while pocket.now() < preview.start {
+            sleep(Duration::from_millis(50));
+        }
+    }
+    let now = pocket.now();
+    pocket.wallet.it_is(now);
+    let event = pocket.wallet.trade(key.as_ref(), coin.id, Order { side, brings: amount, least }, preview.last());
+    let had = has(&pocket.books, &owner);
+    pocket.try_and_send(event)?;
+    println!("your order is written down. it can't be taken back.");
+    if preview.end > pocket.now() + SOON {
+        println!("it is settled after turn {}, and it is turn {} now. say show after that, and take-home if you got \
+            something back.", preview.end, pocket.now());
+        return Ok(());
+    }
+
+    let start = Instant::now();
+    let books = loop {
+        // It is settled when everybody confirmed that, so there is no need to look before.
+        while pocket.now() <= preview.end + 1 {
+            sleep(Duration::from_millis(50));
+        }
+        let books = pocket.read_again()?;
+        let waits = |market: &Market| market.waiting().iter().any(|(other, _)| *other == owner);
+        if !books.coins.markets().get(&coin.id).map_or(false, waits) {
+            break books;
+        }
+        if start.elapsed() > PATIENCE {
+            return Err(Error::new(ErrorKind::TimedOut, "it isn't settled yet. say show to see it later"));
+        }
+        sleep(Duration::from_millis(200));
+    };
+    let left = has(&books, &owner);
+    match side {
+        Side::Buy if left > had => println!("you bought {} of {} for {}.", left - had, label, threads(amount)),
+        Side::Sell if left < had => println!("you sold {} of {}.", had - left, label),
+        _ => println!("the price was worse than what you wanted, so nothing happened. you only paid the fee."),
+    }
+    if let Some(key) = key {
+        if let Some(tokens) = pocket.hide_from(key, &books)? {
+            println!("{} went back into hiding. everyone can see that somebody hid that much, but not who.", threads(tokens));
+        }
+        println!("everyone can see what this key bought and sold, when and how much. they can't see that it is yours. if you \
+            send these coins to your own open address, they can.");
+    } else {
+        println!("these coins were on your open address, so everyone can see that you sold them, and what you got is there too.");
+    }
+    Ok(())
+}
+
+/// Hide what came back from markets while nobody waited for it.
+fn take_home(wallet: &str, place: &str) -> Result<()> {
+    let pocket = Pocket::open(wallet, place)?;
+    let coins = pocket.books.coins.made().iter().filter(|coin| pocket.market(coin).is_ok());
+    let mut all = 0;
+    for coin in coins {
+        let key = pocket.wallet.market_key(&coin.id);
+        if pocket.open_of(&key.pubkey()) == 0 {
+            continue;
+        }
+        if let Some(tokens) = pocket.hide_from(key, &pocket.books)? {
+            println!("{} from the market of {} went into hiding.", threads(tokens), coin_finder::title(coin));
+            all += tokens;
+        }
+    }
+    if all == 0 {
+        return wrong("there is nothing to take home that is more than the fee");
     }
     Ok(())
 }
