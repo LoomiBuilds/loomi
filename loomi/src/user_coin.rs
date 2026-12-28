@@ -237,6 +237,9 @@ impl CoinBook {
                 self.offers.insert(*sig, offer);
             }
             CoinAction::Buy { .. } | CoinAction::Withdraw { .. } => return false,
+            CoinAction::CreateWithMarket { .. }
+            | CoinAction::MarketBuy { .. }
+            | CoinAction::MarketSell { .. } => return false,
         }
         true
     }
