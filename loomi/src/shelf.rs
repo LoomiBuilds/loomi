@@ -120,6 +120,8 @@ pub struct Written {
     pub up_to_turn: u64,
     pub ask_next_from_turn: u64,
     pub events: Vec<String>,
+    /// In which turns they were written: the number of the turn, and how many there are in it. A turn with nothing in it isn't here.
+    pub turns: Vec<(u64, usize)>,
     /// The votes for the ledger that ends here. They are missing if there is more to ask for.
     pub votes: Option<Vec<String>>,
 }
