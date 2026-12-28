@@ -5864,7 +5864,7 @@ fn the_explorer_tells_orders_and_votes_in_plain_words() {
         "the buyer says that order 1 arrived, so the shop has earned 5 threads".to_string(),
         "the shop sells item 1 for 6 threads now, and has 4 more. that makes 4".to_string(),
         format!("{} orders item 1. it is order 6, with 6 threads set aside until it arrives", b),
-        "the buyer says that order 3 arrived, so the shop has earned 6".to_string(),
+        "the buyer says that order 3 arrived, so the shop has earned 6 threads".to_string(),
         format!("the shop gives {} the 6 for order 4 back", b),
         format!("the buyer says that order 5 didn't arrive, so {} gets the 6 back", b),
         "nobody asked for order 6 any more, so the shop has earned 6".to_string(),
