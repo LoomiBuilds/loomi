@@ -3954,7 +3954,7 @@ fn a_person_can_be_looked_up_in_the_whole_history() {
         format!("  {} offers 2 of the coin {} for 10 threads, as {}", b, coin, offer),
         "turn 3:".to_string(),
         format!("  {} calls the program {} with 50 threads", c, p),
-        format!("    it pays {} 30", b),
+        format!("    it pays {} 30 threads", b),
         "    it holds 50 now".to_string(),
         format!("  {} pays 10 for the offer {}", c, offer),
     ]);
