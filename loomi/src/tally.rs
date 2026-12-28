@@ -84,6 +84,7 @@ impl Run {
                     counts.written = *written;
                     counts.private = *private;
                 }
+                (false, [orders, _, _]) if line.contains(" orders were settled at ") => counts.orders = *orders,
                 _ => {}
             }
         }
