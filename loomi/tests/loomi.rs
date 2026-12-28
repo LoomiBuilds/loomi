@@ -18616,9 +18616,12 @@ fn nobody_can_write_a_turn_that_a_wallet_cannot_read() {
     (0..4).for_each(|turn| live_through(&mut machines, &all, turn));
     assert!(hidden.iter().all(|event| is_there(&machines[0], event)));
     machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Event(long.clone()), 4)));
-    (4..8).for_each(|turn| live_through(&mut machines, &all, turn));
-    let longest = longest_page(&machines[0], &network);
-    assert!(longest <= PACKET, "a page is {} bytes long, and nobody can send that", longest);
+    for turn in 4..8 {
+        live_through(&mut machines, &all, turn);
+        // The newest page has the votes on it, so look at each while it is the newest.
+        let longest = longest_page(&machines[0], &network);
+        assert!(longest <= PACKET, "a page is {} bytes long, and nobody can send that", longest);
+    }
     assert!(!is_there(&machines[0], &long));
     assert!(machines[0].submit(long).is_none());
 
