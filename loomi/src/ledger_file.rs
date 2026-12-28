@@ -121,7 +121,7 @@ impl DerefMut for Locked {
 }
 
 pub struct LedgerFile {
-    file: File,
+    file: Locked,
     /// Where the next turn goes.
     end: u64,
     /// Is there anything that may not be on the disk yet?
