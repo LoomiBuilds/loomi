@@ -574,7 +574,7 @@ fn unstake(wallet: &str, place: &str, amount: &str) -> Result<()> {
     pocket.send_for(own, own.take(&pocket.wallet, amount))?;
     println!("your machine asked for {} back. it still counts for two or three periods of {} turns, so leave \
         your machine on until then. after that the money stays locked for {} more periods, in case \
-        somebody can show that your machine lied. then say collect.", amount, pocket.period(), LOCKED);
+        somebody can show that your machine lied. then say collect.", threads(amount), pocket.period(), LOCKED);
     Ok(())
 }
 
