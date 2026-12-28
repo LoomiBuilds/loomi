@@ -14968,6 +14968,49 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
 }
 
 #[test]
+fn a_long_ledger_with_a_side_road_opens_fast() {
+    let folder = std::env::temp_dir().join(format!("loomi-side-road-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let mints: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&KeyPair::new(), 10_000, &stakes, 2, 5, 0).with_rules(VERSION);
+    let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let path = folder.join("ledger");
+    machines[0].keep_ledger(&path).unwrap();
+    let all = [0, 1, 2, 3];
+    let mut turn = 0;
+    while turn < 7 {
+        live_through(&mut machines, &all, turn);
+        turn += 1;
+    }
+    // The first one is cut off until it has written something that the others never follow.
+    let before = machines[0].history().len();
+    while machines[0].history().len() == before {
+        live_through(&mut machines, &[0], turn);
+        live_through(&mut machines, &[1, 2, 3], turn);
+        turn += 1;
+    }
+    let side = machines[0].history().last().unwrap().id;
+    let end = turn + 100;
+    while turn < end {
+        live_through(&mut machines, &all, turn);
+        turn += 1;
+    }
+    let old = machines.remove(0);
+    assert!(old.history().iter().all(|entry| entry.id != side), "the others followed it");
+    assert!(old.history().len() > 100 && old.history() == machines[0].history());
+
+    // What is cut off comes first in its ledger, and the rest goes past it. Those are more than twenty periods, and in
+    // each of them other machines could have a say. Going over to the real road once is enough to know that.
+    let mut again = network.machine(mints[0].keypair()).unwrap();
+    let reopened = again.keep_ledger(&path).unwrap();
+    assert_eq!(again.history(), old.history());
+    assert_eq!(reopened.settled, old.certain().map(|vote| vote.slot - 1));
+    assert!(again.walks() >= 1 && again.walks() <= 3, "it went through everything {} times", again.walks());
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_ledger_that_was_broken_on_purpose_is_always_caught() {
     let folder = std::env::temp_dir().join(format!("loomi-broken-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
