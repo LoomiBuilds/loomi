@@ -65,6 +65,18 @@ struct Offer {
     price: i64,
 }
 
+/// What the ledger says about a coin since it was made. None of this ever changes.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct MadeCoin {
+    pub id: CoinId,
+    /// The first coin of the network has number 1.
+    pub number: u64,
+    pub maker: PublicKey,
+    pub supply: u64,
+    /// The coins that were made before there were names have none.
+    pub name: Option<CoinName>,
+}
+
 /// Who has how much of each coin that people made, and what is for sale.
 ///
 /// Trading in one step, so that nobody has to go first, is called an atomic swap. Exchanges
