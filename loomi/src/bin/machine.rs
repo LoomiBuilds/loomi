@@ -330,7 +330,7 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
     });
     let mut say = if is_open { look() } else { 0 };
     if say > 0 {
-        println!("it has a say, with a stake of {}.", say);
+        println!("it has a say, with a stake of {}.", threads(say));
     } else if is_open || !invitation.has_stake(home.card()) {
         println!("it has no stake, so it can't write or vote. it checks everything, and your wallet \
             can use it.");
