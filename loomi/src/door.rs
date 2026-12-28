@@ -60,7 +60,10 @@ this door keeps no list of who asks.
 ";
 
 /// So many can talk at the same time.
-const MOST_AT_ONCE: usize = 64;
+const MOST_AT_ONCE: usize = 128;
+
+/// How long somebody can stay at least, when others wait outside.
+const MOMENT: Duration = Duration::from_millis(200);
 
 /// How long somebody has to say what they want, and how long to take the answer.
 const TO_ASK: Duration = Duration::from_secs(4);
