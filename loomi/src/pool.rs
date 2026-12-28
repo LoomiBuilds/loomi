@@ -141,6 +141,12 @@ impl Pool {
         (self.threads, self.coins)
     }
 
+    /// Take some threads out, from the parts of the trades that stayed here. Those aren't needed for the rule at the
+    /// top, it holds without them. The caller must not take more than that.
+    pub(crate) fn take_out(&mut self, threads: u64) {
+        self.threads -= threads;
+    }
+
     /// Settle all of these at one price. If somebody would get less than they said, their order doesn't happen, and
     /// the price is worked out again without it. The pickiest go first. So somebody can be left out although the last
     /// price would have been good enough, but nobody gets less than they agreed to.
