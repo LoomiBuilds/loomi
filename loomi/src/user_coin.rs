@@ -58,6 +58,11 @@ impl CoinAction {
         match *self {
             CoinAction::Create { supply } => supply > 0,
             CoinAction::CreateNamed { supply, ref name } => supply > 0 && name.check().is_ok(),
+            CoinAction::CreateWithMarket { supply, ref name } => {
+                supply >= SUPPLY.0 && supply <= SUPPLY.1 && name.check().is_ok()
+            }
+            CoinAction::MarketBuy { least, .. } => least > 0,
+            CoinAction::MarketSell { amount, least, .. } => amount > 0 && least > 0,
             CoinAction::Send { amount, .. } => amount > 0,
             CoinAction::Offer { amount, price, .. } => amount > 0 && price > 0,
             CoinAction::Buy { .. } | CoinAction::Withdraw { .. } => true,
