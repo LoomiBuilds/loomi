@@ -17039,7 +17039,7 @@ fn a_maker_earns_from_trades_and_shows_a_picture_that_never_changes() {
     assert_eq!((has(&acc, &mia).0 - had, part(&acc, MarketPart::Traded)), (2, 3_400));
     let gross = |acc: &Accountant, coins: u64| {
         let (threads_in, coins_in) = acc.coins.markets().get(&coin).unwrap().pool().price();
-        coins as u128 * threads_in as u128 / (coins_in + coins) as u128
+        coins as u128 * threads_in as u128 / (coins_in + 2 * coins) as u128
     };
     let (worth, before) = (gross(&acc, 100_000) as i64, has(&acc, &rex).0);
     acc = trade(&mut ledger, &[(&rex, sell(100_000))]);
