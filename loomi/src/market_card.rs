@@ -129,7 +129,8 @@ impl MarketCard {
         let highest = shown.iter().map(price).fold(0.0, f64::max);
         let mut lines = vec![match shown.len() {
             0 => "  nothing was settled here so far".to_string(),
-            count if count < self.rounds => format!("  the newest {} of {} rounds. a longer bar is a dearer coin:", count, self.rounds),
+            count if count < self.rounds => format!("  the newest {} of {} turns in which orders were settled. a longer bar is a dearer \
+                coin:", count, self.rounds),
             _ => "  every round so far. a longer bar is a dearer coin:".to_string(),
         }];
         lines.extend(shown.iter().map(|round| {
