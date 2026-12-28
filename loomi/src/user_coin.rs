@@ -276,8 +276,8 @@ impl CoinBook {
         }
     }
 
-    /// This can't overflow. A coin's balances, its offers and what programs hold of it add up to
-    /// its supply.
+    /// This can't overflow. A coin's balances, its offers, what programs hold of it and what is in its
+    /// market add up to its supply.
     pub(crate) fn give(&mut self, coin: CoinId, to: PublicKey, amount: u64) {
         let has = self.balance(&coin, &to);
         self.set(coin, to, has + amount);
