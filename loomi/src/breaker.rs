@@ -255,6 +255,7 @@ pub fn every_message(
     events: &[Event],
     paper: Vec<u8>,
     now: u64,
+    num_hashes: u64,
 ) -> Vec<Message> {
     let (me, last) = (key.pubkey(), machine.history().last().map_or(Hash::default(), |entry| entry.id));
     let mut messages: Vec<Message> = events.iter().cloned().map(Message::Event).collect();
