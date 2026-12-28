@@ -438,6 +438,13 @@ struct Person<'a> {
     coins: Vec<(String, u64)>,
     /// How much its owner's machine had at stake then, also what is on its way back.
     stake: u64,
+    /// What it had at each market then: the coin, how much of it, and threads that came back.
+    traded: Vec<(String, u64, u64)>,
+    /// The last turn in which one of its orders is settled.
+    waits_until: u64,
+    /// What it bought at least once.
+    bought: Vec<String>,
+    trader: Dice,
 }
 
 impl<'a> Person<'a> {
