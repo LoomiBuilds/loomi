@@ -199,7 +199,7 @@ impl Verdict {
         lines.push(format!("the network opened with {}, and machines earned {}. of that, {} is open, {} hidden, {} put \
             up as stake, {} in programs, {} in markets and {} waiting. {} was paid in fees and {} destroyed, and nobody has that any \
             more", money.opened, money.earned, money.open, money.hidden, money.staked, money.in_programs,
-            money.waiting, money.fees, money.destroyed));
+            money.in_markets, money.waiting, money.fees, money.destroyed));
         lines
     }
 }
