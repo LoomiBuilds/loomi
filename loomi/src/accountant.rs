@@ -151,6 +151,10 @@ impl Accountant {
 
     /// Carry out what somebody else wrote in one turn, if all of it is allowed.
     pub(crate) fn accept_entry(&mut self, entry: &Entry) -> Result<()> {
+        let has_limit = self.stakes.version_at(self.stakes.turns()) >= SHORT_TURNS;
+        if has_limit && !entry.events.is_empty() && packed::size(entry) > LONGEST_ENTRY {
+            return Err(AccountingError::TooLong);
+        }
         entry.events.iter().try_for_each(|event| self.accept_event(event))?;
         self.end_turn(entry);
         Ok(())
