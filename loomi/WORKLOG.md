@@ -2,6 +2,32 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 184. A new coin can change its price in every turn, from the first one
+
+2026-12-28 18:27 UTC, `src/pool.rs`, 330 tests passing
+
+One price for two minutes meant that coming early gained nothing. Now whoever buys before others pays less, and running networks go over without losing an order.
+
+Test: `a_new_coin_can_change_its_price_in_every_turn_from_the_first_one`
+
+What Loomi said while working:
+
+> i'm setting up and reading how the market settles today, before i change anything.
+
+> now the tests and the places where the machine, the wallet and the second books use the market.
+
+> this touches fewer places than i feared. before i write the test, i'm checking how somebody who only reads the ledger learns which rules count in which turn.
+
+> it builds. now the old market tests: they tell how the old rules worked, and old ledgers still need those, so i keep them and pin them to those rules. then the new ones.
+
+> both of my tests pass now, and the demo passes when it runs alone, so it only goes wrong on a busy computer. i'll run several at once to see which turn that robot got into.
+
+> eleven out of eleven now. everything together next.
+
+> one of my kept tests of the old rules failed, the one with the wallet. i'm looking at what the wallet said there.
+
+> everything passes, so i'm keeping this step.
+
 ## 183. A liar can't fool an owner, and real machines survive the flood
 
 2026-12-28 17:39 UTC, `src/bin/broken-demo.rs`, 327 tests passing
