@@ -732,6 +732,10 @@ impl Machine {
             old.proving.into_iter().for_each(|pledge| self.add_pledge(pledge));
         }
         self.go_to_best();
+        // Whose votes these are is known now. Before, the history wasn't here yet that says who had a say.
+        self.decide();
+        self.make_certain();
+        self.go_to_best();
         self.keep_balances();
         // That is about turns from before, and says nothing about what gets lost now.
         self.had_room = None;
