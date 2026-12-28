@@ -19424,7 +19424,8 @@ fn a_wallet_in_javascript_pays_in_private_and_the_machines_agree() {
     let books = one.books();
     assert_eq!((books.coins.balance(&coin, &trader), books.coins.balance(&coin, &friend.pubkey())), (0, 100));
     assert!(books.get_balance(&trader).unwrap() > 9 * loom as i64);
-    assert_eq!((purse_of(&one, &mia, &mias), books.get_balance(&mia.pubkey())), (80 * loom, Some(0)));
+    assert_eq!((purse_of(&one, &mia, &mias), books.get_balance(&mia.pubkey())), (3 * loom + 3 * loom / 2, Some(0)));
+    assert_eq!(purse_of(&one, &friend, &friends), (30 + 75) * loom);
 
     // Whoever checks the whole ledger finds nothing wrong, and the second books that believe no machine neither.
     Accountant::replay(&one.ledger, &one.network.seed, None).unwrap();
