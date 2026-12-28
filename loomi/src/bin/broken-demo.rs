@@ -371,7 +371,7 @@ impl<'a> Gang<'a> {
         let paper = Invitation::new(self.town.network.clone(), TURN, self.town.cards.clone()).to_bytes();
         let hashes = self.town.network.hashes_per_turn;
         let events = &self.events;
-        let made = self.nodes[0].look(|machine| every_message(machine, key, address, events, paper, now, hashes));
+        let made = self.machines.window().look(|machine| every_message(machine, key, address, events, paper, now, hashes));
         let mut messages: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
         for bytes in made.iter().map(|message| good(serialize(message))) {
             // The first number is the kind of message. In an event, the kind of event is next.
