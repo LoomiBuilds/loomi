@@ -558,8 +558,8 @@ fn everybody_out(
     coin: &CoinId,
     folder: &Path,
 ) {
-    println!("\nnow everybody wants to get out at the same time. mallory, all robots and ann sell everything they have. one robot \
-        does more: it signs that it sells 1000000, all there ever were, and sends that to every machine.");
+    println!("\nnow mallory and all robots want to get out at the same time, and sell everything they have. one robot tries more: it \
+        signs that it sells 1000000, all there ever were, and sends that to every machine.");
     let before = town.read();
     let had = |key: &PublicKey| before.books.coins.balance(coin, key);
     let start = market(&before, coin).best_turn(town.turn() + 1);
