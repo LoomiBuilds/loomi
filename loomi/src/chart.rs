@@ -141,7 +141,7 @@ impl<'a> Chart<'a> {
         if size == 0 {
             return None;
         }
-        let mut groups: Vec<&[Round]> = vec![];
+        let mut groups: Vec<&[Cow<Round>]> = vec![];
         let mut rest = &self.rounds[..];
         while let Some(first) = rest.first() {
             let end = rest.iter().position(|round| round.turn / size != first.turn / size).unwrap_or(rest.len());
