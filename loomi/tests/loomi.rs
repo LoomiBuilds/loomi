@@ -13859,7 +13859,7 @@ fn a_whole_test_network_opens_with_one_command() {
     // are about markets. Mia and ann type the first five of those in `market-demo`, and dan types the next one in `price-demo`.
     assert_eq!(lines.len(), 9 + 8);
     let last: Vec<&str> = lines[9..].iter().map(|line| &line[1][..]).collect();
-    assert_eq!(last, vec!["open-market", "price", "buy", "sell", "market"]);
+    assert_eq!(last, vec!["open-market", "price", "buy", "sell", "market", "candles", "candles-json", "since-json"]);
     let program = |name: &str| match name {
         "machine" => env!("CARGO_BIN_EXE_machine"),
         "wallet" => env!("CARGO_BIN_EXE_wallet"),
