@@ -14844,8 +14844,9 @@ fn the_rules_change_while_machines_stop_and_start() {
     ann.wait_until_it_says("settled up to turn");
 
     // Ann gets the new program. Nobody gives it to ben, so his machine stops in time and says why.
+    // The one that both get here knows the second rules, so this is about one change only.
     drop(ann);
-    fs::remove_file(place("ann").join("old-rules")).unwrap();
+    fs::write(place("ann").join("old-rules"), "2").unwrap();
     let ann = start("ann", "said-ann-again");
     ann.wait_until_it_says("this program knows them, so there is nothing to do");
     let since = Instant::now();
