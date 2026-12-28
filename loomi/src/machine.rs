@@ -1083,6 +1083,12 @@ impl Machine {
         self.disk_waits
     }
 
+    /// For how many ends of other branches it remembers who counts there, and how often it had to go through a
+    /// whole history to find that out.
+    pub fn sides(&self) -> (usize, usize) {
+        (self.elsewhere.len(), self.sides_worked_out)
+    }
+
     /// How long it was busy with each kind of work since it was made.
     pub fn meter(&self) -> &Meter {
         &self.meter
