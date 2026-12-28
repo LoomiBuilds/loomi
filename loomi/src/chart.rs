@@ -159,7 +159,7 @@ impl<'a> Chart<'a> {
     }
 
     /// There is at least one of these rounds.
-    fn candle(&self, size: u64, open: Price, rounds: &[Round]) -> Candle {
+    fn candle(&self, size: u64, open: Price, rounds: &[Cow<Round>]) -> Candle {
         let (mut high, mut low, mut close) = (open, open, open);
         for round in rounds {
             close = round.after;
