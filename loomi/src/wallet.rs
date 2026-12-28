@@ -166,8 +166,17 @@ impl Wallet {
 
     /// Can this never be written down any more, if it wasn't until now? Only right in a network that
     /// asks for stamps. It goes by what is settled, so there is no turn left where it could turn up.
+    ///
+    /// An order at a market has a last turn of its own, and that is mostly sooner. No machine writes it down later.
     pub fn is_too_late(&self, event: &Event) -> bool {
-        event.last_id().map_or(false, |id| self.visitor.turns() > self.stamps.last_turn(id))
+        let own = match *event {
+            Event::Transaction(ref tr) => match tr.plan {
+                Plan::Coin(CoinAction::MarketBuy { last, .. }) | Plan::Coin(CoinAction::MarketSell { last, .. }) => last,
+                _ => u64::max_value(),
+            },
+            _ => u64::max_value(),
+        };
+        event.last_id().map_or(false, |id| self.visitor.turns() > self.stamps.last_turn(id).min(own))
     }
 
     /// Which of these are in the history that is settled? None if nobody could show it in time.
