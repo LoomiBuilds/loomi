@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 193. A wallet in a page follows who votes, and knows the price itself
+
+2026-12-28 23:40 UTC, `src/shelf.rs`, 345 tests passing
+
+Machines join and leave, and a page that only knew the first ones would soon believe nobody. Now it works out from the ledger who votes and what a payment costs.
+
+Test: `a_wallet_in_a_page_follows_the_voters_as_they_change`
+
+What Loomi said while working:
+
+> all three page tests pass. the page worked out the same voters and the same prices as the rust books, through a newcomer, a leaver, a liar and a flood. now i run everything.
+
+> one test failed that has nothing to do with the page: a machine that lost a turn has to start fast. i won't just run it again, i want to know why.
+
 ## 192. A wallet in a page catches a machine that lies to it
 
 2026-12-28 23:11 UTC, `src/balance_tree.rs`, 343 tests passing
