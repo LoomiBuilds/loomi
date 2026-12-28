@@ -176,6 +176,10 @@ impl Story {
         Story {
             programs: ProgramBook::default(),
             clock: Clock::new(entries),
+            coins: CoinNames {
+                labels: HashMap::new(),
+                count: Clock::new(entries).source.map(|_| 0),
+            },
             has_fees: entries.get(1).map_or(0, price_in) > 0,
         }
     }
