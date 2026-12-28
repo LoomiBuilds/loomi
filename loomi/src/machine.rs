@@ -340,6 +340,8 @@ pub struct Machine {
     /// Who counts in a period on another branch, by the last entry that decides it. None if that
     /// branch isn't possible.
     elsewhere: HashMap<(Hash, u64), Option<Stakes>>,
+    /// How often it went through a whole history for that.
+    sides_worked_out: usize,
     /// Somebody voted for this slot, and it is too far ahead to know who counts there.
     heard_ahead: Option<u64>,
     /// Every turn that passed the check, also the ones that aren't in `history`.
