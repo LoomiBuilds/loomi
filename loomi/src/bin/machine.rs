@@ -91,6 +91,9 @@ const FILL_AGAIN: u64 = 30;
 /// it is no use to try again.
 pub const TOO_OLD: i32 = 3;
 
+/// And this when something in it broke that it can't mend by itself.
+const BROKEN: i32 = 4;
+
 #[allow(dead_code)]
 fn main() {
     run(&args_os().skip(1).collect::<Vec<_>>());
