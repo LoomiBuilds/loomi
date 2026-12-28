@@ -17,7 +17,7 @@ use threads::threads;
 use trades::{decimal, Round, Trades};
 use user_coin::{CoinBook, CoinId};
 
-/// A card has the newest rounds, up to so many. A market that runs for years has millions.
+/// A card has the newest prices, up to so many. A market that runs for years has millions.
 pub const NEWEST: usize = 100;
 
 /// How long the longest bar of a drawing is.
