@@ -138,6 +138,32 @@ fn market(place: &str, text: &str) -> Result<()> {
     Ok(())
 }
 
+/// The chart of this coin, and what somebody typed after it as a number.
+fn chart<T, F: Fn(&MadeCoin, &Chart, u64, &Reading) -> Option<T>>(place: &str, text: &str, number: &str, show: F) -> Result<T> {
+    let number = number.parse::<u64>().map_err(|_| wrong(format!("{} isn't a number of turns", number)))?;
+    let reading = read(Path::new(place), PATIENCE)?;
+    let coin = coin_finder::pick(&reading.books.coins, text).map_err(wrong)?;
+    let chart = Chart::new(coin, &reading.books.coins, &reading.history);
+    let chart = chart.ok_or_else(|| wrong("this coin has no market".to_string()))?;
+    show(coin, &chart, number, &reading).ok_or_else(|| wrong("a candle has at least one turn".to_string()))
+}
+
+fn candles_in_json(place: &str, text: &str, turns: &str) -> Result<()> {
+    let candles = chart(place, text, turns, |coin, chart, turns, reading| {
+        Candles::new(coin, chart, turns, &reading.invitation)
+    })?;
+    println!("{}", candles.to_json());
+    Ok(())
+}
+
+fn since_in_json(place: &str, text: &str, turn: &str) -> Result<()> {
+    let since = chart(place, text, turn, |coin, chart, turn, reading| {
+        Some(Since::new(coin, chart, turn, &reading.invitation))
+    })?;
+    println!("{}", since.to_json());
+    Ok(())
+}
+
 fn prices_in_json(place: &str) -> Result<()> {
     let reading = read(Path::new(place), PATIENCE)?;
     println!("{}", Prices::new(&reading.books.coins, &reading.history, &reading.invitation.name()).to_json());
