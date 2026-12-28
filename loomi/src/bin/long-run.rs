@@ -16,7 +16,7 @@
 //! stranger. There is also a fifth first machine then, and it belongs to somebody who lies: once, it signs its turn
 //! twice, and pays Ann and Bob with the same money. See `liar`.
 //!
-//! A run of 840 turns or more opens with the first version of the rules, and nobody has the new program yet. The
+//! A run of 840 turns or more opens with the version of the rules before the newest, and nobody has the new program yet. The
 //! owners give it to their machines one after the other, and one of them forgets that. The network changes its rules
 //! by itself when enough are ready. The forgotten machine stops then, says why, gets the new program and goes on. The
 //! wallets here are new from the start.
