@@ -366,7 +366,7 @@ impl Pocket {
             } else {
                 String::new()
             };
-            return wrong(format!("this wallet only has {} in secret{}", total, more));
+            return wrong(format!("this wallet only has {} in secret{}", threads(total), more));
         }
         if self.secret.crowd() < RING_SIZE {
             return wrong(format!("there are only {} secret coins in the ledger, and it takes {} \
