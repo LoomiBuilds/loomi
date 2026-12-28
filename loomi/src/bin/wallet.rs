@@ -12,10 +12,15 @@
 //! Anyone can make a coin of their own, and use a program that lives in the ledger. All of this is paid with open
 //! money, and everyone sees who does it. There are no hidden ones of these coins yet:
 //!
-//!     cargo run --bin wallet make-coin <wallet> <machine> <how many>
+//!     cargo run --bin wallet make-coin <wallet> <machine> <how many> <ticker> <name>
+//!     cargo run --bin wallet find-coin <wallet> <machine> <coin>            who made it, and how many there are
 //!     cargo run --bin wallet send-coin <wallet> <machine> <coin> <open address> <how many>
 //!     cargo run --bin wallet publish <wallet> <machine> <file>              a program in plain words
 //!     cargo run --bin wallet call <wallet> <machine> <program> <money> <what to say to it> ...
+//!
+//! For <coin>, say its ticker, such as BOAT. Somebody else can make a coin with the same one. Then add its number,
+//! such as BOAT-2, or give its id. Whoever has nothing in the open can still make a coin and send it: the fee comes
+//! out of hiding first, and nothing more. See `coin_finder`.
 //!
 //! These are for somebody who has a machine too, in a network that has stakes. See `owner`:
 //!
@@ -49,6 +54,8 @@
 extern crate solana;
 
 use solana::accountant::{Accountant, AccountingError};
+use solana::coin_finder;
+use solana::coin_name::CoinName;
 use solana::event::Event;
 use solana::home::{Card, Home, Invitation};
 use solana::key_file;
@@ -68,8 +75,8 @@ use solana::stake_book::{stakes_in, LOCKED};
 use solana::stamp::PERIOD;
 use solana::threads::{test_threads, threads};
 use solana::unsent::Unsent;
-use solana::user_coin::CoinAction;
-use solana::versions::{explain_wallet_change, explain_wallet_stop, VERSION};
+use solana::user_coin::{CoinAction, MadeCoin};
+use solana::versions::{explain_wallet_change, explain_wallet_stop, NAMED_COINS, VERSION};
 use solana::visitor::WAIT;
 use solana::wallet::Wallet;
 use solana::wish::LEAST_WORK;
@@ -109,7 +116,12 @@ pub fn run(args: &[String]) {
         ["hide", wallet, place, amount] => hide(wallet, place, amount),
         ["unhide", wallet, place, amount] => unhide(wallet, place, amount),
         ["pay-openly", wallet, place, to, amount] => pay_openly(wallet, place, to, amount),
-        ["make-coin", wallet, place, amount] => make_coin(wallet, place, amount),
+        ["make-coin", wallet, place, amount] => make_coin(wallet, place, amount, None),
+        ["make-coin", wallet, place, amount, ticker, ref name @ ..] => {
+            let name = CoinName::new(&name.join(" "), ticker).or_else(wrong);
+            name.and_then(|name| make_coin(wallet, place, amount, Some(name)))
+        }
+        ["find-coin", wallet, place, coin] => find_coin(wallet, place, coin),
         ["send-coin", wallet, place, coin, to, amount] => send_coin(wallet, place, coin, to, amount),
         ["publish", wallet, place, file] => publish(wallet, place, file),
         ["call", wallet, place, program, tokens, ref input @ ..] => call(wallet, place, program, tokens, input),
@@ -121,7 +133,8 @@ pub fn run(args: &[String]) {
             eprintln!("say one of these: new <wallet>, show <wallet> <machine>, \
                 pay <wallet> <machine> <address> <amount>, ask <wallet> <machine>, hide <wallet> <machine> <amount>, \
                 unhide <wallet> <machine> <amount>, \
-                pay-openly <wallet> <machine> <address> <amount>, make-coin <wallet> <machine> <how many>, \
+                pay-openly <wallet> <machine> <address> <amount>, make-coin <wallet> <machine> <how many> <ticker> <name>, \
+                find-coin <wallet> <machine> <coin>, \
                 send-coin <wallet> <machine> <coin> <address> <how many>, publish <wallet> <machine> <file>, \
                 call <wallet> <machine> <program> <money> <what to say to it>, or forget <wallet>. with a \
                 machine of your own: stake <wallet> <machine> <amount>, unstake <wallet> <machine> \
@@ -330,11 +343,15 @@ impl Pocket {
         println!("in secret: {}", threads(self.secret.total()));
         println!("in the open: {}", threads(self.open));
         let owner = self.wallet.pubkey();
-        let coins = self.books.coins.iter().filter(|(_, who, amount)| *who == owner && *amount > 0);
-        let mut coins: Vec<String> =
-            coins.map(|(coin, _, amount)| format!("of the coin {}: {}", spelled::coin(&coin), amount)).collect();
-        coins.sort();
-        coins.iter().for_each(|line| println!("{}", line));
+        for coin in self.books.coins.made() {
+            let amount = self.books.coins.balance(&coin.id, &owner);
+            if amount > 0 {
+                println!("coin {}. made by {}. there are {} of it, and you have:", coin_finder::title(coin),
+                    self.maker(coin), coin.supply);
+                println!("of the coin {}: {}", spelled::coin(&coin.id), amount);
+                coin_finder::warn(&self.books.coins, coin).into_iter().for_each(|line| println!("  {}.", line));
+            }
+        }
         println!("there are {} secret coins in the ledger to hide among, and each payment uses {}. \
             that is a small crowd.", self.secret.crowd(), RING_SIZE);
         if self.secret.price() > 0 {
@@ -354,6 +371,13 @@ impl Pocket {
         println!("your hidden address: {}", spelled::hidden(&self.wallet.hidden_address()));
         println!("your open address: {}", spelled::open(&self.wallet.pubkey()));
         Ok(())
+    }
+
+    fn maker(&self, coin: &MadeCoin) -> String {
+        if coin.maker == self.wallet.pubkey() {
+            return "you".to_string();
+        }
+        spelled::open(&coin.maker)
     }
 
     /// Can secret money pay this?
@@ -401,6 +425,17 @@ impl Pocket {
             _ => return wrong("this can't be tried out"),
         };
         let (sig, plan) = (tr.sig, tr.plan.clone());
+        let gift = match plan {
+            Plan::Coin(_) => self.bring_fee(&event),
+            _ => None,
+        };
+        if let Some(Event::RingPayment { ref payment, last_id }) = gift {
+            let taken = self.books.process_ring_payment(payment.clone(), last_id);
+            taken.or_else(|err| wrong(format!("the fee for this can't come out of hiding ({:?})", err)))?;
+            println!("there isn't enough in the open for the fee, so {} come out of hiding first. everyone can see \
+                that your open address gets that, but not from where.", threads(payment.payout.as_ref()
+                .map_or(0, |payout| payout.tokens)));
+        }
         self.books.process_transaction(tr).or_else(|err| match (err, plan) {
             (AccountingError::Program(ProgramError::NoSuchProgram), _) => wrong("there is no program with this name"),
             (AccountingError::Program(ProgramError::TooExpensive), _) => {
@@ -419,10 +454,34 @@ impl Pocket {
                 wrong(format!("this wallet has {} in the open, and that isn't enough for this and the fee",
                     threads(self.open)))
             }
+            (AccountingError::TooEarly, _) => {
+                wrong(format!("this network doesn't have names for coins yet. they begin with version {} of the rules, \
+                    and its machines have to agree on that first. a coin without a name works now", NAMED_COINS))
+            }
             (err, _) => wrong(format!("the network wouldn't take this ({:?})", err)),
         })?;
-        self.send(&[event])?;
+        let events: Vec<Event> = gift.into_iter().chain(Some(event)).collect();
+        self.send(&events)?;
         Ok(sig)
+    }
+
+    /// What is missing for the fee, out of hiding. This is only for coins that people made, and those are in the open
+    /// anyway. Everyone sees that this address got so much, and not from where. None if nothing is missing, or if
+    /// there is no way to bring it.
+    fn bring_fee(&self, event: &Event) -> Option<Event> {
+        let missing = self.secret.fee_of(event).saturating_sub(self.open);
+        if missing == 0 || self.check_secret(missing).is_err() {
+            return None;
+        }
+        self.wallet.unhide(&self.secret, self.wallet.pubkey(), missing)
+    }
+
+    /// The books again, with what was sent just now in them.
+    fn read_again(&self) -> Result<Accountant> {
+        let network = &self.invitation.network;
+        let found = self.wallet.with_books(&network.opening, network.hashes_per_turn, PATIENCE);
+        let late = "it is written down, but the machines didn't show their ledger again. say find-coin to see its number";
+        found.map(|(_, books)| books).ok_or_else(|| Error::new(ErrorKind::TimedOut, late))
     }
 
     /// Say what these cost, if they did.
@@ -593,9 +652,23 @@ fn collect(wallet: &str, place: &str) -> Result<()> {
     }
 }
 
-fn make_coin(wallet: &str, place: &str, amount: &str) -> Result<()> {
+fn make_coin(wallet: &str, place: &str, amount: &str, name: Option<CoinName>) -> Result<()> {
     let amount = read_amount(amount)?;
     let mut pocket = Pocket::open(wallet, place)?;
+    if let Some(name) = name {
+        let event = pocket.wallet.make_named_coin(amount, name);
+        let id = pocket.try_and_send(event)?;
+        // Somebody else may have made one at the same moment, so only the ledger knows the number.
+        let books = pocket.read_again()?;
+        let coin = books.coins.about(&id).map_or_else(|| wrong("the coin isn't in the ledger"), Ok)?;
+        println!("you made {}. there are {} of it, and there will never be more. nobody can change its name.",
+            coin_finder::title(coin), coin.supply);
+        println!("everyone can see who made it, and who has how much. anyone can make another one with the same \
+            words, so tell people the number too: {}", coin_finder::label(coin));
+        coin_finder::warn(&books.coins, coin).into_iter().for_each(|line| println!("{}.", line));
+        println!("nobody can copy its id. it is called {}", spelled::coin(&id));
+        return Ok(());
+    }
     let event = pocket.wallet.make_coin(amount);
     let coin = pocket.try_and_send(event)?;
     println!("you made a coin. there are {} of it, and there will never be more. it is worth what others give for \
@@ -604,12 +677,35 @@ fn make_coin(wallet: &str, place: &str, amount: &str) -> Result<()> {
 }
 
 fn send_coin(wallet: &str, place: &str, coin: &str, to: &str, amount: &str) -> Result<()> {
-    let (coin, to) = (spelled::read_coin(coin).or_else(wrong)?, spelled::read_open(to).or_else(wrong)?);
-    let amount = read_amount(amount)?;
+    let (to, amount) = (spelled::read_open(to).or_else(wrong)?, read_amount(amount)?);
     let mut pocket = Pocket::open(wallet, place)?;
-    let event = pocket.wallet.send_coin(coin, to, amount);
+    // From here on it is the id that counts. Nobody can slip in another coin with the same ticker.
+    let coin = coin_finder::pick(&pocket.books.coins, coin).or_else(wrong)?.clone();
+    let event = pocket.wallet.send_coin(coin.id, to, amount);
     pocket.try_and_send(event)?;
-    println!("{} of this coin are sent. everyone can see who sent them, who got them and how many.", amount);
+    println!("you sent {} of {}, to {}", amount, coin_finder::title(&coin), spelled::open(&to));
+    println!("everyone can see who sent them, who got them and how many. the id of the coin is {}",
+        spelled::coin(&coin.id));
+    Ok(())
+}
+
+/// Say everything that the ledger knows about a coin, and about all the others that go by the same ticker.
+fn find_coin(wallet: &str, place: &str, text: &str) -> Result<()> {
+    let pocket = Pocket::open(wallet, place)?;
+    let coins = &pocket.books.coins;
+    let found = coin_finder::find(coins, text).or_else(wrong)?;
+    if found.len() > 1 {
+        println!("{} coins have this ticker. the network can't tell which one you mean, and the first one isn't more \
+            real than the others.", found.len());
+    }
+    for coin in found {
+        println!("coin {}", coin_finder::title(coin));
+        println!("  made by {}", pocket.maker(coin));
+        println!("  there are {} of it, and there will never be more. you have {}", coin.supply,
+            coins.balance(&coin.id, &pocket.wallet.pubkey()));
+        coin_finder::warn(coins, coin).into_iter().for_each(|line| println!("  {}.", line));
+        println!("  its id is {}", spelled::coin(&coin.id));
+    }
     Ok(())
 }
 

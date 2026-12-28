@@ -555,6 +555,10 @@ impl<'a> Person<'a> {
                 58..=64 => ("hide", vec![&amount[..]], format!("hides {}", amount)),
                 65..=74 => match coin {
                     Some(ref coin) => ("send-coin", vec![&coin[..], &open[..], &amount[..]], coin_words),
+                    // They all want the same ticker, so their wallets have to tell the coins apart.
+                    None if is_even => {
+                        ("make-coin", vec!["1000", "BOAT", "Paper Boat"], "makes a coin with a name".to_string())
+                    }
                     None => ("make-coin", vec!["1000"], "makes a coin".to_string()),
                 },
                 75..=84 => match jar {

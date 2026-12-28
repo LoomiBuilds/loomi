@@ -8,6 +8,7 @@
 
 use accountant::Accountant;
 use addressed_payment::AddressedPayment;
+use coin_name::CoinName;
 use coin_note::CoinNote;
 use entry::Entry;
 use event::Event;
@@ -248,6 +249,11 @@ impl Wallet {
     /// Make a coin of your own. The signature of this event is its name.
     pub fn make_coin(&self, supply: u64) -> Event {
         self.submit(Transaction::new_coin(&self.keypair, supply, self.new_id()))
+    }
+
+    /// The same, with a name for people. See `coin_name`.
+    pub fn make_named_coin(&self, supply: u64, name: CoinName) -> Event {
+        self.submit(Transaction::new_named_coin(&self.keypair, supply, name, self.new_id()))
     }
 
     pub fn send_coin(&self, coin: CoinId, to: PublicKey, amount: u64) -> Event {

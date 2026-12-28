@@ -13137,6 +13137,89 @@ fn a_wallet_makes_a_coin_and_keeps_money_in_a_program() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn a_wallet_sends_a_coin_by_its_ticker_and_stops_when_two_have_it() {
+    let folder = std::env::temp_dir().join(format!("loomi-ticker-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = homes_in(&folder, &["machine"], 7_000).remove(0);
+    let keys: Vec<KeyPair> = ["ann", "bob", "mallory"].iter()
+        .map(|name| key_file::open_or_create_locked(&folder.join(name), "otter").unwrap()).collect();
+    let stakes = Some((home.card().key, 1_000)).into_iter().collect();
+    let network = Network::open_with_stakes(&keys[0], 10_000, &stakes, 2, 600, 0).with_rules(VERSION);
+    let paper = Invitation::new(network, Duration::from_millis(200), vec![home.card().clone()]);
+    home.join(&paper).unwrap();
+    let place = folder.join("machine");
+    let machine = OnItsOwn::start(&place, folder.join("said"));
+    machine.wait_until_it_says("settled up to turn");
+    let run = |who: &str, what: &str, more: &[&str]| {
+        let wallet = folder.join(who);
+        let mut words = vec![what, wallet.to_str().unwrap(), place.to_str().unwrap()];
+        words.extend(more);
+        wallet_says("otter", &words)
+    };
+    let does = |who: &str, what: &str, more: &[&str], lines: &[&str]| {
+        let (is_done, text) = run(who, what, more);
+        assert!(is_done, "{} {:?}\n{}", what, more, text);
+        lines.iter().for_each(|line| assert!(text.contains(line), "{:?} is missing in\n{}", line, text));
+        text
+    };
+    let fails = |who: &str, what: &str, more: &[&str], lines: &[&str]| {
+        let (is_done, text) = run(who, what, more);
+        assert!(!is_done, "{} {:?}\n{}", what, more, text);
+        lines.iter().for_each(|line| assert!(text.contains(line), "{:?} is missing in\n{}", line, text));
+        assert!(!folder.join(format!("{}.unsent", who)).exists());
+    };
+    let id_in = |text: &str| -> String {
+        text.split_whitespace().find(|word| word.starts_with("coin-")).unwrap().to_string()
+    };
+    let (ann, bob) = (spelled::open(&keys[0].pubkey()), spelled::open(&keys[1].pubkey()));
+    let mallory = spelled::open(&keys[2].pubkey());
+
+    // Ann makes a coin in one command, and bob gets some of it by its ticker. No bad name gets that far.
+    fails("ann", "make-coin", &["1000", "BOAT", "Real", "Threads"], &["only the network's own money"]);
+    fails("ann", "make-coin", &["1000", "BOAT"], &["a coin's name has 3 to 30 letters"]);
+    fails("ann", "find-coin", &["BOAT"], &["there is no coin with the ticker BOAT"]);
+    let text = does("ann", "make-coin", &["1000", "BOAT", "Paper", "Boat"],
+        &["you made BOAT-1, Paper Boat. there are 1000 of it"]);
+    let hers = id_in(&text);
+    does("ann", "send-coin", &["boat", &bob, "250"], &["you sent 250 of BOAT-1, Paper Boat, to", &bob, &hers]);
+    does("bob", "show", &[], &["coin BOAT-1, Paper Boat. made by", &ann, &format!("of the coin {}: 250\n", hers)]);
+
+    // Mallory only has money in secret, like anyone who asked for test money. One command is still enough. She takes
+    // the same words, and gives bob some of her coin.
+    does("ann", "hide", &["800"], &[]);
+    let hidden = spelled::hidden(&ReceiverKeys::from_keypair(&keys[2]).address());
+    does("ann", "pay", &[&hidden, "50"], &[]);
+    let text = does("mallory", "make-coin", &["1000", "BOAT", "paperboat"],
+        &["2 threads come out of hiding first", "you made BOAT-2, paperboat", "don't mix it up with BOAT-1"]);
+    let copy = id_in(&text);
+    does("mallory", "send-coin", &["BOAT-2", &bob, "250"], &["you sent 250 of BOAT-2, paperboat"]);
+    // It came out with nothing to spare: 50, a fee for each of the four things, and nothing is left in the open.
+    does("mallory", "show", &[], &["in secret: 42 threads", "in the open: 0 threads"]);
+
+    // Bob sees two different coins, and who made each.
+    let text = does("bob", "show", &[], &["coin BOAT-1, Paper Boat", "coin BOAT-2, paperboat", "don't mix it up with BOAT-1",
+        "don't mix it up with BOAT-2", &ann, &mallory]);
+    assert!(text.contains(&format!("of the coin {}: 250\n", hers)) && text.contains(&format!("of the coin {}: 250\n", copy)));
+    does("ann", "find-coin", &["BOAT"], &["2 coins have this ticker", "made by you", &mallory, &hers, &copy, "you have 750"]);
+
+    // Now the ticker alone isn't enough any more. The wallet doesn't guess, and sends nothing.
+    fails("ann", "send-coin", &["BOAT", &bob, "1"], &["2 coins have this ticker", "BOAT-1, Paper Boat, made by", "BOAT-2,",
+        "say which one"]);
+    fails("ann", "send-coin", &["BOAT-2", &bob, "1"], &["doesn't have that much of this coin"]);
+    fails("ann", "send-coin", &["TOAD-1", &bob, "1"], &["isn't right", "BOAT-1, Paper Boat"]);
+    fails("ann", "send-coin", &["BOAT-3", &bob, "1"], &["no coin with the number 3"]);
+    does("ann", "send-coin", &["BOAT-1", &bob, "1"], &["you sent 1 of BOAT-1"]);
+    does("ann", "send-coin", &[&hers, &bob, "1"], &["you sent 1 of BOAT-1"]);
+    does("bob", "show", &[], &[&format!("of the coin {}: 252\n", hers)]);
+
+    // The checker counts the same coins and all the money.
+    drop(machine);
+    let verdict = judge(&evidence(&paper.network, &[("machine", &place.join("ledger"))]));
+    assert!(verdict.is_good(), "{:?}", verdict.explain());
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 /// All of them live through this turn like in `live_through`. Returns everything that was said.
 fn live_and_be_heard(machines: &mut [Machine], turn: u64) -> Vec<Message> {
     let mut said: Vec<(usize, Message)> = vec![];
