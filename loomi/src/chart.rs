@@ -273,7 +273,7 @@ impl Candles {
             lines.push(format!("  {} older ones aren't shown.", older));
         }
         if shown.windows(2).any(|pair| pair[0].last_turn.saturating_add(1) < pair[1].first_turn) {
-            lines.push("  where nobody traded for that long, there is no gap. the price stayed where it was.".to_string());
+            lines.push("  stretches in which nobody traded are left out. the price stayed where it was.".to_string());
         }
         if !last.is_over {
             lines.push(format!("  the last one can still change. everything up to turn {} is settled.", self.about.up_to_turn));
