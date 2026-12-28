@@ -862,7 +862,7 @@ fn open_market(wallet: &str, place: &str, amount: &str, ticker: &str, words: &[&
     let id = pocket.try_and_send(event)?;
     let books = pocket.read_again()?;
     let coin = books.coins.about(&id).map_or_else(|| wrong("the coin isn't in the ledger"), Ok)?;
-    let ends = books.coins.markets().get(&id).map_or(0, Market::opening_ends);
+    let market = pocket.market_in(&books, coin)?;
     println!("you made {}, and its market is open. all {} of it are in there, and you have none. there will never be \
         more.", coin_finder::title(coin), coin.supply);
     println!("everybody who buys in the first {} turns pays the same price, whoever is first. that is until the end of \
