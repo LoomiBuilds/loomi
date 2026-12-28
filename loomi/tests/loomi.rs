@@ -18374,6 +18374,68 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
 }
 
 #[test]
+fn a_drawing_of_a_price_shows_every_high_and_low() {
+    let candle = |first_turn: u64, prices: [&str; 4]| Candle {
+        first_turn,
+        last_turn: first_turn + 4,
+        is_over: first_turn < 20,
+        open: prices[0].to_string(),
+        high: prices[1].to_string(),
+        low: prices[2].to_string(),
+        close: prices[3].to_string(),
+        threads_traded: "7".to_string(),
+        buys: 1,
+        sells: 0,
+    };
+    let drawing = |candles: Vec<Candle>, most: usize| {
+        let about = About {
+            label: "BOAT-1".to_string(),
+            id: String::new(),
+            network: String::new(),
+            up_to_turn: 22,
+            first_turn_at_ms: 0,
+            turn_ms: 1_000,
+            note: "",
+        };
+        Candles { about, turns_in_each: 5, older_ones_left_out: 0, candles }.draw(most)
+    };
+    // It goes up, falls a lot after it was even higher, and stays where it is in the end. Nobody traded from turn 10 to 14.
+    let all = vec![candle(0, ["0.005", "0.012", "0.005", "0.011"]), candle(5, ["0.011", "0.016", "0.007", "0.008"]),
+        candle(15, ["0.008", "0.009", "0.006", "0.007"]), candle(20, ["0.007", "0.007", "0.007", "0.007"])];
+    let lines = drawing(all.clone(), 24);
+    let text = lines.join("\n");
+    // In front of each line is a price, and behind that every candle has four signs.
+    let rows: Vec<(f64, Vec<char>)> = lines.iter().filter_map(|line| {
+        let price = line.split_whitespace().next()?.parse().ok()?;
+        Some((price, line.chars().collect()))
+    }).collect();
+    assert!(rows.len() == 12 && rows.windows(2).all(|pair| pair[0].0 > pair[1].0), "{}", text);
+    assert_eq!((rows[0].0, rows[11].0), (0.016, 0.005));
+    let left = rows[11].1.iter().position(|c| *c == '#').unwrap();
+    let number = |text: &str| text.parse::<f64>().unwrap();
+    for (i, candle) in all.iter().enumerate() {
+        let prices = |signs: &str| -> Vec<f64> {
+            rows.iter().filter(|(_, row)| row.get(left + i * 4 + 1).map_or(false, |c| signs.contains(*c))).map(|row| row.0).collect()
+        };
+        let is_near = |one: f64, other: f64| (one - other).abs() < 0.000_51;
+        let (whole, body) = (prices("#o|"), prices("#o"));
+        assert!(is_near(whole[0], number(&candle.high)) && is_near(whole[whole.len() - 1], number(&candle.low)), "{}\n{}", i, text);
+        let (open, close) = (number(&candle.open), number(&candle.close));
+        assert!(is_near(body[0], open.max(close)) && is_near(body[body.len() - 1], open.min(close)), "{}\n{}", i, text);
+        assert_eq!(prices("o").is_empty(), close >= open, "{}\n{}", i, text);
+    }
+    assert!(text.contains("from turn 0 to turn 24") && text.contains("nobody traded") && text.contains("can still change"), "{}", text);
+
+    // With less room, it shows the newest ones and says what is missing. It also draws a price that never moved, or none.
+    let lines = drawing(all.clone(), 2);
+    assert!(lines.iter().any(|line| line.contains("from turn 15 to turn 24")), "{}", lines.join("\n"));
+    assert!(lines.iter().any(|line| line.contains("2 older ones")), "{}", lines.join("\n"));
+    let flat = drawing(vec![all[3].clone()], 24).join("\n");
+    assert!(flat.contains("0.007") && flat.matches("###").count() == 2, "{}", flat);
+    assert_eq!(drawing(vec![], 24), vec!["  nobody traded here so far"]);
+}
+
+#[test]
 fn robots_and_a_machine_that_cuts_in_line_pay_the_same_as_ann() {
     let demo = Command::new(env!("CARGO_BIN_EXE_market-demo")).output().unwrap();
     let text = String::from_utf8(demo.stdout).unwrap();
