@@ -5860,7 +5860,7 @@ fn the_explorer_tells_orders_and_votes_in_plain_words() {
         format!("this is the members' vote of the shop {}. it takes more than half of 100 shares",
             shop_id),
         format!("the shop belongs to the program {} now", members_id),
-        format!("{} orders item 1. it is order 1, and 5 is set aside until it arrives", a),
+        format!("{} orders item 1. it is order 1, with 5 threads set aside until it arrives", a),
         "the buyer says that order 1 arrived, so the shop has earned 5".to_string(),
         "the shop sells item 1 for 6 now, and has 4 more. that makes 4".to_string(),
         format!("{} orders item 1. it is order 6, and 6 is set aside until it arrives", b),
