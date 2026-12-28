@@ -18337,8 +18337,8 @@ fn thousands_of_broken_messages_stop_no_machine() {
         }
         // Time goes by. If it is mallory's turn, she writes a few, with events in them that nobody meant like that.
         turn += 1;
-        if machines[0].leader(turn) == mallory.pubkey() {
-            let last = machines[0].history().last().unwrap().id;
+        if crowd.machines[0].leader(turn) == mallory.pubkey() {
+            let last = crowd.machines[0].history().last().unwrap().id;
             for _ in 0..10 {
                 let changed: Vec<Event> = (0..40).filter_map(|_| {
                     let (one, other) = (breaker.pick(&events), breaker.pick(&events));
