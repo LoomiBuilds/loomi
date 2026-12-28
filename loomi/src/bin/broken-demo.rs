@@ -409,9 +409,7 @@ impl<'a> Gang<'a> {
         let is_first = !self.is_refused();
         let mut turns: Vec<Vec<Event>> = vec![];
         if is_first {
-            turns.push((0..TOO_MANY).map(|_| {
-                Event::Transaction(Transaction::new(&self.key, self.key.pubkey(), 1, self.town.stamps.make(now)))
-            }).collect());
+            turns.push(self.too_many.clone());
         } else {
             for _ in 0..3 {
                 turns.push((0..40).filter_map(|_| {
