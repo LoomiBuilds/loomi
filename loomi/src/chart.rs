@@ -61,10 +61,11 @@ pub struct Reached {
     pub with_threads_in_market: Option<String>,
 }
 
-/// `rounds` are all that were ever settled for this coin.
-pub fn reached(supply: u64, rounds: &[Round]) -> Vec<Reached> {
-    MARKS.iter().map(|mark| {
-        let first = rounds.iter().find(|round| cap(round.after, supply) >= u128::from(*mark));
+/// `rounds` are all that were ever settled for this coin, and its pool only counts so many threads, see `Pool::counted`.
+pub fn reached(supply: u64, counted: u64, rounds: &[Round]) -> Vec<Reached> {
+    let unit = if counted == FIRST_LOOMS { LOOM } else { 1 };
+    MARKS.iter().map(|mark| mark * unit).map(|mark| {
+        let first = rounds.iter().find(|round| cap(round.after, supply) >= u128::from(mark));
         Reached {
             market_cap_in_threads: mark.to_string(),
             in_turn: first.map(|round| round.turn),
