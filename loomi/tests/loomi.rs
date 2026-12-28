@@ -24,6 +24,7 @@ use solana::balance_tree::BalanceTree;
 use solana::balances::Balances;
 use solana::branches::Branches;
 use solana::checked::{Checked, Signatures};
+use solana::coin_look::{CoinLook, Picture, COLORS, DOTS};
 use solana::coin_name::CoinName;
 use solana::coin_note::CoinNote;
 use solana::coin_record::{CoinError, CoinRecord};
