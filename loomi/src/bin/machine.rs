@@ -392,6 +392,19 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>, door: Option<S
         println!("it hands out test money, {} at a time, and one gift every {} turns at most. it isn't told \
             who gets one, and keeps no list.", test_threads(invitation.gift.unwrap_or(0)), EVERY);
     }
+    let mut door = match door {
+        Some(address) => Some(Door::open(address, node.guest(), invitation.clone(), key).map_err(|err| {
+            Error::new(err.kind(), format!("the door for websites can't be at {}: {}", address, err))
+        })?),
+        None => None,
+    };
+    if let Some(ref door) = door {
+        println!("it has a door for websites, at http://{}. it keeps no list of who asks, and never asks for a key.", door.address());
+        if !door.address().ip().is_loopback() {
+            println!("what goes through that door isn't locked. so put a server in front of it that speaks https, and see to it \
+                that this one keeps no list of addresses either.");
+        }
+    }
     println!("anyone who should join can say: join <folder> {} {}",
         node.addr(), spelled::network(&invitation.name()));
     // What is settled stays like that, so it never has to be counted again.
