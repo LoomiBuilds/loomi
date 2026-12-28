@@ -28,6 +28,7 @@ use signature::PublicKey;
 use stake_book::StakeAction;
 use std::collections::HashMap;
 use threads::threads;
+use trades::{self, Trades};
 use transaction::Transaction;
 use two_stories::TwoStories;
 use user_coin::{CoinAction, CoinId};
