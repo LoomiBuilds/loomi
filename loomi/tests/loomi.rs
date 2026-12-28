@@ -110,7 +110,7 @@ use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use solana::two_stories::TwoStories;
 use solana::two_views::{explain_to_owner, explain_to_stranger};
 use solana::unsent::Unsent;
-use solana::pool::{Order, Pool, Side, FIRST_THREADS, FIRST_THREADS_BEFORE, SUPPLY};
+use solana::pool::{Order, Pool, Side, FIRST_LOOMS, FIRST_THREADS, FIRST_THREADS_BEFORE, SUPPLY};
 use solana::user_coin::{CoinAction, CoinBook};
 use solana::versions::{self, Ready, EVERY_TURN, MARKETS, NAMED_COINS, NOTICE, SHORT_TURNS, VERSION};
 use solana::visitor::Visitor;
