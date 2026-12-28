@@ -920,6 +920,14 @@ fn too_little<T>() -> Result<T> {
     wrong("that is too little to get anything for it")
 }
 
+/// Buyers bring money, and sellers bring whole coins.
+fn read_brings(side: Side, text: &str) -> Result<u64> {
+    match side {
+        Side::Buy => read_money(text),
+        Side::Sell => read_amount(text),
+    }
+}
+
 /// Only look. Nothing is sent.
 fn show_price(wallet: &str, place: &str, coin: &str, order: Option<(Side, &str)>) -> Result<()> {
     let typed = order.filter(|(side, _)| *side == Side::Buy).map_or("", |(_, amount)| amount);
