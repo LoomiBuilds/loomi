@@ -14805,8 +14805,17 @@ fn the_rules_change_while_machines_stop_and_start() {
     let ben = start("ben", "said-ben-again");
     ben.wait_until_it_says("all of them are right");
     let settled = |name: &str| Sighting::read(name, &place(name).join("ledger"), 0).map_or(0, |seen| seen.turn);
-    let now = settled("ann");
+    // Ben stops at the start of the first turn with new rules, and he can be back before that turn is settled. So
+    // wait for it, or this looks at the last turn with the old ones.
     let since = Instant::now();
+    let said = fs::read_to_string(place("said-ann-again")).unwrap();
+    let first = said.split("of the rules starts in turn ").nth(1).unwrap().split('.').next().unwrap();
+    let first: u64 = first.parse().unwrap();
+    while settled("ann") < first {
+        assert!(since.elapsed() < Duration::from_secs(60), "turn {} is never settled", first);
+        sleep(Duration::from_millis(20));
+    }
+    let now = settled("ann");
     while settled("ann") < now + 5 || settled("ben") < now + 5 {
         assert!(since.elapsed() < Duration::from_secs(60), "they don't go on with the new rules");
         sleep(Duration::from_millis(50));
@@ -14965,6 +14974,65 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
         }
     }
     assert!(late.is_empty(), "with these numbers it took so many turns: {:?}", late);
+}
+
+#[test]
+fn a_turn_that_got_lost_doesnt_make_a_machine_slow_to_start() {
+    let folder = std::env::temp_dir().join(format!("loomi-slow-start-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let bank = Mint::new(10);
+    // Who has a turn is drawn, so try until ben has one early, and somebody else the next.
+    let (network, mints, lost) = (0..50).filter_map(|_| {
+        let (network, mints) = open_with_stakes(&bank.keypair(), &[1_000, 1_000, 1_000, 1_000]);
+        let machine = network.machine(KeyPair::new()).unwrap();
+        let is_bens = |turn| machine.leader(turn) == mints[1].pubkey();
+        let lost = (2..9).find(|turn| is_bens(*turn) && !is_bens(turn + 1))?;
+        Some((network, mints, lost))
+    }).next().expect("fifty tries are enough");
+    let (keys, all) = (ReceiverKeys::from_keypair(&bank.keypair()), [0, 1, 2, 3]);
+    let make = |i: usize| network.machine(mints[i].keypair()).unwrap();
+    let file = |i: usize| folder.join(format!("ledger-{}", i));
+    let mut machines: Vec<Machine> = all.iter().map(|i| make(*i)).collect();
+    (1..3).for_each(|i| drop(machines[i].keep_ledger(&file(i)).unwrap()));
+    let mut wallet = Wallet::new(bank.keypair(), network.seed, network.stakes(), &[]).unwrap();
+    wallet.only_sign();
+    wallet.read_opening(&network.opening);
+    for event in (0..9).map(|_| wallet.hide(500)) {
+        machines.iter_mut().for_each(|machine| drop(machine.submit(event.clone())));
+    }
+
+    // Nobody hears one of ben's turns, so the others go on without it. It stays in his ledger, before the ones that
+    // count.
+    (0..lost).for_each(|turn| live_through(&mut machines, &all, turn));
+    all.iter().for_each(|i| live_through(&mut machines, &[*i], lost));
+    assert_ne!(machines[1].history().last(), machines[2].history().last());
+    for turn in lost + 1..lost + 71 {
+        live_through(&mut machines, &all, turn);
+        wallet.it_is(turn);
+        let purse = Purse::new(machines[2].history(), &bank.pubkey(), &keys);
+        let paid = wallet.pay_hidden(&purse, &keys.address(), 5).unwrap();
+        machines.iter_mut().for_each(|machine| drop(machine.submit(paid.clone())));
+    }
+    let history = machines[2].history().to_vec();
+    assert!(machines[1].history() == &history[..]);
+    drop(machines);
+
+    // Both have to look at the same payments when they start again.
+    let start = |i: usize| {
+        let mut machine = make(i);
+        let since = Instant::now();
+        machine.keep_ledger(&file(i)).unwrap();
+        let took = since.elapsed();
+        assert!(machine.history() == &history[..]);
+        (took, machine.ring_checks())
+    };
+    // Other programs may be busy too, so take the quickest of three.
+    let quickest = |i: usize| (0..3).map(|_| start(i)).min().unwrap();
+    let ((bens, bens_checks), (cats, cats_checks)) = (quickest(1), quickest(2));
+    println!("cat starts in {:?} and ben in {:?}. they looked at {} and {} payments", cats, bens, cats_checks, bens_checks);
+    assert!(cats_checks > 40 && bens_checks <= cats_checks + 1, "{} and {}", cats_checks, bens_checks);
+    assert!(bens < cats * 3 / 2, "cat starts in {:?}, and ben in {:?}", cats, bens);
+    fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]

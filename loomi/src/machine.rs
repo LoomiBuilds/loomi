@@ -125,6 +125,10 @@ const MAX_SAID_AGAIN: usize = 800;
 /// How often to say the same event again. If nobody wrote it by then, it may not be possible.
 const MAX_REPEATS: usize = 5;
 
+/// So many turns of a saved ledger are looked at together when the machine starts. More would make the sums only a
+/// little shorter, and `checked` has to remember all that is in them.
+const TURNS_AT_ONCE: usize = 100;
+
 /// How many votes to remember from one voter while nothing is decided.
 const MAX_VOTES_EACH: usize = 32;
 
@@ -624,8 +628,11 @@ impl Machine {
         let name = self.ledger_name();
         let (file, contents) = LedgerFile::open(path, &name)?;
         let turns = contents.turns.len();
-        for (place, saved) in contents.turns {
-            let number = saved.turn.number;
+        for (i, (place, saved)) in contents.turns.iter().enumerate() {
+            if i % TURNS_AT_ONCE == 0 {
+                self.check_ahead(&contents.turns[i..turns.min(i + TURNS_AT_ONCE)]);
+            }
+            let (place, saved, number) = (*place, saved.clone(), saved.turn.number);
             if !self.load(saved) {
                 let problem = format!(
                     "turn {}, at byte {} of the ledger, isn't signed by its leader or doesn't \
@@ -637,6 +644,19 @@ impl Machine {
         self.ledger = Some(file);
         let settled = self.read_settled(path)?;
         Ok(Reopened { turns, unfinished: contents.unfinished, settled })
+    }
+
+    /// Look at everything in these turns at once, because the proofs of many private payments can be checked in one
+    /// sum. The good ones are remembered, so `load` is quick with them. It finds the bad ones again by itself.
+    fn check_ahead(&mut self, turns: &[(u64, SavedTurn)]) {
+        if self.old_way {
+            return;
+        }
+        let entries = turns.iter().flat_map(|(_, saved)| &saved.turn.entries);
+        let events: Vec<&Event> = entries.flat_map(|entry| &entry.events).collect();
+        let before = self.meter.switch(Some(Work::Checking));
+        self.checked.verify_all(&events);
+        self.meter.switch(before);
     }
 
     /// The same for a ledger that may be damaged. The machine keeps every good turn, and goes on
@@ -869,6 +889,11 @@ impl Machine {
             None => return false,
         };
         let pieces = turn.cut_again(needed, cut_sig).unwrap_or_default();
+        // The road that it is on may be one that was left soon, because that one came first in the file. Then go
+        // over to this one. Otherwise it would have to work out the stakes from the opening again and again.
+        if self.is_decided_here(&turn.after, turn.number) == Some(false) {
+            self.go_to(&turn.after);
+        }
         let leader = match self.leader_after(&turn.after, turn.number) {
             Some(leader) => leader,
             None => return false,
@@ -1079,11 +1104,11 @@ impl Machine {
         voters.iter().filter(|(_, stake)| **stake > 0).map(|(key, _)| *key).collect()
     }
 
-    /// Who has this turn if it follows the entry `after`? None if that isn't known, or if somebody on
-    /// that branch spent money that they don't have.
-    fn leader_after(&mut self, after: &Hash, turn: u64) -> Option<PublicKey> {
+    /// Is it written in this machine's own history who has this turn, if it follows the entry `after`? None if
+    /// that entry isn't known.
+    fn is_decided_here(&self, after: &Hash, turn: u64) -> Option<bool> {
         if !self.accountant.stakes.is_open() || *after == self.last_id() {
-            return Some(self.leader(turn));
+            return Some(true);
         }
         // How far does its history go together with that one?
         let mut id = *after;
@@ -1095,16 +1120,22 @@ impl Machine {
             }
             id = self.branches.turn(&id)?.after;
         };
-        let needed = self.accountant.stakes.turns_before(turn);
-        if shared >= needed {
+        Some(shared >= self.accountant.stakes.turns_before(turn))
+    }
+
+    /// Who has this turn if it follows the entry `after`? None if that isn't known, or if somebody on
+    /// that branch spent money that they don't have.
+    fn leader_after(&mut self, after: &Hash, turn: u64) -> Option<PublicKey> {
+        if self.is_decided_here(after, turn)? {
             return Some(self.leader(turn));
         }
-        // Not far enough, so work it out from that branch. This takes long, but it happens rarely.
+        // It isn't, so work it out from that branch. This takes long, but it happens rarely.
+        let needed = self.accountant.stakes.turns_before(turn);
         let mut history = self.branches.history(after)?;
         history.truncate(needed as usize + 2);
-        let key = (history.last()?.id, self.accountant.stakes.turns_before(turn));
+        let key = (history.last()?.id, needed);
         if !self.elsewhere.contains_key(&key) {
-            let stakes = Accountant::stakes_after(&history);
+            let stakes = self.accountant.stakes_after(&history);
             self.elsewhere.insert(key, stakes.map(|stakes| stakes.voters_at(turn).clone()));
         }
         self.elsewhere[&key].as_ref().map(|voters| self.draw(voters, turn))
