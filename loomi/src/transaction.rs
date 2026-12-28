@@ -5,6 +5,7 @@ use chrono::prelude::*;
 use coin_name::CoinName;
 use hash::Hash;
 use plan::{Condition, Payment, Plan};
+use pool::{Order, Side};
 use program::{check, Op, SomeCoins, Value};
 use program_book::{cut, ProgramAction, ProgramId};
 use stake_book::StakeAction;
