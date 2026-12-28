@@ -584,7 +584,7 @@ impl Accountant {
                 .close_offer(offer, &tr.from, None)
                 .map(|_| ())
                 .ok_or(AccountingError::NoSuchOffer),
-            CoinAction::CreateWithMarket { supply, ref name } => {
+            CoinAction::CreateWithMarket { supply, ref name, ref look } => {
                 let turn = self.stakes.turns();
                 if self.coins.open_market(tr.sig, tr.from, supply, name.clone(), turn) {
                     Ok(())
