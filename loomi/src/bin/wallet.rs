@@ -27,9 +27,9 @@
 //!     cargo run --bin wallet sell <wallet> <machine> <coin> <how many or all> [<the fewest threads you take>]
 //!     cargo run --bin wallet take-home <wallet> <machine>                   hide what came back from markets
 //!
-//! The price can move before an order has its turn. If you say nothing, it may be at most 5 percent worse than what you were shown,
-//! and less for big orders, see `preview`. Say within and a number to choose that yourself, for buy and for sell. With
-//! a small number a machine that cheats earns less, and with a big one your order still goes through when many others buy.
+//! The price can move before an order has its turn. If you say nothing, you get at most 5 percent less than you were
+//! shown, or everything back. For big orders it is less than 5, see `preview`. Say within and a number to choose that
+//! yourself, for buy and for sell. With a small number a machine that cheats earns less, and with a big one your order still goes through when many others buy.
 //!
 //! What somebody buys is paid with secret money, by a key that this wallet only uses for that one coin. Everyone sees what
 //! this key does, but not whose it is. What a sale brings goes back into hiding. The file for `about` has what
