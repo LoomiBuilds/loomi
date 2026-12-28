@@ -16814,7 +16814,10 @@ fn whoever_comes_last_in_the_opening_pays_what_the_first_one_pays() {
     let same: Vec<_> = people[..5].iter().chain(Some(ann)).map(|who| has(&end, who)).collect();
     let back = same[0].0 - 400;
     assert_eq!(same, vec![(400 + back, 0); 6]);
-    assert!(back >= 90 && back < 100, "{}", back);
+    let (threads_in, coins_in) = (FIRST_THREADS + 600 - 3, 1_000_000 - 6 * share);
+    let worth = share * threads_in / (coins_in + 2 * 6 * share);
+    assert_eq!(back as u64, worth * 99 / 100);
+    assert!(back == 55, "{}", back);
     let pool = *end.coins.markets().get(&coin).unwrap().pool();
     // Since makers get a part, that is missing from the rest. The bank started with 10000, and gave away 7 times 500.
     let makers = end.coins.markets().get(&coin).unwrap().maker_got();
