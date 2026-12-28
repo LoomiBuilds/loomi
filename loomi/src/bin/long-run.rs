@@ -411,6 +411,14 @@ impl<'a> Town<'a> {
         self.clock.turn().unwrap_or(0)
     }
 
+    /// This coin has a market.
+    fn hear_of(&self, label: &str) {
+        let mut markets = self.markets.lock().unwrap();
+        if !markets.iter().any(|other| other == label) {
+            markets.push(label.to_string());
+        }
+    }
+
     fn count(&self, what: String) {
         *self.counts.lock().unwrap().entry(what).or_insert(0) += 1;
     }
