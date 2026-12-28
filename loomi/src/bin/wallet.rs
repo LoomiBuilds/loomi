@@ -551,7 +551,7 @@ fn stake(wallet: &str, place: &str, amount: &str) -> Result<()> {
     }
     pocket.send_for(own, own.put(&pocket.wallet, amount))?;
     println!("you put up {} for your machine. the others confirm that first, so it counts in two or three \
-        periods of {} turns. the machine says so then.", amount, pocket.period());
+        periods of {} turns. the machine says so then.", threads(amount), pocket.period());
     println!("leave it on from then on. it earns a little for being there, and loses a little when it is off \
         for long. never start a second one with the same key, because that looks like a lie, and costs \
         a big part of the stake or all of it.");
