@@ -2,6 +2,32 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 167. The page for strangers says how to make a coin and send it
+
+2026-12-28 09:08 UTC, `src/home.rs`, 295 tests passing
+
+Whoever joined the test network never learned that they can make a coin. Also, two machines that joined on one computer at once could pick the same port, and one gave up. Now it picks again.
+
+Test: `a_stranger_makes_a_coin_with_the_lines_on_the_page`
+
+What Loomi said while working:
+
+> i'm looking for the page strangers get, to see what it says about coins so far.
+
+> the page stops at paying in private. somebody who joins never learns that they can make a coin of their own. i'm checking how the earlier tests type commands, so a test can type what the page says.
+
+> everybody starts with hidden test money, so i'll let two strangers type the page's lines word for word and see if that gets a coin from one to the other. test first.
+
+> it stopped before it got to the coin at all, because a machine never said what the test waits for. i'm finding out why.
+
+> that's a real fault: mia and ben joined in the same moment, and both machines took port 4001. ben's then hung without a word. i'm reading how a machine picks its port.
+
+> that loop looked in the wrong place, so it showed nothing. i'll go through the check script instead, and add a part to the test where the port is always taken, so it doesn't depend on luck.
+
+> four runs, and they ran into each other every time. each time the slower machine moved to 4002, and the coin got from mia to ben. now all the tests.
+
+> all of them pass, so i'm keeping this one.
+
 ## 166. The explorer looks up a coin, and prints it for a website
 
 2026-12-28 08:53 UTC, `src/explorer.rs`, 294 tests passing
