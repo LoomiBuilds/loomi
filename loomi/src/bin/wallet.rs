@@ -494,6 +494,7 @@ impl Pocket {
         };
         let (sig, plan) = (tr.sig, tr.plan.clone());
         let gift = match plan {
+            Plan::Coin(_) if tr.from != self.wallet.pubkey() => self.bring_to(tr.from, &event, tr.tokens as u64)?,
             Plan::Coin(_) => self.bring_fee(&event),
             _ => None,
         };
