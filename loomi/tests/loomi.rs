@@ -18598,7 +18598,7 @@ fn a_crowd_with_junk_at_the_door_keeps_nobody_out() {
     }
     let before = turn("at first");
 
-    // Three hundred come in and say nothing, or half a word. There is room for 64. Whoever really asks gets an answer at once.
+    // Three hundred come in and say nothing, or half a word. There isn't room for that many. Whoever really asks gets an answer at once.
     let mut idle: Vec<TcpStream> = (0..300).map(|i| {
         let mut stream = TcpStream::connect(address).unwrap();
         if i % 2 == 0 {
