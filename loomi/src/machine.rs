@@ -1156,17 +1156,69 @@ impl Machine {
         if !self.accountant.stakes.is_open() || *after == self.last_id() {
             return Some(true);
         }
-        // How far does its history go together with that one?
+        Some(self.shared_with(after)? >= self.accountant.stakes.turns_before(turn))
+    }
+
+    /// For how many turns its history goes together with the one that ends with `after`.
+    fn shared_with(&self, after: &Hash) -> Option<u64> {
         let mut id = *after;
-        let shared = loop {
+        loop {
             let next = self.branches.next_turn(&id)?;
             // Every turn is one entry, and there are two before the first.
             if self.history.get(next as usize + 1).map_or(false, |entry| entry.id == id) {
-                break next;
+                return Some(next);
             }
             id = self.branches.turn(&id)?.after;
+        }
+    }
+
+    /// Does the history that ends with `after` leave this one before the last turn that is certain? Then
+    /// nothing that follows it can ever count.
+    fn leaves_what_is_certain(&self, after: &Hash) -> bool {
+        let shared = self.shared_with(after).unwrap_or(0);
+        self.certain.as_ref().map_or(false, |certain| {
+            let is_here = self.history.get(certain.slot.saturating_add(1) as usize)
+                .map_or(false, |entry| entry.id == certain.id);
+            is_here && shared < certain.slot
+        })
+    }
+
+    /// Is this piece worth finding out whose turn it was? For most the answer is there at once. For some
+    /// it takes a pass through the whole ledger, and those have to be signed by somebody who ever put
+    /// up a stake. That is much quicker to see. None of them gets this work done more than a few times in a turn.
+    fn is_worth_a_look(&mut self, piece: &TurnPiece, now: u64) -> bool {
+        match self.is_decided_here(&piece.after, piece.number) {
+            Some(false) => {}
+            Some(true) => return true,
+            None => return false,
+        }
+        if self.leaves_what_is_certain(&piece.after) {
+            return false;
+        }
+        let signatures = &mut self.signatures;
+        let mut possible = self.stakes.keys().chain(self.branches.stakers());
+        let signer = match possible.find(|key| piece.verify_with(key, signatures)) {
+            Some(signer) => *signer,
+            None => {
+                self.found(Finding::NotSigned { turn: piece.number });
+                return false;
+            }
         };
-        Some(shared >= self.accountant.stakes.turns_before(turn))
+        let needed = self.accountant.stakes.turns_before(piece.number);
+        let last = match self.branches.last_before(&piece.after, needed) {
+            Some(last) => last,
+            None => return false,
+        };
+        if self.elsewhere.iter().any(|(key, _)| *key == (last, needed)) {
+            return true;
+        }
+        if self.looked_in != now {
+            self.looked_in = now;
+            self.looks.clear();
+        }
+        let looks = self.looks.entry(signer).or_insert(0);
+        *looks += 1;
+        *looks <= MAX_LOOKS_EACH
     }
 
     /// Who has this turn if it follows the entry `after`? None if that isn't known, or if somebody on
