@@ -492,7 +492,7 @@ impl Pocket {
             Event::Transaction(ref tr) => tr.clone(),
             _ => return wrong("this can't be tried out"),
         };
-        let (sig, plan) = (tr.sig, tr.plan.clone());
+        let (sig, from, plan) = (tr.sig, tr.from, tr.plan.clone());
         let gift = match plan {
             Plan::Coin(_) if tr.from != self.wallet.pubkey() => self.bring_to(tr.from, &event, tr.tokens as u64)?,
             Plan::Coin(_) => self.bring_fee(&event),
