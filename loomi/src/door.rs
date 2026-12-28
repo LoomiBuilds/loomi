@@ -395,7 +395,7 @@ impl Desk {
                 drop(leave);
             });
             if talk.is_err() {
-                enter(&self.talks).retain(|(other, _)| *other != number);
+                enter(&self.talks).retain(|(other, _, _)| *other != number);
             }
         }
     }
