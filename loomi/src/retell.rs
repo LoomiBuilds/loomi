@@ -59,7 +59,7 @@ pub fn retell(program: &Program, told: &Told) -> Option<String> {
             let left = number(Some(&recall(shop::left_of(item))))?.checked_add(more)?;
             format!(
                 "the shop sells item {} for {} now, and has {} more. that makes {}",
-                item, price, more, left
+                item, threads(price), more, left
             )
         }
         shop::ORDER => format!(
