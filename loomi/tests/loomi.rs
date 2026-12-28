@@ -18680,6 +18680,46 @@ fn nobody_can_write_a_turn_that_a_wallet_cannot_read() {
 }
 
 #[test]
+fn a_network_goes_on_settling_payments_under_twenty_thousand_broken_messages() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_broken-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    assert!(demo.status.success(), "{}\n{}", text, String::from_utf8_lossy(&demo.stderr));
+    let mut rest = &text[..];
+    for line in &[
+        "now mallory and two strangers begin",
+        "payment 1, in the open: settled",
+        "payment 4, in private: settled",
+        "a new wallet asked mallory first",
+        "asked ann, and got the right answer",
+        "payment 12, in private: settled",
+        "a strange date: ",
+        "a piece of an old turn: ",
+        "impossible stakes for a wallet: ",
+        "too long for a page: ",
+        "all four machines are still on, and no part of them broke",
+        "all five machines have the same",
+        "eve paid exactly that",
+        "no thread is missing or made up",
+        "now she has none",
+        "so every wallet can read all of it",
+        "what this doesn't show",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
+        rest = &rest[place + line.len()..];
+    }
+    // Each of the old troubles was really sent, and there were as many broken messages as it says.
+    let after = |start: &str| -> usize {
+        let words = text.split(start).nth(1).unwrap().split_whitespace().next().unwrap();
+        words.parse().unwrap()
+    };
+    for what in &["a strange date: ", "a piece of an old turn: ", "impossible stakes for a wallet: ", "too long for a page: "] {
+        assert!(after(what) > 0, "{}", what);
+    }
+    assert!(after("that was ") >= 20_000 && after("the four machines read ") > 10_000, "{}", text);
+}
+
+#[test]
 fn names_that_only_look_the_same_get_a_warning() {
     let maker = KeyPair::new();
     let mut book = CoinBook::default();
