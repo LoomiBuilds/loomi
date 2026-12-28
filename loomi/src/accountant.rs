@@ -33,7 +33,7 @@ use std::collections::{HashMap, HashSet};
 use std::result;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinBook};
-use versions::{HIDDEN_SENDERS, NAMED_COINS};
+use versions::{HIDDEN_SENDERS, MARKETS, NAMED_COINS};
 use waiting::Backing;
 
 #[derive(Debug, PartialEq, Eq)]
