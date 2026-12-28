@@ -243,7 +243,7 @@ impl<'a> Person<'a> {
 
     fn secret(&self) -> u64 {
         let text = self.wallet("wallet show", "", false);
-        good(found(text.lines().filter_map(|line| line.strip_prefix("in secret: ")).next()).parse())
+        found(text.lines().filter_map(|line| line.strip_prefix("in secret: ")).next().and_then(threads::read))
     }
 
     fn keypair(&self) -> KeyPair {
