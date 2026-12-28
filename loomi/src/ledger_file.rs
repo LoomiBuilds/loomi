@@ -257,8 +257,8 @@ fn length_of(len: u32) -> [u8; LENGTH_BYTES] {
 }
 
 /// Everything in this file, which nobody else can open from now on until it is closed.
-fn read_locked(path: &Path) -> Result<(File, Vec<u8>)> {
-    let mut file = OpenOptions::new().read(true).write(true).create(true).open(path)?;
+fn read_locked(path: &Path) -> Result<(Locked, Vec<u8>)> {
+    let file = OpenOptions::new().read(true).write(true).create(true).open(path)?;
     let problem = |kind, problem: &str| Err(Error::new(kind, problem));
     if !file.metadata()?.is_file() {
         return problem(ErrorKind::InvalidInput, "this isn't an ordinary file");
