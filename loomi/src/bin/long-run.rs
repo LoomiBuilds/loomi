@@ -130,6 +130,7 @@ fn main() {
         Some(testnet_program::ONE) => testnet_program::run_with(&args_os().skip(1).collect::<Vec<OsString>>()),
         Some(LATE) => join_late(&args().skip(2).collect::<Vec<_>>()),
         Some(LIAR) => lie(&args().skip(2).collect::<Vec<_>>()),
+        Some("totals") => add_up(&args_os().skip(2).collect::<Vec<_>>()),
         Some("wallet") => wallet_program::run(&args().skip(2).collect::<Vec<_>>()),
         word => {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
