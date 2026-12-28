@@ -297,7 +297,18 @@ fn join_at(folder: &Path, door: &str, name: &str) -> Result<()> {
         }
     };
     home.join_at(&invitation, door)?;
-    start(folder, false, None)
+    loop {
+        match start(folder, false, None) {
+            // Nobody has heard of a new machine yet, so it can still go somewhere else. An old one stays where
+            // its owner put it.
+            Err(ref err) if is_new && err.kind() == ErrorKind::AddrInUse => {
+                home.move_near(door)?;
+                println!("another program was quicker and took that address. so others can reach your machine at {}.",
+                    home.card().address);
+            }
+            done => return done,
+        }
+    }
 }
 
 fn start_tap(folder: &Path, wallet: &Path) -> Result<()> {
