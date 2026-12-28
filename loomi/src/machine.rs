@@ -376,8 +376,6 @@ pub struct Machine {
     promises: Option<PromiseFile>,
     /// See `disk_waits`.
     disk_waits: usize,
-    /// See `walks`.
-    walks: usize,
     /// Where it writes down the turns that it has checked, if anywhere.
     ledger: Option<LedgerFile>,
     /// Good turns from a damaged ledger, by the entry that they come after, which is missing. The
@@ -482,7 +480,6 @@ impl Machine {
             last_written: None,
             promises: None,
             disk_waits: 0,
-            walks: 0,
             ledger: None,
             loose: HashMap::new(),
             settled: None,
@@ -872,7 +869,11 @@ impl Machine {
             None => return false,
         };
         let pieces = turn.cut_again(needed, cut_sig).unwrap_or_default();
-        self.go_over_to(&turn.after, turn.number);
+        // The road that it is on may be one that was left soon, because that one came first in the file. Then go
+        // over to this one. Otherwise it would have to work out the stakes from the opening again and again.
+        if self.is_decided_here(&turn.after, turn.number) == Some(false) {
+            self.go_to(&turn.after);
+        }
         let leader = match self.leader_after(&turn.after, turn.number) {
             Some(leader) => leader,
             None => return false,
@@ -1039,12 +1040,6 @@ impl Machine {
         self.disk_waits
     }
 
-    /// How many times it went through a whole history from the opening again, to follow another road or to see who
-    /// has a say on it. The longer the history is, the longer this takes.
-    pub fn walks(&self) -> usize {
-        self.walks
-    }
-
     /// How long it was busy with each kind of work since it was made.
     pub fn meter(&self) -> &Meter {
         &self.meter
@@ -1095,68 +1090,29 @@ impl Machine {
         if !self.accountant.stakes.is_open() || *after == self.last_id() {
             return Some(self.leader(turn));
         }
+        // How far does its history go together with that one?
+        let mut id = *after;
+        let shared = loop {
+            let next = self.branches.next_turn(&id)?;
+            // Every turn is one entry, and there are two before the first.
+            if self.history.get(next as usize + 1).map_or(false, |entry| entry.id == id) {
+                break next;
+            }
+            id = self.branches.turn(&id)?.after;
+        };
         let needed = self.accountant.stakes.turns_before(turn);
-        if self.shared_with(after)? >= needed {
+        if shared >= needed {
             return Some(self.leader(turn));
         }
         // Not far enough, so work it out from that branch. This takes long, but it happens rarely.
-        let key = (self.last_before(after, needed)?, needed);
+        let mut history = self.branches.history(after)?;
+        history.truncate(needed as usize + 2);
+        let key = (history.last()?.id, self.accountant.stakes.turns_before(turn));
         if !self.elsewhere.contains_key(&key) {
-            let mut history = self.branches.history(after)?;
-            history.truncate(needed as usize + 2);
-            self.walks += 1;
             let stakes = Accountant::stakes_after(&history);
             self.elsewhere.insert(key, stakes.map(|stakes| stakes.voters_at(turn).clone()));
         }
         self.elsewhere[&key].as_ref().map(|voters| self.draw(voters, turn))
-    }
-
-    /// How many turns does the history that ends with `id` have in common with the one that it follows?
-    fn shared_with(&self, id: &Hash) -> Option<u64> {
-        let mut id = *id;
-        loop {
-            let next = self.branches.next_turn(&id)?;
-            // Every turn is one entry, and there are two before the first.
-            if self.history.get(next as usize + 1).map_or(false, |entry| entry.id == id) {
-                return Some(next);
-            }
-            id = self.branches.turn(&id)?.after;
-        }
-    }
-
-    /// The last entry of the first `count` turns on the way to `end`, or `end` if it isn't that far.
-    fn last_before(&self, end: &Hash, count: u64) -> Option<Hash> {
-        let mut id = *end;
-        while self.branches.next_turn(&id)? > count {
-            let turn = self.branches.turn(&id)?;
-            let missing = count.saturating_sub(self.branches.next_turn(&turn.after)?);
-            // The turns that nobody took come first in the next one, so it can end in there.
-            if missing > 0 {
-                return turn.entries.get(missing as usize - 1).map(|entry| entry.id);
-            }
-            id = turn.after;
-        }
-        Some(id)
-    }
-
-    /// While a machine reads its ledger, it may be on a side road that ended long ago. The real one goes on next to it,
-    /// and to see who has a say on that, it would have to go through all of it again in each period.
-    /// So go over to the real one the first time. Then every turn that follows only adds a little.
-    fn go_over_to(&mut self, after: &Hash, turn: u64) -> Option<()> {
-        let needed = self.accountant.stakes.turns_before(turn);
-        if !self.accountant.stakes.is_open() || self.shared_with(after)? >= needed {
-            return Some(());
-        }
-        // Two roads can take turns in a ledger. It goes no more than once to each in a period.
-        let key = (self.last_before(after, needed)?, needed);
-        if !self.elsewhere.contains_key(&key) {
-            self.go_to(after);
-            if self.last_id() == *after {
-                let voters = self.voters_at(turn).into_owned();
-                self.elsewhere.insert(key, Some(voters));
-            }
-        }
-        Some(())
     }
 
     /// The furthest history that more than two thirds of the stake voted for, as far as this
@@ -2154,7 +2110,6 @@ impl Machine {
             self.waiting.push_front(&left);
             self.root = RunningRoot::new(&self.history);
             self.accountant.start_again(&self.history);
-            self.walks += 1;
         }
         for (here, turn) in ahead {
             if !self.carry_out(&turn) {
