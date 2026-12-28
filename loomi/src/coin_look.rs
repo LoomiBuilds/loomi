@@ -68,6 +68,36 @@ impl Picture {
         self.0.chunks(DOTS / 2).rev().for_each(|row| file.extend(row));
         file
     }
+
+    /// The same file as a link that has all of it inside. A page can show the picture with this and asks nobody for it.
+    pub fn to_link(&self) -> String {
+        format!("data:image/bmp;base64,{}", base64(&self.to_bmp()))
+    }
+
+    /// Lines that show the picture in a terminal. Each sign is the upper half of a box, with one color for the half and
+    /// another for what is behind it, so it stands for two dots.
+    pub fn to_terminal(&self) -> Vec<String> {
+        let color = |x: usize, y: usize| {
+            let two = self.0[(y * DOTS + x) / 2];
+            let dot = COLORS[usize::from(if x % 2 == 0 { two >> 4 } else { two & 15 })];
+            format!("{};{};{}", dot[0], dot[1], dot[2])
+        };
+        (0..DOTS / 2).map(|row| {
+            let signs = (0..DOTS).map(|x| format!("\u{1b}[38;2;{};48;2;{}m\u{2580}", color(x, row * 2), color(x, row * 2 + 1)));
+            signs.collect::<String>() + "\u{1b}[0m"
+        }).collect()
+    }
+}
+
+/// The usual way to write bytes as text (RFC 4648).
+fn base64(bytes: &[u8]) -> String {
+    let signs = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    bytes.chunks(3).map(|three| {
+        let all = (0..3).fold(0u32, |all, i| all << 8 | u32::from(three.get(i).cloned().unwrap_or(0)));
+        (0..4).map(|i| {
+            if i <= three.len() { char::from(signs[(all >> (18 - 6 * i) & 63) as usize]) } else { '=' }
+        }).collect::<String>()
+    }).collect()
 }
 
 /// What a maker says and shows. Both can be missing.
