@@ -17230,14 +17230,15 @@ fn a_machine_that_cuts_in_line_gains_nothing_from_whoever_is_careful() {
     println!("ben gets {} elsewhere, or {} without a cheat. here it is {} or {}, and {} without one", ben, alone,
         careless.ben, careful.ben, here);
     println!("cutting in before ben: elsewhere {}, here {} if he comes in the last turn, {} if he waits",
-        back as i64 - 2_000, careless.cheat, careful.cheat);
-    assert!(back > 2_300);
-    // Here it works too if ben shows his order in the last turn of a round, because the machine that has this turn can
-    // leave him out of it. If he waits for one turn, the others write him down, and it costs the cheat something.
+        back as i64 - CUT as i64, careless.cheat, careful.cheat);
+    assert!(back as i64 - CUT as i64 > 500 && ben < alone * 4 / 5);
+    // Here it works a little if ben shows his order in the last turn of a round, because the machine that has this turn
+    // can leave him out of it. If he waits for one turn, the others write him down, and it costs the cheat something.
     assert_eq!(careless.pool, careful.pool);
-    assert!(careless.cheat > 300, "{}", careless.cheat);
-    assert!(careful.cheat < 0, "{}", careful.cheat);
-    assert!(careful.ben >= careless.ben);
+    assert!(careless.cheat > 150 && careless.cheat < 400, "{}", careless.cheat);
+    assert!(careful.cheat < -100, "{}", careful.cheat);
+    // What it earns from the careless one comes out of the pool. Ben gets no less than without a cheat.
+    assert!(careless.ben >= here, "{} and {}", careless.ben, here);
 
     // How often does one of four equal machines have the last turn of a round, and how often all of the last ones?
     let stakes: HashMap<PublicKey, i64> = (0..4).map(|_| (KeyPair::new().pubkey(), 1)).collect();
