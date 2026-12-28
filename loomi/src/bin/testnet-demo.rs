@@ -424,7 +424,7 @@ fn show(folder: &Path) {
     ledgers.extend([&mia, &ben, &rex].iter().map(|one| {
         (format!("the machine of {}", one.name), one.folder.join("my-machine").join("ledger"))
     }));
-    let claims = [(&mia, 63), (&ben, 135)].iter().map(|(one, secret)| {
+    let claims = [(&mia, 64_500_000), (&ben, 135 * LOOM)].iter().map(|(one, secret)| {
         let key = one.keypair();
         let (owner, keys) = (key.pubkey(), ReceiverKeys::from_keypair(&key));
         Claim { who: one.name.to_string(), owner, keys, open: 0, secret: *secret, coins: vec![] }
