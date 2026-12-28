@@ -19197,6 +19197,240 @@ fn a_running_network_keeps_its_numbers_and_nobody_calls_a_coin_loom() {
     assert!(wrong(&history));
 }
 
+/// Run this after the wallet for browsers, outside of a browser. `said` is what it starts with, and it has to answer in JSON too.
+fn run_in_node(folder: &std::path::Path, script: &str, said: &serde_json::Value) -> serde_json::Value {
+    let (file, words) = (folder.join("wallet.js"), folder.join("said.json"));
+    let read = "const said = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));";
+    fs::write(&file, format!("{}\n{}\n{}", browser_wallet::script(), read, script)).unwrap();
+    fs::write(&words, said.to_string()).unwrap();
+    let done = Command::new("node").arg(&file).arg(&words).output().expect("this test needs a program called node");
+    let text = String::from_utf8_lossy(&done.stdout);
+    assert!(done.status.success(), "{}\n{}", text, String::from_utf8_lossy(&done.stderr));
+    serde_json::from_str(&text).unwrap_or_else(|_| panic!("this isn't an answer: {}", text))
+}
+
+fn in_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{:02x}", byte)).collect()
+}
+
+fn out_of_hex(text: &serde_json::Value) -> Vec<u8> {
+    let text = text.as_str().expect("this isn't text");
+    (0..text.len() / 2).map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap()).collect()
+}
+
+/// What javascript signed. There is only one way to write it, and everything in it has to fit.
+fn signed_in_a_browser(said: &serde_json::Value) -> Event {
+    let bytes = out_of_hex(said);
+    let event: Event = deserialize(&bytes).unwrap();
+    assert_eq!(serialize(&event).unwrap(), bytes);
+    assert!(event.verify(), "{:?}", event);
+    event
+}
+
+#[test]
+fn a_wallet_in_javascript_has_the_same_keys() {
+    let folder = std::env::temp_dir().join(format!("loomi-js-keys-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let secrets: Vec<[u8; 32]> = (0..12u8).map(|i| {
+        let mut secret = [0; 32];
+        secret.copy_from_slice(&hash(&[i, 7]));
+        secret
+    }).collect();
+    let coin = Signature::clone_from_slice(&[9; 64]);
+    let said = serde_json::json!({
+        "secrets": secrets.iter().map(|secret| in_hex(secret)).collect::<Vec<_>>(),
+        "coin": in_hex(&coin),
+    });
+    let found = run_in_node(&folder, r#"
+        const { sha256, sha512, cat, hex, unhex, decode, encode } = loom;
+        // Every length, so that the end of a block is met in every way.
+        let [short, long] = [new Uint8Array(0), new Uint8Array(0)];
+        for (let len = 0; len < 260; len++) {
+            short = sha256(cat(short, new Uint8Array(len).fill(len)));
+            long = sha512(cat(long, new Uint8Array(len).fill(len)));
+        }
+        const wallets = said.secrets.map((secret) => loom.openWallet(unhex(secret)));
+        const tries = (text) => { try { return loom.readHidden(text) && 'taken'; } catch (err) { return err.message; } };
+        const good = wallets[0].hiddenAddress;
+        // From RFC 9496: too big, odd, and no point at all. Only the last one is good, and it is nothing.
+        const points = ['edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f', '01' + '00'.repeat(31),
+            '26948d35ca62e643e26a83177332e6b6afeb9d08e4268b650f1f5bbd8d81d371', '00'.repeat(32)];
+        console.log(JSON.stringify({
+            hashes: [hex(short), hex(long)],
+            wallets: wallets.map((wallet) => [wallet.openAddress, wallet.hiddenAddress, loom.openAddress(wallet.marketKey(unhex(said.coin)).pub)]),
+            tries: [tries(good), tries(good.slice(0, -1) + (good.endsWith('0') ? '1' : '0')), tries(good.slice(0, -2)), tries(wallets[0].openAddress)],
+            points: points.map((text) => decode(unhex(text)) !== null),
+        }));
+    "#, &said);
+
+    let (mut short, mut long) = (vec![], vec![]);
+    for len in 0..260usize {
+        use sha2::Digest;
+        let more = vec![len as u8; len];
+        short = hash(&[&short[..], &more].concat()).to_vec();
+        long = sha2::Sha512::digest(&[&long[..], &more].concat()).to_vec();
+    }
+    assert_eq!(found["hashes"], serde_json::json!([in_hex(&short), in_hex(&long)]));
+    for (secret, words) in secrets.iter().zip(found["wallets"].as_array().unwrap()) {
+        let key = solana::signature::from_secret(secret);
+        let hidden = spelled::hidden(&ReceiverKeys::from_keypair(&key).address());
+        assert_eq!(*words, serde_json::json!([spelled::open(&key.pubkey()), hidden, spelled::open(&market_key(&key, &coin).pubkey())]));
+    }
+    assert_eq!(found["tries"][0], "taken");
+    assert!((1..3).all(|i| found["tries"][i].as_str().unwrap().contains("typing mistake")), "{}", found);
+    assert!(found["tries"][3].as_str().unwrap().contains("everyone would see"), "{}", found);
+    assert_eq!(found["points"], serde_json::json!([false, false, false, true]));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_wallet_in_javascript_pays_in_private_and_the_machines_agree() {
+    let folder = std::env::temp_dir().join(format!("loomi-js-pays-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let loom = 1_000_000u64;
+    let (bank, friend, secret) = (KeyPair::new(), KeyPair::new(), [42; 32]);
+    let mia = solana::signature::from_secret(&secret);
+    let (friends, mias) = (ReceiverKeys::from_keypair(&friend), ReceiverKeys::from_keypair(&mia));
+    let stakes = Some((KeyPair::new().pubkey(), 1_000)).into_iter().collect();
+    let network = Network::open_with_stakes(&bank, 10_000 * loom as i64, &stakes, loom / 2, 100, 0).with_rules(VERSION);
+    let stamps = Stamps::with_period(&network.seed, &network.stakes(), 100);
+    let mut one = OneMachine { stamps, ledger: network.opening.clone(), network };
+    let market = one.market(&bank, 1_000_000, "BOAT");
+    let coin = market.sig;
+    one.write(vec![market, Transaction::new(&bank, mia.pubkey(), 5 * loom as i64, one.stamps.make(0))]);
+
+    // Whatever is signed goes through a machine's own books, one turn after the other.
+    let write = |one: &mut OneMachine, events: Vec<Event>| {
+        let mut acc = one.books();
+        for event in events {
+            match event {
+                Event::Transaction(tr) => acc.process_transaction(tr).unwrap(),
+                Event::HiddenDeposit(deposit) => acc.process_hidden_deposit(deposit).unwrap(),
+                Event::RingPayment { payment, last_id } => acc.process_ring_payment(payment, last_id).unwrap(),
+                other => panic!("{:?}", other),
+            }
+        }
+        record(acc, &mut one.ledger);
+    };
+    // Nine hidden coins. Two are mia's, and she isn't told which.
+    let stranger = ReceiverKeys::new();
+    let gifts = (0..9u64).map(|i| {
+        let to = if i == 3 || i == 5 { &mias } else { &stranger };
+        let (hidden, note) = CoinNote::new(&to.address(), if i == 3 { 100 * loom } else { 20 * loom }).unwrap();
+        Event::HiddenDeposit(HiddenDeposit::with_note(&bank, &hidden, Some(note), one.stamps.make(1)))
+    }).collect();
+    write(&mut one, gifts);
+
+    // What anybody can read in the ledger about hidden coins: each new one with its note, and the marks of the spent ones.
+    let read = |one: &OneMachine| -> Vec<serde_json::Value> {
+        one.ledger.iter().flat_map(|entry| &entry.events).filter_map(|event| {
+            let (coins, marks) = match *event {
+                Event::HiddenDeposit(ref deposit) => (vec![(deposit.note.unwrap(), deposit.coin)], vec![]),
+                Event::RingPayment { ref payment, .. } => {
+                    let hidden = &payment.hidden;
+                    let coins = hidden.notes.iter().cloned().zip(hidden.payment.outputs.iter().map(|output| output.amount));
+                    (coins.collect(), payment.images().collect())
+                }
+                _ => return None,
+            };
+            let coins: Vec<_> = coins.iter().map(|(note, amount)| in_hex(&serialize(&(note, amount)).unwrap())).collect();
+            let marks: Vec<_> = marks.iter().map(|mark| in_hex(&serialize(mark).unwrap())).collect();
+            Some(serde_json::json!({ "coins": coins, "marks": marks }))
+        }).collect()
+    };
+    let said = |one: &OneMachine, has: u64| serde_json::json!({
+        "secret": in_hex(&secret), "seen": read(one), "coin": in_hex(&coin), "has": has.to_string(),
+        "network": in_hex(&one.stamps.make(0)[4..20]), "turn": one.turn(), "period": 100, "price": (loom / 2).to_string(),
+        "friend": [spelled::hidden(&friends.address()), spelled::open(&friend.pubkey())],
+    });
+    let start = r#"
+        const wallet = loom.openWallet(loom.unhex(said.secret));
+        const [coin, price, LOOM] = [loom.unhex(said.coin), BigInt(said.price), 1000000n];
+        const stamp = () => loom.stamp(loom.unhex(said.network), said.turn, said.period);
+        const trader = wallet.marketKey(coin);
+        const began = performance.now();
+        const purse = wallet.newPurse();
+        said.seen.forEach(({ coins, marks }) => purse.read(coins.map(loom.unhex), marks.map(loom.unhex)));
+        const count = said.seen.reduce((sum, { coins }) => sum + coins.length, 0);
+        const lookMs = (performance.now() - began) / count;
+        const refuses = (what) => { try { what(); return 'nothing'; } catch (err) { return err.message; } };
+    "#;
+
+    // She pays her friend in private, takes money out of hiding for a key that nobody connects with her, and buys a coin with it.
+    let first = run_in_node(&folder, &format!("{}{}", start, r#"
+        const total = purse.total();
+        const from = performance.now();
+        const toFriend = wallet.payHidden(purse, loom.readHidden(said.friend[0]), 30n * LOOM, price, stamp());
+        const payMs = performance.now() - from;
+        // It doesn't use the same coin again while that one is on its way.
+        const out = wallet.unhide(purse, trader.pub, 12n * LOOM, price, stamp());
+        const again = loom.openWallet(loom.unhex(said.secret)).newPurse();
+        said.seen.forEach(({ coins, marks }) => again.read(coins.map(loom.unhex), marks.map(loom.unhex)));
+        console.log(JSON.stringify({
+            total: total.toString(), lookMs, payMs,
+            events: [toFriend, out, wallet.pay(loom.readOpen(said.friend[1]), LOOM, stamp())].map(loom.hex),
+            buy: loom.hex(loom.buy(trader, coin, 10n * LOOM, 1n, said.turn + 5, stamp())),
+            twice: loom.hex(wallet.payHidden(again, loom.readHidden(said.friend[0]), LOOM, price, stamp())),
+            refusals: [
+                refuses(() => wallet.payHidden(purse, loom.readHidden(said.friend[0]), 1n, price, stamp())),
+                refuses(() => wallet.payHidden(again, loom.readHidden(said.friend[0]), 1n << 64n, price, stamp())),
+                refuses(() => wallet.payHidden(again, loom.readHidden(said.friend[0]), -5n, price, stamp())),
+                refuses(() => wallet.pay(loom.readOpen(said.friend[1]), -5n, stamp())),
+                refuses(() => wallet.pay(loom.readOpen(said.friend[1]), 5, stamp())),
+            ],
+        }));
+    "#), &said(&one, 0));
+    println!("in node, a private payment took {:.0} ms, and looking at one coin {:.1} ms", first["payMs"].as_f64().unwrap(),
+        first["lookMs"].as_f64().unwrap());
+    assert_eq!(first["total"], (120 * loom).to_string()[..]);
+    let events: Vec<Event> = first["events"].as_array().unwrap().iter().map(signed_in_a_browser).collect();
+    write(&mut one, events);
+    write(&mut one, vec![signed_in_a_browser(&first["buy"])]);
+    let purse_of = |one: &OneMachine, key: &KeyPair, keys: &ReceiverKeys| Purse::new(&one.ledger, &key.pubkey(), keys).total();
+    assert_eq!((purse_of(&one, &friend, &friends), purse_of(&one, &mia, &mias)), (30 * loom, (120 - 30 - 12) * loom - loom));
+    let books = one.books();
+    let trader = market_key(&mia, &coin).pubkey();
+    let has = books.coins.balance(&coin, &trader);
+    assert_eq!(has, 9_900_000 * 1_000_000 / (FIRST_LOOMS + 2 * 9_900_000));
+    assert_eq!((books.get_balance(&friend.pubkey()), books.get_balance(&trader)), (Some(loom as i64), Some(3 * loom as i64 / 2)));
+
+    // It leaves the same mark as any other wallet with this key, so a coin can't be used once here and once there.
+    match signed_in_a_browser(&first["twice"]) {
+        Event::RingPayment { payment, last_id } => {
+            let mut books = one.books();
+            assert_eq!(books.process_ring_payment(payment, last_id), Err(AccountingError::HiddenCoin(CoinError::Spent)));
+        }
+        other => panic!("{:?}", other),
+    }
+    let refusals: Vec<_> = first["refusals"].as_array().unwrap().iter().map(|words| words.as_str().unwrap()).collect();
+    assert!(refusals[0].contains("isn't enough"), "{:?}", refusals);
+    assert!(refusals[1..].iter().all(|words| words.contains("isn't an amount")), "{:?}", refusals);
+
+    // Then all of it is forgotten. With nothing but the secret and the ledger, she sells, sends a gift, and hides the rest.
+    let second = run_in_node(&folder, &format!("{}{}", start, r#"
+        console.log(JSON.stringify({
+            total: purse.total().toString(),
+            events: [
+                loom.sell(trader, coin, BigInt(said.has) - 100n, 1n, said.turn + 5, stamp()),
+                loom.sendCoin(trader, coin, loom.readOpen(said.friend[1]), 100n, stamp()),
+                wallet.hide(wallet.key, 3n * LOOM, stamp()),
+            ].map(loom.hex),
+        }));
+    "#), &said(&one, has));
+    assert_eq!(second["total"], (77 * loom).to_string()[..]);
+    write(&mut one, second["events"].as_array().unwrap().iter().map(signed_in_a_browser).collect());
+    let books = one.books();
+    assert_eq!((books.coins.balance(&coin, &trader), books.coins.balance(&coin, &friend.pubkey())), (0, 100));
+    assert!(books.get_balance(&trader).unwrap() > 9 * loom as i64);
+    assert_eq!((purse_of(&one, &mia, &mias), books.get_balance(&mia.pubkey())), (80 * loom, Some(0)));
+
+    // Whoever checks the whole ledger finds nothing wrong, and the second books that believe no machine neither.
+    Accountant::replay(&one.ledger, &one.network.seed, None).unwrap();
+    let problems = SecondBooks::count(&one.ledger, &one.network.stakes()).problems;
+    assert!(problems.is_empty(), "{:?}", problems);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn a_ledger_can_be_checked_while_its_machine_goes_on() {
