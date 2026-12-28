@@ -21,9 +21,9 @@
 //! by itself when enough are ready. The forgotten machine stops then, says why, gets the new program and goes on. The
 //! wallets here are new from the start.
 //!
-//! To add up many runs, keep what each of them prints in a file, and name all of the files:
+//! Keep what some runs printed, each in a file of its own, and this adds them up:
 //!
-//!     cargo run --release --bin long-run totals run-7.txt run-8.txt
+//!     cargo run --release --bin long-run total first.txt second.txt
 //!
 //! If the checker finds something, or if a payment ran out before it was settled, the folder stays where it is, and this ends with an error.
 
@@ -49,7 +49,6 @@ use solana::node::Clock;
 use solana::one_time_address::ReceiverKeys;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::spelled;
-use solana::totals::Totals;
 use solana::unsent::Unsent;
 use solana::versions::VERSION;
 use std::collections::{BTreeMap, BTreeSet};
@@ -131,7 +130,6 @@ fn main() {
         Some(testnet_program::ONE) => testnet_program::run_with(&args_os().skip(1).collect::<Vec<OsString>>()),
         Some(LATE) => join_late(&args().skip(2).collect::<Vec<_>>()),
         Some(LIAR) => lie(&args().skip(2).collect::<Vec<_>>()),
-        Some("totals") => add_up(&args_os().skip(2).collect::<Vec<_>>()),
         Some("wallet") => wallet_program::run(&args().skip(2).collect::<Vec<_>>()),
         word => {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
@@ -154,18 +152,6 @@ fn good<T, E: Display>(result: ::std::result::Result<T, E>) -> T {
         println!("this didn't work: {}", err);
         exit(1)
     })
-}
-
-/// Read what other runs printed. This ends with an error if one of them went wrong.
-fn add_up(files: &[OsString]) {
-    let mut totals = Totals::default();
-    for file in files {
-        totals.add(&Path::new(file).display().to_string(), &good(read_to_string(file)));
-    }
-    totals.explain().iter().for_each(|line| println!("{}", line));
-    if !totals.is_good() {
-        exit(1);
-    }
 }
 
 /// Come in like a stranger, who only knows the name of the network and an address, and go on as a machine. If nobody
