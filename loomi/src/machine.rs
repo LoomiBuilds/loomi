@@ -1094,25 +1094,15 @@ impl Machine {
         if !self.accountant.stakes.is_open() || *after == self.last_id() {
             return Some(self.leader(turn));
         }
-        // How far does its history go together with that one?
-        let mut id = *after;
-        let shared = loop {
-            let next = self.branches.next_turn(&id)?;
-            // Every turn is one entry, and there are two before the first.
-            if self.history.get(next as usize + 1).map_or(false, |entry| entry.id == id) {
-                break next;
-            }
-            id = self.branches.turn(&id)?.after;
-        };
         let needed = self.accountant.stakes.turns_before(turn);
-        if shared >= needed {
+        if self.shared_with(after)? >= needed {
             return Some(self.leader(turn));
         }
         // Not far enough, so work it out from that branch. This takes long, but it happens rarely.
-        let mut history = self.branches.history(after)?;
-        history.truncate(needed as usize + 2);
-        let key = (history.last()?.id, self.accountant.stakes.turns_before(turn));
+        let key = (self.last_before(after, needed)?, needed);
         if !self.elsewhere.contains_key(&key) {
+            let mut history = self.branches.history(after)?;
+            history.truncate(needed as usize + 2);
             self.walks += 1;
             let stakes = Accountant::stakes_after(&history);
             self.elsewhere.insert(key, stakes.map(|stakes| stakes.voters_at(turn).clone()));
