@@ -520,7 +520,7 @@ impl Pocket {
                 wrong(format!("the program refuses this ({:?}). nothing was sent", err))
             }
             (AccountingError::InsufficientFunds, Plan::Coin(CoinAction::Send { coin, amount, .. }))
-                if self.books.coins.balance(&coin, &self.wallet.pubkey()) < amount =>
+                if self.books.coins.balance(&coin, &from) < amount =>
             {
                 wrong("this wallet doesn't have that much of this coin")
             }
