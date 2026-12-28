@@ -14646,11 +14646,14 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
     let mut late = vec![];
     for number in first..first + count {
         let mut dice = solana::dice::Dice::new(number, "cuts");
-        let bank = Mint::new(10_000);
-        let mints: Vec<Mint> = stakes_of.iter().map(|_| Mint::new(10)).collect();
-        let stakes: HashMap<_, _> = mints.iter().zip(&stakes_of).map(|(mint, stake)| (mint.pubkey(), *stake)).collect();
-        let network = Network::new(bank.seed(), bank.create_entries(), &stakes, 5);
-        let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+        let (bank, seed) = (same_key(number, 9), hash(&number.to_be_bytes()));
+        let keys = || (0..8).map(|i| same_key(number, i));
+        let stakes: HashMap<_, _> = keys().zip(&stakes_of).map(|(key, stake)| (key.pubkey(), *stake)).collect();
+        let start = create_entry(&seed, 0, vec![]);
+        let money = Transaction::new(&bank, bank.pubkey(), 10_000, seed);
+        let opening = vec![start.clone(), create_entry(&start.id, 0, vec![Event::Transaction(money)])];
+        let network = Network::new(seed, opening, &stakes, 5);
+        let mut machines: Vec<Machine> = keys().map(|key| network.machine(key).unwrap()).collect();
         let mut turn = 0;
         let mut live = |machines: &mut Vec<Machine>, turns: u64, sides: &[Vec<usize>]| {
             for _ in 0..turns {
