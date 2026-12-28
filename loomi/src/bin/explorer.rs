@@ -27,6 +27,7 @@
 
 extern crate solana;
 
+use solana::chart::{Candles, Chart, Since};
 use solana::coin_card::CoinCard;
 use solana::coin_finder;
 use solana::explorer::explain;
