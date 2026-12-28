@@ -14,6 +14,8 @@
 //! ledger is long.
 
 use accountant::Accountant;
+use balance_tree::BalanceTree;
+use bincode::serialize;
 use chart::{Candles, Chart, Since};
 use coin_card::CoinCard;
 use coin_finder;
