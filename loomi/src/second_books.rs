@@ -12,6 +12,7 @@
 
 use bincode::serialized_size;
 use chrono::prelude::*;
+use coin_name::CoinName;
 use coin_ring::Member;
 use commitment::Commitment;
 use entry::Entry;
