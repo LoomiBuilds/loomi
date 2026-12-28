@@ -58,10 +58,14 @@ const BANK: i64 = 100_000;
 
 /// The flood goes on until there were at least so many payments and so many broken messages.
 const PAYMENTS: usize = 12;
-const BROKEN: usize = 12_000;
+const BROKEN: usize = 20_000;
 
-/// These payments are private. One more question comes from a wallet that asks mallory first, before this one.
-const PRIVATE: [usize; 2] = [4, 8];
+/// How long eve waits before she pays again, and how many broken messages go out in between two looks at the answers.
+const PAUSE: Duration = Duration::from_secs(1);
+const AT_ONCE: usize = 48;
+
+/// Every so many payments one is private. Before this payment, a new wallet asks mallory something.
+const PRIVATE: usize = 4;
 const ASKS_MALLORY: usize = 6;
 const PRICE_OPEN: i64 = 3;
 const PRICE_PRIVATE: u64 = 5;
