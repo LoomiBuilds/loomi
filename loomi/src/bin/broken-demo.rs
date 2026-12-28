@@ -690,7 +690,7 @@ fn show(folder: Option<&Path>, number: u64) {
     [&own_socket, &quiet].iter().for_each(|socket| good(socket.set_read_timeout(Some(Duration::from_millis(1)))));
     let vote = found(machines.window().look(|machine| machine.certain().cloned()));
     let me = Me::new(&mallory_key, &town.id());
-    let mut breaker = Breaker::new(1);
+    let mut breaker = Breaker::new(number);
     println!("\nnow mallory and two strangers begin. they take a good message of every kind, break it, and send it to one \
         of the four, again and again. mallory signs hers after that, so her signature is good and the rest isn't.");
     show_one(&mut breaker, &mallory_key);
