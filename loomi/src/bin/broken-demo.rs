@@ -632,8 +632,17 @@ fn main() {
         all of this ran on one computer.");
 }
 
-/// Somebody new asks mallory first what they have, and then ann.
+/// Somebody new asks mallory first what they have, and then ann. If mallory is too slow, the wallet goes on without her,
+/// and then somebody else tries.
 fn ask_mallory_first(town: &Town, mallory: &Card) {
+    if !(0..5).any(|_| hears_a_lie(town, mallory)) {
+        give_up("no new wallet ever heard mallory's lie");
+    }
+    println!("a new wallet asked mallory first. she showed it stakes of {} threads, three times. it counted that as a \
+        lie, asked ann, and got the right answer", i64::max_value());
+}
+
+fn hears_a_lie(town: &Town, mallory: &Card) -> bool {
     let key = KeyPair::new();
     let owner = key.pubkey();
     let wallet = town.wallet(key, &[mallory.clone(), town.cards[0].clone()]);
