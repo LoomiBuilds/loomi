@@ -363,7 +363,7 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
     // What is settled stays like that, so it never has to be counted again.
     let (mut turns, mut count, mut told) = (0, 0, None);
     let mut told_change = None;
-    let (mut filled, mut told_left) = (None, None);
+    let (mut filled, mut told_left, mut told_skipped) = (None, None, 0);
     loop {
         if let (Some(key), Some(now)) = (tap.as_ref(), clock.turn()) {
             if filled.map_or(true, |turn| now >= turn + FILL_AGAIN) {
