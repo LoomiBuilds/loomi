@@ -473,7 +473,7 @@ impl<'a> SecondBooks<'a> {
             }
             Plan::Coin(CoinAction::CreateWithMarket { supply, ref name, ref look }) => {
                 self.market_rules();
-                let market = SecondMarket::open(tr.from, supply, self.turn);
+                let market = SecondMarket::open(tr.from, supply, self.turn, self.has_rounds);
                 let is_open = self.coins
                     .open_market(tr.sig, tr.from, supply, name.clone(), look.clone(), self.turn);
                 match market {
