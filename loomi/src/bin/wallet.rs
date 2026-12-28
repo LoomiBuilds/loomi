@@ -67,6 +67,7 @@ extern crate solana;
 
 use solana::accountant::{Accountant, AccountingError};
 use solana::coin_finder;
+use solana::coin_look::CoinLook;
 use solana::coin_name::CoinName;
 use solana::event::Event;
 use solana::home::{Card, Home, Invitation};
