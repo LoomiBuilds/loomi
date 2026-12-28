@@ -518,7 +518,7 @@ impl<'a> Person<'a> {
                 }).collect();
                 let after = |start: &str| -> Option<u64> {
                     let rest = text.lines().filter_map(|line| line.strip_prefix(start)).next()?;
-                    rest.split('.').next()?.parse().ok()
+                    threads::read(rest)
                 };
                 self.stake = after("your machine has a stake of ").unwrap_or(0) + after("on its way back: ").unwrap_or(0);
             }
