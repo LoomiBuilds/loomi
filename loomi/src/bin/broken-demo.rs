@@ -528,6 +528,8 @@ fn main() {
     let mut number = 0;
     scope(|scope| {
         scope.spawn(|| gang.flood());
+        scope.spawn(|| listen(&her_ears, &impossible, &sent));
+        scope.spawn(|| listen(&their_ears, &impossible, &sent));
         let is_done = |number: usize| {
             number >= PAYMENTS && sent.count() >= BROKEN && sent.is_long_refused.load(Ordering::Relaxed)
                 && nodes[0].look(|machine| machine.stake(&mallory.key)) == 0
