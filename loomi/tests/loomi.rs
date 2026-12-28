@@ -12948,7 +12948,7 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     let others: Vec<_> = names[1..].iter()
         .map(|name| OnItsOwn::start(&home(name), home(&format!("said-{}", name)))).collect();
     tap.wait_until_it_says("it hands out test money, 100 test threads at a time");
-    tap.wait_until_it_says("there is 9968 of test money left to give");
+    tap.wait_until_it_says("it has 9968 test threads left to give");
 
     // Dan is a stranger. All he has is an address and the name of the network, and that is how his machine
     // learns how much to ask for.
