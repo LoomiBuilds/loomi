@@ -66,8 +66,17 @@ impl SecondMarket {
         if coins < SUPPLY.0 || coins > SUPPLY.1 {
             return None;
         }
-        let (threads, opened) = (NOT_THERE, turn);
-        Some(SecondMarket { threads, coins, opened, maker, traded: 0, maker_got: 0, waiting: vec![] })
+        let not_there = if has_rounds { NOT_THERE_BEFORE } else { NOT_THERE };
+        let (threads, opened, rules_have_rounds) = (not_there, turn, has_rounds);
+        Some(SecondMarket {
+            threads, not_there, rules_have_rounds, has_rounds, coins, opened, maker, traded: 0, maker_got: 0, waiting: vec![],
+        })
+    }
+
+    /// The rules have no rounds any more. Whoever waits here is still settled when they were told.
+    pub fn end_rounds(&mut self) {
+        self.rules_have_rounds = false;
+        self.has_rounds = !self.waiting.is_empty();
     }
 
     /// The threads that are really here, also the ones that buyers brought and that aren't settled yet. Below zero if it
