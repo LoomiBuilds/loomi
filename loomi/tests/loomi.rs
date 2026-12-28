@@ -4641,7 +4641,7 @@ fn a_stranger_and_an_owner_read_the_same_ledger() {
     let last = |lines: Vec<String>| lines.last().unwrap().clone();
     let seen = last(explain_to_stranger(&ledger, &seed));
     let whole = format!("  {} gets 3 threads out of hiding, and someone may get more in secret. it comes \
-                         from one of 8 coins, and the new coins hold 34 at most together", short(&carol));
+                         from one of 8 coins, and the new coins hold 34 threads at most together", short(&carol));
     assert_eq!(seen, whole);
 
     // Everybody in it can read their own part of the same line, and nobody else can.
