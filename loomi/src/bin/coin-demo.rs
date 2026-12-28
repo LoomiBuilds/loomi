@@ -1,6 +1,6 @@
 //! Somebody makes a coin with a name in one command and gives some to a friend. Then a faker makes one that looks
 //! just the same, and gives him some of that. The friend's wallet tells the two apart, and it doesn't guess. Run it with
-//! `cargo run --bin coin-demo`. It takes about two minutes, and makes new keys each time.
+//! `cargo run --bin coin-demo`. It takes about a minute, and makes new keys each time.
 //!
 //! The network, the machines, the wallets and the explorer are the real programs, each a process of its own. They
 //! are built into this one, so that it can start them with nothing else around. What people type is taken from
