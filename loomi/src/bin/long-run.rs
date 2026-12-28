@@ -556,6 +556,10 @@ impl<'a> Person<'a> {
                     let rest = text.lines().filter_map(|line| line.strip_prefix(start)).next()?;
                     threads::read(rest)
                 };
+                self.traded = read_traded(text);
+                let waits = text.lines().filter(|line| line.starts_with("an order of yours waits at the market of "));
+                let turns = waits.filter_map(|line| line.split(" it is settled after turn ").nth(1)?.parse().ok());
+                self.waits_until = turns.max().unwrap_or(0);
                 self.stake = after("your machine has a stake of ").unwrap_or(0) + after("on its way back: ").unwrap_or(0);
             }
             // How many there are doesn't matter here. The next look at the wallet says it.
