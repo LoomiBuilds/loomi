@@ -484,6 +484,7 @@ impl Machine {
             wishes: HashMap::new(),
             tap: None,
             handed: VecDeque::new(),
+            overheard: VecDeque::new(),
             had_room: None,
             now: 0,
             checked: Checked::default(),
