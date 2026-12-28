@@ -103,7 +103,7 @@ pub fn like<'a>(book: &'a CoinBook, coin: &MadeCoin) -> Vec<&'a MadeCoin> {
         None => return vec![],
     };
     book.made().iter().filter(|other| other.id != coin.id && other.name.as_ref().map_or(false, |its| {
-        its.ticker() == name.ticker() || plain(its.name()) == plain(name.name())
+        looks(its.ticker()) == looks(name.ticker()) || looks(its.name()) == looks(name.name())
     })).collect()
 }
 
