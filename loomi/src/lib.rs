@@ -100,6 +100,7 @@ pub mod user_coin;
 pub mod versions;
 pub mod visitor;
 pub mod second_books;
+pub mod second_market;
 pub mod vote_tower;
 pub mod waiting;
 pub mod wallet;
