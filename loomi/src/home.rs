@@ -529,6 +529,21 @@ impl Home {
     }
 }
 
+/// The address of this computer on the way to `door`, with a port that nobody uses right now.
+fn free_near(door: SocketAddr) -> Result<SocketAddr> {
+    let way = UdpSocket::bind(if door.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" })?;
+    // This sends nothing. It only makes the system pick the way.
+    way.connect(door)?;
+    let mut address = way.local_addr()?;
+    for port in FIRST_PORT..32_768 {
+        address.set_port(port);
+        if UdpSocket::bind(address).is_ok() {
+            return Ok(address);
+        }
+    }
+    Err(Error::new(ErrorKind::AddrInUse, "there is no free port on this computer"))
+}
+
 fn check_address(address: &SocketAddr) -> Result<()> {
     if address.port() == 0 || address.ip().is_unspecified() {
         let problem = "others can't reach a machine at this address";
