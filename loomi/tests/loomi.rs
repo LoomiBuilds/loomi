@@ -19469,7 +19469,7 @@ fn a_wallet_in_a_page_reads_everything_and_catches_a_machine_that_lies() {
     let made = Transaction::new_coin_with_market(&bank, 1_000_000, CoinName::new("Paper Boat", "BOAT").unwrap(), stamps.make(0));
     let coin = made.sig;
     let trader = market_key(&mia, &coin).pubkey();
-    let order = Transaction::new_trade(&bank, coin, buy(1_000), 500, stamps.make(0));
+    let order = Transaction::new_trade(&bank, coin, buy(100_000_000), 500, stamps.make(0));
     assert!(nodes[0].submit(Event::Transaction(made)));
     wait_until("the coin", &|machine| machine.settled_after(0, 9_999).unwrap_or(&[]).iter().any(|entry| !entry.events.is_empty()));
     let stranger = ReceiverKeys::new();
