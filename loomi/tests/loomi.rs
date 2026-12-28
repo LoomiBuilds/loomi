@@ -18566,6 +18566,100 @@ fn network_of(invitation: &Invitation) -> Hash {
     invitation.network.opening[1].id
 }
 
+/// The most that fits into one packet.
+const PACKET: usize = 65_507;
+
+/// Somebody reads the whole ledger from this machine, page by page. How long is the longest message?
+fn longest_page(machine: &Machine, network: &Network) -> usize {
+    let (mut end, mut longest) = (None, 0);
+    while end != Some(network.opening[1].id) {
+        let page = machine.page(end).expect("there is a page before this one");
+        end = Some(page.after);
+        longest = longest.max(serialize(&Message::Page(page)).unwrap().len());
+    }
+    longest
+}
+
+/// Eight hidden coins of this key, and a private payment with one of them that makes so many new ones.
+fn pay_many(key: &KeyPair, stamps: &Stamps, turn: u64, count: usize) -> (Vec<Event>, Event) {
+    let keys = ReceiverKeys::from_keypair(key);
+    let made: Vec<_> = (0..RING_SIZE).map(|_| CoinNote::new(&keys.address(), 5).unwrap()).collect();
+    let hidden = made.iter().map(|(coin, note)| {
+        Event::HiddenDeposit(HiddenDeposit::with_note(key, coin, Some(*note), stamps.make(turn)))
+    }).collect();
+    let ring: Vec<_> = made.iter().map(|(coin, note)| (note.to, coin.commitment())).collect();
+    let own = made[0].1.open(&keys, &made[0].0.commitment()).unwrap().0;
+    let to: Vec<_> = (0..count).map(|i| (keys.address(), if i == 0 { 5 } else { 0 })).collect();
+    let last_id = stamps.make(turn);
+    let payment = RingPayment::new(&[(own, ring)], &to, &last_id).unwrap();
+    (hidden, Event::RingPayment { payment, last_id })
+}
+
+#[test]
+fn nobody_can_write_a_turn_that_a_wallet_cannot_read() {
+    let bank = KeyPair::new();
+    let (network, mints) = open_with_stakes(&bank, &[1_000; 4]);
+    let network = network.with_rules(VERSION);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let (all, stamps) = ([0, 1, 2, 3], Stamps::with_period(&network.seed, &network.stakes(), 10));
+    let is_there = |machine: &Machine, event: &Event| {
+        machine.history().iter().any(|entry| entry.events.contains(event))
+    };
+
+    // Anybody can make a private payment with many new coins. This one is good, and it just fits into a packet. But
+    // on a page of the ledger there are votes too.
+    let (hidden, long) = pay_many(&bank, &stamps, 0, 81);
+    let size = serialize(&Message::Event(long.clone())).unwrap().len();
+    assert!(long.verify() && size < PACKET && size > PACKET - 1_000, "{} bytes", size);
+    machines.iter_mut().for_each(|machine| drop(machine.submit_all(hidden.clone())));
+    (0..4).for_each(|turn| live_through(&mut machines, &all, turn));
+    assert!(hidden.iter().all(|event| is_there(&machines[0], event)));
+    machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Event(long.clone()), 4)));
+    (4..8).for_each(|turn| live_through(&mut machines, &all, turn));
+    let longest = longest_page(&machines[0], &network);
+    assert!(longest <= PACKET, "a page is {} bytes long, and nobody can send that", longest);
+    assert!(!is_there(&machines[0], &long));
+    assert!(machines[0].submit(long).is_none());
+
+    // The fourth machine belongs to mallory. She writes a turn that is much too long, with good payments in it.
+    let mallory = mints[3].keypair();
+    let honest = [0, 1, 2];
+    let hers = (8..).find(|turn| machines[0].leader(*turn) == mallory.pubkey()).unwrap();
+    (8..hers).for_each(|turn| live_through(&mut machines, &honest, turn));
+    let pay = |tokens: i64| Event::Transaction(Transaction::new(&bank, mallory.pubkey(), tokens, stamps.make(hers)));
+    let events: Vec<Event> = (0..700).map(|_| pay(1)).collect();
+    let last = machines[0].history().last().unwrap().id;
+    let turn = Turn::with_events(&mallory, hers, last, events, network.hashes_per_turn);
+    for piece in turn.cut(&mallory).unwrap() {
+        for i in &honest {
+            machines[*i].receive(Message::Piece(piece.clone()), hers);
+        }
+    }
+    (hers + 1..hers + 12).for_each(|turn| live_through(&mut machines, &honest, turn));
+    let longest = longest_page(&machines[0], &network);
+    assert!(longest <= PACKET, "a page is {} bytes long, and nobody can send that", longest);
+    assert_eq!(machines[0].balance(&mallory.pubkey()), 0);
+
+    // The honest ones still fill their turns as far as they always did, and all of them take that.
+    let (now, dave) = (hers + 12, KeyPair::new().pubkey());
+    let crowd: Vec<Event> = (0..1_000).map(|_| {
+        Event::Transaction(Transaction::new(&bank, dave, 1, stamps.make(now)))
+    }).collect();
+    machines[0].submit_all(crowd.clone());
+    for i in 1..3 {
+        machines[i].receive(Message::Events(crowd.clone()), now);
+    }
+    (now..now + 9).for_each(|turn| live_through(&mut machines, &honest, turn));
+    let fullest = machines[0].history().iter().map(packed::size).max().unwrap();
+    assert!(fullest > 57_000 && longest_page(&machines[0], &network) <= PACKET, "{} bytes in a turn", fullest);
+    for i in &honest {
+        assert_eq!(machines[*i].balance(&dave), 1_000);
+        assert!(machines[*i].history() == machines[0].history());
+        assert!(machines[*i].certain().unwrap().slot > now + 5);
+    }
+}
+
 #[test]
 fn names_that_only_look_the_same_get_a_warning() {
     let maker = KeyPair::new();
