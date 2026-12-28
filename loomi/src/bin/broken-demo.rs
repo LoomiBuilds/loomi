@@ -252,6 +252,8 @@ impl<'a> Gang<'a> {
         let to = self.victim();
         let (one, other) = (self.breaker.pick(&self.messages), self.breaker.pick(&self.messages));
         let (one, other) = (self.breaker.pick(one), self.breaker.pick(other));
+        // Once she signs these, the others soon catch her, and she has no turn any more. So she waits for the long one.
+        let signs = self.is_refused();
         let result = match self.breaker.below(3) {
             0 => self.open.send_to(&self.breaker.change(one, other), to.address).map(|_| ()),
             1 => self.nameless.send(&self.breaker.change(one, other), to.address, Some(to.key)),
