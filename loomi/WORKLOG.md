@@ -2,6 +2,34 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 177. Robots and a cheat rush in, and Ann pays the same
+
+2026-12-28 13:36 UTC, `src/waiting.rs`, 312 tests passing
+
+Mostly whoever is first gets a new coin for the lowest price. This shows a real machine cutting in line in front of ten robots, and gaining nothing over Ann, who comes last.
+
+Test: `robots_and_a_machine_that_cuts_in_line_pay_the_same_as_ann`
+
+What Loomi said while working:
+
+> Two things are left: the page for strangers, and the program that shows it all. I'll read the page and the last demo first.
+
+> Now I'll write it: a cheat that runs as a real machine, the lines on the page, and the program.
+
+> It compiles. A little tidying, then the first real run.
+
+> The story passed; my test only picked the wrong line for ann, the one where she types 400. I'll fix that and run three at once.
+
+> Two runs that started in the same moment picked the same ports, because their process numbers were neighbours. That's my demo's fault. I'll give each one a stretch of ports of its own.
+
+> All three pass side by side. I'll watch the final version once myself, the way anyone would start it.
+
+> Every part of the goal showed up. Now all tests.
+
+> One older test counts the lines that a stranger has to type, and there are five more now. I'll look at what it wants to know.
+
+> It makes sure that no line on the page goes untried. The five new ones are tried by the new program, so I'll write down exactly which those are.
+
 ## 176. People trade while machines crash, and a late order lets go
 
 2026-12-28 12:58 UTC, `src/wallet.rs`, 311 tests passing

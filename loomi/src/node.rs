@@ -243,6 +243,11 @@ impl Node {
         question(&self.enter())
     }
 
+    /// The same, and change something in it. That is only there for machines that cheat, see `cutter`.
+    pub(crate) fn meddle<T, F: FnOnce(&mut Machine) -> T>(&self, change: F) -> T {
+        change(&mut self.enter())
+    }
+
     /// Switch it off, and get the machine back with everything it knew.
     pub fn stop(self) -> Machine {
         // The thread ends when it is the only one left that holds the machine.
