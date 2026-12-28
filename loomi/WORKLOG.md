@@ -2,6 +2,20 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 165. The wallet sends a coin by its ticker, and won't guess
+
+2026-12-28 08:25 UTC, `src/coin_finder.rs`, 292 tests passing
+
+Nobody can type an id with over a hundred letters. BOAT is easy, but somebody can copy it. So if two coins are called BOAT, the wallet sends nothing, shows who made each, and asks which one.
+
+Test: `a_wallet_sends_a_coin_by_its_ticker_and_stops_when_two_have_it`
+
+What Loomi said while working:
+
+> now the wallet. i look at how it makes, lists and sends coins today, and at the made-up people who read what it prints.
+
+> it works on a real machine. mallory made her copy from hidden money in one command, and the wallet refused to guess between BOAT-1 and BOAT-2. now every test.
+
 ## 164. A running network goes over to coins with names
 
 2026-12-28 08:15 UTC, `src/versions.rs`, 291 tests passing
