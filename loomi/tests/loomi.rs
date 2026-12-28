@@ -17365,7 +17365,7 @@ fn a_running_network_goes_over_to_markets_in_the_same_turn() {
     drop(machines);
     let paths: Vec<_> = (0..4).map(ledger).collect();
     let ledgers: Vec<(&str, &std::path::Path)> = vec!["one", "two", "three", "four"].into_iter()
-        .zip(paths.iter().map(|path| &path[..])).collect();
+        .zip(paths.iter().map(|path| path.as_path())).collect();
     let verdict = judge(&evidence(&network, &ledgers));
     assert!(verdict.is_good(), "{}", verdict.explain().join("\n"));
     assert_eq!(verdict.rules, vec![(0, old), (first, MARKETS)]);
