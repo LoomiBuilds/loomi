@@ -909,7 +909,7 @@ fn show_price(wallet: &str, place: &str, coin: &str, order: Option<(Side, &str)>
     let coin = coin_finder::pick(&pocket.books.coins, coin).or_else(wrong)?;
     let market = pocket.market(coin)?;
     println!("coin {}", coin_finder::title(coin));
-    show_market(market, pocket.now());
+    show_market(market, coin.supply, pocket.now());
     if let Some((side, amount)) = order {
         let preview = Preview::new(market, side, amount, pocket.now()).map_or_else(too_little, Ok)?;
         let label = coin_finder::label(coin);
