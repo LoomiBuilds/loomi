@@ -14205,7 +14205,7 @@ fn a_rented_server_can_run_a_network_at_an_address_it_does_not_have() {
     // ever comes back here.
     network.wait_until_it_says("192.0.2.1 isn't an address of this computer");
     network.wait_until_it_says("the network is on");
-    network.wait_until_it_says("machine 1: it has 999999968 test threads left to give");
+    network.wait_until_it_says("machine 1: it has 999999992 test LOOM left to give");
     let page = fs::read_to_string(folder.join("net").join("how-to-join.txt")).unwrap();
     assert!(page.contains(&format!("join my-machine {}", at(1))), "{}", page);
 
