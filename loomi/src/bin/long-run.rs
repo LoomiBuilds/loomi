@@ -40,6 +40,7 @@ mod testnet_program;
 mod wallet_program;
 
 use bincode::serialize;
+use solana::coin_finder;
 use solana::dice::Dice;
 use solana::event::Event;
 use solana::hard_day::Plan;
