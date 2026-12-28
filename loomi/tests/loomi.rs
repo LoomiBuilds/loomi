@@ -5933,7 +5933,7 @@ fn the_shop_demo_runs_from_start_to_finish() {
         "ben orders item 2. it is order 2, with 12 threads set aside until it arrives",
         "the buyer says that order 2 didn't arrive, so ben gets the 12 threads back",
         "ben says yes to proposal 1. that makes 75 of 100 shares, so it is decided",
-        "the shop spends 10 of its earnings on the baker",
+        "the shop spends 10 threads of its earnings on the baker",
         "laid side by side",
     ] {
         let place = rest.find(line);
