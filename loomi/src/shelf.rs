@@ -189,7 +189,8 @@ impl WrittenDown {
             next += 1;
         }
         let events = (first..before(next)).map(|event| hex(&self.bytes[self.end_of(event)..self.ends[event]]));
-        (events.collect(), next)
+        let counts = (turn..next).map(|turn| (turn as u64, before(turn + 1) - before(turn))).filter(|(_, count)| *count > 0);
+        (events.collect(), counts.collect(), next)
     }
 }
 
