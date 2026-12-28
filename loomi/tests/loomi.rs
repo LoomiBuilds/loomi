@@ -12978,7 +12978,7 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     // left on the disk or said has anything of dan in it.
     drop(tap);
     let tap = start_tap("said-again", "otter");
-    tap.wait_until_it_says("there is 9866 of test money left to give");
+    tap.wait_until_it_says("it has 9866 test threads left to give");
     let text = says(&["ask", &file, &dan]);
     assert!(text.contains("this wallet has 163 in secret"), "{}", text);
     let key = key_file::open_locked(std::path::Path::new(&file), "kettle").unwrap();
