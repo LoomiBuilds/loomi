@@ -13271,6 +13271,26 @@ fn a_liar_and_one_missing_machine_do_not_stop_the_votes() {
     }
 }
 
+/// The same as `live_through`, but a question goes to one machine only, and the answer to whoever asked.
+fn live_and_ask_one(machines: &mut [Machine], turn: u64) {
+    let mut said: Vec<(usize, Option<usize>, Message)> = vec![];
+    for (i, machine) in machines.iter_mut().enumerate() {
+        said.extend(machine.take_turn(turn).into_iter().map(|message| (i, None, message)));
+    }
+    let mut next = 0;
+    while next < said.len() {
+        let (from, to, message) = said[next].clone();
+        next += 1;
+        let is_ask = if let Message::Ask(_) = message { true } else { false };
+        let one = (from + 1 + turn as usize % (machines.len() - 1)) % machines.len();
+        let to = if is_ask { Some(one) } else { to };
+        for (i, machine) in machines.iter_mut().enumerate().filter(|(i, _)| to.map_or(*i != from, |to| to == *i)) {
+            let answers = machine.receive(message.clone(), turn);
+            said.extend(answers.into_iter().map(|answer| (i, Some(from).filter(|_| is_ask), answer)));
+        }
+    }
+}
+
 #[test]
 fn machines_that_were_all_alone_vote_together_again() {
     let folder = std::env::temp_dir().join(format!("loomi-alone-{}", std::process::id()));
