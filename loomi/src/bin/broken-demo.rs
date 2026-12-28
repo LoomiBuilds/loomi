@@ -651,6 +651,16 @@ fn show(folder: Option<&Path>) {
     let nodes: Vec<Node> = keys.into_iter().zip(&mut sockets).map(|(key, socket)| town.start(key, socket, &addrs)).collect();
     let mallory = town.cards[HONEST.len()].clone();
     let honest = &town.cards[..HONEST.len()];
+    let machines = match folder {
+        None => Machines::Threads(nodes),
+        Some(folder) => {
+            homes.iter().for_each(|home| good(home.join(&invitation)));
+            let guest = town.start(KeyPair::new(), good(UdpSocket::bind("127.0.0.1:0")), &addrs[..HONEST.len()]);
+            let programs = Programs { folder: folder.to_path_buf(), running: Mutex::default(), guest };
+            (0..HONEST.len()).for_each(|i| programs.start(i));
+            Machines::Programs(programs)
+        }
+    };
 
     let bank_wallet = town.wallet(bank, honest);
     let gifts = [(eve.pubkey(), 1_000), (mallory.key, 5_000)];
