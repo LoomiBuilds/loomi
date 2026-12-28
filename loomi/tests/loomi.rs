@@ -13765,9 +13765,12 @@ fn start_in(place: &std::path::Path, program: &str, args: &[&str], password: &st
     OnItsOwn(child, said)
 }
 
+/// A program that says no before it asks has nobody left to hear this. Then whoever started it sees how it ended.
 fn type_password(child: &mut std::process::Child, password: &str) {
     let line = format!("{}\n", password);
-    std::io::Write::write_all(&mut child.stdin.as_mut().unwrap(), line.as_bytes()).unwrap();
+    let typed = std::io::Write::write_all(&mut child.stdin.as_mut().unwrap(), line.as_bytes());
+    let is_gone = typed.as_ref().err().map_or(false, |err| err.kind() == std::io::ErrorKind::BrokenPipe);
+    assert!(typed.is_ok() || is_gone, "{:?}", typed);
 }
 
 #[test]
