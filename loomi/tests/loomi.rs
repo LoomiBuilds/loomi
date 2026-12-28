@@ -108,7 +108,7 @@ use solana::two_views::{explain_to_owner, explain_to_stranger};
 use solana::unsent::Unsent;
 use solana::pool::{Order, Pool, Side, FIRST_THREADS, SUPPLY};
 use solana::user_coin::{CoinAction, CoinBook};
-use solana::versions::{self, Ready, MARKETS, NAMED_COINS, NOTICE, VERSION};
+use solana::versions::{self, Ready, MARKETS, NAMED_COINS, NOTICE, SHORT_TURNS, VERSION};
 use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::waiting::Waiting;
