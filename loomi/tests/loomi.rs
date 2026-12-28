@@ -18344,7 +18344,7 @@ fn thousands_of_broken_messages_stop_no_machine() {
                     let (one, other) = (breaker.pick(&events), breaker.pick(&events));
                     breaker.change_event(one, other, &keys[0]).filter(Event::verify)
                 }).take(3).collect();
-                let written = Turn::with_events(&mallory, turn, last, changed, network.hashes_per_turn);
+                let written = Turn::with_events(&mallory, turn, last, changed, crowd.network.hashes_per_turn);
                 for piece in written.cut(&mallory).unwrap() {
                     for i in &honest {
                         let piece = Message::Piece(piece.clone());
