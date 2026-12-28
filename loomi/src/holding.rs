@@ -44,6 +44,8 @@ pub enum Holding {
     },
     /// How much a program holds of a coin that people made.
     ProgramCoin { program: ProgramId, coin: CoinId },
+    /// One of the numbers of a coin's market.
+    Market { coin: CoinId, part: MarketPart },
 }
 
 impl Holding {
