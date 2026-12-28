@@ -13301,7 +13301,9 @@ fn machines_that_were_all_alone_vote_together_again() {
     let stamps = Stamps::with_period(&network.seed, &stakes, 10);
     let mut machines: Vec<Machine> =
         mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let promises = |i: usize| folder.join(format!("promises-{}", i));
     machines[0].keep_ledger(&folder.join("ann")).unwrap();
+    machines.iter_mut().enumerate().for_each(|(i, machine)| machine.keep_promises(&promises(i)).unwrap());
     // For a while the first one is alone, so there is a road in its ledger that leads nowhere.
     let gift = |to: usize, tokens, turn| {
         let gift = Transaction::new(&bank.keypair(), mints[to].pubkey(), tokens, stamps.make(turn));
