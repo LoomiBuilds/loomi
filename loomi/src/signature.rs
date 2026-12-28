@@ -5,6 +5,7 @@ use generic_array::GenericArray;
 use generic_array::typenum::{U32, U64};
 use ring::signature::Ed25519KeyPair;
 use ring::{rand, signature};
+use sha2::{Digest, Sha512};
 use untrusted;
 
 pub type KeyPair = Ed25519KeyPair;
