@@ -41,6 +41,10 @@ pub const OPENING: u64 = 120;
 /// buy before an order that it leaves for the next one.
 pub const ROUND: u64 = 10;
 
+/// How much of each trade the maker gets, in thousandths. This comes out of the `POOL_PART`, so nobody pays more for it,
+/// and the rest of that stays in the pool.
+pub const MAKER_PART: u64 = 5;
+
 /// The numbers of a market that votes cover, so a wallet can check them.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Hash, Clone, Copy)]
 pub enum MarketPart {
