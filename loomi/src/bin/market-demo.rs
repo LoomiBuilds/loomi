@@ -25,6 +25,7 @@ use solana::home::{Home, Invitation};
 use solana::judge::{judge, Claim, Evidence};
 use solana::key_file;
 use solana::market::{Market, OPENING};
+use solana::pool::{Pool, FIRST_THREADS_BEFORE};
 use solana::network_file::Network;
 use solana::one_time_address::ReceiverKeys;
 use solana::plan::Plan;
