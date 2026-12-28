@@ -5870,7 +5870,7 @@ fn the_explorer_tells_orders_and_votes_in_plain_words() {
         "nobody asked for order 6 any more, so the shop has earned 6 threads".to_string(),
         format!("{} puts in 40 shares, and has 40 in there now", a),
         format!("{} puts in 10 shares, and has 60 in there now", b),
-        format!("{} makes proposal 1: the shop should pay {} 7", a, c),
+        format!("{} makes proposal 1: the shop should pay {} 7 threads", a, c),
         format!("{} says yes to proposal 1. that makes 40 of 100 shares", a),
         format!("{} says yes to proposal 1. that makes 100 of 100 shares, so it is decided", b),
         format!("the shop spends 7 of its earnings on {}", c),
