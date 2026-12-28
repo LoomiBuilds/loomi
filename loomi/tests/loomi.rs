@@ -13215,7 +13215,7 @@ fn a_machine_that_took_a_wrong_turn_does_not_ask_the_same_for_ever() {
     let pay = |tokens| Event::Transaction(Transaction::new(&bank.keypair(), mints[0].pubkey(), tokens, stamps.make(120)));
     alone[0].submit(pay(1));
     others[0].submit(pay(2));
-    for turn in 58..200 {
+    for turn in 120..460 {
         live_and_be_heard(alone, turn).into_iter().for_each(|message| drop(guest.receive(message, turn)));
         live_and_be_heard(others, turn);
     }
