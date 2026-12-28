@@ -564,6 +564,10 @@ impl<'a> Person<'a> {
             }
             // How many there are doesn't matter here. The next look at the wallet says it.
             ("make-coin", Some(coin)) => self.coins.push((coin, 1)),
+            ("open-market", _) => {
+                let label = text.lines().filter_map(|line| line.split("tell people the number too: ").nth(1)).next();
+                self.town.markets.lock().unwrap().extend(label.map(|label| label.to_string()));
+            }
             ("publish", Some(program)) => *self.town.jar.lock().unwrap() = Some(program),
             _ => {}
         }
