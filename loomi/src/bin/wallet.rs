@@ -374,7 +374,7 @@ impl Pocket {
         }
         if self.secret.pick_with_fee(amount, 1).is_none() {
             return wrong(format!("this wallet has {} in secret, and that isn't enough for {} and \
-                the fee", total, amount));
+                the fee", threads(total), threads(amount)));
         }
         Ok(())
     }
