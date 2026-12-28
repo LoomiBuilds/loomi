@@ -81,7 +81,7 @@ fn tell_stranger(event: &Event, stranger: &Stranger) -> Option<String> {
     };
     Some(match *event {
         Event::HiddenDeposit(ref deposit) => {
-            format!("{} hides {}", short(&deposit.from), deposit.tokens)
+            format!("{} hides {}", short(&deposit.from), threads(deposit.tokens))
         }
         Event::RingPayment { ref payment, .. } => {
             let what = match payment.payout {
