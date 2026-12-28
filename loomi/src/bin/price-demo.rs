@@ -12,9 +12,11 @@ extern crate solana;
 #[path = "machine.rs"]
 mod machine_program;
 
+use solana::accountant::Accountant;
 use solana::coin_look::CoinLook;
 use solana::coin_name::CoinName;
 use solana::cutter::squeeze_orders;
+use solana::entry::Entry;
 use solana::event::Event;
 use solana::home::{Home, Invitation};
 use solana::judge::{judge, Claim, Evidence};
@@ -24,12 +26,12 @@ use solana::network_file::Network;
 use solana::one_time_address::ReceiverKeys;
 use solana::pool::{Order, Pool, Side};
 use solana::preview::{Preview, ON_ITS_WAY};
-use solana::reader::{read, Reading};
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::threads::threads;
 use solana::trades::Trades;
 use solana::user_coin::CoinId;
 use solana::versions::VERSION;
+use solana::visitor::Visitor;
 use solana::wallet::Wallet;
 use std::cell::RefCell;
 use std::env::{args_os, current_exe, temp_dir};
@@ -197,12 +199,20 @@ impl Person {
     }
 }
 
+/// Everything that is settled, and what everybody has after that.
+struct Reading {
+    history: Vec<Entry>,
+    books: Accountant,
+}
+
 /// The network, and everybody who is in this story.
 struct Town {
     folder: PathBuf,
     invitation: Invitation,
     /// It has the first money, and signs what the others want to do.
     wallet: RefCell<Wallet>,
+    /// Reads the ledger. It is always the same one, because a machine only answers so many new ones in a while.
+    reader: Visitor,
     robots: Vec<Person>,
     ann: Person,
     ben: Person,
@@ -225,10 +235,12 @@ impl Town {
         good(invitation.write(&folder.join("invitation")));
         homes.iter().for_each(|home| good(home.join(&invitation)));
         let wallet = RefCell::new(wallet_of(&invitation, bank));
+        let mut reader = good(Visitor::new(invitation.network.stakes(), &invitation.addrs()));
+        reader.lock(&found(invitation.network.opening.last()).id, &invitation.machines);
         let robots = (1..ROBOTS + 1).map(|i| Person::new(&format!("robot {}", i))).collect();
         let mallory = good(key_file::open_or_create(&folder.join("mallory"))).pubkey();
         let (ann, ben) = (Person::new("ann"), Person::new("ben"));
-        Town { folder: folder.to_path_buf(), invitation, wallet, robots, ann, ben, mallory }
+        Town { folder: folder.to_path_buf(), invitation, wallet, reader, robots, ann, ben, mallory }
     }
 
     fn turn(&self) -> u64 {
@@ -243,7 +255,10 @@ impl Town {
 
     /// Everything that is settled, read from the machines and checked.
     fn read(&self) -> Reading {
-        good(read(&self.folder.join("invitation"), PATIENCE))
+        let network = &self.invitation.network;
+        let history = found(self.reader.whole_history(&network.opening, network.hashes_per_turn, PATIENCE));
+        let books = good(Accountant::replay(&history, &network.seed, None).map_err(|err| format!("{:?}", err)));
+        Reading { history, books }
     }
 
     /// Everybody who trades, but not mallory.
@@ -353,7 +368,7 @@ impl Chart {
                 (_, None) => format!("{} wanted more for that, and has it back", name),
             }
         }).collect();
-        println!("{}", format!("  turn {:<4} {:>6.2}  {:<30} {}", tick.turn, price, bar, told.join(". ")).trim_end());
+        println!("{}", format!("  turn {:<4} {:>6.2}  {:<42} {}", tick.turn, price, bar, told.join(". ")).trim_end());
     }
 
     /// All orders of somebody, with their turn.
@@ -446,17 +461,17 @@ enum Step {
     /// This robot buys, and later sells all it has.
     Buys(usize),
     Sells(usize),
+    /// This one takes no turn.
     AnnLooks,
     AnnOrders,
     AnnTriesAgain,
     Ben,
-    Rest,
 }
 use Step::*;
 
 /// One of these in each turn, after the first robot.
-const STEPS: [Step; 23] = [Buys(1), Buys(2), AnnLooks, Buys(3), Buys(4), Buys(5), AnnOrders, Buys(6), Rest, AnnTriesAgain, Buys(7), Rest,
-    Buys(8), Rest, Buys(9), Rest, Sells(0), Sells(1), Sells(2), Rest, Rest, Ben, Rest];
+const STEPS: [Step; 16] = [Buys(1), Buys(2), AnnLooks, Buys(3), Buys(4), Buys(5), AnnOrders, Buys(6), AnnTriesAgain, Buys(7), Buys(8),
+    Buys(9), Sells(0), Sells(1), Sells(2), Ben];
 
 /// Mia makes the coin, and people buy at different times. Returns the coin, and everything that happened to its price.
 fn first_minute(town: &Town, mia: KeyPair) -> (CoinId, Chart) {
@@ -466,6 +481,8 @@ fn first_minute(town: &Town, mia: KeyPair) -> (CoinId, Chart) {
     let mut turn = town.turn() + 1;
     town.wait_for_turn(turn);
     wallet.it_is(turn);
+    // Whoever has this turn writes it at its start. This is for the next one.
+    sleep(TURN / 3);
     let made = wallet.open_market(SUPPLY, good(CoinName::new("Paper Boat", "BOAT")), look);
     let coin = found(match made {
         Event::Transaction(ref tr) => Some(tr.sig),
@@ -514,17 +531,18 @@ fn first_minute(town: &Town, mia: KeyPair) -> (CoinId, Chart) {
         if waits {
             continue;
         }
+        if let Some(AnnLooks) = steps.peek() {
+            let preview = look_at(town, &reading, &coin, SMALL);
+            aside(&format!("ann looks. for {} she would get {}. she thinks about it for a moment", threads(SMALL), preview.gets));
+            hers = Some(preview);
+            steps.next();
+        }
         match steps.next() {
             Some(Buys(i)) => orders.push(town.order(&town.robots[*i], &coin, any(Side::Buy, SMALL))),
             Some(Sells(i)) => {
                 let robot = &town.robots[*i];
                 let has = reading.books.coins.balance(&coin, &robot.pubkey());
                 orders.push(town.order(robot, &coin, any(Side::Sell, has)));
-            }
-            Some(AnnLooks) => {
-                let preview = look_at(town, &reading, &coin, SMALL);
-                aside(&format!("ann looks. for {} she would get {}. she thinks about it for a moment", threads(SMALL), preview.gets));
-                hers = Some(preview);
             }
             Some(AnnOrders) => {
                 let preview = found(hers.take());
@@ -546,7 +564,7 @@ fn first_minute(town: &Town, mia: KeyPair) -> (CoinId, Chart) {
                     threads(SMALL)));
                 orders.push(town.order(&town.ben, &coin, Order { side: Side::Buy, brings: SMALL, least: preview.least() }));
             }
-            Some(Rest) | None => {}
+            Some(AnnLooks) | None => {}
         }
     }
     (coin, chart)
@@ -554,7 +572,7 @@ fn first_minute(town: &Town, mia: KeyPair) -> (CoinId, Chart) {
 
 /// Something between the lines of the chart.
 fn aside(text: &str) {
-    println!("                 {}.", text);
+    println!("      {}.", text);
 }
 
 /// What everybody got in the end, what they have left, and what that would bring now.
@@ -625,8 +643,9 @@ fn big_orders(town: &Town, chart: &mut Chart, cheat: &Running) {
             0
         }
     };
-    println!("\nso the same machine made {} from ben, and {} from ann. it didn't break a rule that anybody could prove. what kept \
-        it small was one number that ann signed.", threads(earned), threads(hers));
+    println!("\nso the same machine made {} from ben, and {} from ann. for an order like hers without a limit, it could have been about {}. \
+        it didn't break a rule that anybody could prove. what kept it small was one number that ann signed.",
+        threads(earned), threads(hers), anns.preview.squeezed(1));
 }
 
 impl Outcome {
