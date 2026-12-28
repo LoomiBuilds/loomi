@@ -286,7 +286,8 @@ fn join_at(folder: &Path, door: &str, name: &str) -> Result<()> {
     let old = if folder.exists() { Some(Home::open(folder)?) } else { None };
     let invitation = Invitation::ask(door, &name, PATIENCE)?;
     println!("the machine at {} is in the network with this name.", door);
-    let home = match old {
+    let is_new = old.is_none();
+    let mut home = match old {
         Some(home) => home,
         None => {
             let home = Home::create_near(folder, door)?;
