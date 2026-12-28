@@ -11184,7 +11184,7 @@ fn a_stranger_gets_past_a_liar_and_pays_in_private() {
         "in those the liar has 0",
         "in secret: 50",
         "wallet pay eve-wallet eve hidden-",
-        "12 is paid in secret",
+        "you paid 12 threads in secret",
         "eve has 38 left. the baker looks through ann's machine, and finds 12",
         "neither eve nor the baker is anywhere in the ledger",
         "says that it is good. one of this network says that it is worth nothing",
