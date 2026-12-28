@@ -216,7 +216,7 @@ fn explain_event(event: &Event, entry_index: usize) -> String {
         Event::FirstStakes { ref stakes, reward } => {
             let stakes: Vec<_> = stakes
                 .iter()
-                .map(|(owner, tokens)| format!("{} puts up {}", short(owner), tokens))
+                .map(|(owner, tokens)| format!("{} puts up {}", short(owner), threads(*tokens)))
                 .collect();
             format!(
                 "so that others can believe them, {}. the ones that are there share up to {} new \
