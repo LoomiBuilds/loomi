@@ -16738,14 +16738,14 @@ fn whoever_comes_last_in_the_opening_pays_what_the_first_one_pays() {
     let people: Vec<KeyPair> = (0..7).map(|_| KeyPair::new()).collect();
     let (ann, picky) = (&people[6], &people[5]);
     for person in &people {
-        hand_to_all(&mut machines, &all, Transaction::new(&bank, person.pubkey(), 500, stamps.make(0)));
+        hand_in(&mut machines, Transaction::new(&bank, person.pubkey(), 500, stamps.make(0)), 0);
     }
     (0..5).for_each(|turn| live_through(&mut machines, &all, turn));
 
     let name = CoinName::new("Paper Boat", "BOAT").unwrap();
     let made = Transaction::new_coin_with_market(&bank, 1_000_000, name, stamps.make(5));
     let coin = made.sig;
-    hand_to_all(&mut machines, &all, made);
+    hand_in(&mut machines, made, 5);
     let order = |who: &KeyPair, order: Order, last: u64, turn: u64| {
         Transaction::new_trade(who, coin, order, last, stamps.make(turn))
     };
