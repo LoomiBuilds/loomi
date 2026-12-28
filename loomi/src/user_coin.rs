@@ -12,6 +12,8 @@
 
 use coin_name::CoinName;
 use holding::Holding;
+use market::{MarketBook, Settled, TradeError, PARTS};
+use pool::{Order, Side, SUPPLY};
 use signature::{PublicKey, Signature};
 use std::collections::{HashMap, HashSet};
 
