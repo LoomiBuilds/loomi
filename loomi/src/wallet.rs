@@ -250,6 +250,11 @@ impl Wallet {
         self.submit(Transaction::new_coin(&self.keypair, supply, self.new_id()))
     }
 
+    /// The same, with a name for people. See `coin_name`.
+    pub fn make_named_coin(&self, supply: u64, name: CoinName) -> Event {
+        self.submit(Transaction::new_named_coin(&self.keypair, supply, name, self.new_id()))
+    }
+
     pub fn send_coin(&self, coin: CoinId, to: PublicKey, amount: u64) -> Event {
         let id = self.new_id();
         self.submit(Transaction::new_coin_payment(&self.keypair, coin, to, amount, id))
