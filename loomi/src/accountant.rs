@@ -178,6 +178,14 @@ impl Accountant {
         for (owner, tokens) in self.stakes.end_turn(entry) {
             self.balances.give(owner, tokens as i64);
         }
+        self.look_at_the_rules();
+    }
+
+    /// What has to be different from the next turn on?
+    fn look_at_the_rules(&mut self) {
+        if self.stakes.version_at(self.stakes.turns()) >= EVERY_TURN {
+            self.coins.settle_every_turn();
+        }
     }
 
     /// Can these come after the money in the opening? Each at most once, and in this order.
