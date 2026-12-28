@@ -597,7 +597,7 @@ fn main() {
     });
     let count = |count: &AtomicUsize| count.load(Ordering::Relaxed);
     println!("\nthat was {} broken messages in {} seconds. the four machines read {} packets from mallory and the strangers. a \
-        long message takes several, and one that came too fast can get lost. these are the ones that used to break something:", sent.count(), start.elapsed().as_secs(),
+        long message takes several, and one that came too fast can get lost. this is how many there were of the ones that used to break something:", sent.count(), start.elapsed().as_secs(),
         count(&town.read));
     println!("  a strange date: {}", count(&sent.dates));
     println!("  a piece of an old turn: {}", count(&sent.old_pieces));
