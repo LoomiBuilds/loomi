@@ -81,7 +81,7 @@ pub fn cut_once<F: FnMut(String)>(home: &Home, key: &KeyPair, threads: u64, tell
             let coin = machine.line().iter().filter_map(buys).find(|(_, owner)| *owner != buyer).map(|(coin, _)| coin)?;
             if own.is_none() {
                 let order = Order { side: Side::Buy, brings: threads, least: 1 };
-                let order = Transaction::new_trade(key, coin, order, u64::max_value(), stamps.make(now + 1));
+                let order = Transaction::new_trade(key, coin, order, now + 1_000, stamps.make(now + 1));
                 own = Some((coin, Event::Transaction(order)));
             }
             let event = own.as_ref().map(|(_, event)| event.clone())?;
