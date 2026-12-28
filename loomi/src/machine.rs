@@ -79,6 +79,7 @@ use std::mem;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
+use user_coin::CoinBook;
 use stamp::Stamps;
 use tap::Tap;
 use two_stories::TwoStories;
