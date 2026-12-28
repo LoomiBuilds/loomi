@@ -502,9 +502,7 @@ fn show(folder: &Path) {
 
     // Everybody waits for the end of the opening.
     town.wait_for_turn(ends + 1);
-    let reading = town.read_until(|reading| Some(()).filter(|_| {
-        market(reading, &coin).waiting().is_empty() && reading.history.len() as u64 > ends + 3
-    }).map(|_| town.read()));
+    let reading = town.read_when(|reading| market(reading, &coin).waiting().is_empty() && reading.history.len() as u64 > ends + 2);
     let ann_key = market_key(&ann.key(), &coin).pubkey();
     let name = |key: &PublicKey| -> String {
         let robot = robots.iter().position(|robot| robot.pubkey() == *key);
