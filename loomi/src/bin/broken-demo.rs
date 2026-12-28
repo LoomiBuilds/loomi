@@ -88,6 +88,11 @@ const ASKS_MALLORY: usize = 6;
 const PRICE_OPEN: i64 = 3;
 const PRICE_PRIVATE: u64 = 5;
 
+/// If the machines are programs, before which payment one is killed, and which one. It stays off for so long. The first time
+/// mallory still has a say, and the second time her turns are on the disk already.
+const CRASHES: [(usize, usize); 2] = [(5, 2), (11, 3)];
+const OFF: Duration = Duration::from_secs(4);
+
 /// How long to wait for something that should happen.
 const PATIENCE: Duration = Duration::from_secs(120);
 
