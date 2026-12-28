@@ -232,6 +232,10 @@ impl Neighbours {
     /// for that one. It is only for them: others may see this machine somewhere else. Somebody who lies
     /// about it can pass that card on. Then whoever hasn't heard from this machine for a while looks for it
     /// in the wrong place, until it knocks at their door itself.
+    ///
+    /// The owner only hears of it if another one sees this machine at the same computer, or if there is no other. The
+    /// port may differ, because some routers have a new one for everybody. So one liar alone can't tell the owner
+    /// anything.
     pub fn be_seen<F>(&mut self, from: &SocketAddr, now: u64, sign: F) -> Letters
     where
         F: FnOnce() -> SignedCard,
