@@ -500,15 +500,10 @@ impl<'a> Gang<'a> {
             }
             if now != last_turn {
                 last_turn = now;
-                for finding in self.nodes.iter().flat_map(|node| node.take_findings()).map(|(_, finding)| finding) {
-                    if let Finding::Impossible { ref leader, .. } = finding {
-                        if *leader == self.key.pubkey() {
-                            self.sent.is_long_refused.store(true, Ordering::Relaxed);
-                        }
-                    }
-                    self.findings.lock().unwrap().push(finding);
+                if self.machines.hear(self.findings, &self.key.pubkey()) {
+                    self.sent.is_long_refused.store(true, Ordering::Relaxed);
                 }
-                if self.nodes[0].look(|machine| machine.leader(now)) == self.key.pubkey() {
+                if self.machines.window().look(|machine| machine.leader(now)) == self.key.pubkey() {
                     self.write_turns(now);
                 }
             }
