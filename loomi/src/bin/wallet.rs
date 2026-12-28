@@ -537,8 +537,8 @@ fn unhide(wallet: &str, place: &str, amount: &str) -> Result<()> {
         Some(event) => pocket.send(&[event])?,
         None => return wrong("this can't be done with the coins in here"),
     }
-    println!("{} is in the open now. everyone can see that you got it, but not what is left.",
-        amount);
+    println!("you took {} into the open. everyone can see that you got it, but not what is left.",
+        threads(amount));
     Ok(())
 }
 
