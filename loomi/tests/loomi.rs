@@ -16081,7 +16081,7 @@ fn a_coin_has_a_name_that_never_changes() {
 
     // With the next ones, a coin without a name still works, and mallory may use the same words as ann.
     let mut ledger = network.with_rules(NAMED_COINS).opening;
-    let seed = Hash::default();
+    let seed = id;
     let mut acc = Accountant::new_from_entries(ledger.clone(), None);
     for tr in &[&old, &hers, &copy] {
         acc.process_transaction((*tr).clone()).unwrap();
