@@ -13252,12 +13252,7 @@ fn a_liar_and_one_missing_machine_do_not_stop_the_votes() {
 
     // Machine 5 told two stories, and is gone. Everyone hears of that at a moment when machine 4 is off too.
     let mallory = mints[4].keypair();
-    let after = machines[0].history().last().unwrap().id;
-    let turns = [b"one", b"two"].iter().map(|text| {
-        let entries = vec![Entry { num_hashes: network.hashes_per_turn, id: hash(&text[..]), events: vec![] }];
-        Turn::new(&mallory, 12, after, entries).cut(&mallory).unwrap()[0].signed()
-    }).collect::<Vec<_>>();
-    let stories = TwoStories::from_turns(mints[4].pubkey(), &turns[0], &turns[1]).unwrap();
+    let stories = two_votes(&mallory, &network, machines[0].history());
     machines[..3].iter_mut().for_each(|machine| drop(machine.receive(Message::Caught(stories.clone()), 13)));
     let before = machines[0].certain().unwrap().slot;
     // Three of five aren't enough to settle anything while the liar still counts. But they are enough of the honest
