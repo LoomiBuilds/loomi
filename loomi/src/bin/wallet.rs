@@ -140,6 +140,17 @@ pub fn run(args: &[String]) {
             let name = CoinName::new(&name.join(" "), ticker).or_else(wrong);
             name.and_then(|name| make_coin(wallet, place, amount, Some(name)))
         }
+        ["open-market", wallet, place, amount, ticker, ref words @ ..] => {
+            open_market(wallet, place, amount, ticker, words)
+        }
+        ["price", wallet, place, coin] => show_price(wallet, place, coin, None),
+        ["price", wallet, place, coin, "buy", amount] => show_price(wallet, place, coin, Some((Side::Buy, amount))),
+        ["price", wallet, place, coin, "sell", amount] => show_price(wallet, place, coin, Some((Side::Sell, amount))),
+        ["buy", wallet, place, coin, amount] => trade(wallet, place, coin, Side::Buy, amount, None),
+        ["buy", wallet, place, coin, amount, least] => trade(wallet, place, coin, Side::Buy, amount, Some(least)),
+        ["sell", wallet, place, coin, amount] => trade(wallet, place, coin, Side::Sell, amount, None),
+        ["sell", wallet, place, coin, amount, least] => trade(wallet, place, coin, Side::Sell, amount, Some(least)),
+        ["take-home", wallet, place] => take_home(wallet, place),
         ["find-coin", wallet, place, coin] => find_coin(wallet, place, coin),
         ["send-coin", wallet, place, coin, to, amount] => send_coin(wallet, place, coin, to, amount),
         ["publish", wallet, place, file] => publish(wallet, place, file),
