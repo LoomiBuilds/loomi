@@ -454,7 +454,7 @@ fn explain_value(value: &Value, coins: &CoinNames) -> String {
     }
 }
 
-fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
+fn explain_transaction(tr: &Transaction, entry_index: usize, coins: &CoinNames) -> String {
     let from = short(&tr.from);
     let ways = match tr.plan {
         // The second entry is where the money comes from. See `Accountant::new_from_entries`.
