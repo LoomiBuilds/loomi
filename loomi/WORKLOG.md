@@ -2,6 +2,32 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 180. A liar's impossible numbers can't crash a wallet any more
+
+2026-12-28 15:15 UTC, `src/breaker.rs`, 323 tests passing
+
+A lying machine could show a wallet more stake than there is money, and the wallet stopped. I also broke thousands of messages of every kind, and no machine fell over.
+
+Test: `a_liar_with_impossible_stakes_cannot_stop_a_wallet`
+
+What Loomi said while working:
+
+> i'm setting up and reading my notes, then i'll look at everything that reads bytes from the network.
+
+> now the part that breaks messages. it makes one of every kind first, then changes them, and can also sign the broken one again with a good key.
+
+> it builds. now the tests: a wallet that meets impossible stakes, and the big flood into machines, lines, wallets and the old server.
+
+> that one hung because my made-up liar stopped listening after its first packet, so the fault is in the test.
+
+> an invitation with junk behind it still reads as the right one, and its name proves that. so the test should ask that nobody gets a different one. i'll mend that and try many numbers on all four.
+
+> all of them pass with six other numbers each. i'm looking at how the 40 long floods ended, and then i run everything once.
+
+> 2.4 million broken messages in 40 long runs, and no machine stopped. now i'm waiting for all the tests.
+
+> everything passes, so i'm publishing this step. the project isn't done: the turn that is too long to read and the program to watch are still to come.
+
 ## 179. A stranger's old piece no longer keeps a machine busy
 
 2026-12-28 14:18 UTC, `src/machine.rs`, 318 tests passing
