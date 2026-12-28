@@ -17075,6 +17075,160 @@ fn a_maker_earns_from_trades_and_shows_a_picture_that_never_changes() {
     assert_eq!((books.in_markets, books.found()), (read.coins.markets().threads() as i128, 11_000));
 }
 
+/// What came out when a machine tried to earn something by cutting in line.
+#[derive(Debug)]
+struct Cutting {
+    /// The coins that everybody got for 1000 threads in the opening: whoever cut in line, a robot with one wallet, one
+    /// with twenty, and ann, who came last.
+    opening: [u64; 4],
+    /// What the pool had then.
+    pool: Pool,
+    /// The coins that ben got for 2000 threads later, and what the cheat had at the end more than before.
+    ben: u64,
+    cheat: i64,
+}
+
+/// Four machines, and one of them cheats for mallory. Ben wants to buy in the last turn of a round, which is hers. If he
+/// is careful, he waits for the `best_turn`.
+fn cut_in(is_careful: bool) -> Cutting {
+    let bank = KeyPair::new();
+    let mints: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank, 1_000_000, &stakes, 0, 10, 0).with_rules(MARKETS);
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let mut machines: Vec<Machine> = mints.iter().map(|mint| {
+        let mut machine = network.machine(mint.keypair()).unwrap();
+        machine.know_version(MARKETS);
+        machine
+    }).collect();
+    let all = [0, 1, 2, 3];
+    let hand_in = |machines: &mut Vec<Machine>, tr: &Transaction, turn: u64| {
+        all.iter().for_each(|i| drop(machines[*i].receive(Message::Event(Event::Transaction(tr.clone())), turn)));
+    };
+    let leader = |machines: &[Machine], turn| mints.iter().position(|mint| mint.pubkey() == machines[0].leader(turn)).unwrap();
+    let books = |machines: &[Machine]| Accountant::replay(machines[0].history(), &network.seed, None).unwrap();
+
+    let name = CoinName::new("Paper Boat", "BOAT").unwrap();
+    let made = Transaction::new_coin_with_market(&bank, 1_000_000, name, stamps.make(0));
+    let coin = made.sig;
+    hand_in(&mut machines, &made, 0);
+    let (mallory, robot, ann, ben) = (KeyPair::new(), KeyPair::new(), KeyPair::new(), KeyPair::new());
+    let many: Vec<KeyPair> = (0..20).map(|_| KeyPair::new()).collect();
+    for (who, tokens) in many.iter().map(|who| (who, 50))
+        .chain(vec![(&mallory, 5_000), (&robot, 1_000), (&ann, 1_000), (&ben, 2_000)])
+    {
+        hand_in(&mut machines, &Transaction::new(&bank, who.pubkey(), tokens, stamps.make(0)), 0);
+    }
+    (0..5).for_each(|turn| live_through(&mut machines, &all, turn));
+    let ends = books(&machines).coins.markets().get(&coin).unwrap().opening_ends();
+    // Ben comes in the last turn of the second round after the opening. Whoever has that turn is the cheat.
+    let close = ends + 2 * ROUND;
+    let cheat = leader(&machines, close);
+    let trade = |who: &KeyPair, order: Order, turn: u64| {
+        Transaction::new_trade(who, coin, order, turn + 500, stamps.make(turn))
+    };
+
+    // The robots are ready in a turn that belongs to the cheat, so mallory is written down before all of them.
+    let rush = (5..).find(|turn| leader(&machines, *turn) == cheat).unwrap();
+    (5..rush).for_each(|turn| live_through(&mut machines, &all, turn));
+    hand_in(&mut machines, &trade(&robot, buy(1_000), rush), rush);
+    many.iter().for_each(|who| hand_in(&mut machines, &trade(who, buy(50), rush), rush));
+    let first = Event::Transaction(trade(&mallory, buy(1_000), rush));
+    cut_in_line(&mut machines[cheat], &[first.clone()], &[]);
+    live_through(&mut machines, &all, rush);
+    let events = &machines[3 - cheat].history().last().unwrap().events;
+    assert!(events[0] == first && events.len() >= 22, "{}", events.len());
+    // Ann comes in the last turn that is still good.
+    let late = ends - SPARE;
+    (rush + 1..late).for_each(|turn| live_through(&mut machines, &all, turn));
+    let there = books(&machines);
+    let market = there.coins.markets().get(&coin).unwrap();
+    assert_eq!((market.best_turn(late), market.best_turn(late + 1)), (late, ends + 1));
+    hand_in(&mut machines, &trade(&ann, buy(1_000), late), late);
+    (late..close).for_each(|turn| live_through(&mut machines, &all, turn));
+    let before = books(&machines);
+    let has = |acc: &Accountant, who: &KeyPair| acc.coins.balance(&coin, &who.pubkey());
+    let opening = [has(&before, &mallory), has(&before, &robot), many.iter().map(|who| has(&before, who)).sum(),
+        has(&before, &ann)];
+    let pool = *before.coins.markets().get(&coin).unwrap().pool();
+    let threads = |acc: &Accountant| acc.get_balance(&mallory.pubkey()).unwrap();
+
+    // The cheat looks at what everybody sends. When there is something from ben, it buys, and keeps him out of all its
+    // turns. In the next round it sells what it got.
+    let start = if is_careful { before.coins.markets().get(&coin).unwrap().best_turn(close) } else { close };
+    assert_eq!(start, if is_careful { close + 1 } else { close });
+    (close..start).for_each(|turn| live_through(&mut machines, &all, turn));
+    let order = trade(&ben, buy(2_000), start);
+    hand_in(&mut machines, &order, start);
+    let mine = trade(&mallory, buy(2_000), start);
+    if is_careful {
+        hand_in(&mut machines, &mine, start);
+    }
+    let bought = if is_careful { close + ROUND } else { close };
+    let order = Event::Transaction(order);
+    for turn in start..bought + 1 {
+        if leader(&machines, turn) == cheat {
+            let is_new = !machines[cheat].history().iter().any(|entry| entry.events.contains(&Event::Transaction(mine.clone())));
+            let first: Vec<Event> = Some(Event::Transaction(mine.clone())).into_iter().filter(|_| is_new).collect();
+            cut_in_line(&mut machines[cheat], &first, &[order.clone()]);
+        }
+        live_through(&mut machines, &all, turn);
+    }
+    let more = has(&books(&machines), &mallory) - opening[0];
+    assert!(more > 0, "mallory didn't get in");
+    hand_in(&mut machines, &trade(&mallory, sell(more), bought + 1), bought + 1);
+    (bought + 1..bought + ROUND + 1).for_each(|turn| live_through(&mut machines, &all, turn));
+    let after = books(&machines);
+    assert_eq!(has(&after, &mallory), opening[0]);
+    let second = SecondBooks::count(machines[0].history(), &stakes);
+    assert!(second.problems.is_empty(), "{:?}", second.problems);
+    Cutting { opening, pool, ben: has(&after, &ben), cheat: threads(&after) - threads(&before) }
+}
+
+#[test]
+fn a_machine_that_cuts_in_line_gains_nothing_from_whoever_is_careful() {
+    let careless = cut_in(false);
+    let careful = cut_in(true);
+    println!("{:?}\n{:?}", careless, careful);
+
+    // In the opening, being first is worth nothing. Neither are twenty wallets, they only lose more by rounding.
+    let [first, robot, many, ann] = careful.opening;
+    assert_eq!((first, robot), (ann, ann));
+    assert!(many <= ann && many > ann * 98 / 100, "{} and {}", many, ann);
+    // The same crowd where each has their own price: whoever is first gets several times what ann gets.
+    let mut crowd = vec![buy(1_000); 2];
+    crowd.extend(vec![buy(50); 20]);
+    crowd.push(buy(1_000));
+    let elsewhere = one_after_another(&mut Pool::new(1_000_000).unwrap(), &crowd);
+    let (first, last) = (elsewhere[0].unwrap(), elsewhere[22].unwrap());
+    println!("one after another, the first gets {} and ann {}. here both get {}", first, last, ann);
+    assert!(first > 9 * last && ann > 3 * last);
+
+    // Later, elsewhere: buy before ben, and sell after him.
+    let mut pool = careful.pool;
+    let gets = one_after_another(&mut pool, &[buy(2_000), buy(2_000)]);
+    let back = one_after_another(&mut pool, &[sell(gets[0].unwrap())])[0].unwrap();
+    println!("cutting in before ben: elsewhere {}, here {} if he comes in the last turn, {} if he waits",
+        back as i64 - 2_000, careless.cheat, careful.cheat);
+    assert!(back > 2_300);
+    // Here it works too if ben shows his order in the last turn of a round, because the machine that has this turn can
+    // leave him out of it. If he waits for one turn, the others write him down, and it costs the cheat something.
+    assert_eq!(careless.pool, careful.pool);
+    assert!(careless.cheat > 300, "{}", careless.cheat);
+    assert!(careful.cheat < 0, "{}", careful.cheat);
+    assert!(careful.ben >= careless.ben);
+
+    // How often does one of four equal machines have the last turn of a round, and how often all of the last ones?
+    let stakes: HashMap<PublicKey, i64> = (0..4).map(|_| (KeyPair::new().pubkey(), 1)).collect();
+    let (schedule, cheat) = (LeaderSchedule::new(&stakes, hash(b"cutting")).unwrap(), *stakes.keys().next().unwrap());
+    let has = |turn: u64| schedule.leader(turn) == cheat;
+    let ends = || (1..10_001).map(|round| round * ROUND);
+    let one = ends().filter(|end| has(*end)).count();
+    let whole = ends().filter(|end| (end + 1 - SPARE..end + 1).all(has)).count();
+    println!("of 10000 rounds it can cheat a careless buyer in {}, and a careful one in {} at most", one, whole);
+    assert!(one > 2_200 && one < 2_800 && whole < 100);
+}
+
 #[test]
 fn the_networks_own_money_is_called_threads() {
     assert_eq!((threads(1u64), threads(0i64), test_threads(100)),
