@@ -131,7 +131,8 @@ pub fn run(args: &[String]) {
             eprintln!("say one of these: new <wallet>, show <wallet> <machine>, \
                 pay <wallet> <machine> <address> <amount>, ask <wallet> <machine>, hide <wallet> <machine> <amount>, \
                 unhide <wallet> <machine> <amount>, \
-                pay-openly <wallet> <machine> <address> <amount>, make-coin <wallet> <machine> <how many>, \
+                pay-openly <wallet> <machine> <address> <amount>, make-coin <wallet> <machine> <how many> <ticker> <name>, \
+                find-coin <wallet> <machine> <coin>, \
                 send-coin <wallet> <machine> <coin> <address> <how many>, publish <wallet> <machine> <file>, \
                 call <wallet> <machine> <program> <money> <what to say to it>, or forget <wallet>. with a \
                 machine of your own: stake <wallet> <machine> <amount>, unstake <wallet> <machine> \
