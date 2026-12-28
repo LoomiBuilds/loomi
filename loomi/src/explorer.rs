@@ -43,7 +43,8 @@ impl CoinNames {
     fn hear(&mut self, tr: &Transaction) {
         let name = match tr.plan {
             Plan::Coin(CoinAction::Create { .. }) => None,
-            Plan::Coin(CoinAction::CreateNamed { ref name, .. }) => Some(name),
+            Plan::Coin(CoinAction::CreateNamed { ref name, .. })
+            | Plan::Coin(CoinAction::CreateWithMarket { ref name, .. }) => Some(name),
             _ => return,
         };
         self.count = self.count.map(|count| count + 1);
