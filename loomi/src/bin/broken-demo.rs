@@ -204,6 +204,9 @@ struct Gang<'a> {
     sent: &'a Sent,
     findings: &'a Mutex<Vec<Finding>>,
     key: KeyPair,
+    /// Among the good messages is proof that whoever signed them told two stories. Until her long turn was refused,
+    /// mallory uses this key for them, or she would be caught too soon.
+    other_key: KeyPair,
     /// Mallory talks over the lines that her machine had. One stranger has a line without a name, and one talks in the open.
     own: Wire,
     nameless: Wire,
