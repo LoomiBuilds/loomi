@@ -1,35 +1,39 @@
 //! The `market` crate is where a coin that somebody made can be bought and sold. One transaction makes the coin and
 //! its market, and all of the coin is in there. Its maker has none, and has to buy like everybody else.
 //!
-//! Orders aren't settled when they come. They wait, and what they brought waits with them. The first `OPENING` turns
-//! have one price for all, so a machine that buys in the first second pays what somebody pays who took two minutes to
-//! think. After that, there is one price for every `ROUND` turns. How it is worked out is in `pool`. pump.fun
-//! and most other places to start a coin sell to whoever is first for the lowest price, as far as I know.
+//! Every turn settles the orders that are in it, from the first one on, so the price can move about once in a second.
+//! All orders in one turn get one price, in whatever order they stand there, and it is the price that the pool has
+//! afterwards. How it is worked out is in `pool`. When people buy, whoever came a turn earlier paid less. That is
+//! on purpose. So a program that orders in the very first turn, before people have seen the coin, does get
+//! the best price.
 //!
 //! What the maker earns is a part of each trade, in threads, for as long as people trade. The market pays it by itself,
 //! and it is the same for every coin. On Ethereum, as far as I know, a maker's part is often only a request, which
 //! whoever runs the shop can leave out. Here there is no way around it. So a maker gets nothing for a coin that nobody
-//! wants, and has no pile of free coins to throw at the others. What they buy in the opening is counted, and everybody
-//! can see it. Makers trade a little cheaper than others, because their part comes back to them, but
+//! wants, and has no pile of free coins to throw at the others. What they buy in the first `COUNTED` turns is counted,
+//! and everybody can see it. Makers trade a little cheaper than others, because their part comes back to them, but
 //! trading with themselves still costs them something.
 //!
-//! What that can't catch is a maker who buys with a second wallet. Nobody can know that it is the same person.
+//! What that can't catch is a maker who buys with another key, or who waits until the counting is over. Nobody can
+//! know that it is the same person.
 //!
-//! Nobody has a key to a market. It goes from the opening to the rounds by itself, because everyone counts the same
-//! turns. It counts in turns because a clock could be wrong, or somebody could set it.
+//! Nobody has a key to a market. It counts in turns because a clock could be wrong, or somebody could set it.
 //!
 //! Whoever orders signs two limits: the least they want for what they bring, and the last turn in which it may be
 //! settled. An order that can't be settled by then is refused at once. If they would get less than they said, they get
-//! back what they brought, in the same turn. Until then, nobody can take an order back.
+//! back what they brought, in the same turn. Nobody can take an order back.
 //!
-//! Being first in a turn is worth nothing. Being a round earlier is. If an order comes in the last turn of a round, the
-//! machine that has that turn can leave it out and buy for itself, and sell again when that order has made the coin
-//! dearer. What it earns comes out of the pool. No rule can stop that, because nobody can prove that it had heard of the order. But whoever orders can: they
-//! wait for the next round when this one has fewer than `SPARE` turns left, see `best_turn`. Then the machines of all those
-//! turns would have to cheat together. The least that somebody wants holds in any case.
+//! Being first in a turn is worth nothing. Being a turn earlier can be. One machine decides over a whole turn: it can
+//! leave an order out, buy in its own turn, and sell after that order made the coin dearer in the next one. No rule
+//! can stop that, because nobody can prove that it had heard of the order. The least that somebody wants still holds,
+//! so an order that is content with much less than the price it saw is the one that is worth waiting for.
 //!
-//! What stays: a machine that has all of those turns can still do it. And all orders are in the open: who it was, how much they brought, and the least they want. Somebody can place
-//! a big order that asks for too much, only to look like a crowd. They get everything back, except the fee.
+//! What stays: all orders are in the open, who it was, how much they brought, and the least they want. Somebody can
+//! place a big order that asks for too much, only to look like a crowd. They get everything back, except the fee.
+//!
+//! Before `versions::EVERY_TURN` it was different. The first `OPENING` turns had one price for all, and after that there
+//! was one for every `ROUND` turns. Old ledgers have that in them, so it is still in here. A market from
+//! that time first settles what waits in it when it was told, and then goes over, see `settle_every_turn`.
 
 use pool::{Order, Pool, Side};
 use signature::PublicKey;
