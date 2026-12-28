@@ -352,7 +352,7 @@ impl Town {
         let invitation = good(Invitation::new(network, TURN, cards).with_gift(GIFT));
         good(invitation.write(&folder.join("invitation")));
         homes.iter().for_each(|home| good(home.join(&invitation)));
-        Town { folder: folder.to_path_buf(), invitation, address }
+        Town { folder: folder.to_path_buf(), invitation }
     }
 
     fn ledger(&self, i: usize) -> PathBuf {
