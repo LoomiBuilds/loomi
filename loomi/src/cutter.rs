@@ -25,6 +25,7 @@ use stamp::Stamps;
 use std::collections::HashSet;
 use std::io::Result;
 use std::thread::sleep;
+use threads::threads;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinId};
 
