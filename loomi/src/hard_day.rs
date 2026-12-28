@@ -86,7 +86,20 @@ impl Plan {
             splits.push(Split { side: (0..machines).filter(|i| some >> i & 1 == 1).collect(), from: turn, to });
             turn = to + dice.between(20, 80);
         }
-        Plan { number, turns, crashes, splits, arrivals: vec![0; machines], liar: None, voters, machines }
+        let (arrivals, updates) = (vec![0; machines], vec![Some(0); machines]);
+        Plan { number, turns, crashes, splits, arrivals, liar: None, updates, voters, machines }
+    }
+
+    /// Nobody has the new program at first. All get it in the first fifth, one after the other, except for one that
+    /// isn't among the `voters`. Everything else stays as it was.
+    pub fn with_new_rules(mut self) -> Self {
+        let mut dice = Dice::new(self.number, "new rules");
+        let last = CALM.max(self.turns / 5);
+        self.updates = (0..self.machines).map(|_| Some(dice.between(CALM, last))).collect();
+        if self.machines > self.voters {
+            self.updates[self.voters + dice.below((self.machines - self.voters) as u64) as usize] = None;
+        }
+        self
     }
 
     /// The last of the `voters` lies, once, in the middle third. Everything else stays as it was.
