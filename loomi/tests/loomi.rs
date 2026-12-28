@@ -15036,10 +15036,15 @@ fn a_payment_from_the_last_time_goes_out_before_anything_is_read() {
     let mut machine = network.machine(mints[0].keypair()).unwrap();
     (0..30).for_each(|turn| drop(machine.take_turn(turn)));
 
-    // This machine shows the newest turns, but the way is bad, and the older ones never arrive.
+    // This machine says that it is there. But the way is bad, and what it shows of the ledger never arrives.
     let (sender, receiver) = std::sync::mpsc::channel();
+    let mut is_greeted = false;
     let addr = answer_with(move |message| match message {
-        Message::Read(Some(_)) => vec![],
+        Message::Read(_) if is_greeted => vec![],
+        Message::Read(None) => {
+            is_greeted = true;
+            machine.receive(message, 29)
+        }
         Message::Quiet(event) => {
             sender.send(event).unwrap();
             vec![]
