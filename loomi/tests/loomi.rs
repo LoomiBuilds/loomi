@@ -17046,7 +17046,7 @@ fn a_maker_earns_from_trades_and_shows_a_picture_that_never_changes() {
         (acc.get_balance(&who.pubkey()).unwrap(), acc.coins.balance(&coin, &who.pubkey()))
     };
     let acc = trade(&mut ledger, &[(&ann, buy(1_000)), (&mia, buy(1_000)), (&rex, buy(1_000))]);
-    let share = 990 * 1_000_000 / (FIRST_THREADS + 2 * 3 * 990);
+    let share = 990 * 1_000_000 / (FIRST_THREADS_BEFORE + 2 * 3 * 990);
     assert_eq!((has(&acc, &ann), has(&acc, &rex)), ((2_000, share), (2_000, share)));
     assert_eq!(has(&acc, &mia), (2_000 + 15, share));
     assert_eq!((part(&acc, MarketPart::MakerBought), part(&acc, MarketPart::Traded)), (share, 3_000));
