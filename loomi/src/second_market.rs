@@ -78,8 +78,12 @@ impl SecondMarket {
         self.waiting.push(Wish { owner, is_buy, brings: u128::from(brings), least: u128::from(least) });
     }
 
-    /// Threads for each order, and coins, in the order in which they came.
+    /// Threads for each order, and coins, in the order in which they came. The last one is what the maker earns. Empty if
+    /// nobody ordered anything.
     pub fn settle(&mut self) -> Vec<Paid> {
+        if self.waiting.is_empty() {
+            return vec![];
+        }
         let wishes: Vec<Wish> = self.waiting.drain(..).collect();
         let mut counts: Vec<bool> = wishes.iter().map(|wish| wish.weight() > 0).collect();
         loop {
