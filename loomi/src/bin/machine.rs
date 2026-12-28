@@ -359,7 +359,7 @@ fn open_tap(wallet: &Path) -> Result<KeyPair> {
 }
 
 /// `testnet` uses this too. It only comes back if something went wrong.
-pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> {
+pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>, door: Option<SocketAddr>) -> Result<()> {
     let home = Home::open(folder)?;
     if is_aloud {
         println!("this machine tells everyone at once what a wallet hands in. so all of them can \
