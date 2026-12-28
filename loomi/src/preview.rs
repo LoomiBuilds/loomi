@@ -71,7 +71,7 @@ impl Preview {
             Side::Sell => (100 - (got * coins_in * 100 / (brought * threads_in)).min(100), 0),
         };
         let (is_quick, is_opening, end) = (market.is_quick(), market.is_opening(start), market.settles_in(start));
-        Some(Preview { side, brings, gets, worse: worse as u64, back, is_quick, is_opening, start, end })
+        Some(Preview { side, brings, gets, worse: worse as u64, back, is_quick, is_opening, start, end, pool: before })
     }
 
     /// What to insist on if somebody doesn't say it. In the opening many others may still come, and each of them makes it
