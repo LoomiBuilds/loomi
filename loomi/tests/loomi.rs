@@ -14973,7 +14973,9 @@ fn a_long_ledger_with_a_side_road_opens_fast() {
     fs::create_dir_all(&folder).unwrap();
     let mints: Vec<Mint> = (0..4).map(|_| Mint::new(10)).collect();
     let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
-    let network = Network::open_with_stakes(&KeyPair::new(), 10_000, &stakes, 2, 5, 0).with_rules(VERSION);
+    let bank = KeyPair::new();
+    let network = Network::open_with_stakes(&bank, 10_000, &stakes, 2, 5, 0).with_rules(VERSION);
+    let stamps = Stamps::with_period(&network.seed, &stakes, 5);
     let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
     let path = folder.join("ledger");
     machines[0].keep_ledger(&path).unwrap();
