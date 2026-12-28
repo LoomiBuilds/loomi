@@ -700,7 +700,7 @@ fn show(folder: Option<&Path>) {
     let gang = Gang {
         strange_date: strange_date(&mallory_key),
         town: &town,
-        nodes: &nodes,
+        machines: &machines,
         sent: &sent,
         findings: &findings,
         key: mallory_key,
