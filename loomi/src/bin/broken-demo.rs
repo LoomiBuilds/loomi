@@ -168,6 +168,15 @@ impl Running {
         }
     }
 
+    /// Up to which turn everything is settled that it has itself, and how many things there are in that. It says so when
+    /// something new was written.
+    fn settled(&self) -> Option<(u64, usize)> {
+        let text = self.said();
+        let line = text[self.from..].lines().rfind(|line| line.starts_with("settled up to turn "))?;
+        let mut numbers = line.split(|c: char| !c.is_ascii_digit()).filter_map(|number| number.parse().ok());
+        Some((numbers.next()?, numbers.next()? as usize))
+    }
+
     fn is_on(&mut self) -> bool {
         good(self.process.try_wait()).is_none()
     }
