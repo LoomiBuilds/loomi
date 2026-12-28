@@ -12,6 +12,10 @@ use market::{Market, ROUND};
 use pool::{Order, Pool, Side};
 use threads::threads;
 
+/// An order that is settled in its own turn may be on its way for so many turns. It goes through a few machines quietly
+/// first, and some of them may be off.
+pub const ON_ITS_WAY: u64 = 20;
+
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Preview {
     pub side: Side,
