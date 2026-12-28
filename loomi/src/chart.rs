@@ -101,7 +101,7 @@ pub struct Moved {
 }
 
 /// Everything that was ever traded of one coin.
-pub struct Chart {
+pub struct Chart<'a> {
     supply: u64,
     /// What it cost before anybody bought it.
     start: Price,
