@@ -642,6 +642,16 @@ impl Machine {
         Ok(Reopened { turns, unfinished: contents.unfinished, settled })
     }
 
+    /// Look at everything in these turns at once, because the proofs of many private payments can be checked in one
+    /// sum. The good ones are remembered, so `load` is quick with them. It finds the bad ones again by itself.
+    fn check_ahead(&mut self, turns: &[(u64, SavedTurn)]) {
+        let entries = turns.iter().flat_map(|(_, saved)| &saved.turn.entries);
+        let events: Vec<&Event> = entries.flat_map(|entry| &entry.events).collect();
+        let before = self.meter.switch(Some(Work::Checking));
+        Self::are_good(self.old_way, &mut self.checked, &events);
+        self.meter.switch(before);
+    }
+
     /// The same for a ledger that may be damaged. The machine keeps every good turn, and goes on
     /// up to the first one that is missing. When it is on, it asks the others from there, and then
     /// the good turns that come later fit again. Until then it doesn't write.
