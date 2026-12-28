@@ -15735,7 +15735,7 @@ fn a_wallet_tells_only_its_own_machine() {
     // so the spy doesn't even hear that there is a wallet.
     for (args, line) in &[
         (vec!["hide", bank, own, "800"], "800 is hidden now"),
-        (vec!["pay", bank, own, to_bob, "35"], "35 is paid in secret"),
+        (vec!["pay", bank, own, to_bob, "35"], "you paid 35 threads in secret"),
         (vec!["show", bank, own], "in secret: 765"),
     ] {
         let (is_done, text) = wallet_says("otter", args);
