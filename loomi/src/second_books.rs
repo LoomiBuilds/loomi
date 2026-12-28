@@ -157,6 +157,8 @@ impl<'a> SecondBooks<'a> {
             open: HashMap::new(),
             waiting: HashMap::new(),
             in_programs: 0,
+            in_markets: 0,
+            markets: BTreeMap::new(),
             hidden: 0,
             fees: 0,
             destroyed: 0,
