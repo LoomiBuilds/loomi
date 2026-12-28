@@ -179,7 +179,7 @@ fn tell_owner(event: &Event, owner: &PublicKey, used: u64, got: u64) -> Option<S
         parts.push(format!("{} {} of it in public", who, threads(tokens)));
     }
     if given > 0 {
-        parts.push(format!("{} goes to someone in secret", given));
+        parts.push(format!("someone gets {} in secret", threads(given)));
     }
     if fee > 0 {
         parts.push(format!("{} is the fee, the same as for anyone", fee));
