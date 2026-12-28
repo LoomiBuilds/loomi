@@ -418,6 +418,22 @@ impl<'a> SecondBooks<'a> {
                     self.wrong(Wrong::Money, "somebody takes back an offer that isn't there");
                 }
             }
+            Plan::Coin(CoinAction::CreateWithMarket { supply, ref name }) => {
+                self.market_rules();
+                let market = SecondMarket::open(supply, self.turn);
+                let is_open = self.coins.open_market(tr.sig, tr.from, supply, name.clone(), self.turn);
+                match market {
+                    Some(market) if is_open => drop(self.markets.insert(tr.sig, market)),
+                    _ => self.wrong(Wrong::Money, "somebody makes a market that can't be"),
+                }
+            }
+            Plan::Coin(CoinAction::MarketBuy { coin, least, last }) => {
+                self.in_markets += tokens;
+                self.trade(tr, coin, Order { side: Side::Buy, brings: tr.tokens.max(0) as u64, least }, last);
+            }
+            Plan::Coin(CoinAction::MarketSell { coin, amount, least, last }) => {
+                self.trade(tr, coin, Order { side: Side::Sell, brings: amount, least }, last);
+            }
             Plan::Coin(ref action) => {
                 if let CoinAction::CreateNamed { .. } = *action {
                     if self.rules_now() < NAMES {
