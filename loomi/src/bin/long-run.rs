@@ -51,7 +51,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env::{args, args_os, current_exe, temp_dir};
 use std::ffi::OsString;
 use std::fmt::Display;
-use std::fs::{create_dir, read_to_string, remove_dir_all, write, OpenOptions};
+use std::fs::{create_dir, read_to_string, remove_dir_all, remove_file, write, OpenOptions};
 use std::io::{stdin, Read, Write};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
