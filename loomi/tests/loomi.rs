@@ -18355,7 +18355,16 @@ fn thousands_of_broken_messages_stop_no_machine() {
                 }
             }
         }
-        if !survives(|| live_through(&mut machines, &honest, turn)) {
+        // Payments run out after a while. So make new ones that are still in time.
+        let is_fine = survives(|| if turn % 8 == 0 {
+            let good = crowd.say_everything(&honest, turn);
+            events = good.0;
+            messages = good.1;
+            turn += 1;
+        } else {
+            live_through(&mut crowd.machines, &honest, turn);
+        });
+        if !is_fine {
             broke.push((n, (100, 0)));
             break;
         }
