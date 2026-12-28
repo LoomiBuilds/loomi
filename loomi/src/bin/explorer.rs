@@ -26,6 +26,7 @@ use solana::coin_card::CoinCard;
 use solana::coin_finder;
 use solana::explorer::explain;
 use solana::market_card::Prices;
+use solana::preview::price;
 use solana::reader::{read, Reading};
 use solana::threads::threads;
 use solana::user_coin::MadeCoin;
