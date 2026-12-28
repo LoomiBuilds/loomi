@@ -12980,7 +12980,7 @@ fn a_stranger_asks_for_test_money_with_one_command() {
     let tap = start_tap("said-again", "otter");
     tap.wait_until_it_says("it has 9866 test threads left to give");
     let text = says(&["ask", &file, &dan]);
-    assert!(text.contains("this wallet has 163 in secret"), "{}", text);
+    assert!(text.contains("this wallet has 163 threads in secret"), "{}", text);
     let key = key_file::open_locked(std::path::Path::new(&file), "kettle").unwrap();
     let address = serialize(&ReceiverKeys::from_keypair(&key).address()).unwrap();
     let mut secrets: Vec<Vec<u8>> = address.chunks(32).map(|half| half.to_vec()).collect();
