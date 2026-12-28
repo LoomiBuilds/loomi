@@ -418,7 +418,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             return format!("{} starts with all the money, {}", from, threads(payment.tokens));
         }
         Plan::Pay(ref payment) => {
-            return format!("{} pays {} {}", from, short(&payment.to), payment.tokens);
+            return format!("{} pays {} {}", from, short(&payment.to), threads(payment.tokens));
         }
         Plan::Coin(CoinAction::Create { supply }) => {
             let coin = short(&tr.sig);
