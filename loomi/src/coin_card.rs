@@ -10,8 +10,10 @@
 
 use coin_finder;
 use entry::Entry;
+use market_card::{rounds_of, MarketCard};
 use serde_json;
 use spelled;
+use trades::Trades;
 use user_coin::{CoinBook, MadeCoin};
 
 #[derive(Serialize, Debug, PartialEq, Eq, Clone)]
