@@ -14251,9 +14251,9 @@ fn a_rented_server_can_run_a_network_at_an_address_it_does_not_have() {
     wallet.it_is(paper.clock().turn().unwrap());
     let patience = Duration::from_secs(30);
     assert!(wallet.hand_to_one(patience).is_some());
-    let wish = wallet.wish(100, LEAST_WORK);
+    let wish = wallet.wish(100_000_000, LEAST_WORK);
     let (opening, length) = (&paper.network.opening, paper.network.hashes_per_turn);
-    while wallet.purse(opening, length, patience).map_or(0, |purse| purse.total()) < 100 {
+    while wallet.purse(opening, length, patience).map_or(0, |purse| purse.total()) < 100_000_000 {
         assert!(start.elapsed() < Duration::from_secs(90), "the wish got lost");
         wallet.ask(&wish);
         sleep(Duration::from_millis(500));
