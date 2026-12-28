@@ -2357,7 +2357,11 @@ impl Machine {
         if is_enough {
             self.add_pledge(vote);
         }
+        self.decide();
+    }
 
+    /// Are there enough votes for one of them?
+    fn decide(&mut self) {
         if let Some(decision) = self.agreed(&self.votes) {
             let (old, votes) = mem::replace(&mut self.votes, vec![])
                 .into_iter()
