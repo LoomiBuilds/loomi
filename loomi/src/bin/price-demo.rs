@@ -1,6 +1,7 @@
 //! Mia makes a coin, and its price moves from the first turn on, about once in a second. You see it go up and down while ten
-//! robots, ann and ben buy at different times. After that, a machine that cheats squeezes a big order. Run it with
-//! `cargo run --bin price-demo`. It takes less than a minute, and makes new keys each time.
+//! robots, ann and ben buy at different times. After that, a machine that cheats squeezes a big order. In the end somebody
+//! who wasn't there draws all of it with the explorer. Run it with `cargo run --bin price-demo`. It takes about a minute, and
+//! makes new keys each time.
 //!
 //! The four machines are the real program, each a process of its own, and the fourth one belongs to mallory, see
 //! `cutter::squeeze_orders`. Everything that is shown about prices is worked out from the ledger, while it is written.
