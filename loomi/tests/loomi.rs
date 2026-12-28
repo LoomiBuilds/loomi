@@ -17053,7 +17053,7 @@ fn a_maker_earns_from_trades_and_shows_a_picture_that_never_changes() {
     let mine = has(&acc, &mia);
     let mut left = mine.0;
     for _ in 0..5 {
-        acc = trade(&mut ledger, &[(&mia, buy(1_000))]);
+        acc = trade(&mut ledger, &[(&mia, buy(300))]);
         let more = has(&acc, &mia).1 - mine.1;
         acc = trade(&mut ledger, &[(&mia, sell(more))]);
         assert!(has(&acc, &mia).0 < left && has(&acc, &mia).1 == mine.1);
