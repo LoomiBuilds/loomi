@@ -135,6 +135,30 @@ pub fn run(args: &[OsString]) {
     }
 }
 
+/// What somebody says after `start` and the folder.
+#[derive(Default)]
+struct Extras<'a> {
+    is_aloud: bool,
+    tap: Option<&'a Path>,
+    door: Option<&'a str>,
+}
+
+impl<'a> Extras<'a> {
+    /// None if it makes no sense, or says something twice.
+    fn read(words: &'a [OsString]) -> Option<Self> {
+        let (mut extras, mut words) = (Extras::default(), words.iter());
+        while let Some(word) = words.next() {
+            match word.to_str()? {
+                "aloud" if !extras.is_aloud => extras.is_aloud = true,
+                "tap" if extras.tap.is_none() => extras.tap = Some(Path::new(words.next()?)),
+                "door" if extras.door.is_none() => extras.door = Some(words.next()?.to_str()?),
+                _ => return None,
+            }
+        }
+        Some(extras)
+    }
+}
+
 /// What somebody says about a new network after the money.
 #[derive(Default)]
 struct Rules<'a> {
