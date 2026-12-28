@@ -125,7 +125,7 @@ money is gone:
 
   cargo run --release --bin wallet new my-wallet
 
-3. get {gift} of test money. that takes a few seconds, or longer if many people ask:
+3. get {gift}. that takes a few seconds, or longer if many people ask:
 
   cargo run --release --bin wallet ask my-wallet my-machine
 
