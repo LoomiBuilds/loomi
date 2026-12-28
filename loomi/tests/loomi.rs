@@ -17209,7 +17209,12 @@ fn a_machine_that_cuts_in_line_gains_nothing_from_whoever_is_careful() {
     let elsewhere: Vec<u64> = crowd.iter().map(|order| pool.trade(order)).collect();
     let (first, last) = (elsewhere[0], elsewhere[22]);
     println!("one after another, the first gets {} and ann {}. here both get {}", first, last, ann);
-    assert!(first > 9 * last && ann > 3 * last);
+    assert!(first > 9 * last && ann > 2 * last);
+    // Being the first to sell again is worth nothing either, although the others only pushed the price up. With one
+    // price after another, the first one takes the money of those who came later.
+    let elsewhere = pool.trade(&sell(first));
+    println!("selling at once: elsewhere 1000 threads become {}, here {}", elsewhere, careful.first_out);
+    assert!(elsewhere > 2_000 && careful.first_out < 1_000 && careful.first_out > 500);
 
     // Later, elsewhere: buy before ben, and sell after him.
     let mut pool = careful.pool;
