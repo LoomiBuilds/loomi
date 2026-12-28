@@ -445,7 +445,7 @@ fn explain_input(input: &[Value], coins: &CoinNames) -> String {
     }
 }
 
-fn explain_value(value: &Value) -> String {
+fn explain_value(value: &Value, coins: &CoinNames) -> String {
     match *value {
         Value::Number(n) => n.to_string(),
         Value::Person(ref person) => short(person),
