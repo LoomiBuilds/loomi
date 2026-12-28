@@ -517,9 +517,9 @@ fn explain_transaction(tr: &Transaction, entry_index: usize, coins: &CoinNames) 
         Plan::Program(ref action) => {
             let (program, brought, input) = action.as_call().expect("the rest are calls");
             let brought = brought.map_or(String::new(), |(coin, amount)| {
-                format!(" and {} of the coin {}", amount, short(&coin))
+                format!(" and {} of the coin {}", amount, coins.show(&coin))
             });
-            let said = explain_input(input);
+            let said = explain_input(input, coins);
             let program = short(program);
             return format!(
                 "{} calls the program {} with {}{}{}",
