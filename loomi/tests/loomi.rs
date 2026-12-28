@@ -18789,7 +18789,8 @@ fn real_machines_on_disk_come_through_the_same_flood_and_two_crashes() {
         let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}", line, text));
         rest = &rest[place + line.len()..];
     }
-    assert!(!text.contains("no, this isn't true"), "{}", text);
+    // Dan can come back before that or after it.
+    assert!(text.contains("payment 12, in private: settled") && !text.contains("no, this isn't true"), "{}", text);
 }
 
 #[test]
