@@ -23,6 +23,9 @@ use threads::threads;
 /// way. Longer costs nothing: whenever it is settled, the least that somebody wants still holds.
 pub const ON_ITS_WAY: u64 = 60;
 
+/// So many percent less than what it says now is fine, if nobody says another number and the order is small.
+pub const WIDEST: u64 = 5;
+
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Preview {
     pub side: Side,
