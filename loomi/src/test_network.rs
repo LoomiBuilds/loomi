@@ -106,7 +106,7 @@ impl TestNetwork {
 /// Everything that somebody has to do who wants to join, in the order in which they do it.
 pub fn guide(door: &SocketAddr, invitation: &Invitation) -> String {
     let name = spelled::network(&invitation.name());
-    let gift = invitation.gift.unwrap_or(0);
+    let gift = test_threads(invitation.gift.unwrap_or(0));
     format!("\
 how to join this test network
 
