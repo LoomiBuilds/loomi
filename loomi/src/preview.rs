@@ -92,6 +92,11 @@ impl Preview {
 /// What the coin costs now, for somebody who wants very little of it.
 pub fn price(pool: &Pool) -> String {
     let (threads_in, coins_in) = pool.price();
+    price_in_words((u128::from(threads_in), u128::from(coins_in)))
+}
+
+/// The same for a price of so many threads for so many coins.
+pub fn price_in_words((threads_in, coins_in): (u128, u128)) -> String {
     let round = |number: f64| if number < 100.0 { format!("{:.1}", number) } else { format!("{:.0}", number) };
     if coins_in >= threads_in {
         format!("one thread is worth about {} of it", round(coins_in as f64 / threads_in as f64))
