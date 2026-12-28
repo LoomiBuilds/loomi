@@ -16804,7 +16804,7 @@ fn whoever_comes_last_in_the_opening_pays_what_the_first_one_pays() {
     // they paid, and the rest is still in there.
     let now = ends + ROUND + 5;
     for who in people[..5].iter().chain(Some(ann)) {
-        hand_to_all(&mut machines, &all, order(who, sell(share), now + 100, now));
+        hand_in(&mut machines, order(who, sell(share), now + 100, now), now);
     }
     (now..now + 2 * ROUND + 5).for_each(|turn| live_through(&mut machines, &all, turn));
     let end = books(&machines[3]);
