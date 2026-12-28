@@ -100,6 +100,12 @@ const readOpening = (bytes) => {
     return found;
 };
 
+// Did somebody make a coin with this? Then its id is the signature. There are three ways, see user_coin.rs.
+const isNewCoin = (event) => {
+    const [kind, plan, action] = [0, 44, 48].map((at) => Number(toNumber(event.slice(at, at + 4))));
+    return kind === 0 && plan === 3 && [0, 5, 6].includes(action);
+};
+
 // What a thing in the ledger says about hidden coins: the new ones, and the marks of those that are gone.
 const hiddenIn = (bytes) => {
     const reader = new Reader(bytes);
