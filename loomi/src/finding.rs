@@ -85,6 +85,9 @@ impl Finding {
                 spelled::open(leader), turn),
             Finding::Left { turns } => format!("it had {} turns that the others didn't vote for. so \
                 it left those, and went over to theirs", turns),
+            Finding::Deaf => "the part of it that listens broke, and was started again. whatever came in at \
+                that moment is lost, and nothing else. this should never happen, so please tell whoever \
+                makes this program".to_string(),
         }
     }
 }
