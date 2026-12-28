@@ -409,7 +409,7 @@ struct Leave<'a> {
 
 impl<'a> Drop for Leave<'a> {
     fn drop(&mut self) {
-        enter(&self.desk.talks).retain(|(number, _)| *number != self.number);
+        enter(&self.desk.talks).retain(|(number, _, _)| *number != self.number);
     }
 }
 
