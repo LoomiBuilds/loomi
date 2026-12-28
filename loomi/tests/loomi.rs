@@ -74,7 +74,7 @@ use solana::piece::{join, split, split_bytes, Piece};
 use solana::plan::{Payment, Plan};
 use solana::purse::Purse;
 use solana::preview::Preview;
-use solana::squeeze::squeeze;
+use solana::squeeze::{squeeze, squeeze_with, Squeeze};
 use solana::program::{run, Call, Op, ProgramError, Value, MAX_CODE_BYTES, MAX_INPUTS, MAX_NOTES,
                       MEMORY_SLOTS};
 use solana::program_book::{ProgramAction, ProgramBook};
