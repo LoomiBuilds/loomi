@@ -17081,7 +17081,9 @@ struct Cutting {
     /// The coins that everybody got for 1000 threads in the opening: whoever cut in line, a robot with one wallet, one
     /// with twenty, and ann, who came last.
     opening: [u64; 4],
-    /// What the pool had then.
+    /// A robot with one wallet sells all of its coins right after the opening, before anybody else. It gets this.
+    first_out: u64,
+    /// What the pool has after that.
     pool: Pool,
     /// The coins that ben got for 2000 threads later, and what the cheat had at the end more than before.
     ben: u64,
