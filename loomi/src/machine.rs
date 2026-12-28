@@ -1872,6 +1872,13 @@ impl Machine {
         self.prove_in(&self.certain_trees()?.holdings, &holding.key())
     }
 
+    /// What it takes to prove what anybody has now. None if it went past that point without stopping, as in `statement`.
+    pub fn sure(&self) -> Option<Sure> {
+        let (certain, trees) = (self.certain.as_ref()?, self.certain_trees()?);
+        let (balances, holdings) = (trees.balances.clone(), trees.holdings.clone());
+        Some(Sure { turns: certain.slot, votes: self.proving.clone(), balances, holdings })
+    }
+
     fn certain_trees(&self) -> Option<&Trees> {
         let certain = self.certain.as_ref()?;
         self.trees.iter().find(|trees| trees.id == certain.id)
