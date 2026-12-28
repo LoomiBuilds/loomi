@@ -496,11 +496,12 @@ fn run(
     clock: Clock,
 ) -> Arc<Mutex<Machine>> {
     let (inbox, stop) = (Arc::new(Inbox::new(&link.members())), Arc::new(AtomicBool::new(false)));
-    let listener = {
+    let start_listening = || {
         let link = link.clone();
         let (inbox, stop) = (inbox.clone(), stop.clone());
         spawn(move || listen(&link, &inbox, &stop))
     };
+    let mut listener = start_listening();
     let (mut last_turn, mut ways) = (None, Ways::default());
     while Arc::strong_count(&machine) > 1 {
         // In a flood there is always a next message. Without this, nobody else would get in.
