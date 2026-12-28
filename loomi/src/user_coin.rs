@@ -104,6 +104,32 @@ impl CoinBook {
         self.balances.iter().map(|(&(coin, owner), amount)| (coin, owner, *amount))
     }
 
+    /// All coins that people made, the oldest first.
+    pub fn made(&self) -> &[MadeCoin] {
+        &self.made
+    }
+
+    pub fn about(&self, coin: &CoinId) -> Option<&MadeCoin> {
+        self.places.get(coin).map(|place| &self.made[*place])
+    }
+
+    /// Every coin with this ticker, the oldest first. The oldest isn't more real than the others.
+    pub fn with_ticker(&self, ticker: &str) -> Vec<&MadeCoin> {
+        let has_it = |coin: &&MadeCoin| coin.name.as_ref().map_or(false, |name| name.ticker() == ticker);
+        self.made.iter().filter(has_it).collect()
+    }
+
+    /// Everything of a new coin goes to whoever made it.
+    fn make(&mut self, id: CoinId, maker: PublicKey, supply: u64, name: Option<CoinName>) {
+        // The accountant never does this twice. A checker that reads a broken ledger might.
+        if !self.places.contains_key(&id) {
+            self.places.insert(id, self.made.len());
+            let number = self.made.len() as u64 + 1;
+            self.made.push(MadeCoin { id, number, maker, supply, name });
+        }
+        self.set(id, maker, supply);
+    }
+
     /// What may have changed since the last time that somebody asked.
     pub(crate) fn take_changed<'a>(&'a mut self) -> impl Iterator<Item = Holding> + 'a {
         self.changed.drain().map(|(coin, owner)| Holding::Coin { coin, owner })
