@@ -330,7 +330,7 @@ fn join_at(folder: &Path, door: &str, name: &str) -> Result<()> {
     };
     home.join_at(&invitation, door)?;
     loop {
-        match start(folder, false, None) {
+        match start(folder, false, None, None) {
             // Nobody has heard of a new machine yet, so it can still go somewhere else. An old one stays where
             // its owner put it.
             Err(ref err) if is_new && err.kind() == ErrorKind::AddrInUse => {
