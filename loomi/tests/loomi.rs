@@ -13272,6 +13272,47 @@ fn a_liar_and_one_missing_machine_do_not_stop_the_votes() {
 }
 
 #[test]
+fn machines_that_were_all_alone_vote_together_again() {
+    let folder = std::env::temp_dir().join(format!("loomi-alone-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank.keypair(), 10_000, &stakes, 0, 10, 0);
+    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    machines[0].keep_ledger(&folder.join("ann")).unwrap();
+    (0..45).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    let before = machines[0].certain().unwrap().clone();
+    assert!(before.slot > 40);
+
+    // It is switched off and on again, and still knows what was settled. Until it was here again it couldn't tell who
+    // had a say in that, because this is written in the ledger.
+    let mut again = network.machine(mints[0].keypair()).unwrap();
+    drop(machines.remove(0));
+    assert_eq!(again.keep_ledger(&folder.join("ann")).unwrap().settled, Some(before.slot - 1));
+    machines.insert(0, again);
+
+    // Then nobody hears anybody. Each writes something else, votes for that, and has it all alone.
+    for (i, machine) in machines.iter_mut().enumerate() {
+        let gift = Transaction::new(&bank.keypair(), mints[i].pubkey(), 1 + i as i64, stamps.make(45));
+        machine.submit(Event::Transaction(gift));
+    }
+    for turn in 45..90 {
+        (0..4).for_each(|i| live_through(&mut machines, &[i], turn));
+    }
+    assert!((1..4).all(|i| machines[i].history() != machines[0].history()));
+
+    (90..130).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    for machine in &machines {
+        let now = machine.certain().unwrap().slot;
+        assert!(now > 120, "nothing is settled after turn {}, and it was turn {} before", now - 1, before.slot - 1);
+        assert_eq!(machine.history(), machines[0].history());
+    }
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_machine_that_only_heard_the_votes_can_still_prove_what_it_has() {
     let folder = std::env::temp_dir().join(format!("loomi-only-votes-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
