@@ -582,8 +582,12 @@ impl Pocket {
     }
 
     fn market(&self, coin: &MadeCoin) -> Result<&Market> {
+        self.market_in(&self.books, coin)
+    }
+
+    fn market_in<'a>(&self, books: &'a Accountant, coin: &MadeCoin) -> Result<&'a Market> {
         let problem = format!("{} has no market. only a coin that was made with open-market has one", coin_finder::title(coin));
-        self.books.coins.markets().get(&coin.id).map_or_else(|| wrong(problem), Ok)
+        books.coins.markets().get(&coin.id).map_or_else(|| wrong(problem), Ok)
     }
 
     /// The books again, with what was sent just now in them.
