@@ -688,6 +688,7 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         since: Instant::now(),
         sightings: vec![],
         kills: 0,
+        too_old: vec![],
         has_lied: false,
         problems: vec![],
     };
