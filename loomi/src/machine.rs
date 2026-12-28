@@ -471,6 +471,7 @@ impl Machine {
             kept: HashMap::new(),
             asks: 0,
             asked_from: vec![],
+            reached: None,
             last_written: None,
             promises: None,
             disk_waits: 0,
