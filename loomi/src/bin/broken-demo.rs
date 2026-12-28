@@ -593,6 +593,30 @@ fn longest_page(node: &Node, town: &Town) -> usize {
 }
 
 fn main() {
+    let word = args().nth(1);
+    match word.as_ref().map(|word| &word[..]) {
+        // Each of the programs is this same one, with that word in front.
+        Some(testnet_program::ONE) => testnet_program::run_with(&args_os().skip(1).collect::<Vec<OsString>>()),
+        Some("programs") => {
+            let folder = temp_dir().join(format!("loomi-broken-{}", id()));
+            good(create_dir(&folder));
+            show(Some(&folder));
+            good(remove_dir_all(&folder));
+        }
+        None => show(None),
+        Some(_) => give_up("say nothing after the name of this program, or the word programs"),
+    }
+}
+
+/// An address that a machine can have again after it was killed. Systems give the ports above these to whoever asks.
+fn free_addresses(count: usize) -> Vec<SocketAddr> {
+    let first = 20_000 + (id() % 10_000) as u16;
+    let addrs = (first..32_768).map(|port| SocketAddr::from(([127, 0, 0, 1], port)));
+    addrs.filter(|addr| UdpSocket::bind(addr).is_ok()).take(count).collect()
+}
+
+/// With a folder, the machines are programs that live in there.
+fn show(folder: Option<&Path>) {
     let (bank, eve, baker) = (KeyPair::new(), KeyPair::new(), KeyPair::new());
     let mut keys: Vec<KeyPair> = (0..=HONEST.len()).map(|_| KeyPair::new()).collect();
     let sockets: Vec<UdpSocket> = keys.iter().map(|_| good(UdpSocket::bind("127.0.0.1:0"))).collect();
