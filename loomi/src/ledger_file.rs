@@ -258,7 +258,7 @@ impl DerefMut for Locked {
 
 /// Everything in this file, which nobody else can open from now on until it is closed.
 fn read_locked(path: &Path) -> Result<(Locked, Vec<u8>)> {
-    let mut file = OpenOptions::new().read(true).write(true).create(true).open(path)?;
+    let file = OpenOptions::new().read(true).write(true).create(true).open(path)?;
     let problem = |kind, problem: &str| Err(Error::new(kind, problem));
     if !file.metadata()?.is_file() {
         return problem(ErrorKind::InvalidInput, "this isn't an ordinary file");
