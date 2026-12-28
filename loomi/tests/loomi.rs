@@ -19119,7 +19119,6 @@ fn one_loom_is_a_million_threads() {
         let unit = if one == 1 { "one thread is worth about 192" } else { "one LOOM is worth about 192" };
         assert!(card.explain()[0].contains(unit), "{}", card.explain()[0]);
     }
-    // Ten threads can lose nearly one of ten to rounding, and ten looms can't. In looms nobody is worse off.
     assert_eq!(got, vec![99 * 1_000_000 / (5_000 + 2 * 99); 2]);
 }
 
