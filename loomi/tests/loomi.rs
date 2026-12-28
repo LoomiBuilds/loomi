@@ -1328,7 +1328,7 @@ fn the_history_can_be_read_in_plain_words() {
     }
     let mut changed = expected.clone();
     changed[3] = "entry 2: (this doesn't add up)".to_string();
-    changed[4] = format!("  {} pays {} 31", a, b);
+    changed[4] = format!("  {} pays {} 31 threads", a, b);
     assert_eq!(explain(&ledger, &seed), changed);
 }
 
