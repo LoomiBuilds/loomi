@@ -6,6 +6,15 @@
 //! think. After that, there is one price for every `ROUND` turns. How it is worked out is in `pool`. pump.fun
 //! and most other places to start a coin sell to whoever is first for the lowest price, as far as I know.
 //!
+//! What the maker earns is a part of each trade, in threads, for as long as people trade. The market pays it by itself,
+//! and it is the same for every coin. On Ethereum, as far as I know, a maker's part is often only a request, which
+//! whoever runs the shop can leave out. Here there is no way around it. So a maker gets nothing for a coin that nobody
+//! wants, and has no pile of free coins to throw at the others. What they buy in the opening is counted, and everybody
+//! can see it. Makers trade a little cheaper than others, because their part comes back to them, but
+//! trading with themselves still costs them something.
+//!
+//! What that can't catch is a maker who buys with a second wallet. Nobody can know that it is the same person.
+//!
 //! Nobody has a key to a market. It goes from the opening to the rounds by itself, because everyone counts the same
 //! turns. It counts in turns because a clock could be wrong, or somebody could set it.
 //!
