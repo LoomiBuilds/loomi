@@ -58,6 +58,7 @@
 
 extern crate solana;
 
+use solana::door::Door;
 use solana::finding::explain;
 use solana::home::{Card, Home, Invitation};
 use solana::key_file;
