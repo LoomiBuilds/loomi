@@ -181,8 +181,8 @@ impl WrittenDown {
         event.checked_sub(1).map_or(0, |before| self.ends[before])
     }
 
-    /// The events from this turn on and before `end`, and the turn after the last of them.
-    fn from(&self, turn: usize, end: usize) -> (Vec<String>, usize) {
+    /// The events from this turn on and before `end`, how many of them are in which turn, and the turn after the last of them.
+    fn from(&self, turn: usize, end: usize) -> (Vec<String>, Vec<(u64, usize)>, usize) {
         let before = |turn: usize| turn.checked_sub(1).map_or(0, |last| self.turns[last]);
         let (first, mut next) = (before(turn), turn);
         while next < end && (next == turn || self.end_of(before(next)) - self.end_of(first) < MOST_WRITTEN) {
