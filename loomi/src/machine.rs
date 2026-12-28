@@ -729,16 +729,22 @@ impl Machine {
 
     /// These go the same way as votes that come in, so whoever changed the file gains nothing.
     fn follow_settled(&mut self, old: Option<Settled>) {
-        if let Some(old) = old {
-            old.caught.into_iter().for_each(|stories| self.catch(stories));
-            old.deciding.into_iter().for_each(|vote| self.count_vote(vote));
-            old.proving.into_iter().for_each(|pledge| self.add_pledge(pledge));
+        // The ones from somebody who has no say are left out. But who has one is written in the history, so look at all of
+        // them again when it got further.
+        loop {
+            let before = self.last_id();
+            if let Some(ref old) = old {
+                old.caught.iter().cloned().for_each(|stories| self.catch(stories));
+                old.deciding.iter().cloned().for_each(|vote| self.count_vote(vote));
+                old.proving.iter().cloned().for_each(|pledge| self.add_pledge(pledge));
+            }
+            self.decide();
+            self.make_certain();
+            self.go_to_best();
+            if self.last_id() == before {
+                break;
+            }
         }
-        self.go_to_best();
-        // Whose votes these are is known now. Before, the history wasn't here yet that says who had a say.
-        self.decide();
-        self.make_certain();
-        self.go_to_best();
         self.keep_balances();
         // That is about turns from before, and says nothing about what gets lost now.
         self.had_room = None;
