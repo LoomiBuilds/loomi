@@ -507,7 +507,6 @@ fn main() {
         it busy, stakes that crashed a wallet, and a turn so long that no wallet could read past it.\n");
     let gang = Gang {
         strange_date: strange_date(&mallory_key),
-        impossible: impossible_page(&town, &vote),
         town: &town,
         nodes: &nodes,
         sent: &sent,
