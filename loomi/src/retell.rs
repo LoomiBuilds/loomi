@@ -12,6 +12,7 @@ use program::{SomeCoins, Value};
 use program_book::Program;
 use shop;
 use signature::PublicKey;
+use threads::threads;
 
 /// A call that a person made, before it is carried out.
 pub struct Told<'a> {
