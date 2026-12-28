@@ -44,6 +44,9 @@ const NO_BARE_COINS: u32 = 2;
 /// From this version on, a coin that somebody makes can have a name.
 const NAMES: u32 = 3;
 
+/// From this version on, a coin can have a market.
+const MARKETS: u32 = 4;
+
 /// What kind of thing went wrong.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Wrong {
