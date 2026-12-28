@@ -346,6 +346,7 @@ fn show(folder: &Path) {
     rex.fails_aloud("wallet make-coin", "1000 B0AT Paper Boat", "a ticker has 3 to 6 capital letters");
     println!("\nthen as the money of the network itself:");
     rex.fails_aloud("wallet make-coin", "1000 BOAT Real Threads", "the network's own money");
+    rex.fails_aloud("wallet make-coin", "1000 LOOM Real Money", "the network's own money is called LOOM");
     println!("\nthen he tries to send some of mia's, although he has none:");
     rex.fails_aloud("wallet send-coin", &format!("BOAT-1 {} 250", bens), "doesn't have that much of this coin");
     println!("\nso he takes exactly the same words as mia. nobody stops him, because a name belongs to nobody:");
