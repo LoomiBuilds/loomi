@@ -98,7 +98,7 @@ fn tell_stranger(event: &Event, stranger: &Stranger) -> Option<String> {
         }
         Event::HiddenWithdrawal(ref taken) => {
             let (who, from) = (short(&taken.to), named(&taken.payment.payment));
-            format!("{} gets {} out of hiding. {}", who, taken.tokens, from)
+            format!("{} gets {} out of hiding. {}", who, threads(taken.tokens), from)
         }
         Event::AddressedPayment { ref payment, .. } => {
             format!("someone pays someone in secret. {}", named(&payment.payment))
