@@ -260,7 +260,7 @@ impl Shelf {
         if turn > sure.turns {
             return Err(Problem::Missing(format!("this machine only knows the turns up to {}", sure.turns - 1)));
         }
-        let (events, next) = self.written.from(turn as usize, sure.turns as usize);
+        let (events, turns, next) = self.written.from(turn as usize, sure.turns as usize);
         let next = next as u64;
         let votes = Some(all_in_hex(&sure.votes)).filter(|_| next == sure.turns);
         Ok(Written { network: self.network(), up_to_turn: sure.turns - 1, ask_next_from_turn: next, events, votes })
