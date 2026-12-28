@@ -106,7 +106,8 @@ impl Sighting {
     }
 }
 
-/// What a wallet says that it has.
+/// What a wallet says that it has. At a market it uses another key for each coin, see `Wallet::market_key`. Each of those
+/// needs a claim of its own.
 pub struct Claim {
     pub who: String,
     pub owner: PublicKey,
