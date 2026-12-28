@@ -195,5 +195,5 @@ fn be_one(folder: &Path, tap: Option<&Path>) -> Result<()> {
 /// The same for a program that looks after that by itself.
 #[allow(dead_code)]
 pub fn start_one(folder: &Path) -> Result<()> {
-    machine_program::start(folder, false, None)
+    machine_program::start(folder, false, None, None)
 }
