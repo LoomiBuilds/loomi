@@ -57,6 +57,8 @@ pub struct Round {
     pub price: (u128, u128),
     /// What each order gets, in the same order as they were given. None if it didn't happen.
     pub gets: Vec<Option<u64>>,
+    /// All threads that changed sides, those from buyers and those for sellers, before any part was taken.
+    pub traded: u128,
 }
 
 /// The threads are `FIRST_THREADS` more than are really there.
