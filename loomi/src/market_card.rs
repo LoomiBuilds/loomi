@@ -107,6 +107,21 @@ impl MarketCard {
         ]
     }
 
+    /// What all of it would cost, and when it got to certain numbers.
+    pub fn explain_cap(&self) -> Vec<String> {
+        let count = |text: &str| threads(text.parse::<u64>().unwrap_or(0));
+        let mut lines: Vec<String> = self.market_cap_in_threads.iter().map(|all| {
+            format!("  all of it together would cost {} at this price. nobody could get that for it, because only {} are in \
+                there", count(all), count(&self.threads))
+        }).collect();
+        lines.extend(self.reached.iter().filter_map(|mark| {
+            let (turn, inside) = (mark.in_turn?, mark.with_threads_in_market.as_ref()?);
+            Some(format!("  that was {} for the first time in turn {}, with {} in there", count(&mark.market_cap_in_threads),
+                turn, count(inside)))
+        }));
+        lines
+    }
+
     /// The newest rounds, one on each line, with a bar for the price. The longest bar is the dearest of them.
     pub fn draw(&self, most: usize) -> Vec<String> {
         let shown = &self.newest_rounds[self.newest_rounds.len().saturating_sub(most)..];
