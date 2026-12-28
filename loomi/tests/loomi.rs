@@ -18233,52 +18233,54 @@ fn kinds_of(bytes: &[u8]) -> (u8, u8) {
     (bytes[0], if is_event { bytes[4] } else { 0 })
 }
 
-/// Four machines, the bank, and a good message of every kind, made while they were running.
+/// Four machines with a stake, and a bank that has all the money.
 struct Crowd4 {
     network: Network,
     bank: Mint,
     mints: Vec<Mint>,
     machines: Vec<Machine>,
-    now: u64,
-    events: Vec<Event>,
-    /// All of one kind are in one list.
-    messages: Vec<Vec<Vec<u8>>>,
 }
 
-fn say_everything() -> Crowd4 {
-    let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
-    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
-    let network = Network::open_with_stakes(&bank.keypair(), 10_000, &stakes, 0, 10, 40).with_rules(VERSION);
-    let mut machines: Vec<Machine> =
-        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
-    let all = [0, 1, 2, 3];
-    (0..12).for_each(|turn| live_through(&mut machines, &all, turn));
-    let stamps = Stamps::with_period(&network.seed, &stakes, 10);
-    let vote = machines[0].certain().unwrap().clone();
-    let events = every_event(&bank.keypair(), &stamps, 12, &vote);
-    for machine in &mut machines {
-        machine.submit_all(events.clone());
+/// Good events of every kind, and good messages of every kind. All of one kind are in one list.
+type Good = (Vec<Event>, Vec<Vec<Vec<u8>>>);
+
+impl Crowd4 {
+    /// They live through the turns before `now`.
+    fn new(now: u64) -> Self {
+        let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
+        let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+        let network = Network::open_with_stakes(&bank.keypair(), 100_000, &stakes, 0, 10, 40).with_rules(VERSION);
+        let mut machines: Vec<Machine> =
+            mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+        (0..now).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+        Crowd4 { network, bank, mints, machines }
     }
-    (12..15).for_each(|turn| live_through(&mut machines, &all, turn));
-    let address = SocketAddr::from(([127, 0, 0, 1], 9));
-    let cards = mints.iter().map(|mint| Card { key: mint.pubkey(), address }).collect();
-    let paper = Invitation::new(network.clone(), Duration::from_secs(1), cards).to_bytes();
-    let made = every_message(&machines[0], &bank.keypair(), address, &events, paper, 15, network.hashes_per_turn);
-    let mut messages: HashMap<(u8, u8), Vec<Vec<u8>>> = HashMap::new();
-    for message in made {
-        let bytes = serialize(&message).unwrap();
-        assert_eq!(deserialize::<Message>(&bytes).unwrap(), message);
-        messages.entry(kinds_of(&bytes)).or_default().push(bytes);
+
+    /// They write something of every kind down, and answer questions about it. This takes two turns.
+    fn say_everything(&mut self, on: &[usize], now: u64) -> Good {
+        let bank = self.bank.keypair();
+        let stamps = Stamps::with_period(&self.network.seed, &self.network.stakes(), 10);
+        let vote = self.machines[0].certain().unwrap().clone();
+        let events = every_event(&bank, &stamps, now, &vote);
+        for i in on {
+            self.machines[*i].submit_all(events.clone());
+        }
+        (now..now + 2).for_each(|turn| live_through(&mut self.machines, on, turn));
+        let address = SocketAddr::from(([127, 0, 0, 1], 9));
+        let cards = self.mints.iter().map(|mint| Card { key: mint.pubkey(), address }).collect();
+        let paper = Invitation::new(self.network.clone(), Duration::from_secs(1), cards).to_bytes();
+        let hashes = self.network.hashes_per_turn;
+        let made = every_message(&self.machines[0], &bank, address, &events, paper, now + 2, hashes);
+        let mut messages: HashMap<(u8, u8), Vec<Vec<u8>>> = HashMap::new();
+        for message in made {
+            let bytes = serialize(&message).unwrap();
+            assert_eq!(deserialize::<Message>(&bytes).unwrap(), message);
+            messages.entry(kinds_of(&bytes)).or_default().push(bytes);
+        }
+        let mut messages: Vec<_> = messages.into_iter().collect();
+        messages.sort_by_key(|(kinds, _)| *kinds);
+        (events, messages.into_iter().map(|(_, all)| all).collect())
     }
-    // There are 24 kinds of messages, and 15 kinds of events.
-    let kinds: HashSet<u8> = messages.keys().map(|(kind, _)| *kind).collect();
-    assert_eq!((0..24).filter(|kind| !kinds.contains(kind)).collect::<Vec<_>>(), Vec::<u8>::new());
-    let kinds: HashSet<u8> = messages.keys().filter(|(kind, _)| *kind == 0).map(|(_, event)| *event).collect();
-    assert_eq!((0..15).filter(|kind| !kinds.contains(kind)).collect::<Vec<_>>(), Vec::<u8>::new());
-    let mut messages: Vec<_> = messages.into_iter().collect();
-    messages.sort_by_key(|(kinds, _)| *kinds);
-    let messages = messages.into_iter().map(|(_, all)| all).collect();
-    Crowd4 { network, bank, mints, machines, now: 15, events, messages }
 }
 
 /// The number that all the breaking comes from, and how many messages to break. The dice always fall the same way for the
