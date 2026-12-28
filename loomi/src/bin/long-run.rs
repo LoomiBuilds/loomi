@@ -784,6 +784,25 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         }
         _ => {}
     }
+    for (from, version) in verdict.rules.iter().skip(1) {
+        println!("the rules changed once while all of this went on: version {} counts from turn {} on", version, from);
+    }
+    let change = verdict.rules.get(1).map(|(from, _)| *from);
+    for (i, since) in machines.too_old.iter().filter(|(_, since)| Some(*since) != change) {
+        problems.push(format!("machine {} stopped for rules that count since turn {}, and the ledger says something \
+            else", i + 1, since));
+    }
+    if rules_change && change.is_none() {
+        println!("the rules never changed");
+        // If the one that was forgotten has more than a quarter of the stake, that is right.
+        let is_much = |stakes: Vec<u64>| {
+            let forgotten = stakes.iter().zip(&plan.updates).filter(|(_, update)| update.is_none());
+            forgotten.map(|(stake, _)| *stake).sum::<u64>() * 4 > stakes.iter().sum()
+        };
+        if !counts.iter().any(|(from, _)| is_much(stakes_at(*from))) {
+            problems.push("the new rules never came, and enough machines knew them".to_string());
+        }
+    }
 
     println!("this is what people did:");
     for (what, count) in town.counts.lock().unwrap().iter() {
