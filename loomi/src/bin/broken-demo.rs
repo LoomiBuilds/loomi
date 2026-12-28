@@ -361,7 +361,7 @@ impl<'a> Gang<'a> {
                     self.write_turns(now);
                 }
             }
-            (0..12).for_each(|_| self.send_broken());
+            (0..AT_ONCE).for_each(|_| self.send_broken());
             self.send_old_enemies();
             self.listen(&mut buffer);
         }
