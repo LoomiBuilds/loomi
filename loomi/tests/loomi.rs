@@ -16204,7 +16204,7 @@ fn a_coin_has_a_name_that_never_changes() {
     assert_eq!(read.coins.about(&old.sig).unwrap().name, None);
     assert_eq!((read.coins.balance(&hers.id, &ann.pubkey()), read.coins.balance(&hers.id, &bank.pubkey())), (70, 30));
     let told = explain(&ledger, &seed).join("\n");
-    assert!(told.contains(&format!("makes a new coin, Paper Boat (BOAT), {}, and has all 100", short(&hers.id))), "{}", told);
+    assert!(told.contains(&format!("makes a new coin, Paper Boat, BOAT-2 ({}), and has all 100", short(&hers.id))), "{}", told);
 
     // A ledger from before is read like it always was, because the new kind came after the others.
     let withdraw = CoinAction::Withdraw { offer: Signature::default() };
