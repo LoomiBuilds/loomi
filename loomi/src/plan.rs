@@ -124,8 +124,9 @@ impl Plan {
             Plan::Race(ref a, ref b) => {
                 a.1.tokens == spendable_tokens && b.1.tokens == spendable_tokens
             }
-            // Only buying an offer costs ordinary tokens.
-            Plan::Coin(CoinAction::Buy { .. }) => spendable_tokens > 0,
+            // Only buying costs ordinary tokens.
+            Plan::Coin(ref action @ CoinAction::Buy { .. })
+            | Plan::Coin(ref action @ CoinAction::MarketBuy { .. }) => spendable_tokens > 0 && action.verify(),
             Plan::Coin(ref action) => spendable_tokens == 0 && action.verify(),
             Plan::Program(ref action) => action.verify(spendable_tokens),
             Plan::Stake(ref action) => action.verify(spendable_tokens),
