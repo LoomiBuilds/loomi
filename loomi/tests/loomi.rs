@@ -18295,7 +18295,8 @@ fn thousands_of_broken_messages_stop_no_machine() {
     let written = machines[0].history().iter().flat_map(|entry| &entry.events);
     let written = written.filter(|event| events.contains(event)).count();
     assert!(written > 28, "only {} of {} are in the ledger", written, events.len());
-    let mut breaker = Breaker::new(BREAKS_WITH);
+    let (number, count) = how_to_break(30_000);
+    let mut breaker = Breaker::new(number);
     let address = SocketAddr::from(([127, 0, 0, 1], 10));
     let mut around = machines[0].neighbours(address, &[SocketAddr::from(([127, 0, 0, 1], 9))], now);
 
