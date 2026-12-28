@@ -30,7 +30,7 @@ pub struct Round {
     /// It was settled at the end of this turn.
     pub turn: u64,
     pub is_opening: bool,
-    /// What one coin cost, for everybody in this round.
+    /// What one coin cost, for everybody who was settled together.
     pub price_in_threads: String,
     pub buys: usize,
     pub sells: usize,
