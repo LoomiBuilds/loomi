@@ -13218,8 +13218,6 @@ fn a_machine_that_took_a_wrong_turn_does_not_ask_the_same_for_ever() {
     let mut machines = others;
     let is_there = |entry: &&Entry| machines[0].history().contains(entry);
     let shared = guest.history().iter().take_while(is_there).count();
-    println!("{} {} {}", guest.history().len(), machines[0].history().len(), alone[0].history().len());
-    for (a, b) in guest.history().iter().zip(machines[0].history()).enumerate().skip(56).step_by(9).map(|(_, x)| x) { println!("{:?} {:?}", a, b); }
     let road = guest.history()[shared..].iter().filter(|entry| entry.num_hashes > 0).count();
     assert!(shared > 50 && road > 32 && shared + road < 128, "{} turns, and {} on the side road", shared, road);
 
