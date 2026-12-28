@@ -18106,7 +18106,7 @@ fn the_explorer_shows_how_a_price_came_about() {
     let bars: Vec<usize> = drawn[1..3].iter().map(|line| line.matches('#').count()).collect();
     assert!(bars[0] == 30 && bars[1] < 30 && bars[1] > 0, "{}", drawn.join("\n"));
     assert!(drawn[1].contains("the opening") && drawn[1].contains("2 bought, 0 sold, 1 wanted more"), "{}", drawn[1]);
-    assert!(card.market.unwrap().draw(1)[0].contains("the newest 1 of 2 rounds"));
+    assert!(card.market.unwrap().draw(1)[0].contains("the newest 1 of 2 turns in which orders were settled"));
 }
 
 /// What the test saw itself when some orders were settled.
