@@ -250,7 +250,7 @@ fn open(
     }
     if price > 0 {
         println!("a payment costs {} here, open or in secret, and more if it is big or while the network \
-            is full. nobody gets that money, it is gone. so nobody can fill this network up for free.", price);
+            is full. nobody gets that money, it is gone. so nobody can fill this network up for free.", threads(price));
     }
     if let Some(gift) = gift {
         println!("somebody can hand out test money here, {} to each who asks. to give away what is in {}, say \
