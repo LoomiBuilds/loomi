@@ -404,6 +404,12 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
         for (from, finding) in node.take_findings() {
             println!("{}", explain(&from, &finding));
         }
+        // On the internet there is always some junk, and nobody has to hear of each. In a flood the owner should know.
+        let skipped = node.skipped();
+        if skipped >= told_skipped + SKIPPED_AGAIN {
+            println!("it skipped {} messages so far that made no sense or were none of its business.", skipped);
+            told_skipped = skipped;
+        }
         let new_say = if is_open { look() } else { say };
         if new_say != say {
             match new_say {
