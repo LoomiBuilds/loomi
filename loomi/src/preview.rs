@@ -58,6 +58,7 @@ impl Preview {
             orders.clear();
         }
         let (threads_in, coins_in) = pool.price();
+        let before = pool;
         orders.push(Order { side, brings, least: 1 });
         let gets = pool.settle(&orders).gets.pop()??;
         let (threads_in, coins_in) = (u128::from(threads_in), u128::from(coins_in));
