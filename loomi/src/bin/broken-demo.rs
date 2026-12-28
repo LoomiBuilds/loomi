@@ -604,7 +604,7 @@ fn main() {
             show(Some(&folder), number);
             good(remove_dir_all(&folder));
         }
-        None => show(None),
+        None => show(None, 1),
         Some(_) => give_up("say nothing after the name of this program, or the word programs"),
     }
 }
