@@ -191,7 +191,7 @@ impl CoinBook {
 
     /// Everything of a new coin goes to whoever made it.
     fn make(&mut self, id: CoinId, maker: PublicKey, supply: u64, name: Option<CoinName>) {
-        self.note(id, maker, supply, name);
+        self.note(id, maker, supply, name, None);
         self.set(id, maker, supply);
     }
 
