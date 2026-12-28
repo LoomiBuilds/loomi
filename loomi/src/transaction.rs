@@ -103,6 +103,11 @@ impl Transaction {
         Self::new_coin_action(from_keypair, CoinAction::Create { supply }, 0, last_id)
     }
 
+    /// The same, with a name for people.
+    pub fn new_named_coin(from_keypair: &KeyPair, supply: u64, name: CoinName, last_id: Hash) -> Self {
+        Self::new_coin_action(from_keypair, CoinAction::CreateNamed { supply, name }, 0, last_id)
+    }
+
     /// Send some of a coin that somebody made.
     pub fn new_coin_payment(
         from_keypair: &KeyPair,
