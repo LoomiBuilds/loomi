@@ -802,6 +802,15 @@ fn show(folder: Option<&Path>) {
     println!("  a turn with {} payments, too long for a page: {}", TOO_MANY, count(&sent.long_turns));
     println!("  turns that mallory signed, with broken things in them: {}", count(&sent.strange_turns));
 
+    let nodes = match machines {
+        Machines::Threads(nodes) => nodes,
+        Machines::Programs(programs) => {
+            let paid = (paid.0, paid.1, number);
+            check_programs(&town, programs, &invitation, (&wallet, &baker), paid, proven, sightings.into_inner().unwrap());
+            say_what_is_missing();
+            return;
+        }
+    };
     // Did anything break that mended itself?
     let mut all = findings.into_inner().unwrap();
     all.extend(nodes.iter().flat_map(|node| node.take_findings()).map(|(_, finding)| finding));
