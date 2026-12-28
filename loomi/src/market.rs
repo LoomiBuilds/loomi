@@ -41,15 +41,17 @@ use std::collections::{HashMap, HashSet};
 use std::mem::replace;
 use user_coin::CoinId;
 
-/// How many turns the opening has. With one turn in a second that is two minutes. It is the same for every coin, so
-/// nobody can make a short one for their friends.
+/// In the first so many turns, what the maker buys is counted, with the key that made the coin. That is about an hour. It
+/// was the opening before, two minutes, but there is no opening any more. With so few turns a maker could just wait a moment.
+pub const COUNTED: u64 = 3_600;
+
+/// How many turns the opening had, before `versions::EVERY_TURN`.
 pub const OPENING: u64 = 120;
 
-/// After that, the orders of so many turns are settled together. If it was one, then whoever has a turn could always
-/// buy before an order that it leaves for the next one.
+/// After that, the orders of so many turns were settled together in the old rules.
 pub const ROUND: u64 = 10;
 
-/// With fewer turns than this after it, an order should wait for the next round. With four equal machines, one of them
+/// With fewer turns than this after it, an order should wait for the next round, in the old rules. With four equal machines, one of them
 /// has the last turn in one round of four, and the last four turns in one of 256.
 pub const SPARE: u64 = 4;
 
