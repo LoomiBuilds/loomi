@@ -264,6 +264,8 @@ impl Market {
 #[derive(Default)]
 pub struct MarketBook {
     markets: HashMap<CoinId, Market>,
+    /// Does the next turn have the rules of `versions::EVERY_TURN`?
+    every_turn: bool,
     /// Which markets have orders to settle at the end of a turn.
     due: HashMap<u64, Vec<CoinId>>,
     /// All threads in here, also the ones that wait.
