@@ -663,7 +663,7 @@ impl<'a> Person<'a> {
                 0..=34 => ("pay", vec![&hidden[..], &money[..]], format!("pays {} {} in secret", friend, money)),
                 35..=46 => ("pay-openly", vec![&open[..], &money[..]], format!("pays {} {} openly", friend, money)),
                 47..=57 => ("unhide", vec![&more_open[..]], format!("takes {} out of hiding", more_open)),
-                58..=64 => ("hide", vec![&amount[..]], format!("hides {}", amount)),
+                58..=64 => ("hide", vec![&money[..]], format!("hides {}", money)),
                 65..=74 => match coin {
                     Some(ref coin) => ("send-coin", vec![&coin[..], &open[..], &amount[..]], coin_words),
                     // They all want the same ticker, so their wallets have to tell the coins apart.
