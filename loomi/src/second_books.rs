@@ -96,6 +96,9 @@ pub struct SecondBooks<'a> {
     pub open: HashMap<PublicKey, i128>,
     waiting: HashMap<Signature, (i128, Plan)>,
     pub in_programs: i128,
+    /// In the pools, and what buyers brought that isn't settled yet.
+    pub in_markets: i128,
+    markets: BTreeMap<Signature, SecondMarket>,
     pub hidden: i128,
     pub fees: i128,
     pub destroyed: i128,
