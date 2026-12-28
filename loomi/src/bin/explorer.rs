@@ -5,6 +5,8 @@
 //!     cargo run --bin explorer coin <machine> <coin>        who made it, and how many there are
 //!     cargo run --bin explorer coin-json <machine> <coin>   the same for a website, with the picture in it
 //!     cargo run --bin explorer market <machine> <coin>      what it costs, and how that changed
+//!     cargo run --bin explorer candles-json <machine> <coin> <turns>   the same as candles, with so many turns in each
+//!     cargo run --bin explorer since-json <machine> <coin> <turn>      every price from this turn on
 //!     cargo run --bin explorer prices-json <machine>        every coin that has a market, for a website that lists them
 //!     cargo run --bin explorer picture <machine> <coin>     its picture, here in the terminal
 //!     cargo run --bin explorer picture <machine> <coin> <file>   the same as a new BMP file
