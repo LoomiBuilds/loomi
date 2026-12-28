@@ -55,9 +55,13 @@ pub enum MarketPart {
     WaitingCoins,
     /// The last turn of the opening. Zero if there is no such market.
     OpeningEnds,
+    /// How many coins the maker bought in the opening, with the key that made the coin.
+    MakerBought,
+    /// All threads that ever changed sides here.
+    Traded,
 }
 
-pub const PARTS: [MarketPart; 5] = [
+pub const PARTS: [MarketPart; 7] = [
     MarketPart::Threads,
     MarketPart::Coins,
     MarketPart::WaitingThreads,
