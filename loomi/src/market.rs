@@ -161,6 +161,13 @@ impl Market {
         self.opening_ends + (after + ROUND - 1) / ROUND * ROUND
     }
 
+    /// When should somebody hand in an order who wants to do it in `turn`? At once, or in the first turn of the next round.
+    /// Until then they shouldn't show it to anybody.
+    pub fn best_turn(&self, turn: u64) -> u64 {
+        let end = self.settles_in(turn);
+        if end - turn < SPARE { end + 1 } else { turn }
+    }
+
     pub fn maker(&self) -> &PublicKey {
         &self.maker
     }
