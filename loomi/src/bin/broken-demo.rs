@@ -512,7 +512,7 @@ fn main() {
         scope.spawn(|| gang.flood());
         let is_done = |number: usize| {
             number >= PAYMENTS && sent.count() >= BROKEN && sent.is_long_refused.load(Ordering::Relaxed)
-                && sent.strange_turns.load(Ordering::Relaxed) > 0
+                && nodes[0].look(|machine| machine.stake(&mallory.key)) == 0
         };
         while !is_done(number) {
             if start.elapsed() > PATIENCE * 2 {
