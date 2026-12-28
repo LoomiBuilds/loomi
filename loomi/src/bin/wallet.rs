@@ -416,7 +416,8 @@ impl Pocket {
                 wrong("this wallet doesn't have that much of this coin")
             }
             (AccountingError::InsufficientFunds, _) => {
-                wrong(format!("this wallet has {} in the open, and that isn't enough for this and the fee", self.open))
+                wrong(format!("this wallet has {} in the open, and that isn't enough for this and the fee",
+                    threads(self.open)))
             }
             (err, _) => wrong(format!("the network wouldn't take this ({:?})", err)),
         })?;
