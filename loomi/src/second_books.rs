@@ -698,6 +698,9 @@ impl<'a> SecondBooks<'a> {
     }
 
     fn end_turn(&mut self, entry: &Entry) {
+        if self.rules_now() >= SHORT_TURNS && packed::size(entry) > LONGEST {
+            self.wrong(Wrong::Rules, "this turn is too long for a wallet to read");
+        }
         self.settle_markets();
         if self.least > 0 && !entry.events.is_empty() {
             self.bytes += packed::size(entry).min(MAX_TURN_BYTES) as u128;
