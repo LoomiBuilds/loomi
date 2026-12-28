@@ -7,11 +7,24 @@
 //! paid for.
 //!
 //! There, each trade has its own price, and whoever puts them in order can put their own in front of somebody else's.
-//! Here all trades of a round are settled together, at one price: the threads in the pool and all that buyers
-//! bring, divided by the coins in the pool and all that sellers bring. With that price the rule above still
-//! holds exactly. The order in which they came isn't even in the sum. Settling in batches is an old
-//! idea against being first (Budish, Cramton and Shim, 2015), and Penumbra and CoW Swap do it on other chains, as
-//! far as I know.
+//! Here all trades of a round are settled together, at one price. The order in which they came isn't even in the
+//! sum. Settling in batches is an old idea against being first (Budish, Cramton and Shim, 2015), and Penumbra and CoW
+//! Swap do it on other chains, as far as I know.
+//!
+//! It matters which price that is. My first one was the lowest that the rule above allows: all threads with the
+//! buyers' ones, divided by all coins with the sellers' ones. But after such a round the pool itself asks for much more
+//! than everybody just paid. So whoever sold first in the next round made money, and the others paid for it. I found that
+//! when I let a machine try it, see `cutter`. Now a round has the price that the pool has afterwards. Nobody can buy
+//! together with somebody else, sell right after, and be better off. This comes from Canidio and Fritsch (2023), who
+//! call it a function-maximizing market maker.
+//!
+//! With T threads and C coins in the pool, A threads from buyers and S coins from sellers, that price is
+//! (T + 2A) / (C + 2S). Then buyers get A (C + 2S) / (T + 2A) coins and sellers get S (T + 2A) / (C + 2S) threads, and what
+//! is left has the same price again. No other price that all of them could have makes threads times coins larger.
+//!
+//! The cost is that a big order moves the price about twice as far as with the lowest one, and the pool keeps the
+//! difference. If all who bought want to get out at once, they get much less than they paid. Whoever is in no hurry
+//! does better with small orders in many rounds.
 //!
 //! A pool with no threads in it would have no price. So every pool counts `FIRST_THREADS` that aren't
 //! there. They only set the first price. Nobody put them in, and nobody can get them out: even if every coin came
