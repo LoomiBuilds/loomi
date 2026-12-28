@@ -751,9 +751,9 @@ fn unhide(wallet: &str, place: &str, typed: &str) -> Result<()> {
     Ok(())
 }
 
-fn stake(wallet: &str, place: &str, amount: &str) -> Result<()> {
-    let amount = read_amount(amount)?;
-    let pocket = Pocket::open(wallet, place)?;
+fn stake(wallet: &str, place: &str, typed: &str) -> Result<()> {
+    let amount = read_money(typed)?;
+    let pocket = Pocket::open_for(wallet, place, typed)?;
     let own = pocket.machine()?;
     if !own.can_put {
         return wrong("this machine signed two different stories, so it can never have a say again");
