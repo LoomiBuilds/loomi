@@ -2190,7 +2190,8 @@ impl Machine {
         }
         let vote = &votes[votes.len() - 1 - MAX_VOTES_ALONE];
         let turn = self.branches.turn_with(&vote.id, &self.last_id()).unwrap_or(vote.id);
-        let voters = self.voters_at(self.next_turn() - 1);
+        let mut voters = self.voters_at(self.next_turn() - 1).into_owned();
+        voters.retain(|voter, _| !self.caught.contains_key(voter));
         let support = self.branches.support(&turn, &self.vote_ids(), &voters);
         support * 3 > total(&voters) * 2
     }
