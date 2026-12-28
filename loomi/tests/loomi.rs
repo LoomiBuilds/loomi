@@ -13387,6 +13387,7 @@ fn a_machine_does_not_jump_between_two_roads_for_ever() {
     for turn in 13..50 {
         live_through(&mut machines, &[0, 1, 2], turn);
         live_through(&mut machines, &[3], turn);
+        println!("{} {} {} {:?} {:?}", turn, machines[0].stake(&dan.pubkey()), machines[0].stake(&mallory.pubkey()), machines[0].certain().map(|v| v.slot), machines[0].history().last().unwrap().events.iter().map(|e| format!("{:.30}", format!("{:?}", e))).collect::<Vec<_>>());
     }
     assert_eq!((machines[0].stake(&dan.pubkey()), machines[3].stake(&dan.pubkey())), (6_000, 1_000));
 
