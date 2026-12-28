@@ -10,6 +10,7 @@
 //! number too, in the order in which they are in the ledger, the ones without a name as well. Everyone who reads the
 //! same ledger comes to the same numbers. Nobody can choose one.
 
+use coin_name::CoinName;
 use holding::Holding;
 use signature::{PublicKey, Signature};
 use std::collections::{HashMap, HashSet};
