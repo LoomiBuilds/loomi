@@ -12,9 +12,6 @@ use weather::{Cut, Weather};
 /// Nothing breaks before this turn, so everyone can start.
 const CALM: u64 = 20;
 
-/// The owner of a machine forgot about the new program.
-pub const NEVER: u64 = 0xffff_ffff_ffff_ffff;
-
 /// This machine is killed in the turn `from`, and started again in the turn `to`.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Crash {
@@ -44,8 +41,9 @@ pub struct Plan {
     pub arrivals: Vec<u64>,
     /// If there is a liar, which machine that is, and from which turn on it waits for its chance.
     pub liar: Option<(usize, u64)>,
-    /// From which turn on each machine has the new program. One that is told `NEVER` gets it when it can't go on.
-    pub updates: Vec<u64>,
+    /// If the rules change, the turn in which each machine gets the program that knows the new ones. None if its owner
+    /// forgets that.
+    pub updates: Vec<Option<u64>>,
     voters: usize,
     machines: usize,
 }
@@ -88,7 +86,7 @@ impl Plan {
             splits.push(Split { side: (0..machines).filter(|i| some >> i & 1 == 1).collect(), from: turn, to });
             turn = to + dice.between(20, 80);
         }
-        Plan { number, turns, crashes, splits, arrivals: vec![0; machines], liar: None, updates: vec![0; machines], voters, machines }
+        Plan { number, turns, crashes, splits, arrivals: vec![0; machines], liar: None, voters, machines }
     }
 
     /// The last of the `voters` lies, once, in the middle third. Everything else stays as it was.
@@ -106,20 +104,6 @@ impl Plan {
         for arrival in self.arrivals.iter_mut().rev().take(count) {
             *arrival = dice.between(first, self.turns / 2);
         }
-        self
-    }
-
-    /// All start with an old program, except for the liar and those who come later. In the first sixth they get the new
-    /// one, each on its own day, and one of them is forgotten. Everything else stays as it was.
-    pub fn with_updates(mut self) -> Self {
-        let mut dice = Dice::new(self.number, "updates");
-        let liar = self.liar.map(|(liar, _)| liar);
-        let old: Vec<usize> = (0..self.machines).filter(|i| self.arrivals[*i] == 0 && Some(*i) != liar).collect();
-        let first = CALM.min(self.turns / 6);
-        for i in &old {
-            self.updates[*i] = dice.between(first, self.turns / 6);
-        }
-        self.updates[old[dice.below(old.len() as u64) as usize]] = NEVER;
         self
     }
 
