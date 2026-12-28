@@ -18304,7 +18304,7 @@ fn thousands_of_broken_messages_stop_no_machine() {
     let mallory = mints[3].keypair();
     let (keys, honest) = ([bank.keypair(), mints[3].keypair()], [0, 1, 2]);
     let (mut turn, mut readable, mut broke) = (now, 0, vec![]);
-    for n in 0..30_000 {
+    for n in 0..count {
         let (one, other) = (breaker.pick(&messages), breaker.pick(&messages));
         let (one, other) = (breaker.pick(one), breaker.pick(other));
         let bytes = breaker.change(one, other);
