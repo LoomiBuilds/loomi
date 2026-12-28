@@ -345,6 +345,7 @@ impl Desk {
                     return self.is_closed.store(true, Ordering::SeqCst);
                 }
             }
+            sure.into_iter().for_each(|sure| enter(&self.shelf).trust(sure));
             // None may only mean that it doesn't have the newest turns yet.
             if count.map_or(false, |count| count < TURNS_AT_ONCE) {
                 self.is_ready.store(true, Ordering::SeqCst);
