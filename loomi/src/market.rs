@@ -200,7 +200,7 @@ impl Market {
     /// first turn of the next round. Until then they shouldn't show it to anybody.
     pub fn best_turn(&self, turn: u64) -> u64 {
         let end = self.settles_in(turn);
-        if end - turn < SPARE { end + 1 } else { turn }
+        if !self.is_quick && end - turn < SPARE { end + 1 } else { turn }
     }
 
     pub fn maker(&self) -> &PublicKey {
