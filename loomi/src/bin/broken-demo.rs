@@ -806,7 +806,9 @@ fn show(folder: Option<&Path>) {
         Machines::Threads(nodes) => nodes,
         Machines::Programs(programs) => {
             let paid = (paid.0, paid.1, number);
-            check_programs(&town, programs, &invitation, (&wallet, &baker), paid, proven, sightings.into_inner().unwrap());
+            let bakers = town.wallet(baker, honest);
+            let people = vec![("eve", &wallet, eve_keys), ("the baker", &bakers, baker_keys)];
+            check_programs(&town, programs, &invitation, people, paid, proven, sightings.into_inner().unwrap());
             say_what_is_missing();
             return;
         }
