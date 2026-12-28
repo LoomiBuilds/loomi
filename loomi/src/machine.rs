@@ -484,6 +484,7 @@ impl Machine {
             votes: vec![],
             decided: None,
             firm: None,
+            torn_after: None,
             deciding_votes: vec![],
             pledge: None,
             left: 0,
