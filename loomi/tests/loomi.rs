@@ -4650,7 +4650,7 @@ fn a_stranger_and_an_owner_read_the_same_ledger() {
     let hers = read(&nobody, alice);
     assert_eq!(hers.len(), 4, "{:?}", hers);
     assert!(hers[1].starts_with(&format!("  {} hides 30 threads for you", short(&mint.pubkey()))));
-    assert_eq!(hers[3], format!("  you use 30. {} gets 3 of it in public, 12 goes to someone \
+    assert_eq!(hers[3], format!("  you use 30 threads. {} gets 3 threads of it in public, someone gets \
                                  in secret, and 15 comes back to you", short(&carol)));
     let his = "  someone sends you 12 in secret. nobody else can see how much, or that it is you";
     assert_eq!(last(read(&nobody, &bob)), his);
