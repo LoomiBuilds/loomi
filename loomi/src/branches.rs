@@ -17,6 +17,8 @@ pub struct Branches {
     opening: Vec<Entry>,
     /// Every turn, by the id of its last entry.
     turns: HashMap<Hash, Turn>,
+    /// Everyone who put up a stake in any of them.
+    stakers: HashSet<PublicKey>,
 }
 
 impl Branches {
