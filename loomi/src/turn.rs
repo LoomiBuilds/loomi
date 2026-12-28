@@ -84,6 +84,12 @@ impl Turn {
         turn
     }
 
+    /// A turn with these events and good hashes, whoever has it and whatever is in there. Only for the `breaker`.
+    pub fn with_events(leader: &KeyPair, number: u64, after: Hash, events: Vec<Event>, num_hashes: u64) -> Self {
+        let id = next_hash(&after, num_hashes, &events);
+        Self::new(leader, number, after, vec![Entry { num_hashes, id, events }])
+    }
+
     /// The last hash alone isn't enough to sign, because the same hashes can be divided over
     /// the entries in many ways. The label keeps this from being read as another signature.
     fn get_sign_data(&self) -> Vec<u8> {
@@ -194,6 +200,13 @@ impl TurnPiece {
     /// signatures, so for the rest it only takes some hashing.
     pub fn verify_with(&self, leader: &PublicKey, signatures: &mut Signatures) -> bool {
         self.signed().verify_with(leader, signatures) && self.piece.verify_with(leader, signatures)
+    }
+
+    /// Sign this as it is now, as if there were no other pieces. Only for the `breaker`.
+    pub(crate) fn sign_again(&mut self, leader: &KeyPair) {
+        self.piece.sign(leader);
+        let signed = sign_data(self.number, &self.after, &self.id, &self.piece.batch);
+        self.sig = Signature::clone_from_slice(leader.sign(&signed).as_ref());
     }
 
     /// The part that the leader signed for the turn as a whole.

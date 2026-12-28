@@ -106,6 +106,14 @@ impl SignedVote {
         pledge
     }
 
+    /// The same vote in the name of whoever has this key. Without a `Tower` nothing keeps them from saying two
+    /// different things, so this is only for the `breaker`.
+    pub(crate) fn sign_again(&self, keypair: &KeyPair) -> Self {
+        let mut vote = SignedVote { voter: keypair.pubkey(), ..self.clone() };
+        vote.sig = Signature::clone_from_slice(keypair.sign(&vote.get_sign_data()).as_ref());
+        vote
+    }
+
     fn get_pledge_data(&self) -> Vec<u8> {
         serialize(&("loomi pledge", self.choice())).unwrap()
     }

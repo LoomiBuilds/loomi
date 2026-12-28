@@ -23,6 +23,7 @@ use solana::balance_proof::BalanceProof;
 use solana::balance_tree::BalanceTree;
 use solana::balances::Balances;
 use solana::branches::Branches;
+use solana::breaker::{every_event, every_message, Breaker};
 use solana::checked::{Checked, Signatures};
 use solana::coin_card::CoinCard;
 use solana::coin_finder;
@@ -91,7 +92,7 @@ use solana::settled::{Settled, SettledFile};
 use solana::shop;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
 use solana::spelled;
-use solana::stake_book::stakes_in;
+use solana::stake_book::{stakes_in, StakeAction};
 use solana::stamp::{last_turn, Stamps, PERIOD};
 use solana::stranger::Stranger;
 use solana::streamer::{self, PACKET_SIZE};
@@ -18186,6 +18187,383 @@ fn a_made_up_proof_about_the_last_turn_of_all_stops_nobody() {
     machine.receive(Message::Caught(stories), 1);
     machine.receive(Message::Piece(last(1)), 1);
     assert!(machine.caught().is_empty());
+}
+
+#[test]
+fn a_liar_with_impossible_stakes_cannot_stop_a_wallet() {
+    let bank = Mint::new(10);
+    let (network, mints) = open_with_stakes(&bank.keypair(), &[1_000]);
+    let mut machine = network.machine(mints[0].keypair()).unwrap();
+    (0..35).for_each(|turn| drop(machine.take_turn(turn)));
+    let good = machine.statement(&bank.pubkey()).unwrap();
+
+    // The wallet knows the opening, and what it asks about happened long after. So it reads what came between. The first
+    // one that it asks shows it a turn in which somebody puts up more money than there is, three times. Nobody
+    // voted for that, but the wallet only sees that when it has read all of it.
+    let (key, last) = (KeyPair::new(), network.opening[1].id);
+    let mut events: Vec<Event> = (0..3).map(|n| {
+        Event::Transaction(Transaction::new_stake(&key, i64::max_value() - n, network.seed))
+    }).collect();
+    events.push(Event::Transaction(Transaction::new_stake_withdrawal(&key, 1, network.seed)));
+    assert!(events.iter().all(Event::verify));
+    let num_hashes = network.hashes_per_turn;
+    let entry = Entry { num_hashes, id: next_hash(&last, num_hashes, &events), events };
+    let votes = vec![SignedVote { slot: 1, id: entry.id, ..good.votes[0].clone() }];
+    let page = Page { after: last, entries: vec![entry], votes };
+    let liar = answer_with(move |message| match message {
+        Message::Read(None) => vec![Message::Page(page.clone())],
+        _ => vec![],
+    });
+    let honest = answer_with(move |message| machine.receive(message, 35));
+
+    let mut wallet = Wallet::new(bank.keypair(), network.seed, network.stakes(), &[liar, honest]).unwrap();
+    wallet.learn(&network);
+    assert_eq!(wallet.balance_of(&bank.pubkey(), Duration::from_secs(20)), Some(10_000));
+    assert_eq!((wallet.lies(&liar), wallet.lies(&honest)), (1, 0));
+}
+
+/// Do this, and say false if it broke.
+fn survives<F: FnOnce()>(work: F) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).is_ok()
+}
+
+/// What kind of message this is, as it is written. An event has its own kind after that.
+fn kinds_of(bytes: &[u8]) -> (u8, u8) {
+    let is_event = bytes[0] == 0 || bytes[0] == 15;
+    (bytes[0], if is_event { bytes[4] } else { 0 })
+}
+
+/// Four machines with a stake, and a bank that has all the money.
+struct Crowd4 {
+    network: Network,
+    bank: Mint,
+    mints: Vec<Mint>,
+    machines: Vec<Machine>,
+}
+
+/// Good events of every kind, and good messages of every kind. All of one kind are in one list.
+type Good = (Vec<Event>, Vec<Vec<Vec<u8>>>);
+
+impl Crowd4 {
+    /// They live through the turns before `now`.
+    fn new(now: u64) -> Self {
+        let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
+        let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+        let network = Network::open_with_stakes(&bank.keypair(), 100_000, &stakes, 0, 10, 40).with_rules(VERSION);
+        let mut machines: Vec<Machine> =
+            mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+        (0..now).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+        Crowd4 { network, bank, mints, machines }
+    }
+
+    /// They write something of every kind down, and answer questions about it. This takes two turns.
+    fn say_everything(&mut self, on: &[usize], now: u64) -> Good {
+        let bank = self.bank.keypair();
+        let stamps = Stamps::with_period(&self.network.seed, &self.network.stakes(), 10);
+        let vote = self.machines[0].certain().unwrap().clone();
+        let events = every_event(&bank, &stamps, now, &vote);
+        for i in on {
+            self.machines[*i].submit_all(events.clone());
+        }
+        (now..now + 2).for_each(|turn| live_through(&mut self.machines, on, turn));
+        let address = SocketAddr::from(([127, 0, 0, 1], 9));
+        let cards = self.mints.iter().map(|mint| Card { key: mint.pubkey(), address }).collect();
+        let paper = Invitation::new(self.network.clone(), Duration::from_secs(1), cards).to_bytes();
+        let hashes = self.network.hashes_per_turn;
+        let made = every_message(&self.machines[0], &bank, address, &events, paper, now + 2, hashes);
+        let mut messages: HashMap<(u8, u8), Vec<Vec<u8>>> = HashMap::new();
+        for message in made {
+            let bytes = serialize(&message).unwrap();
+            assert_eq!(deserialize::<Message>(&bytes).unwrap(), message);
+            messages.entry(kinds_of(&bytes)).or_default().push(bytes);
+        }
+        let mut messages: Vec<_> = messages.into_iter().collect();
+        messages.sort_by_key(|(kinds, _)| *kinds);
+        (events, messages.into_iter().map(|(_, all)| all).collect())
+    }
+}
+
+/// The number that all the breaking comes from, and how many messages to break. The dice always fall the same way for the
+/// same number. With LOOMI_BREAKS="7 100000" it tries others, and more of them.
+fn how_to_break(count: usize) -> (u64, usize) {
+    let said = std::env::var("LOOMI_BREAKS").unwrap_or_default();
+    let mut said = said.split(' ').filter_map(|number| number.parse().ok());
+    (said.next().unwrap_or(1), said.next().map_or(count, |count| count as usize))
+}
+
+#[test]
+fn thousands_of_broken_messages_stop_no_machine() {
+    let mut crowd = Crowd4::new(12);
+    let (mut events, mut messages) = crowd.say_everything(&[0, 1, 2, 3], 12);
+    // There are 24 kinds of messages, and 15 kinds of events.
+    let missing = |all: u8, kinds: HashSet<u8>| (0..all).filter(|kind| !kinds.contains(kind)).collect::<Vec<_>>();
+    let kinds: Vec<(u8, u8)> = messages.iter().map(|all| kinds_of(&all[0])).collect();
+    assert_eq!(missing(24, kinds.iter().map(|(kind, _)| *kind).collect()), Vec::<u8>::new());
+    let of_events = kinds.iter().filter(|(kind, _)| *kind == 0);
+    assert_eq!(missing(15, of_events.map(|(_, event)| *event).collect()), Vec::<u8>::new());
+    let written = crowd.machines[0].history().iter().flat_map(|entry| &entry.events);
+    let written = written.filter(|event| events.contains(event)).count();
+    assert!(written > 28, "only {} of {} are in the ledger", written, events.len());
+    let (number, count) = how_to_break(30_000);
+    let mut breaker = Breaker::new(number);
+    let address = SocketAddr::from(([127, 0, 0, 1], 10));
+    let mut turn = 13;
+    let mut around = crowd.machines[0].neighbours(address, &[SocketAddr::from(([127, 0, 0, 1], 9))], turn);
+
+    // The fourth machine has a stake like the others. It is off, and somebody has its key.
+    let mallory = crowd.mints[3].keypair();
+    let (keys, honest) = ([crowd.bank.keypair(), crowd.mints[3].keypair()], [0, 1, 2]);
+    let (mut readable, mut broke) = (0, vec![]);
+    let before = crowd.machines[0].history().len();
+    for n in 0..count {
+        let (one, other) = (breaker.pick(&messages), breaker.pick(&messages));
+        let (one, other) = (breaker.pick(one), breaker.pick(other));
+        let bytes = breaker.change(one, other);
+        let (to, signer) = (breaker.below(3) as usize, breaker.below(3) as usize);
+        let is_fine = survives(|| if let Ok(message) = deserialize::<Message>(&bytes) {
+            readable += 1;
+            let message = match keys.get(signer) {
+                Some(key) => solana::breaker::sign_again(message, key),
+                None => message,
+            };
+            around.receive(message.clone(), address, turn);
+            crowd.machines[to].receive(message, turn);
+        });
+        if !is_fine {
+            broke.push((n, kinds_of(one)));
+        }
+        if n % 500 != 0 {
+            continue;
+        }
+        // Time goes by. If it is mallory's turn, she writes a few, with events in them that nobody meant like that.
+        turn += 1;
+        if crowd.machines[0].leader(turn) == mallory.pubkey() {
+            let last = crowd.machines[0].history().last().unwrap().id;
+            for _ in 0..10 {
+                let changed: Vec<Event> = (0..40).filter_map(|_| {
+                    let (one, other) = (breaker.pick(&events), breaker.pick(&events));
+                    breaker.change_event(one, other, &keys[0]).filter(Event::verify)
+                }).take(3).collect();
+                let written = Turn::with_events(&mallory, turn, last, changed, crowd.network.hashes_per_turn);
+                for piece in written.cut(&mallory).unwrap() {
+                    for i in &honest {
+                        let piece = Message::Piece(piece.clone());
+                        if !survives(|| drop(crowd.machines[*i].receive(piece, turn))) {
+                            broke.push((n, (99, *i as u8)));
+                        }
+                    }
+                }
+            }
+        }
+        // Payments run out after a while. So make new ones that are still in time.
+        let is_fine = survives(|| if turn % 8 == 0 {
+            let good = crowd.say_everything(&honest, turn);
+            events = good.0;
+            messages = good.1;
+            turn += 1;
+        } else {
+            live_through(&mut crowd.machines, &honest, turn);
+        });
+        if !is_fine {
+            broke.push((n, (100, 0)));
+            break;
+        }
+    }
+    assert!(broke.is_empty(), "{} broke something: {:?}", broke.len(), &broke[..broke.len().min(20)]);
+    assert!(readable > count / 6, "only {} could be read at all", readable);
+
+    let Crowd4 { network, bank, mut machines, .. } = crowd;
+    let new = machines[0].history()[before..].iter().map(|entry| entry.events.len()).sum::<usize>();
+    println!("{} broken, {} could be read, {} checks, {} findings, {} caught, {} new things in the ledger", count, readable,
+        machines[0].checks(), machines[0].take_findings().len(), machines[0].caught().len(), new);
+
+    // The three are still a network. They settle a payment, and have the same history and the same balances.
+    let dave = KeyPair::new().pubkey();
+    let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
+    let paid = Transaction::new(&bank.keypair(), dave, 11, stamps.make(turn + 1));
+    hand_to_all(&mut machines, &honest, paid);
+    (turn + 1..turn + 25).for_each(|turn| live_through(&mut machines, &honest, turn));
+    let certain = machines[0].certain().unwrap().slot;
+    assert!(certain > turn + 15, "it is turn {}, and only {} are settled", turn + 24, certain);
+    for machine in &machines[..3] {
+        assert!(machine.history() == machines[0].history());
+        assert_eq!((machine.balance(&dave), machine.hidden_total()), (11, machines[0].hidden_total()));
+    }
+}
+
+#[test]
+fn hundreds_of_broken_answers_stop_no_wallet() {
+    let mut crowd = Crowd4::new(12);
+    let (events, messages) = crowd.say_everything(&[0, 1, 2, 3], 12);
+    (14..18).for_each(|turn| live_through(&mut crowd.machines, &[0, 1, 2, 3], turn));
+    let Crowd4 { network, bank, mints, machines, .. } = crowd;
+    let in_ledger = |event: &&Event| machines[0].history().iter().any(|entry| entry.events.contains(event));
+    let paid = events.iter().rfind(in_ledger).unwrap().clone();
+    let (has, hidden) = (machines[0].balance(&bank.pubkey()), machines[0].hidden_total());
+
+    // Whatever somebody asks the first one, it gives the right answer, sixty times, and each time something is wrong
+    // with it. Now and then it says something else altogether. It has a stake, and signs votes. The second one is honest.
+    let mut machines = machines.into_iter();
+    let (mut first, mut honest) = (machines.next().unwrap(), machines.next().unwrap());
+    let (mut breaker, key) = (Breaker::new(how_to_break(0).0), mints[0].keypair());
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let liar = socket.local_addr().unwrap();
+    spawn(move || {
+        let mut buffer = vec![0; 65_536];
+        while let Ok((len, from)) = socket.recv_from(&mut buffer) {
+            let answers = first.receive(deserialize(&buffer[..len]).unwrap(), 18);
+            for (answer, n) in answers.iter().flat_map(|answer| (0..60).map(move |n| (serialize(answer).unwrap(), n))) {
+                let other = breaker.pick(&messages);
+                let other = breaker.pick(other);
+                let bytes = if n % 10 == 0 { breaker.change(other, &answer) } else { breaker.change(&answer, other) };
+                let bytes = match deserialize::<Message>(&bytes) {
+                    Ok(Message::Statement(mut statement)) if n % 2 == 0 => {
+                        statement.votes = statement.votes.iter().map(|vote| vote.pledge(&key)).collect();
+                        serialize(&Message::Statement(statement)).unwrap()
+                    }
+                    _ => bytes,
+                };
+                let _ = socket.send_to(&bytes, from);
+            }
+        }
+    });
+    let honest = answer_with(move |message| honest.receive(message, 18));
+
+    let mut wallet = Wallet::new(bank.keypair(), network.seed, network.stakes(), &[liar, honest]).unwrap();
+    wallet.learn(&network);
+    let patience = Duration::from_secs(20);
+    for n in 0..24 {
+        match n % 4 {
+            0 => assert_eq!(wallet.balance_of(&bank.pubkey(), patience), Some(has)),
+            1 => assert_eq!(wallet.prove(&paid, patience).unwrap().receipt.event, paid),
+            2 => assert_eq!(wallet.read_slot(&Signature::default(), 1, patience), Some(Value::Number(0))),
+            _ => {
+                let (purse, books) = wallet.with_books(&network.opening, network.hashes_per_turn, patience).unwrap();
+                assert_eq!((books.hidden_total, books.get_balance(&bank.pubkey())), (hidden, Some(has)));
+                assert!(purse.total() > 0);
+            }
+        }
+    }
+    assert!(wallet.lies(&liar) > 100 && wallet.lies(&honest) == 0, "{} lies", wallet.lies(&liar));
+}
+
+#[test]
+fn broken_packets_do_not_cut_anybody_s_line() {
+    let addrs = [SocketAddr::from(([127, 0, 0, 1], 1)), SocketAddr::from(([127, 0, 0, 1], 2))];
+    let (network, start) = (hash(b"a network"), Instant::now());
+    let (ann, ben) = (KeyPair::new(), KeyPair::new());
+    let mut machine = Lines::new(Me::new(&ann, &network));
+
+    // Ben calls, by hand. So he has every kind of packet, and can put anything into a letter.
+    let packet = |kind: u8, parts: &[&[u8]]| [&[kind][..], b"loo", &parts.concat()].concat();
+    let (call, first) = noise::Call::new(&Me::new(&ben, &network));
+    let mut good = vec![packet(1, &[&[7; 8], &[0; 32], &first])];
+    let token = machine.receive(&good[0], addrs[1], start).0.remove(0).0;
+    good.push(packet(1, &[&[7; 8], &token[12..], &first]));
+    let second = machine.receive(&good[1], addrs[1], start).0.remove(0).0;
+    let (mut line, who, third) = call.finish(&second[20..]).unwrap();
+    assert_eq!(who, Some(ann.pubkey()));
+    good.push(packet(4, &[&second[12..20], &third]));
+    assert_eq!(machine.receive(&good[2], addrs[1], start).0.len(), 1);
+    good.extend(vec![token, second.clone()]);
+
+    // Letters say how long they are, and long ones come in parts. This is one short one, and two of three parts.
+    let short = [&5u32.to_le_bytes()[..], b"hello", &[0; 100]].concat();
+    let part = |index: u8| {
+        let head = [&[255; 4][..], &1u32.to_le_bytes(), &3_000u32.to_le_bytes(), &[3, index]].concat();
+        [&head[..], &[9; 1_000]].concat()
+    };
+    let inside = vec![short.clone(), part(0), part(1)];
+    let mut breaker = Breaker::new(how_to_break(0).0);
+    let (mut broke, mut heard) = (vec![], 0);
+    for n in 0..20_000u64 {
+        let now = start + Duration::from_millis(n);
+        let (one, other) = (breaker.pick(&inside), breaker.pick(&inside));
+        let bytes = if n % 2 == 0 {
+            packet(5, &[&second[12..20], &line.lock(&breaker.change(one, other))])
+        } else {
+            let (one, other) = (breaker.pick(&good), breaker.pick(&good));
+            breaker.change(one, other)
+        };
+        if !survives(|| {
+            heard += machine.receive(&bytes, addrs[1], now).1.map_or(0, |_| 1);
+            machine.look_after(now);
+        }) {
+            broke.push(n);
+        }
+    }
+    assert!(broke.is_empty(), "{} broke it: {:?}", broke.len(), &broke[..broke.len().min(20)]);
+    assert!(heard > 1_000, "only {} letters came through", heard);
+    // The line still works.
+    let letter = packet(5, &[&second[12..20], &line.lock(&short)]);
+    let heard = machine.receive(&letter, addrs[1], start + Duration::from_secs(20)).1;
+    assert_eq!(heard, Some((b"hello".to_vec(), Sender::Machine(ben.pubkey()))));
+}
+
+#[test]
+fn broken_invitations_and_old_requests_stop_nobody() {
+    // Whoever wants to join asks one machine for the invitation, and that one can send anything.
+    let mut breaker = Breaker::new(how_to_break(0).0);
+    let (bank, mint, address) = (Mint::new(10_000), Mint::new(1), SocketAddr::from(([127, 0, 0, 1], 9)));
+    let cards = vec![Card { key: mint.pubkey(), address }];
+    let invitation = Invitation::open_with_stakes(&bank.keypair(), 1_000, cards, 1, 100, 1).unwrap().with_gift(9).unwrap();
+    let (paper, name) = (invitation.to_bytes(), invitation.name());
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let liar = socket.local_addr().unwrap();
+    let wire = Wire::locked(socket, Me::new(&mint.keypair(), &network_of(&invitation)));
+    let whole = paper.clone();
+    // A machine only has 256 lines for strangers from one computer, so don't ask more often than that.
+    let papers: Vec<Vec<u8>> = (0..200).map(|_| breaker.change(&paper, &paper)).filter(|broken| *broken != whole).collect();
+    let count = papers.len();
+    spawn(move || {
+        let (mut buffer, mut left) = (vec![0; 65_536], papers);
+        loop {
+            // An error is that this was only a part of the call.
+            if let Ok((_, from, _)) = wire.receive(&mut buffer) {
+                let paper = left.pop().unwrap_or_else(|| paper.clone());
+                wire.answer(&serialize(&Message::Paper(paper)).unwrap(), from).unwrap();
+            }
+        }
+    });
+    let mut refused = 0;
+    for n in 0..count {
+        // With something behind it that nobody reads, it is still the right one. Its name shows that.
+        match Invitation::ask(liar, &name, Duration::from_secs(10)) {
+            Ok(found) => assert_eq!(found, invitation, "number {}", n),
+            Err(ref err) => {
+                assert!(err.kind() == ErrorKind::InvalidData, "number {}: {}", n, err);
+                refused += 1;
+            }
+        }
+    }
+    assert!(refused > count * 3 / 4, "{} of {} were refused", refused, count);
+    assert_eq!(Invitation::ask(liar, &name, Duration::from_secs(10)).unwrap(), invitation);
+
+    // The server from 2018 reads messages of its own.
+    let (seed, me) = (bank.seed(), bank.pubkey());
+    let dated = Transaction::new_on_date(&bank.keypair(), mint.pubkey(), Utc::now(), 1, seed);
+    let good: Vec<Vec<u8>> = vec![
+        Request::Transaction(Transaction::new(&bank.keypair(), mint.pubkey(), 1, seed)),
+        Request::Transaction(dated),
+        Request::GetBalance { key: me },
+        Request::GetId { is_last: true },
+        Request::GetAccepted { sigs: vec![Signature::default(); 6] },
+    ].iter().map(|request| serialize(request).unwrap()).collect();
+    let mut server = AccountantSkel::new(Accountant::new(&bank, None), sink());
+    for _ in 0..5_000 {
+        let (one, other) = (breaker.pick(&good), breaker.pick(&good));
+        let mut request = deserialize(&breaker.change(one, other)).ok();
+        if let Some(Request::Transaction(ref mut tr)) = request {
+            tr.from = me;
+            tr.sign(&bank.keypair());
+        }
+        request.map(|request| server.process_request(request));
+    }
+    assert!(server.acc.get_balance(&me).unwrap() >= 0);
+}
+
+fn network_of(invitation: &Invitation) -> Hash {
+    invitation.network.opening[1].id
 }
 
 #[test]
