@@ -25,6 +25,7 @@ use plan::{Plan, Witness};
 use program_book::ProgramBook;
 use ring_payment::RingPayment;
 use ring_signature::KeyImage;
+use second_market::{Paid, SecondMarket};
 use signature::{PublicKey, Signature};
 use stake_book::StakeAction;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
