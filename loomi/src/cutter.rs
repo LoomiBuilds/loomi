@@ -9,8 +9,18 @@
 //! programs that do nothing else. `Elsewhere` is that way of trading, to compare with.
 
 use event::Event;
+use home::Home;
 use machine::Machine;
+use node::{Node, PAUSE};
+use plan::Plan;
 use pool::{Order, Side, FIRST_THREADS, POOL_PART};
+use price::period_in;
+use signature::{KeyPair, KeyPairUtil, PublicKey};
+use stamp::Stamps;
+use std::io::Result;
+use std::thread::sleep;
+use transaction::Transaction;
+use user_coin::{CoinAction, CoinId};
 
 /// Before the machine takes its turn: put these at the front of its line, and throw those out. The others still have them,
 /// so whoever has the next turn writes them down.
