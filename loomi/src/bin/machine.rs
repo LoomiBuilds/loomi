@@ -341,7 +341,7 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
     }
     if tap.is_some() {
         println!("it hands out test money, {} at a time, and one gift every {} turns at most. it isn't told \
-            who gets one, and keeps no list.", invitation.gift.unwrap_or(0), EVERY);
+            who gets one, and keeps no list.", test_threads(invitation.gift.unwrap_or(0)), EVERY);
     }
     println!("anyone who should join can say: join <folder> {} {}",
         node.addr(), spelled::network(&invitation.name()));
