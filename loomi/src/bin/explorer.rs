@@ -27,6 +27,7 @@ use solana::coin_finder;
 use solana::explorer::explain;
 use solana::market_card::Prices;
 use solana::reader::{read, Reading};
+use solana::threads::threads;
 use solana::user_coin::MadeCoin;
 use std::env::args;
 use std::fs::OpenOptions;
