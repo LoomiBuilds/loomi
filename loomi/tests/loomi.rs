@@ -13046,7 +13046,7 @@ fn a_wish_that_ran_out_is_made_again() {
         sleep(Duration::from_millis(50));
     }
     let text = fs::read_to_string(&dan.1).unwrap();
-    assert!(text.contains("that wish ran out") && text.contains("100 came in"), "{}", text);
+    assert!(text.contains("that wish ran out") && text.contains("100 test threads came in"), "{}", text);
     drop((dan, tap, machines));
     fs::remove_dir_all(&folder).unwrap();
 }
@@ -13113,7 +13113,7 @@ fn a_wallet_makes_a_coin_and_keeps_money_in_a_program() {
     assert!(!folder.join("bob.unsent").exists());
     does("bob", "call", &[&jar, "0", "15"]);
     let text = does("bob", "show", &[]);
-    assert!(text.contains(&format!("in the open: {}\n", 50 - 20 - 2 - 2 + 15)), "{}", text);
+    assert!(text.contains(&format!("in the open: {} threads\n", 50 - 20 - 2 - 2 + 15)), "{}", text);
     fails("bob", "call", &[&jar, "1", "a word"], "isn't a number");
     fails("bob", "call", &[&coin.replace("coin-", "program-"), "1"], "typing mistake");
 
