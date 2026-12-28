@@ -262,6 +262,7 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         (Question::Whole, format!("turn {}: nobody who owns one of the coins signed this private payment", turn))
     }));
     problems.extend(compare_with_vote(&books, &best.vote).into_iter().map(|line| (Question::MoneyAddsUp, line)));
+    problems.extend(books.look_into_markets().into_iter().map(|line| (Question::MoneyAddsUp, line)));
     problems.extend(look_for_lost(evidence, &best.history).into_iter().map(|line| (Question::NothingLost, line)));
     for claim in &evidence.claims {
         problems.extend(check_claim(claim, &books, &best.history).map(|line| (Question::WalletsAgree, line)));
