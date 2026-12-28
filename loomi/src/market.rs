@@ -290,12 +290,27 @@ impl MarketBook {
         replace(&mut self.changed, HashSet::new())
     }
 
+    /// From the next turn on, orders are settled in the turn in which they are written. A market where some wait
+    /// already first settles those when it was told, together with whoever still comes until then. So
+    /// nobody loses an order, and none is settled in another turn than its owner was shown.
+    pub(crate) fn settle_every_turn(&mut self) {
+        if !self.every_turn {
+            self.every_turn = true;
+            self.markets.values_mut().filter(|market| market.waiting.is_empty()).for_each(|market| market.is_quick = true);
+        }
+    }
+
     /// Returns false, and does nothing, if a coin of this size can't have one, or has one already.
     pub(crate) fn open(&mut self, coin: CoinId, maker: PublicKey, supply: u64, turn: u64) -> bool {
-        match Pool::new(supply) {
+        let is_quick = self.every_turn;
+        let (pool, counted) = match is_quick {
+            true => (Pool::new(supply), COUNTED),
+            false => (Pool::counting(supply, FIRST_THREADS_BEFORE), OPENING),
+        };
+        match pool {
             Some(pool) if !self.markets.contains_key(&coin) => {
-                let opening_ends = turn + OPENING - 1;
-                let market = Market { pool, maker, maker_bought: 0, traded: 0, opening_ends, waiting: vec![] };
+                let (maker_bought, traded, waiting) = (0, 0, vec![]);
+                let market = Market { pool, maker, maker_bought, traded, counted_until: turn + counted - 1, is_quick, waiting };
                 self.markets.insert(coin, market);
                 self.changed.insert(coin);
                 true
