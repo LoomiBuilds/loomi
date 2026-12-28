@@ -11,7 +11,7 @@
 use entry::Entry;
 use market::{Closed, Kind, MarketBook};
 use plan::Plan;
-use pool::{Order, Side};
+use pool::{Order, Pool, Side};
 use preview::price_in_words;
 use signature::PublicKey;
 use stake_book::StakeBook;
