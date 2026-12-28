@@ -425,6 +425,17 @@ impl Pocket {
             _ => return wrong("this can't be tried out"),
         };
         let (sig, plan) = (tr.sig, tr.plan.clone());
+        let gift = match plan {
+            Plan::Coin(_) => self.bring_fee(&event),
+            _ => None,
+        };
+        if let Some(Event::RingPayment { ref payment, last_id }) = gift {
+            let taken = self.books.process_ring_payment(payment.clone(), last_id);
+            taken.or_else(|err| wrong(format!("the fee for this can't come out of hiding ({:?})", err)))?;
+            println!("there isn't enough in the open for the fee, so {} come out of hiding first. everyone can see \
+                that your open address gets that, but not from where.", threads(payment.payout.as_ref()
+                .map_or(0, |payout| payout.tokens)));
+        }
         self.books.process_transaction(tr).or_else(|err| match (err, plan) {
             (AccountingError::Program(ProgramError::NoSuchProgram), _) => wrong("there is no program with this name"),
             (AccountingError::Program(ProgramError::TooExpensive), _) => {
