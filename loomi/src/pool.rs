@@ -197,7 +197,9 @@ impl Pool {
         }
         for sell in &sells {
             self.coins += orders[sell.place].brings;
-            gets[sell.place] = Some(without_part(sell.coins * threads / coins) as u64);
+            let worth = sell.coins * threads / coins;
+            traded += worth;
+            gets[sell.place] = Some(without_part(worth) as u64);
         }
         // Only now, because the buyers can get more than the pool had before the sellers came.
         for (order, amount) in orders.iter().zip(&gets) {
