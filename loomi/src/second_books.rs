@@ -22,6 +22,7 @@ use machine::MAX_TURN_BYTES;
 use one_time_address::OneTimeAddress;
 use packed;
 use plan::{Plan, Witness};
+use pool::{Order, Side};
 use program_book::ProgramBook;
 use ring_payment::RingPayment;
 use ring_signature::KeyImage;
