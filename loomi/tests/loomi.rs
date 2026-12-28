@@ -17394,6 +17394,187 @@ fn a_running_network_goes_over_to_markets_in_the_same_turn() {
 }
 
 #[test]
+fn a_preview_says_what_an_order_will_get() {
+    let bank = KeyPair::new();
+    let network = open_with_stakes(&bank, &[1_000]).0.with_rules(MARKETS);
+    let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
+    let made = Transaction::new_coin_with_market(&bank, 1_000_000, CoinName::new("Paper Boat", "BOAT").unwrap(), stamps.make(0));
+    let coin = made.sig;
+    let mut ledger = network.opening.clone();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    acc.process_transaction(made).unwrap();
+    record(acc, &mut ledger);
+    // Go on to this turn, with one order in it, and say what the bank has then.
+    let mut go_on = |order: Option<Order>, to: u64| {
+        if let Some(order) = order {
+            let turn = ledger.len() as u64 - 2;
+            let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+            acc.process_transaction(Transaction::new_trade(&bank, coin, order, to + 500, stamps.make(turn))).unwrap();
+            record(acc, &mut ledger);
+        }
+        while (ledger.len() as u64) < to + 2 {
+            let id = ledger[ledger.len() - 1].id;
+            ledger.push(create_entry(&id, 0, vec![]));
+        }
+        Accountant::new_from_entries(ledger.clone(), None)
+    };
+    let has = |acc: &Accountant| acc.coins.balance(&coin, &bank.pubkey());
+    let look = |acc: &Accountant, side, brings, turn| Preview::new(acc.coins.markets().get(&coin).unwrap(), side, brings, turn);
+
+    // In the opening it counts who is there already, and says how much the price moves.
+    let acc = go_on(Some(buy(500)), 50);
+    let preview = look(&acc, Side::Buy, 1_000, 50).unwrap();
+    assert_eq!((preview.is_opening, preview.start, preview.end), (true, 50, OPENING - 1));
+    assert_eq!(preview.gets, 990 * 1_000_000 / (FIRST_THREADS + 2 * (990 + 495)));
+    assert_eq!(preview.least(), preview.gets / 2);
+    assert!(preview.worse > 290 && preview.worse < 310 && preview.back < 700, "{:?}", preview);
+    let told = preview.explain("BOAT-1").join("\n");
+    assert!(told.contains("percent worse than the price now") && told.contains(&format!("you would have {} threads left", preview.back)));
+    let before = has(&acc);
+    let acc = go_on(Some(buy(1_000)), OPENING);
+    // Both orders were from the bank, and one got half of what the other did.
+    assert_eq!(has(&acc) - before, preview.gets + 495 * 1_000_000 / (FIRST_THREADS + 2 * (990 + 495)));
+
+    // Later it is right to the last coin, also about selling again. Whoever comes near the end of a round is told to wait.
+    let turn = OPENING;
+    let preview = look(&acc, Side::Buy, 300, turn).unwrap();
+    assert_eq!((preview.is_opening, preview.start, preview.end), (false, turn, OPENING - 1 + ROUND));
+    assert_eq!(look(&acc, Side::Buy, 300, turn + 7).unwrap().start, turn + ROUND);
+    let (before, end) = (has(&acc), preview.end + 1);
+    let acc = go_on(Some(buy(300)), end);
+    assert_eq!(has(&acc) - before, preview.gets);
+    let threads = acc.get_balance(&bank.pubkey()).unwrap();
+    let acc = go_on(Some(sell(preview.gets)), end + ROUND);
+    // The bank made the coin, so one thread more can be its part.
+    let back = (acc.get_balance(&bank.pubkey()).unwrap() - threads) as u64;
+    assert!(back >= preview.back && back <= preview.back + 2, "{} and {:?}", back, preview);
+    // Next to nothing gets nothing, and very little moves nothing.
+    assert_eq!(look(&acc, Side::Sell, 1, end + ROUND), None);
+    let small = look(&acc, Side::Buy, 1_000_000, end + ROUND).unwrap();
+    assert!(small.gets < 1_000_000 / 2 && small.worse > 1_000);
+
+    // The key for a market is always the same for one wallet and coin, and it isn't the ordinary one.
+    let secret = Mint::new(1);
+    let open = |key: KeyPair| Wallet::new(key, network.seed, network.stakes(), &[]).unwrap();
+    let (wallet, again, other) = (open(secret.keypair()), open(secret.keypair()), open(KeyPair::new()));
+    let key = |wallet: &Wallet, coin: &Signature| wallet.market_key(coin).pubkey();
+    assert_eq!(key(&wallet, &coin), key(&again, &coin));
+    let all: HashSet<PublicKey> = vec![key(&wallet, &coin), key(&other, &coin), key(&wallet, &Signature::default()), wallet.pubkey()]
+        .into_iter().collect();
+    assert_eq!(all.len(), 4);
+
+    // What somebody typed about a coin, on two lines, with a picture or without.
+    let picture = vec!["c".repeat(32); 32].join("\n");
+    let look = CoinLook::read(&format!("a boat\nof paper\n\n{}\n", picture)).unwrap();
+    assert_eq!((look.text(), look.picture().is_some()), ("a boat of paper", true));
+    assert!(CoinLook::read("only words\n").unwrap().picture().is_none());
+    assert!(CoinLook::read("words\n\nccc\nccc").unwrap_err().contains("32 rows"));
+}
+
+#[test]
+fn a_wallet_opens_a_market_and_nobody_sees_who_buys() {
+    let folder = std::env::temp_dir().join(format!("loomi-market-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = homes_in(&folder, &["machine"], 8_000).remove(0);
+    let names = ["bank", "mia", "ann", "rob", "dan"];
+    let keys: Vec<KeyPair> = names.iter()
+        .map(|name| key_file::open_or_create_locked(&folder.join(name), "otter").unwrap()).collect();
+    let stakes = Some((home.card().key, 1_000)).into_iter().collect();
+    let network = Network::open_with_stakes(&keys[0], 100_000, &stakes, 2, 600, 0).with_rules(VERSION);
+    let paper = Invitation::new(network, Duration::from_millis(400), vec![home.card().clone()]);
+    home.join(&paper).unwrap();
+    let place = folder.join("machine");
+    let machine = OnItsOwn::start(&place, folder.join("said"));
+    machine.wait_until_it_says("settled up to turn");
+    let run = |who: &str, what: &str, more: &[&str]| {
+        let wallet = folder.join(who);
+        let mut words = vec![what, wallet.to_str().unwrap(), place.to_str().unwrap()];
+        words.extend(more);
+        wallet_says("otter", &words)
+    };
+    let does = |who: &str, what: &str, more: &[&str], lines: &[&str]| {
+        let (is_done, text) = run(who, what, more);
+        assert!(is_done, "{} {:?}\n{}", what, more, text);
+        println!("{} {} {:?}\n{}", who, what, more, text);
+        lines.iter().for_each(|line| assert!(text.contains(line), "{:?} is missing in\n{}", line, text));
+        text
+    };
+    let fails = |who: &str, what: &str, more: &[&str], line: &str| {
+        let (is_done, text) = run(who, what, more);
+        assert!(!is_done && text.contains(line), "{} {:?}, and not {:?}\n{}", what, more, line, text);
+        assert!(!folder.join(format!("{}.unsent", who)).exists());
+    };
+    // The first number after these words.
+    let number = |text: &str, words: &str| -> u64 {
+        let rest = text.split(words).nth(1).unwrap_or_else(|| panic!("{:?} is missing in\n{}", words, text));
+        rest.split(|c: char| !c.is_ascii_digit()).find(|word| !word.is_empty()).unwrap().parse().unwrap()
+    };
+
+    // Everybody only has secret money, like after asking for test money.
+    does("bank", "hide", &["20000"], &[]);
+    for key in &keys[1..4] {
+        does("bank", "pay", &[&spelled::hidden(&ReceiverKeys::from_keypair(key).address()), "1500"], &[]);
+    }
+    // Mia makes the coin and opens its market in one command.
+    let about = folder.join("about");
+    fs::write(&about, format!("It's only paper, but it floats!\n\n{}", "cccccccccccccccc4444444444444444\n".repeat(32))).unwrap();
+    let about = about.to_str().unwrap();
+    fails("mia", "open-market", &["999", "BOAT", "Paper", "Boat"], "at least 1000");
+    let text = does("mia", "open-market", &["1000000", "BOAT", "Paper", "Boat", "about", about],
+        &["you made BOAT-1, Paper Boat, and its market is open", "you have none", "pays the same price"]);
+    let ends = number(&text, "until the end of turn");
+    does("ann", "find-coin", &["BOAT"], &["its maker says: It's only paper, but it floats!", "it has a picture"]);
+
+    // Rob buys at once. Ann looks first, and that sends nothing.
+    does("rob", "buy", &["BOAT", "1000"], &["come out of hiding for this, to a key that this wallet only uses for this coin",
+        "it can't be taken back", "it is settled after turn"]);
+    let told = does("ann", "price", &["BOAT", "buy", "1000"], &["percent worse", "whoever is first", "this only looked"]);
+    let expected = number(&told, "you would get");
+    does("ann", "show", &[], &["in secret: 1500 threads"]);
+    does("ann", "buy", &["BOAT", "1000", "1"], &["it is settled after turn"]);
+    does("ann", "show", &[], &["an order of yours waits at the market of BOAT-1, Paper Boat, with 1000 threads"]);
+    while paper.clock().turn().unwrap() < ends + 4 {
+        sleep(Duration::from_millis(50));
+    }
+    let mine = |who: &str| number(&does(who, "show", &[], &[]), "from the market of BOAT-1, Paper Boat:");
+    let has = mine("ann");
+    assert_eq!((has, mine("rob")), (expected, expected));
+    assert_eq!(has, 990 * 1_000_000 / (FIRST_THREADS + 2 * 2 * 990));
+
+    // She sells half of it. The wallet waits until it is settled, and hides what she got.
+    fails("ann", "sell", &["BOAT", "999999"], "doesn't have that much of BOAT-1");
+    let secret = number(&does("ann", "show", &[], &[]), "in secret:");
+    let half = (has / 2).to_string();
+    let text = does("ann", "sell", &["BOAT", &half], &[&format!("you sold {} of BOAT-1", half), "went back into hiding"]);
+    let hidden = number(&text, "you only paid the fee.\n").max(number(&text, "of BOAT-1.\n"));
+    assert!(hidden > 0);
+    let now = number(&does("ann", "show", &[], &[]), "in secret:");
+    assert!(now > secret && now < secret + 1_000, "{} and {}", secret, now);
+    // She wants too much for the rest, and has it back.
+    does("ann", "sell", &["BOAT", "all", "5000"], &["nothing happened"]);
+    assert_eq!(mine("ann"), has - has / 2);
+    // And she gives some to dan, who sells it. That was on his open address, so it stays in the open.
+    does("ann", "send-coin", &["BOAT", &spelled::open(&keys[4].pubkey()), "9000"], &["you sent 9000 of BOAT-1"]);
+    assert_eq!(mine("ann"), has - has / 2 - 9_000);
+    does("bank", "pay-openly", &[&spelled::open(&keys[4].pubkey()), "10"], &[]);
+    does("dan", "sell", &["BOAT", "all"], &["you sold 9000 of BOAT-1", "these coins were on your open address"]);
+    // The maker earned something, and has none.
+    does("mia", "price", &["BOAT"], &["its maker bought 0 of it in the opening", "got 1"]);
+
+    // The ledger shows orders, and nowhere the open addresses of ann and rob.
+    drop(machine);
+    let ledger = place.join("ledger");
+    let mut reader = paper.network.machine(KeyPair::new()).unwrap();
+    reader.keep_ledger(&ledger).unwrap();
+    let bytes = serialize(&reader.history().to_vec()).unwrap();
+    let is_there = |key: &KeyPair| bytes.windows(32).any(|part| part == &key.pubkey()[..]);
+    assert_eq!(keys.iter().map(is_there).collect::<Vec<_>>(), vec![true, true, false, false, true]);
+    let verdict = judge(&evidence(&paper.network, &[("machine", &ledger)]));
+    assert!(verdict.is_good(), "{:?}", verdict.explain());
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn the_networks_own_money_is_called_threads() {
     assert_eq!((threads(1u64), threads(0i64), test_threads(100)),
         ("1 thread".to_string(), "0 threads".to_string(), "100 test threads".to_string()));
