@@ -66,6 +66,7 @@ const readLiar = (reader) => {
 class Voters {
     // root is the hash of everything in the opening.
     constructor(opening, root) {
+        if (!opening) return;
         this.period = opening.period;
         this.reward = opening.reward;
         this.isOpen = opening.isOpen;
