@@ -31,6 +31,36 @@ use transaction::Transaction;
 use two_stories::TwoStories;
 use user_coin::{CoinAction, CoinId};
 
+/// What to call the coins that people made, as far as these entries show it.
+struct CoinNames {
+    labels: HashMap<CoinId, String>,
+    /// How many were made so far. None if there may be some that these entries don't show.
+    count: Option<u64>,
+}
+
+impl CoinNames {
+    fn hear(&mut self, tr: &Transaction) {
+        let name = match tr.plan {
+            Plan::Coin(CoinAction::Create { .. }) => None,
+            Plan::Coin(CoinAction::CreateNamed { ref name, .. }) => Some(name),
+            _ => return,
+        };
+        self.count = self.count.map(|count| count + 1);
+        if let Some(name) = name {
+            let number = self.count.map_or(String::new(), |count| format!("-{}", count));
+            self.labels.insert(tr.sig, format!("{}{}", name.ticker(), number));
+        }
+    }
+
+    /// A coin without a name only has the start of its id.
+    fn show(&self, coin: &CoinId) -> String {
+        match self.labels.get(coin) {
+            Some(label) => format!("{} ({})", label, short(coin)),
+            None => short(coin),
+        }
+    }
+}
+
 /// The ledger's clock, as far as these entries show it.
 struct Clock {
     /// Whoever got all the money at the start. See `Accountant::new_from_entries`.
