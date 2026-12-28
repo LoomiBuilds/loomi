@@ -155,6 +155,18 @@ fn good<T, E: Display>(result: ::std::result::Result<T, E>) -> T {
     })
 }
 
+/// Read what other runs printed. This ends with an error if one of them went wrong.
+fn add_up(files: &[OsString]) {
+    let mut totals = Totals::default();
+    for file in files {
+        totals.add(&Path::new(file).display().to_string(), &good(read_to_string(file)));
+    }
+    totals.explain().iter().for_each(|line| println!("{}", line));
+    if !totals.is_good() {
+        exit(1);
+    }
+}
+
 /// Come in like a stranger, who only knows the name of the network and an address, and go on as a machine. If nobody
 /// is there, try the next address.
 fn join_late(words: &[String]) {
