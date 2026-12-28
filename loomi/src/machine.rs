@@ -1076,8 +1076,18 @@ impl Machine {
     /// Who has this turn if it follows the entry `after`? None if that isn't known, or if somebody on
     /// that branch spent money that they don't have.
     fn leader_after(&mut self, after: &Hash, turn: u64) -> Option<PublicKey> {
-        if !self.accountant.stakes.is_open() || *after == self.last_id() {
+        if !self.accountant.stakes.is_open() {
             return Some(self.leader(turn));
+        }
+        let voters = self.voters_after(after, turn)?;
+        Some(self.draw(&voters, turn))
+    }
+
+    /// Whose stake counts in this turn if it follows the entry `after`? This is the same wherever this
+    /// machine is itself. None as in `leader_after`.
+    fn voters_after(&mut self, after: &Hash, turn: u64) -> Option<Stakes> {
+        if !self.accountant.stakes.is_open() || *after == self.last_id() {
+            return Some(self.voters_at(turn).into_owned());
         }
         // How far does its history go together with that one?
         let mut id = *after;
@@ -1091,7 +1101,7 @@ impl Machine {
         };
         let needed = self.accountant.stakes.turns_before(turn);
         if shared >= needed {
-            return Some(self.leader(turn));
+            return Some(self.voters_at(turn).into_owned());
         }
         // Not far enough, so work it out from that branch. It is the same for all turns of a period.
         let (mut before, mut rest): (Hash, &[Entry]) = (*after, &[]);
@@ -1101,7 +1111,7 @@ impl Machine {
             rest = &turn.entries;
         }
         // The turns that nobody took come first in the next one, so the period can end in there.
-        let missing = (needed - self.branches.next_turn(&before)?) as usize;
+        let missing = needed.saturating_sub(self.branches.next_turn(&before)?) as usize;
         let rest = &rest[..missing.min(rest.len())];
         let key = (rest.last().map_or(before, |entry| entry.id), needed);
         if !self.elsewhere.contains_key(&key) {
@@ -1110,7 +1120,7 @@ impl Machine {
             let stakes = self.accountant.stakes_after(&history);
             self.elsewhere.insert(key, stakes.map(|stakes| stakes.voters_at(turn).clone()));
         }
-        self.elsewhere[&key].as_ref().map(|voters| self.draw(voters, turn))
+        self.elsewhere[&key].clone()
     }
 
     /// The furthest history that more than two thirds of the stake voted for, as far as this
