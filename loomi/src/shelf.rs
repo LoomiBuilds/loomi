@@ -181,7 +181,8 @@ impl Shelf {
     pub fn new(invitation: Invitation, own: PublicKey) -> Option<Self> {
         let books = Accountant::replay(&invitation.network.opening, &invitation.network.seed, None).ok()?;
         let log = TradeLog::new(&invitation.network.opening[1]);
-        Some(Shelf { invitation, own, books, log, made_in: vec![], turns: 0, remembered: RefCell::default() })
+        Some(Shelf { invitation, own, books, log, made_in: vec![], turns: 0, written: WrittenDown::default(), sure: None,
+            remembered: RefCell::default() })
     }
 
     /// How many turns it has read.
