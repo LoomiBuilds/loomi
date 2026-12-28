@@ -16744,7 +16744,7 @@ fn a_cheating_machine_earns_little_from_an_order_with_a_close_limit() {
     let bank = KeyPair::new();
     let mut one = OneMachine::new(&bank, EVERY_TURN);
     let (ann, mallory) = (KeyPair::new(), KeyPair::new());
-    one.write([&ann, &mallory].iter().map(|who| Transaction::new(&bank, who.pubkey(), 20_000, one.stamps.make(0))).collect());
+    one.write([&ann, &mallory].iter().map(|who| Transaction::new(&bank, who.pubkey(), 4_000, one.stamps.make(0))).collect());
     let made = one.market(&bank, 1_000_000, "BOAT");
     let coin = made.sig;
     one.write(vec![made]);
