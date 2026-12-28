@@ -192,7 +192,7 @@ the end, then buy or sell, and how much, such as BOAT-1 buy 4 LOOM, or BOAT-1 se
   cargo run --release --bin wallet buy my-wallet my-machine
 
 if the price gets worse than your limit before your order has its turn, you get back what you brought. your wallet says what
-the limit is. when many people buy at once, you can put more room behind the order, such as BOAT-1 40 within 20. then you
+the limit is. when many people buy at once, you can put more room behind the order, such as BOAT-1 4 LOOM within 20. then you
 may also get up to 20 percent less.
 
 12. sell some, whenever you like. put the coin and how many at the end, such as BOAT-1 all:
