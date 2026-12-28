@@ -311,6 +311,7 @@ impl MarketBook {
     pub(crate) fn open(&mut self, coin: CoinId, maker: PublicKey, supply: u64, turn: u64) -> bool {
         let is_quick = self.every_turn;
         let (pool, counted) = match is_quick {
+            true if self.in_looms => (Pool::counting(supply, FIRST_LOOMS), COUNTED),
             true => (Pool::new(supply), COUNTED),
             false => (Pool::counting(supply, FIRST_THREADS_BEFORE), OPENING),
         };
