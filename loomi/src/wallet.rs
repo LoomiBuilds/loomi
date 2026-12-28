@@ -14,7 +14,7 @@ use coin_name::CoinName;
 use coin_note::CoinNote;
 use entry::Entry;
 use event::Event;
-use hash::Hash;
+use hash::{hash, Hash};
 use hidden_deposit::HiddenDeposit;
 use hidden_payment::Coin;
 use holding::Holding;
