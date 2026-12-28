@@ -433,6 +433,11 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>, door: Option<S
                 again, and please tell whoever makes this program.", folder.display());
             exit(BROKEN);
         }
+        if door.as_ref().map_or(false, |door| !door.is_open()) {
+            eprintln!("the door for websites is closed, because something in it broke. the machine goes on. to open the door again, \
+                start the machine again.");
+            door = None;
+        }
         let (known, change, stopped) = node.look(|machine| {
             (machine.knows_version(), machine.settled_change(), machine.too_old())
         });
