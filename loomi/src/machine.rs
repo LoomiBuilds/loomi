@@ -2115,6 +2115,7 @@ impl Machine {
             self.waiting.push_front(&left);
             self.root = RunningRoot::new(&self.history);
             self.accountant.start_again(&self.history);
+            self.walks += 1;
         }
         for (here, turn) in ahead {
             if !self.carry_out(&turn) {
