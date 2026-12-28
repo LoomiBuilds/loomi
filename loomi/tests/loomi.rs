@@ -13241,6 +13241,18 @@ fn a_machine_that_took_a_wrong_turn_does_not_ask_the_same_for_ever() {
     assert_eq!(guest.history(), machines[0].history(), "it never gets past turn {}", turns - 3);
 }
 
+/// This one votes for two versions of the last turn in here.
+fn two_votes(liar: &KeyPair, network: &Network, history: &[Entry]) -> TwoStories {
+    let vote = |events: Vec<Event>| {
+        let mut history = history[..history.len() - 1].to_vec();
+        let (num_hashes, last) = (network.hashes_per_turn, history[history.len() - 1].id);
+        history.push(Entry { num_hashes, id: next_hash(&last, num_hashes, &events), events });
+        SignedVote::new(&mut Tower::new(network.seed, num_hashes), liar, &history).unwrap()
+    };
+    let paid = Transaction::new(liar, liar.pubkey(), 1, network.seed);
+    TwoStories::from_votes(&vote(vec![]), &vote(vec![Event::Transaction(paid)])).unwrap()
+}
+
 #[test]
 fn a_liar_and_one_missing_machine_do_not_stop_the_votes() {
     let (bank, mints) = (Mint::new(1), (0..5).map(|_| Mint::new(1)).collect::<Vec<_>>());
