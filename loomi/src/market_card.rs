@@ -15,7 +15,7 @@ use spelled;
 use std::collections::HashMap;
 use threads::threads;
 use trades::{decimal, Round, Trades};
-use user_coin::{CoinBook, CoinId};
+use user_coin::{CoinBook, CoinId, MadeCoin};
 
 /// A card has the newest prices, up to so many. A market that runs for years has millions.
 pub const NEWEST: usize = 100;
