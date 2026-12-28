@@ -50,7 +50,6 @@ use bincode::{serialize, serialized_size};
 use branches::Branches;
 use check_up::{CheckUp, Untrue};
 use checked::{Checked, Signatures};
-use crowd::random_below;
 use entry::Entry;
 use event::Event;
 use finding::Finding;
@@ -125,10 +124,6 @@ const MAX_SAID_AGAIN: usize = 800;
 
 /// How often to say the same event again. If nobody wrote it by then, it may not be possible.
 const MAX_REPEATS: usize = 5;
-
-/// If a payment that everyone should have waits for so many turns, say it again, or up to two times as many. After
-/// that it takes twice as long each time.
-const LONG_WAIT: u64 = 8;
 
 /// How many votes to remember from one voter while nothing is decided.
 const MAX_VOTES_EACH: usize = 32;
@@ -278,12 +273,6 @@ struct Handed {
     repeats: usize,
 }
 
-/// How long to wait before saying again what somebody else said, if that was done so many times already.
-fn long_wait(repeats: usize) -> u64 {
-    let least = LONG_WAIT << repeats;
-    least + random_below(least + 1)
-}
-
 type Stakes = HashMap<PublicKey, i64>;
 
 /// All amounts at the end of the history whose last entry is `id`.
@@ -355,8 +344,6 @@ pub struct Machine {
     tap: Option<Tap>,
     /// The ones of those that nobody else may know of, the longest ago first.
     handed: VecDeque<Handed>,
-    /// The ones that somebody else told everyone, who may be gone by now. `said` is when to say them next.
-    overheard: VecDeque<Handed>,
     /// The newest turn of somebody else that could have had more in it.
     had_room: Option<u64>,
     /// The turn it was when it last heard something.
@@ -377,6 +364,9 @@ pub struct Machine {
     asks: usize,
     /// Where the branches ended when it last asked.
     asked_from: Vec<Hash>,
+    /// The last turn of the last answer, if it is here. An answer can be full of turns that are here already.
+    /// Without this it would ask for the same ones for ever.
+    reached: Option<Hash>,
     /// The last turn that this machine wrote. It never writes one twice.
     last_written: Option<u64>,
     /// Where it writes down its votes and turns before it sends them, if anywhere.
@@ -471,7 +461,6 @@ impl Machine {
             wishes: HashMap::new(),
             tap: None,
             handed: VecDeque::new(),
-            overheard: VecDeque::new(),
             had_room: None,
             now: 0,
             checked: Checked::default(),
@@ -1076,18 +1065,8 @@ impl Machine {
     /// Who has this turn if it follows the entry `after`? None if that isn't known, or if somebody on
     /// that branch spent money that they don't have.
     fn leader_after(&mut self, after: &Hash, turn: u64) -> Option<PublicKey> {
-        if !self.accountant.stakes.is_open() {
-            return Some(self.leader(turn));
-        }
-        let voters = self.voters_after(after, turn)?;
-        Some(self.draw(&voters, turn))
-    }
-
-    /// Whose stake counts in this turn if it follows the entry `after`? This is the same wherever this
-    /// machine is itself. None as in `leader_after`.
-    fn voters_after(&mut self, after: &Hash, turn: u64) -> Option<Stakes> {
         if !self.accountant.stakes.is_open() || *after == self.last_id() {
-            return Some(self.voters_at(turn).into_owned());
+            return Some(self.leader(turn));
         }
         // How far does its history go together with that one?
         let mut id = *after;
@@ -1101,26 +1080,17 @@ impl Machine {
         };
         let needed = self.accountant.stakes.turns_before(turn);
         if shared >= needed {
-            return Some(self.voters_at(turn).into_owned());
+            return Some(self.leader(turn));
         }
-        // Not far enough, so work it out from that branch. It is the same for all turns of a period.
-        let (mut before, mut rest): (Hash, &[Entry]) = (*after, &[]);
-        while self.branches.next_turn(&before)? > needed {
-            let turn = self.branches.turn(&before)?;
-            before = turn.after;
-            rest = &turn.entries;
-        }
-        // The turns that nobody took come first in the next one, so the period can end in there.
-        let missing = needed.saturating_sub(self.branches.next_turn(&before)?) as usize;
-        let rest = &rest[..missing.min(rest.len())];
-        let key = (rest.last().map_or(before, |entry| entry.id), needed);
+        // Not far enough, so work it out from that branch. This takes long, but it happens rarely.
+        let mut history = self.branches.history(after)?;
+        history.truncate(needed as usize + 2);
+        let key = (history.last()?.id, self.accountant.stakes.turns_before(turn));
         if !self.elsewhere.contains_key(&key) {
-            let mut history = self.branches.history(&before)?;
-            history.extend_from_slice(rest);
-            let stakes = self.accountant.stakes_after(&history);
+            let stakes = Accountant::stakes_after(&history);
             self.elsewhere.insert(key, stakes.map(|stakes| stakes.voters_at(turn).clone()));
         }
-        self.elsewhere[&key].clone()
+        self.elsewhere[&key].as_ref().map(|voters| self.draw(voters, turn))
     }
 
     /// The furthest history that more than two thirds of the stake voted for, as far as this
@@ -1199,12 +1169,7 @@ impl Machine {
         if self.leader(now) != me {
             return vec![];
         }
-        // Somebody may have voted and gone off, and only a few heard it. As long as nothing later is settled,
-        // that vote still counts. If the others never hear it, they count differently, and each side can be
-        // sure forever that it has more votes than the other.
-        let decided = self.decided.as_ref().map_or(0, |decided| decided.slot);
-        let votes = self.newest_votes.values();
-        let votes = votes.filter(|vote| vote.slot + RECENT_TURNS >= now || vote.slot > decided);
+        let votes = self.newest_votes.values().filter(|vote| vote.slot + RECENT_TURNS >= now);
         // Many of these are the newest ones too.
         let deciding = self.deciding_votes.iter();
         let deciding = deciding.filter(|vote| self.newest_votes.get(&vote.voter) != Some(*vote));
@@ -1448,28 +1413,7 @@ impl Machine {
             handed.repeats += 1;
             Message::Event(handed.event.clone())
         });
-        let mut lost: Vec<Message> = lost.collect();
-        lost.extend(self.say_overheard(had_room, now));
-        lost
-    }
-
-    /// Whoever told everyone about a payment looks after it. But that machine can be killed right then, and
-    /// if the network was cut in two, only those have it who never get a turn. So everyone who has
-    /// it says it again after a while. When that is comes from chance, and it is the same for all of them, so it
-    /// says nothing about whose wallet it came from. What nobody could pay stays where it is.
-    fn say_overheard(&mut self, had_room: u64, now: u64) -> Vec<Message> {
-        let (waiting, rules) = (&self.waiting, &self.rules);
-        self.overheard.retain(|other| {
-            other.repeats < MAX_REPEATS && rules.allows(&other.event, now) && waiting.contains(&other.event)
-        });
-        let accountant = &self.accountant;
-        let due = self.overheard.iter_mut().filter(|other| other.said < had_room);
-        let due = due.filter(|other| accountant.backing(&other.event).map_or(false, |backing| backing.is_enough()));
-        due.take(MAX_SAID_AGAIN).map(|other| {
-            other.repeats += 1;
-            other.said = now + long_wait(other.repeats);
-            Message::Event(other.event.clone())
-        }).collect()
+        lost.collect()
     }
 
     /// Have its last vote written down, if nobody did that in this period yet. It earns something for
@@ -1609,9 +1553,7 @@ impl Machine {
             }
             Message::Events(events) => {
                 for event in self.keep_good(events) {
-                    if self.wait(event.clone()) && self.overheard.len() < MAX_WAITING {
-                        self.overheard.push_back(Handed { event, said: now + long_wait(0), repeats: 0 });
-                    }
+                    self.wait(event);
                 }
                 self.make_room();
                 vec![]
@@ -2071,17 +2013,11 @@ impl Machine {
             }
             // From the opening on, it would take any side road that nobody follows any more, because the votes
             // are for turns that it doesn't have.
-            // After a restart it may only know what settled its turns before that one.
-            let settled = self.certain.iter().chain(&self.proven_here).map(|vote| vote.id);
-            let start = self.firm.into_iter().chain(settled).find(|id| self.branches.contains(id));
+            let start = self.firm.filter(|id| self.branches.contains(id));
             let start = start.unwrap_or_else(|| self.branches.root());
-            // Who counts is up to that place, and not to where this machine is now. A stake can change on
-            // one side only, and then each side could point to the other one, and it would never stop.
-            // Ethereum counts by the stakes of the last justified block for the same reason.
-            let next = self.branches.next_turn(&start).expect("it was just found");
-            let voters = self.voters_after(&start, next);
-            let voters = voters.unwrap_or_else(|| self.voters_at(next).into_owned());
+            let voters = self.voters_at(self.next_turn());
             let best = self.branches.heaviest_after(&start, &self.vote_ids(), &voters);
+            drop(voters);
             self.meter.switch(work);
             if best == self.last_id() {
                 return left;
