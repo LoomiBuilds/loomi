@@ -554,6 +554,37 @@ impl Pocket {
         self.wallet.unhide(&self.secret, self.wallet.pubkey(), missing)
     }
 
+    /// What a key needs that is only for one coin, out of hiding: so many tokens and the fee. None if it has that already.
+    fn bring_to(&self, key: PublicKey, event: &Event, tokens: u64) -> Result<Option<Event>> {
+        let missing = tokens.saturating_add(self.secret.fee_of(event)).saturating_sub(self.open_of(&key));
+        if missing == 0 {
+            return Ok(None);
+        }
+        self.check_secret(missing)?;
+        let gift = self.wallet.unhide(&self.secret, key, missing);
+        gift.map_or_else(|| wrong("this can't be paid with the coins in here"), |gift| Ok(Some(gift)))
+    }
+
+    /// Hide what this key has in the open. Returns how much that is, or None if it isn't more than the fee.
+    fn hide_from(&self, key: KeyPair, books: &Accountant) -> Result<Option<u64>> {
+        match Owned::new(key, books).collect(&self.wallet, &self.secret) {
+            Some((event, tokens)) => self.send(&[event]).map(|_| Some(tokens)),
+            None => Ok(None),
+        }
+    }
+
+    /// Which key has so many of this coin? The one from its market comes first. None is the ordinary one.
+    fn key_with(&self, coin: &CoinId, amount: u64) -> Option<KeyPair> {
+        let key = self.wallet.market_key(coin);
+        let has = |owner: &PublicKey| self.books.coins.balance(coin, owner);
+        if has(&key.pubkey()) >= amount || has(&self.wallet.pubkey()) < amount { Some(key) } else { None }
+    }
+
+    fn market(&self, coin: &MadeCoin) -> Result<&Market> {
+        let problem = format!("{} has no market. only a coin that was made with open-market has one", coin_finder::title(coin));
+        self.books.coins.markets().get(&coin.id).map_or_else(|| wrong(problem), Ok)
+    }
+
     /// The books again, with what was sent just now in them.
     fn read_again(&self) -> Result<Accountant> {
         let network = &self.invitation.network;
