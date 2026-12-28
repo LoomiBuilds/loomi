@@ -13,7 +13,7 @@ use home::Home;
 use machine::Machine;
 use node::{Node, PAUSE};
 use plan::Plan;
-use pool::{Order, Side, FIRST_THREADS, POOL_PART};
+use pool::{Order, Pool, Side, POOL_PART};
 use price::period_in;
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use stamp::Stamps;
