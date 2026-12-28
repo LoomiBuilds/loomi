@@ -17896,7 +17896,7 @@ fn the_checker_counts_every_coin_at_a_market() {
         secret: 0,
         coins: vec![(coin, acc.coins.balance(&coin, &keys[i].pubkey()) + more)],
     };
-    let share = 99 * 1_000_000 / (FIRST_THREADS + 2 * 198);
+    let share = 99 * 1_000_000 / (FIRST_THREADS_BEFORE + 2 * 198);
     assert_eq!(claim(0, 0).coins[0].1, share - 500);
     all.claims = vec![claim(0, 0), claim(1, 0)];
     let verdict = judge(&all);
