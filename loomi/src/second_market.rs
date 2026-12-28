@@ -66,7 +66,7 @@ impl SecondMarket {
 
     /// Would an order of this turn be settled until `last`?
     pub fn is_in_time(&self, turn: u64, last: u64) -> bool {
-        last >= turn && (turn..last + 1).take((OPENING + ROUND) as usize).any(|turn| self.is_over(turn))
+        last >= turn && (turn..last.saturating_add(1)).take((OPENING + ROUND) as usize).any(|turn| self.is_over(turn))
     }
 
     pub fn add(&mut self, owner: PublicKey, is_buy: bool, brings: u64, least: u64) {
