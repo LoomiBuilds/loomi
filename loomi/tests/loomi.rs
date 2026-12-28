@@ -16574,7 +16574,7 @@ fn a_running_network_goes_over_to_coins_with_names() {
 
     // It gets the new program, goes on from its own folder, and comes to the same coins with the same numbers.
     drop(machines.pop());
-    machines.push(reopen(VERSION));
+    machines.push(reopen(NAMED_COINS));
     (first + 15..first + 30).for_each(|turn| live_through(&mut machines, &all, turn));
     assert!(machines[3].history() == machines[0].history() && machines[3].too_old().is_none());
     let made: Vec<Vec<_>> = machines.iter().map(|machine| {
