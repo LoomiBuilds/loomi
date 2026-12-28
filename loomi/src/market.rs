@@ -193,6 +193,8 @@ impl Market {
             MarketPart::WaitingThreads => waits(Side::Buy),
             MarketPart::WaitingCoins => waits(Side::Sell),
             MarketPart::OpeningEnds => self.opening_ends,
+            MarketPart::MakerBought => self.maker_bought,
+            MarketPart::Traded => self.traded.min(u128::from(u64::max_value())) as u64,
         }
     }
 }
