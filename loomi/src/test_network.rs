@@ -187,7 +187,7 @@ the end, then buy or sell, and how much, such as BOAT-1 buy 4 LOOM, or BOAT-1 se
 
   cargo run --release --bin wallet price my-wallet my-machine
 
-11. buy some. put the coin and how many threads you bring at the end, such as BOAT-1 40:
+11. buy some. put the coin and how much money you bring at the end, such as BOAT-1 4 LOOM:
 
   cargo run --release --bin wallet buy my-wallet my-machine
 
