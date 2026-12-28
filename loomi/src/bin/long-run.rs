@@ -210,6 +210,8 @@ struct Machines<'a> {
     since: Instant,
     sightings: Vec<Sighting>,
     kills: usize,
+    /// Which machines stopped because they didn't know the new rules, and since which turn those count, as they said.
+    too_old: Vec<(usize, u64)>,
     has_lied: bool,
     problems: Vec<String>,
 }
