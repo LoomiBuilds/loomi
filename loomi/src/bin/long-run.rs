@@ -56,7 +56,7 @@ use solana::one_time_address::ReceiverKeys;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::spelled;
 use solana::tally::{self, Run};
-use solana::threads;
+use solana::threads::{self, threads, LOOM};
 use solana::unsent::Unsent;
 use solana::versions::{LOOMS, VERSION};
 use solana::wallet::{market_key, order_ends};
