@@ -56,6 +56,7 @@ impl Finding {
             (Finding::Impossible { leader, .. }, Finding::Impossible { leader: other, .. }) => {
                 leader == other
             }
+            (Finding::Deaf, Finding::Deaf) => true,
             _ => false,
         }
     }
