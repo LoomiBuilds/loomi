@@ -79,12 +79,17 @@ impl MarketCard {
 
     pub fn explain(&self) -> Vec<String> {
         let count = |text: &str| threads(text.parse::<u64>().unwrap_or(0));
+        let early = match self.opening_until_turn {
+            Some(_) => "in the opening".to_string(),
+            None => format!("until turn {}", self.maker_counted_until_turn),
+        };
         vec![
-            if self.is_opening {
-                format!("  its market is opening. everybody who buys until the end of turn {} pays the same price. it is \
-                    turn {} now", self.opening_until_turn, self.now)
-            } else {
-                format!("  it has a market. {}", price_in_words(self.price))
+            match self.opening_until_turn {
+                Some(ends) if self.is_opening => {
+                    format!("  its market is opening. everybody who buys until the end of turn {} pays the same price. it \
+                        is turn {} now", ends, self.now)
+                }
+                _ => format!("  it has a market. {}", price_in_words(self.price)),
             },
             format!("  {} and {} of the coin are in there. nobody can take them out without a trade", count(&self.threads),
                 self.coins),
