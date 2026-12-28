@@ -3945,7 +3945,7 @@ fn a_person_can_be_looked_up_in_the_whole_history() {
     let (p, coin, offer) = (short(&publish.sig), short(&coin.sig), short(&offer.sig));
     assert_eq!(explain_person(&history, &seed, &bob.pubkey()), vec![
         "turn 0:".to_string(),
-        format!("  {} pays {} 100", m, b),
+        format!("  {} pays {} 100 threads", m, b),
         "turn 1:".to_string(),
         format!("  {} makes a new coin, {}, and has all 7 of it", b, coin),
         "turn 2:".to_string(),
