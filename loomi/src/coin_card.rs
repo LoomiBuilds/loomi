@@ -91,6 +91,10 @@ impl CoinCard {
             lines.push(format!("  don't mix it up with {}. anyone can use the same words, and nobody checked who is who",
                 self.like.join(", ")));
         }
+        if self.picture.is_some() {
+            lines.push(format!("  it has a picture. to see it, say: picture <machine> {}", self.label));
+        }
+        lines.extend(self.market.iter().flat_map(|market| market.explain()));
         lines.push(format!("  its id is {}", self.id));
         lines
     }
