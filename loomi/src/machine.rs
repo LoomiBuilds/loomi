@@ -1084,11 +1084,11 @@ impl Machine {
         voters.iter().filter(|(_, stake)| **stake > 0).map(|(key, _)| *key).collect()
     }
 
-    /// Who has this turn if it follows the entry `after`? None if that isn't known, or if somebody on
-    /// that branch spent money that they don't have.
-    fn leader_after(&mut self, after: &Hash, turn: u64) -> Option<PublicKey> {
+    /// Is it written in this machine's own history who has this turn, if it follows the entry `after`? None if
+    /// that entry isn't known.
+    fn is_decided_here(&self, after: &Hash, turn: u64) -> Option<bool> {
         if !self.accountant.stakes.is_open() || *after == self.last_id() {
-            return Some(self.leader(turn));
+            return Some(true);
         }
         // How far does its history go together with that one?
         let mut id = *after;
