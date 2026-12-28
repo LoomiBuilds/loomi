@@ -228,7 +228,7 @@ impl MarketBook {
     }
 
     /// Returns false, and does nothing, if a coin of this size can't have one, or has one already.
-    pub(crate) fn open(&mut self, coin: CoinId, supply: u64, turn: u64) -> bool {
+    pub(crate) fn open(&mut self, coin: CoinId, maker: PublicKey, supply: u64, turn: u64) -> bool {
         match Pool::new(supply) {
             Some(pool) if !self.markets.contains_key(&coin) => {
                 self.markets.insert(coin, Market { pool, opening_ends: turn + OPENING - 1, waiting: vec![] });
