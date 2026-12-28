@@ -5355,7 +5355,7 @@ fn a_program_can_call_another_one() {
     for line in &[
         format!("it calls the program {} with 0 threads and says {}, 20", short(&t), carol),
         "it holds 0 threads now".to_string(),
-        format!("the program {} pays {} 20", short(&t), carol),
+        format!("the program {} pays {} 20 threads", short(&t), carol),
         format!("the program {} holds 40 now", short(&t)),
     ] {
         let place = rest.find(&line[..]);
