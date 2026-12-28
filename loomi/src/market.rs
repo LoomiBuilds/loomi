@@ -168,19 +168,36 @@ impl Market {
         &self.waiting
     }
 
-    /// The last turn of the opening.
-    pub fn opening_ends(&self) -> u64 {
-        self.opening_ends
+    /// Does it settle its orders in every turn?
+    pub fn is_quick(&self) -> bool {
+        self.is_quick
+    }
+
+    /// The last turn in which it is counted what the maker buys.
+    pub fn counted_until(&self) -> u64 {
+        self.counted_until
+    }
+
+    /// The last turn of the opening. Only a market with the old rules has one.
+    pub fn opening_ends(&self) -> Option<u64> {
+        if self.is_quick { None } else { Some(self.counted_until) }
+    }
+
+    /// Would an order that is written in `turn` be in the opening?
+    pub fn is_opening(&self, turn: u64) -> bool {
+        self.opening_ends().map_or(false, |ends| turn <= ends)
     }
 
     /// At the end of which turn is an order settled that is written in `turn`?
     pub fn settles_in(&self, turn: u64) -> u64 {
-        let after = turn.saturating_sub(self.opening_ends);
-        self.opening_ends + (after + ROUND - 1) / ROUND * ROUND
+        match self.opening_ends() {
+            Some(ends) => ends + (turn.saturating_sub(ends) + ROUND - 1) / ROUND * ROUND,
+            None => turn,
+        }
     }
 
-    /// When should somebody hand in an order who wants to do it in `turn`? At once, or in the first turn of the next round.
-    /// Until then they shouldn't show it to anybody.
+    /// When should somebody hand in an order who wants to do it in `turn`? At once. In the old rules, sometimes only in the
+    /// first turn of the next round. Until then they shouldn't show it to anybody.
     pub fn best_turn(&self, turn: u64) -> u64 {
         let end = self.settles_in(turn);
         if end - turn < SPARE { end + 1 } else { turn }
