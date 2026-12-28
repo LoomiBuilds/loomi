@@ -161,6 +161,7 @@ pub struct Verdict {
     pub caught: Vec<Punished>,
     /// From which turn on each version of the rules counts.
     pub rules: Vec<(u64, u32)>,
+    pub traded: Traded,
 }
 
 /// In this turn it was written down that this machine told two stories, and who showed it.
