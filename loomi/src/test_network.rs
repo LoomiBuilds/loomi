@@ -129,7 +129,8 @@ money is gone:
 
   cargo run --release --bin wallet ask my-wallet my-machine
 
-4. look at what you have, and at your own address. the one that starts with hidden- is for getting paid:
+4. look at what you have, and at your own address. the one that starts with hidden- is for getting paid. the
+one that starts with open- is for coins that people make, and everyone sees what it gets:
 
   cargo run --release --bin wallet show my-wallet my-machine
 
