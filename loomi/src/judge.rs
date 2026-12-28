@@ -244,7 +244,7 @@ pub fn judge(evidence: &Evidence) -> Verdict {
         let question = match *what {
             Wrong::Twice => Question::NothingTwice,
             Wrong::Money => Question::MoneyAddsUp,
-            Wrong::Unknown => Question::Whole,
+            Wrong::Rules | Wrong::Unknown => Question::Whole,
         };
         problems.push((question, problem.clone()));
     }
