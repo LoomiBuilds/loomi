@@ -18512,7 +18512,8 @@ fn broken_invitations_and_old_requests_stop_nobody() {
     let liar = socket.local_addr().unwrap();
     let wire = Wire::locked(socket, Me::new(&mint.keypair(), &network_of(&invitation)));
     let whole = paper.clone();
-    let papers: Vec<Vec<u8>> = (0..300).map(|_| breaker.change(&paper, &paper)).filter(|broken| *broken != whole).collect();
+    // A machine only has 256 lines for strangers from one computer, so don't ask more often than that.
+    let papers: Vec<Vec<u8>> = (0..200).map(|_| breaker.change(&paper, &paper)).filter(|broken| *broken != whole).collect();
     let count = papers.len();
     spawn(move || {
         let (mut buffer, mut left) = (vec![0; 65_536], papers);
