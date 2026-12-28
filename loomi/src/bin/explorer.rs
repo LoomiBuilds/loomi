@@ -47,8 +47,11 @@ use std::time::Duration;
 /// How long to wait for the machines.
 const PATIENCE: Duration = Duration::from_secs(60);
 
-/// How many rounds fit on a page.
-const ROUNDS: usize = 20;
+/// How many prices fit on a page.
+const PRICES: usize = 20;
+
+/// How many candles fit next to each other.
+const CANDLES: usize = 24;
 
 #[allow(dead_code)]
 fn main() {
