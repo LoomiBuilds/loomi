@@ -125,6 +125,10 @@ const MAX_SAID_AGAIN: usize = 800;
 /// How often to say the same event again. If nobody wrote it by then, it may not be possible.
 const MAX_REPEATS: usize = 5;
 
+/// So many turns of a saved ledger are looked at together when the machine starts. More would make the sums only a
+/// little shorter, and `checked` has to remember all that is in them.
+const TURNS_AT_ONCE: usize = 100;
+
 /// How many votes to remember from one voter while nothing is decided.
 const MAX_VOTES_EACH: usize = 32;
 
