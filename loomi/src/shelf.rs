@@ -166,6 +166,40 @@ pub struct Shelf {
     remembered: RefCell<HashMap<String, String>>,
 }
 
+impl WrittenDown {
+    fn add(&mut self, entry: &Entry) {
+        for event in &entry.events {
+            self.bytes.extend(serialize(event).unwrap());
+            self.ends.push(self.bytes.len());
+        }
+        self.turns.push(self.ends.len());
+    }
+
+    fn end_of(&self, event: usize) -> usize {
+        event.checked_sub(1).map_or(0, |before| self.ends[before])
+    }
+
+    /// The events from this turn on and before `end`, and the turn after the last of them.
+    fn from(&self, turn: usize, end: usize) -> (Vec<String>, usize) {
+        let before = |turn: usize| turn.checked_sub(1).map_or(0, |last| self.turns[last]);
+        let (first, mut next) = (before(turn), turn);
+        while next < end && (next == turn || self.end_of(before(next)) - self.end_of(first) < MOST_WRITTEN) {
+            next += 1;
+        }
+        let events = (first..before(next)).map(|event| hex(&self.bytes[self.end_of(event)..self.ends[event]]));
+        (events.collect(), next)
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let digit = |half: u8| b"0123456789abcdef"[half as usize] as char;
+    bytes.iter().flat_map(|byte| vec![digit(byte >> 4), digit(byte & 15)]).collect()
+}
+
+fn all_in_hex<T: Serialize>(items: &[T]) -> Vec<String> {
+    items.iter().map(|item| hex(&serialize(item).unwrap())).collect()
+}
+
 fn json<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).expect("this is only text and numbers")
 }
