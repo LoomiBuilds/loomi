@@ -180,13 +180,7 @@ impl Wallet {
     ///
     /// An order at a market has a last turn of its own, and that is mostly sooner. No machine writes it down later.
     pub fn is_too_late(&self, event: &Event) -> bool {
-        let own = match *event {
-            Event::Transaction(ref tr) => match tr.plan {
-                Plan::Coin(CoinAction::MarketBuy { last, .. }) | Plan::Coin(CoinAction::MarketSell { last, .. }) => last,
-                _ => u64::max_value(),
-            },
-            _ => u64::max_value(),
-        };
+        let own = order_ends(event).unwrap_or(u64::max_value());
         event.last_id().map_or(false, |id| self.visitor.turns() > self.stamps.last_turn(id).min(own))
     }
 
