@@ -30,6 +30,9 @@ pub const MOST: usize = 1_000;
 /// When all of a coin costs so many threads together, a website may want to say so. A new coin starts at 5,000.
 pub const MARKS: [u64; 2] = [10_000, 25_000];
 
+/// How many lines a drawing has.
+const LINES: usize = 12;
+
 /// So many threads for so many coins.
 pub type Price = (u64, u64);
 
