@@ -65,6 +65,8 @@ pub enum AccountingError {
     ShowsTheCoin,
     /// The rules that count now don't have this yet.
     TooEarly,
+    /// The order at a `market` can't be carried out.
+    Market(TradeError),
     SendError,
 }
 
