@@ -19434,6 +19434,198 @@ fn a_wallet_in_javascript_pays_in_private_and_the_machines_agree() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn a_wallet_in_a_page_reads_everything_and_catches_a_machine_that_lies() {
+    let folder = std::env::temp_dir().join(format!("loomi-js-reads-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (bank, secret) = (KeyPair::new(), [43; 32]);
+    let mia = solana::signature::from_secret(&secret);
+    let mias = ReceiverKeys::from_keypair(&mia);
+    // Four machines, and it takes three of them to agree on something.
+    let sockets: Vec<UdpSocket> = (0..4).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let keys: Vec<KeyPair> = (0..4).map(|_| KeyPair::new()).collect();
+    let cards = keys.iter().zip(&addrs).map(|(key, address)| Card { key: key.pubkey(), address: *address }).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank, 1_000_000, &stakes, 2, 600, 0).with_rules(VERSION);
+    let stamps = Stamps::new(&network.seed, &network.stakes());
+    let paper = Invitation::new(network, Duration::from_millis(300), cards);
+    let own = keys[0].pubkey();
+    let nodes: Vec<Node> = keys.into_iter().zip(sockets).map(|(key, socket)| {
+        Node::start_locked(paper.network.machine(key).unwrap(), socket, &addrs, paper.clock()).unwrap()
+    }).collect();
+    let nowhere = SocketAddr::from(([127, 0, 0, 1], 0));
+    let door = Door::open(nowhere, nodes[0].guest(), paper.clone(), own).unwrap();
+    let start = Instant::now();
+    let wait_until = |what: &str, is_done: &dyn Fn(&Machine) -> bool| {
+        while !nodes[0].look(|machine| is_done(machine)) {
+            assert!(start.elapsed() < Duration::from_secs(120), "{}", what);
+            sleep(Duration::from_millis(50));
+        }
+    };
+    let turn = || paper.clock().turn().unwrap_or(0);
+
+    // Mia gets hidden money among others, some in the open, and a coin. Then so many people come that they don't fit in one answer.
+    let made = Transaction::new_coin_with_market(&bank, 1_000_000, CoinName::new("Paper Boat", "BOAT").unwrap(), stamps.make(0));
+    let coin = made.sig;
+    let trader = market_key(&mia, &coin).pubkey();
+    let order = Transaction::new_trade(&bank, coin, buy(1_000), 500, stamps.make(0));
+    assert!(nodes[0].submit(Event::Transaction(made)));
+    wait_until("the coin", &|machine| machine.settled_after(0, 9_999).unwrap_or(&[]).iter().any(|entry| !entry.events.is_empty()));
+    let stranger = ReceiverKeys::new();
+    let mut events: Vec<Event> = (0..9u64).map(|i| {
+        let to = if i == 3 || i == 5 { &mias } else { &stranger };
+        let (hidden, note) = CoinNote::new(&to.address(), 100 + i).unwrap();
+        Event::HiddenDeposit(HiddenDeposit::with_note(&bank, &hidden, Some(note), stamps.make(turn())))
+    }).collect();
+    events.push(Event::Transaction(order));
+    events.push(Event::Transaction(Transaction::new(&bank, mia.pubkey(), 77, stamps.make(turn()))));
+    assert_eq!(nodes[0].submit_all(events), 11);
+    wait_until("the first ones", &|machine| machine.statement(&mia.pubkey()).map_or(false, |said| said.account.owner == mia.pubkey()));
+    let bought = Holding::Coin { coin, owner: bank.pubkey() };
+    wait_until("the trade", &|machine| machine.holding(&bought).map_or(false, |said| said.account.owner == bought.key()));
+    let gift = Transaction::new_coin_payment(&bank, coin, trader, 5_000, stamps.make(turn()));
+    assert!(nodes[0].submit(Event::Transaction(gift)));
+    let crowd: Vec<Event> = (0..1_100u64).map(|i| {
+        Event::Transaction(Transaction::new(&bank, hash(&serialize(&i).unwrap()), 1, stamps.make(turn())))
+    }).collect();
+    assert_eq!(nodes[0].submit_all(crowd), 1_100);
+    let last = Holding::Coin { coin, owner: trader };
+    let written = |machine: &Machine| machine.settled_after(0, 9_999).unwrap_or(&[]).iter().map(|entry| entry.events.len()).sum::<usize>();
+    wait_until("everybody", &|machine| {
+        written(machine) >= 1 + 11 + 1 + 1_100 && machine.holding(&last).map_or(false, |said| said.account.owner == last.key())
+    });
+
+    let said = serde_json::json!({
+        "secret": bytes_in_hex(&secret), "door": format!("http://{}", door.address()), "name": spelled::network(&paper.name()),
+        "coin": bytes_in_hex(&coin), "other": spelled::network(&[7; 16]), "keys": [bytes_in_hex(&mia.pubkey()), bytes_in_hex(&last.key())],
+    });
+    let found = run_in_node(&folder, r#"(async () => {
+        const wallet = loom.openWallet(loom.unhex(said.secret));
+        const coin = loom.unhex(said.coin);
+        const trader = wallet.marketKey(coin).pub;
+        const paths = [];
+        const ask = async (path) => { paths.push(path); return (await fetch(said.door + path)).json(); };
+        const ledger = await loom.openLedger(said.name, ask);
+        const purse = ledger.follow(wallet.newPurse());
+        const early = await ask('/turns/0');
+        const began = performance.now();
+        await ledger.catchUp();
+        const readMs = performance.now() - began;
+        const honest = {
+            readMs, turns: ledger.turns, behind: ledger.behind(), hidden: purse.total().toString(),
+            open: (await ledger.money(wallet.key.pub)).toString(), nobody: (await ledger.money(new Uint8Array(32).fill(255))).toString(),
+            coin: (await ledger.coin(coin, trader)).toString(), noCoin: (await ledger.coin(coin, wallet.key.pub)).toString(),
+        };
+        honest.paths = [...new Set(paths)];
+
+        // Now the machine lies, each time in another way. It only changes its answers for one kind of question.
+        const flip = (text, at) => text.slice(0, at) + (text[at] === '0' ? '1' : '0') + text.slice(at + 1);
+        const middle = (text) => flip(text, text.length >> 1);
+        const eachEvent = (change) => (page) => ({ ...page, events: change(page.events) });
+        const eachVote = (change) => (page) => page.votes ? { ...page, votes: change(page.votes) } : page;
+        const eachAccount = (change) => (page) => ({ ...page, groups: page.groups.map((group) => ({ ...group, accounts: change(group.accounts) })) });
+        const mine = (account) => said.keys.some((key) => account.slice(16).startsWith(key));
+        const lies = {
+            'another opening': ['/network', (page) => ({ ...page, opening: middle(page.opening) })],
+            'a changed byte': ['/turns', eachEvent((events) => events.map((event, i) => i === 5 ? middle(event) : event))],
+            'the last byte': ['/turns', eachEvent((events) => events.map((event, i) => i === 5 ? flip(event, event.length - 1) : event))],
+            'something left out': ['/turns', eachEvent((events) => events.filter((event, i) => i !== 4))],
+            'something twice': ['/turns', eachEvent((events) => [...events, ...events.slice(-1)])],
+            'another order': ['/turns', eachEvent((events) => [events[1], events[0], ...events.slice(2)])],
+            'something cut off': ['/turns', eachEvent((events) => events.map((event) => event.slice(0, -2)))],
+            'two votes': ['/turns', eachVote((votes) => votes.slice(0, 2))],
+            'two votes three times': ['/turns', eachVote((votes) => [votes[0], votes[1], votes[1], votes[1]])],
+            'no votes': ['/turns', eachVote(() => [])],
+            'other votes': ['/turns', eachVote((votes) => votes.map(middle))],
+            'a turn more': ['/turns', eachVote((votes) => votes.map((vote) => flip(vote, 2 * 40 + 1)))],
+            'another signature': ['/turns', eachVote((votes) => votes.map((vote) => flip(vote, vote.length - 100)))],
+            'going round in circles': ['/turns', (page) => ({ ...page, votes: null, ask_next_from_turn: 0 })],
+            'junk': ['/turns', () => ({ events: 5 })],
+            'more money': ['/accounts', eachAccount((all) => all.map((one) => mine(one) ? flip(one, 2 * 41 + 1) : one))],
+            'nobody': ['/accounts', eachAccount((all) => all.filter((one) => !mine(one)))],
+            'no group': ['/accounts', (page) => ({ ...page, groups: [] })],
+            'more coins': ['/holdings', eachAccount((all) => all.map((one) => mine(one) ? flip(one, 2 * 41 + 1) : one))],
+            'no coins': ['/holdings', eachAccount((all) => all.filter((one) => !mine(one)))],
+            'always too many': ['/accounts', (page) => ({ ...page, too_many: true, groups: [] })],
+        };
+        const outcomes = {};
+        for (const [name, [start, change]] of Object.entries(lies)) {
+            const wrong = wallet.newPurse();
+            outcomes[name] = await (async () => {
+                const liar = async (path) => path.startsWith(start) ? change(await ask(path)) : ask(path);
+                const ledger = await loom.openLedger(said.name, liar);
+                ledger.follow(wrong);
+                await ledger.catchUp();
+                await ledger.money(wallet.key.pub);
+                await ledger.coin(coin, trader);
+                return 'believed';
+            })().catch((err) => (err.isLie ? 'caught: ' : 'broke: ') + err.message + (start !== '/turns' || wrong.total() === 0n ? '' : ' too late'));
+        }
+        // All of this was true once.
+        outcomes['an old ledger'] = await (async () => {
+            const pages = {};
+            const first = await loom.openLedger(said.name, async (path) => pages[path] = pages[path] || await ask(path));
+            await first.catchUp();
+            await first.money(wallet.key.pub);
+            await new Promise((done) => setTimeout(done, 3000));
+            let isOld = false;
+            const second = await loom.openLedger(said.name, async (path) => isOld ? pages[path] || ask(path) : ask(path));
+            await second.catchUp();
+            await second.money(wallet.key.pub);
+            isOld = true;
+            await second.money(wallet.key.pub);
+            return 'believed';
+        })().catch((err) => (err.isLie ? 'caught: ' : 'broke: ') + err.message);
+        outcomes['another network'] = await loom.openLedger(said.other, ask).then(() => 'believed', (err) => (err.isLie ? 'caught: ' : 'broke: ') + err.message);
+        console.log(JSON.stringify({ honest, outcomes, paths: [...new Set(paths)] }));
+    })().catch((err) => { console.error(err); process.exit(1); });"#, &said);
+    let honest = &found["honest"];
+    println!("{} ms to read {} turns", honest["readMs"], honest["turns"]);
+    assert_eq!((&honest["hidden"], &honest["open"], &honest["coin"]), (&"208".into(), &"77".into(), &"5000".into()), "{}", honest);
+    assert_eq!((&honest["nobody"], &honest["noCoin"]), (&"0".into(), &"0".into()));
+    assert!(honest["turns"].as_u64().unwrap() > 0 && honest["behind"].as_u64().unwrap() < 40, "{}", honest);
+    let outcomes = found["outcomes"].as_object().unwrap();
+    assert_eq!(outcomes.len(), 23);
+    for (lie, outcome) in outcomes {
+        let outcome = outcome.as_str().unwrap();
+        assert!(outcome.starts_with("caught: ") && !outcome.ends_with("too late"), "{}: {}", lie, outcome);
+    }
+    // The machine heard at most the first two digits of a key, and only after it said that there are too many.
+    let asked: Vec<&str> = found["paths"].as_array().unwrap().iter().map(|path| path.as_str().unwrap()).collect();
+    assert!(asked.contains(&"/accounts/") && honest["paths"].as_array().unwrap().iter().any(|path| *path == format!("/accounts/{:x}", mia.pubkey()[0] >> 4)), "{:?}", asked);
+    for path in asked {
+        let parts: Vec<&str> = path.split('/').skip(1).collect();
+        assert!(parts[0] == "network" || parts[0] == "turns" || parts[1].len() <= 2, "{}", path);
+    }
+    assert!(honest["paths"].as_array().unwrap().iter().all(|path| path != "/holdings/a"), "nobody has to say anything while there are few");
+    let (status, _, _) = say_to_door(door.address(), &as_a_browser("GET", "/accounts/123", ""));
+    assert!(status.starts_with("HTTP/1.1 400"), "{}", status);
+    drop(door);
+    nodes.into_iter().for_each(|node| drop(node.stop()));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_group_of_accounts_shows_everybody_in_it_and_who_is_not_there() {
+    let owners: Vec<PublicKey> = (0..2_000u64).map(|i| hash(&serialize(&(i, 3)).unwrap())).collect();
+    let everybody: HashMap<PublicKey, i64> = owners.iter().zip(1..).map(|(owner, tokens)| (*owner, tokens)).collect();
+    for count in &[0, 1, 3, 40, 2_000] {
+        let balances = owners[..*count].iter().map(|owner| (*owner, everybody[owner])).collect();
+        let tree = BalanceTree::new(&balances);
+        for digits in (0..16).map(|digit| vec![digit]).chain((0..256).map(|both| vec![(both >> 4) as u8, both as u8 & 15])).chain(Some(vec![])) {
+            let groups = tree.groups(&digits, 5_000).unwrap();
+            assert!(groups.iter().all(|group| group.root() == Some(tree.root())));
+            let has = |owner: &PublicKey| groups.iter().flat_map(|group| &group.accounts).find_map(|account| account.balance_of(owner));
+            for owner in owners.iter().filter(|owner| digits.iter().enumerate().all(|(i, digit)| owner[i / 2] >> (4 - 4 * (i % 2)) & 15 == *digit)) {
+                assert_eq!(has(owner), Some(balances.get(owner).cloned().unwrap_or(0)), "{:?} {}", digits, count);
+            }
+            let size: usize = groups.iter().map(|group| group.accounts.len()).max().unwrap();
+            assert!(tree.groups(&digits, size).is_some() && (size == 1 || tree.groups(&digits, size - 1).is_none()));
+        }
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_ledger_can_be_checked_while_its_machine_goes_on() {
