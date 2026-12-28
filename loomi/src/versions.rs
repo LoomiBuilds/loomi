@@ -21,6 +21,9 @@
 //! was off. Its folder stays as it is, and the new version goes on from there. Zcash's programs do
 //! something like this too, as far as I know, but they stop at a date that is built into them.
 //!
+//! A network that is more than one version behind goes through all of them, one after the other. A machine that
+//! knows the newest one says so only once.
+//!
 //! A new network has nothing old to look after, so it can open with the newest rules, see `rules_in`. Then
 //! they count from its first turn on.
 //!
