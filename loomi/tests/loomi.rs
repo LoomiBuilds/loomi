@@ -18248,6 +18248,81 @@ fn robots_and_a_machine_that_cuts_in_line_pay_the_same_as_ann() {
 }
 
 #[test]
+fn a_price_moves_from_the_first_turn_and_a_cheat_gains_little_from_a_careful_order() {
+    // A machine that didn't make the coin and pays for its orders gets less than the estimate that a wallet shows. It also
+    // can't bring more than it has. For a small order it isn't worth it at all.
+    let mut pool = Pool::new(1_000_000).unwrap();
+    pool.settle(&[buy(1_000)]);
+    let (most, real) = (squeeze(&pool, &buy(2_000)), squeeze_with(&pool, &buy(2_000), u64::max_value(), 1));
+    assert!(real.gains > 100 && real.gains < most.gains, "{:?} and {:?}", real, most);
+    let poor = squeeze_with(&pool, &buy(2_000), 50, 1);
+    assert!(poor.brings <= 50 && poor.gains < real.gains, "{:?}", poor);
+    assert!(squeeze_with(&pool, &buy(2_000), u64::max_value(), 20).parts < real.parts);
+    assert_eq!(squeeze_with(&pool, &buy(100), u64::max_value(), 1), Squeeze { brings: 0, parts: 0, gains: 0 });
+
+    let demo = Command::new(env!("CARGO_BIN_EXE_price-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    assert!(demo.status.success(), "{}\n{}", text, String::from_utf8_lossy(&demo.stderr));
+    let mut rest = &text[..];
+    for line in &[
+        "mia makes a coin for her paper boats",
+        "robot 1 buys 19045 for 100 threads",
+        "ann looks",
+        "ann wanted more for that, and has it back",
+        "the price ran away from ann",
+        "ann buys ",
+        "robot 1 sells 19045 for ",
+        "ben buys ",
+        "this is what each of them got",
+        "it cheated on 0 of them",
+        "mallory buys ",
+        "ben buys ",
+        "mallory sells ",
+        "mallory's machine says: it bought for ",
+        "ben sells ",
+        "ann buys ",
+        "her wallet said: if it comes to less than ",
+        "so the same machine made ",
+        "yes: every machine has the same history",
+        "yes: all the money adds up",
+        "yes: every wallet has what the ledger says",
+        "what this doesn't do",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}\nafter that comes\n{}", line, text, rest));
+        rest = &rest[place + line.len()..];
+    }
+
+    // The price of every turn is there, none is left out, and it moves nearly all the time: up first, and then down again.
+    let first_part = &text[..text.find("this is what each of them got").unwrap()];
+    let chart: Vec<(u64, f64)> = first_part.lines().filter_map(|line| line.trim_start().strip_prefix("turn ")).map(|line| {
+        let mut words = line.split_whitespace();
+        (words.next().unwrap().parse().unwrap(), words.next().unwrap().parse().unwrap())
+    }).collect();
+    assert!(chart.len() >= 14 && chart.windows(2).all(|pair| pair[1].0 == pair[0].0 + 1), "{:?}", chart);
+    let moves = chart.windows(2).filter(|pair| pair[0].1 != pair[1].1).count();
+    let highest = chart.iter().map(|tick| tick.1).fold(0.0, f64::max);
+    assert!(moves >= 10 && highest > 7.0 && chart[chart.len() - 1].1 < highest, "{:?}", chart);
+
+    // Behind each name are the turn, what they got, what they sold it for, what is left and what that is worth now.
+    let row = |name: &str| -> Vec<u64> {
+        text.lines().filter_map(|line| line.strip_prefix("  ")?.strip_prefix(name)).find_map(|rest| {
+            let numbers: Vec<u64> = rest.split_whitespace().map(|word| word.parse().unwrap_or(0)).collect();
+            if numbers.len() == 5 { Some(numbers) } else { None }
+        }).unwrap()
+    };
+    let (first, last, ann, ben) = (row("robot 1 "), row("robot 10 "), row("ann "), row("ben "));
+    assert!(first[2] > 100 && first[3] == 0 && last[0] > first[0] && last[1] < first[1] * 4 / 5, "{:?} and {:?}", first, last);
+    assert!(last[2] == 0 && last[3] == last[1] && last[4] < 100, "{:?}", last);
+    assert!(ann[0] > first[0] && ann[3] == ann[1] && ben[1] > 0, "{:?} and {:?}", ann, ben);
+
+    // Both ordered for the same money at the worst time. The limit makes nearly all of the difference.
+    let line = text.lines().find(|line| line.starts_with("so the same machine made ")).unwrap();
+    let numbers: Vec<i64> = line.split(|c: char| !c.is_ascii_digit() && c != '-').filter_map(|word| word.parse().ok()).collect();
+    assert!(numbers[0] > 200 && numbers[1] < numbers[0] / 8 && numbers[2] > 200, "{}", line);
+}
+
+#[test]
 fn the_checker_counts_every_coin_at_a_market() {
     let folder = std::env::temp_dir().join(format!("loomi-traders-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
