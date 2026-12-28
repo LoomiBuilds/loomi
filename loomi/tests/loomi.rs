@@ -97,6 +97,7 @@ use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use solana::two_stories::TwoStories;
 use solana::two_views::{explain_to_owner, explain_to_stranger};
 use solana::unsent::Unsent;
+use solana::pool::{Order, Pool, Side, FIRST_THREADS, SUPPLY};
 use solana::user_coin::CoinAction;
 use solana::versions::{self, Ready, NAMED_COINS, NOTICE, VERSION};
 use solana::visitor::Visitor;
