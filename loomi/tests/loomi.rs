@@ -16814,10 +16814,10 @@ fn a_running_market_goes_over_to_every_turn_and_nobody_loses_an_order() {
 
     // One market is out of its opening when the rules change. The others are still in it: in one somebody waits, and in
     // one nobody does.
-    let old = market("OLD", 1);
-    (0..1).for_each(|turn| live_through(&mut machines, &all, turn));
-    hand_in(&mut machines, &old, 1);
-    (1..110).for_each(|turn| live_through(&mut machines, &all, turn));
+    let old = market("OLD", 3);
+    (0..3).for_each(|turn| live_through(&mut machines, &all, turn));
+    hand_in(&mut machines, &old, 3);
+    (3..110).for_each(|turn| live_through(&mut machines, &all, turn));
     machines.iter_mut().for_each(|machine| machine.know_version(EVERY_TURN));
     (110..130).for_each(|turn| live_through(&mut machines, &all, turn));
     let change = machines[0].next_version().unwrap();
