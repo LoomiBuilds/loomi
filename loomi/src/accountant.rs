@@ -581,6 +581,24 @@ impl Accountant {
                 .close_offer(offer, &tr.from, None)
                 .map(|_| ())
                 .ok_or(AccountingError::NoSuchOffer),
+            CoinAction::CreateWithMarket { supply, ref name } => {
+                let turn = self.stakes.turns();
+                if self.coins.open_market(tr.sig, tr.from, supply, name.clone(), turn) {
+                    Ok(())
+                } else {
+                    Err(AccountingError::InvalidTransfer)
+                }
+            }
+            CoinAction::MarketBuy { coin, least, last } => {
+                // That the buyer has so much was checked before.
+                let order = Order { side: Side::Buy, brings: tr.tokens as u64, least };
+                self.trade(&tr.from, coin, order, last)?;
+                self.balances.take(tr.from, tr.tokens);
+                Ok(())
+            }
+            CoinAction::MarketSell { coin, amount, least, last } => {
+                self.trade(&tr.from, coin, Order { side: Side::Sell, brings: amount, least }, last)
+            }
             _ => if self.coins.apply(&tr.from, &tr.sig, action) {
                 Ok(())
             } else {
