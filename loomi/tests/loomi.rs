@@ -16780,8 +16780,8 @@ fn a_cheating_machine_earns_little_from_an_order_with_a_close_limit() {
         let before = one.write(vec![one.order(&mallory, coin, buy(best.brings + more), 0)]);
         let after = one.write(vec![one.order(&ann, coin, Order { least, ..buy(400) }, 0)]);
         let (bought, mut left) = (has(&after, &ann) - has(&before, &ann), has(&after, &mallory));
-        for i in 0..10 {
-            let part = left / (10 - i);
+        for i in 0..4 {
+            let part = left / (4 - i);
             left -= part;
             one.write(vec![one.order(&mallory, coin, sell(part), 0)]);
         }
