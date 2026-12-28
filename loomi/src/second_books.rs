@@ -409,6 +409,11 @@ impl<'a> SecondBooks<'a> {
                 }
             }
             Plan::Coin(ref action) => {
+                if let CoinAction::CreateNamed { .. } = *action {
+                    if self.rules_now() < NAMES {
+                        self.wrong(Wrong::Rules, "somebody gives a coin a name before the rules have names");
+                    }
+                }
                 if !self.coins.apply(&tr.from, &tr.sig, action) {
                     self.wrong(Wrong::Money, format!("{} sends coins that it doesn't have", short(&tr.from)));
                 }
