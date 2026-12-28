@@ -685,7 +685,7 @@ impl<'a> Person<'a> {
                     ("stake", vec![&stake[..]], format!("puts up {} for the machine", stake))
                 }
                 96 if self.machine().is_some() => {
-                    ("unstake", vec![&amount[..]], format!("asks for {} of the stake back", amount))
+                    ("unstake", vec![&money[..]], format!("asks for {} of the stake back", money))
                 }
                 97 if self.machine().is_some() => ("collect", vec![], "hides what the machine earned".to_string()),
                 _ => ("show", vec![], "looks at the wallet".to_string()),
