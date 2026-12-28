@@ -511,6 +511,7 @@ fn main() {
         sent: &sent,
         findings: &findings,
         key: mallory_key,
+        other_key: KeyPair::new(),
         own: Wire::locked(own_socket, me),
         nameless: Wire::locked(quiet, Me::nobody(&town.id())),
         open,
