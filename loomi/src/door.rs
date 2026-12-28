@@ -254,8 +254,9 @@ struct Desk {
     clock: Clock,
     /// Only one at a time checks signatures.
     checking: Mutex<()>,
-    /// Everybody who talks now, the one who came first in front. A number tells them apart, and it says nothing about them.
-    talks: Mutex<VecDeque<(u64, TcpStream)>>,
+    /// Everybody who talks now, and since when, the one who came first in front. A number tells them apart, and it says nothing
+    /// about them.
+    talks: Mutex<VecDeque<(u64, Instant, TcpStream)>>,
     is_closed: AtomicBool,
 }
 
