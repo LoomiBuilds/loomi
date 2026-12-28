@@ -12,7 +12,7 @@
 //! somebody could be shown a payment that is undone a moment later.
 
 use agreement::{certain, SignedVote};
-use balance_tree::Account;
+use balance_tree::{Account, BalanceTree};
 use hash::Hash;
 use holding::Holding;
 use program::Value;
