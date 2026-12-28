@@ -872,6 +872,7 @@ impl Machine {
             None => return false,
         };
         let pieces = turn.cut_again(needed, cut_sig).unwrap_or_default();
+        self.go_over_to(&turn.after, turn.number);
         let leader = match self.leader_after(&turn.after, turn.number) {
             Some(leader) => leader,
             None => return false,
