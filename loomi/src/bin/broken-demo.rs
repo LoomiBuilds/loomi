@@ -258,7 +258,7 @@ impl<'a> Gang<'a> {
             0 => self.open.send_to(&self.breaker.change(one, other), to.address).map(|_| ()),
             1 => self.nameless.send(&self.breaker.change(one, other), to.address, Some(to.key)),
             // If nobody can read it any more, there is nothing to sign. Then she sends it as it is.
-            _ => match self.breaker.change_message(one, other, &self.key) {
+            _ => match Some(()).filter(|_| signs).and_then(|_| self.breaker.change_message(one, other, &self.key)) {
                 Some(message) => self.own.send(&good(serialize(&message)), to.address, Some(to.key)),
                 None => self.own.send(&self.breaker.change(one, other), to.address, Some(to.key)),
             },
