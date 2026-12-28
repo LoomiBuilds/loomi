@@ -133,7 +133,11 @@ fn main() {
 
 /// Do what these words say. `spy-demo` uses this too.
 pub fn run(args: &[String]) {
-    let args = threads::join_words(args);
+    let args = match args.first() {
+        // Behind how many of a coin there are comes its ticker, and that is never a unit.
+        Some(what) if what == "make-coin" || what == "open-market" => args.to_vec(),
+        _ => threads::join_words(args),
+    };
     let args: Vec<&str> = args.iter().map(|arg| &arg[..]).collect();
     let done = match args[..] {
         ["new", wallet] => new(Path::new(wallet)),
