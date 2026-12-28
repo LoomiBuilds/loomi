@@ -723,6 +723,30 @@ impl<'a> Person<'a> {
     }
 }
 
+fn is_order(event: &Event) -> bool {
+    match *event {
+        Event::Transaction(ref tr) => match tr.plan {
+            Way::Coin(CoinAction::MarketBuy { .. }) | Way::Coin(CoinAction::MarketSell { .. }) => true,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// What a wallet says that it has at markets: which coin, how much of it, and how many threads.
+fn read_traded(text: &str) -> Vec<(String, u64, u64)> {
+    let mut all: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    let label = |title: &str| title.split(',').next().unwrap_or(title).to_string();
+    for line in text.lines() {
+        if let Some((title, amount)) = line.strip_prefix("from the market of ").and_then(|rest| rest.split_once(": ")) {
+            all.entry(label(title)).or_insert((0, 0)).0 = threads::read(amount).unwrap_or(0);
+        } else if let Some((tokens, title)) = line.split_once(" came back from the market of ") {
+            all.entry(label(title)).or_insert((0, 0)).1 = threads::read(tokens).unwrap_or(0);
+        }
+    }
+    all.into_iter().map(|(label, (coins, tokens))| (label, coins, tokens)).collect()
+}
+
 /// Let all of them do this at once, while the machines go on.
 fn all_at_once<F: Fn(&mut Person) + Sync>(people: &mut Vec<Person>, machines: &mut Machines, what: F) {
     scope(|scope| {
