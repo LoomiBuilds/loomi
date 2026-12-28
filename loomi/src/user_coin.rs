@@ -49,6 +49,7 @@ impl CoinAction {
     pub fn verify(&self) -> bool {
         match *self {
             CoinAction::Create { supply } => supply > 0,
+            CoinAction::CreateNamed { supply, ref name } => supply > 0 && name.check().is_ok(),
             CoinAction::Send { amount, .. } => amount > 0,
             CoinAction::Offer { amount, price, .. } => amount > 0 && price > 0,
             CoinAction::Buy { .. } | CoinAction::Withdraw { .. } => true,
