@@ -11,7 +11,7 @@
 //!
 //!     cargo run --bin broken-demo programs
 //!
-//! Two of them are killed during the flood and started again from what is on their disk. At the end all are killed, and
+//! With a number after that, the messages break in other ways. Two of them are killed during the flood and started again from what is on their disk. At the end all are killed, and
 //! the checker that believes no machine reads the ledgers, see `judge`.
 //!
 //! This doesn't prove that there is no message left that breaks something. It only shows that these don't.
