@@ -15513,10 +15513,17 @@ fn a_turn_that_got_lost_doesnt_make_a_machine_slow_to_start() {
         (took, machine.ring_checks())
     };
     // Other programs may be busy too, so take the quickest of five. The two take turns, or a busy moment could hit all
-    // tries of one and none of the other. That happened once.
-    let tries: Vec<_> = (0..5).map(|_| (start(1), start(2))).collect();
-    let (bens, bens_checks) = tries.iter().map(|(ben, _)| *ben).min().unwrap();
-    let (cats, cats_checks) = tries.iter().map(|(_, cat)| *cat).min().unwrap();
+    // tries of one and none of the other. That happened once. Another time five weren't enough, because a lot of other
+    // tests ran all along: 446 against 674 ms. More tries only make the quickest of each more exact. If ben was
+    // really slower, he would be after forty too.
+    let mut tries: Vec<_> = (0..5).map(|_| (start(1), start(2))).collect();
+    let quickest = |tries: &[((Duration, usize), (Duration, usize))]| {
+        (tries.iter().map(|(ben, _)| *ben).min().unwrap(), tries.iter().map(|(_, cat)| *cat).min().unwrap())
+    };
+    while tries.len() < 40 && quickest(&tries).0 .0 >= quickest(&tries).1 .0 * 3 / 2 {
+        tries.push((start(1), start(2)));
+    }
+    let ((bens, bens_checks), (cats, cats_checks)) = quickest(&tries);
     println!("cat starts in {:?} and ben in {:?}. they looked at {} and {} payments", cats, bens, cats_checks, bens_checks);
     assert!(cats_checks > 40 && bens_checks <= cats_checks + 1, "{} and {}", cats_checks, bens_checks);
     assert!(bens < cats * 3 / 2, "cat starts in {:?}, and ben in {:?}", cats, bens);
