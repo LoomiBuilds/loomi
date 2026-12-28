@@ -755,12 +755,19 @@ fn show(folder: &Path) {
     good(fay.join_at(&town.invitation, town.cards[0].address));
     running.push(Running::start(&folder.join("fay")));
     let names: Vec<&str> = HONEST.iter().cloned().chain(Some("fay")).collect();
-    let (waiting, after) = (Instant::now(), town.turn() + 3);
+    // Eve pays once more. When every machine has that and nothing less than another, fay has read all there is.
+    let (waiting, after) = (Instant::now(), town.turn());
+    wallet.it_is(after);
+    let last_one = wallet.pay(baker.pubkey(), PRICE_OPEN);
+    if wallet.prove(&last_one, PATIENCE).is_none() {
+        give_up("the last payment wasn't settled");
+    }
+    proven.push(("eve".to_string(), last_one.seal()));
+    paid.0 += PRICE_OPEN;
     loop {
-        let now: Vec<Sighting> = names.iter().zip(&running)
-            .filter_map(|(name, machine)| Sighting::read(name, &machine.ledger(), town.turn())).collect();
-        if now.len() == names.len() && now.iter().all(|sighting| sighting.turn > after) {
-            sightings.extend(now);
+        let settled: Vec<(u64, usize)> = running.iter().filter_map(Running::settled).collect();
+        let is_there = |(turn, count): &(u64, usize)| *turn >= after && *count == settled[0].1;
+        if settled.len() == names.len() && settled.iter().all(is_there) {
             break;
         }
         if waiting.elapsed() > PATIENCE {
