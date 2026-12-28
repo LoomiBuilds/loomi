@@ -16553,7 +16553,7 @@ fn sell(brings: u64) -> Order {
 #[test]
 fn many_small_trades_never_take_out_more_than_they_put_in() {
     assert_eq!((Pool::new(SUPPLY.0 - 1), Pool::new(SUPPLY.1 + 1)), (None, None));
-    let mut dice = Dice::new(2_018, "small trades");
+    let mut dice = solana::dice::Dice::new(2_018, "small trades");
     for supply in vec![SUPPLY.0, 21_000, 1_000_000_007, SUPPLY.1] {
         let mut pool = Pool::new(supply).unwrap();
         assert_eq!((pool.threads(), pool.coins()), (0, supply));
