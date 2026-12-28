@@ -201,6 +201,10 @@ impl Verdict {
             up as stake, {} in programs, {} in markets and {} waiting. {} was paid in fees and {} destroyed, and nobody has that any \
             more", money.opened, money.earned, money.open, money.hidden, money.staked, money.in_programs,
             money.in_markets, money.waiting, money.fees, money.destroyed));
+        if self.traded.markets > 0 {
+            lines.push(format!("{} orders were settled at {} markets, in {} rounds", self.traded.orders, self.traded.markets,
+                self.traded.rounds));
+        }
         lines
     }
 }
