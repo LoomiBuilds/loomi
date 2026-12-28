@@ -165,6 +165,10 @@ pub fn run(args: &[String]) {
                 unhide <wallet> <machine> <amount>, \
                 pay-openly <wallet> <machine> <address> <amount>, make-coin <wallet> <machine> <how many> <ticker> <name>, \
                 find-coin <wallet> <machine> <coin>, \
+                open-market <wallet> <machine> <how many> <ticker> <name>, and about <file> behind it if you like, \
+                price <wallet> <machine> <coin>, and buy <threads> or sell <how many> behind it if you like, \
+                buy <wallet> <machine> <coin> <threads>, sell <wallet> <machine> <coin> <how many or all>, \
+                take-home <wallet> <machine>, \
                 send-coin <wallet> <machine> <coin> <address> <how many>, publish <wallet> <machine> <file>, \
                 call <wallet> <machine> <program> <money> <what to say to it>, or forget <wallet>. with a \
                 machine of your own: stake <wallet> <machine> <amount>, unstake <wallet> <machine> \
