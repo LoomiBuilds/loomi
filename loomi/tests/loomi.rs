@@ -13199,6 +13199,71 @@ fn a_machine_that_missed_a_lot_catches_up_on_a_bad_line() {
 }
 
 #[test]
+fn a_machine_that_took_a_wrong_turn_does_not_ask_the_same_for_ever() {
+    let (bank, mints) = (Mint::new(1), (0..4).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 10)).collect();
+    let network = Network::open(&bank.keypair(), 10_000, &stakes);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    let mut guest = network.machine(KeyPair::new()).unwrap();
+    for turn in 0..58 {
+        live_and_be_heard(&mut machines, turn).into_iter().for_each(|message| drop(guest.receive(message, turn)));
+    }
+    // Nobody but the guest hears this one, and then the guest is gone for a while. The others go on without that turn.
+    for machine in &mut machines {
+        machine.take_turn(58).into_iter().for_each(|message| drop(guest.receive(message, 58)));
+    }
+    assert!(!machines.iter().all(|machine| machine.history().contains(guest.history().last().unwrap())));
+    (59..120).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+
+    // It has the turns up to 57 and names some of them, but not the last one that the others have too. So the first
+    // answer is full of turns that it knows.
+    for turn in 120..124 {
+        let mut asks = guest.take_turn(turn);
+        let said = live_and_be_heard(&mut machines, turn);
+        said.into_iter().for_each(|message| asks.extend(guest.receive(message, turn)));
+        while !asks.is_empty() {
+            let answers: Vec<Message> = asks.drain(..)
+                .filter(|message| if let Message::Ask(_) = *message { true } else { false })
+                .flat_map(|ask| machines[turn as usize % 4].receive(ask, turn)).collect();
+            answers.into_iter().for_each(|message| asks.extend(guest.receive(message, turn)));
+        }
+    }
+    let turns = guest.history().len();
+    assert_eq!(guest.history(), machines[0].history(), "it never gets past turn {}", turns - 3);
+}
+
+#[test]
+fn a_liar_and_one_missing_machine_do_not_stop_the_votes() {
+    let (bank, mints) = (Mint::new(1), (0..5).map(|_| Mint::new(1)).collect::<Vec<_>>());
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank.keypair(), 10_000, &stakes, 0, 10, 0);
+    let mut machines: Vec<Machine> =
+        mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    (0..13).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3, 4], turn));
+
+    // Machine 5 told two stories, and is gone. Everyone hears of that at a moment when machine 4 is off too.
+    let mallory = mints[4].keypair();
+    let after = machines[0].history().last().unwrap().id;
+    let turns = [b"one", b"two"].iter().map(|text| {
+        let entries = vec![Entry { num_hashes: network.hashes_per_turn, id: hash(&text[..]), events: vec![] }];
+        Turn::new(&mallory, 12, after, entries).cut(&mallory).unwrap()[0].signed()
+    }).collect::<Vec<_>>();
+    let stories = TwoStories::from_turns(mints[4].pubkey(), &turns[0], &turns[1]).unwrap();
+    machines[..3].iter_mut().for_each(|machine| drop(machine.receive(Message::Caught(stories.clone()), 13)));
+    let before = machines[0].certain().unwrap().slot;
+    // Three of five aren't enough to settle anything while the liar still counts. But they are enough of the honest
+    // ones to have it written down that it doesn't any more.
+    (13..60).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+    for machine in &machines[..3] {
+        let now = machine.certain().unwrap().slot;
+        assert!(now > 55, "nothing is settled after turn {}, and it was turn {} before", now - 1, before - 1);
+        assert_eq!(machine.history(), machines[0].history());
+        assert!(!machine.staked().contains(&mallory.pubkey()));
+    }
+}
+
+#[test]
 fn a_machine_that_only_heard_the_votes_can_still_prove_what_it_has() {
     let folder = std::env::temp_dir().join(format!("loomi-only-votes-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
