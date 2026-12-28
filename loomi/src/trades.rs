@@ -3,7 +3,7 @@
 //!
 //! The ledger only has the orders. The price comes out of a rule that everybody knows, see `pool`, so writing it down as
 //! well would only be a second place where it could be wrong. A machine keeps what a `market` has now, and forgets
-//! the rounds before. Whoever wants to see them works them out again with this, and no machine has to do it for them.
+//! what was before. Whoever wants to see them works them out again with this, and no machine has to do it for them.
 //!
 //! This doesn't look at who had the money. The accountant does that. It only leaves out what can't be, so that a
 //! ledger that somebody made up can't break the sums.
