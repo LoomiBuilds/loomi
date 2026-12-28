@@ -16515,8 +16515,8 @@ fn a_coin_has_a_name_that_never_changes() {
 
 #[test]
 fn a_running_network_goes_over_to_coins_with_names() {
-    // Networks open with these rules now. This one is older, and it runs with the ones before.
-    assert_eq!(VERSION, NAMED_COINS);
+    // This one runs with the rules before there were names, and its machines know nothing that came later.
+    assert!(VERSION >= NAMED_COINS);
     let folder = std::env::temp_dir().join(format!("loomi-named-rules-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
     let (ann, bob) = (KeyPair::new(), KeyPair::new().pubkey());
