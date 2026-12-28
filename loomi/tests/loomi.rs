@@ -19238,8 +19238,8 @@ fn a_wallet_in_javascript_has_the_same_keys() {
     }).collect();
     let coin = Signature::clone_from_slice(&[9; 64]);
     let said = serde_json::json!({
-        "secrets": secrets.iter().map(|secret| in_hex(secret)).collect::<Vec<_>>(),
-        "coin": in_hex(&coin),
+        "secrets": secrets.iter().map(|secret| bytes_in_hex(secret)).collect::<Vec<_>>(),
+        "coin": bytes_in_hex(&coin),
     });
     let found = run_in_node(&folder, r#"
         const { sha256, sha512, cat, hex, unhex, decode, encode } = loom;
@@ -19270,7 +19270,7 @@ fn a_wallet_in_javascript_has_the_same_keys() {
         short = hash(&[&short[..], &more].concat()).to_vec();
         long = sha2::Sha512::digest(&[&long[..], &more].concat()).to_vec();
     }
-    assert_eq!(found["hashes"], serde_json::json!([in_hex(&short), in_hex(&long)]));
+    assert_eq!(found["hashes"], serde_json::json!([bytes_in_hex(&short), bytes_in_hex(&long)]));
     for (secret, words) in secrets.iter().zip(found["wallets"].as_array().unwrap()) {
         let key = solana::signature::from_secret(secret);
         let hidden = spelled::hidden(&ReceiverKeys::from_keypair(&key).address());
@@ -19333,14 +19333,14 @@ fn a_wallet_in_javascript_pays_in_private_and_the_machines_agree() {
                 }
                 _ => return None,
             };
-            let coins: Vec<_> = coins.iter().map(|(note, amount)| in_hex(&serialize(&(note, amount)).unwrap())).collect();
-            let marks: Vec<_> = marks.iter().map(|mark| in_hex(&serialize(mark).unwrap())).collect();
+            let coins: Vec<_> = coins.iter().map(|(note, amount)| bytes_in_hex(&serialize(&(note, amount)).unwrap())).collect();
+            let marks: Vec<_> = marks.iter().map(|mark| bytes_in_hex(&serialize(mark).unwrap())).collect();
             Some(serde_json::json!({ "coins": coins, "marks": marks }))
         }).collect()
     };
     let said = |one: &OneMachine, has: u64| serde_json::json!({
-        "secret": in_hex(&secret), "seen": read(one), "coin": in_hex(&coin), "has": has.to_string(),
-        "network": in_hex(&one.stamps.make(0)[4..20]), "turn": one.turn(), "period": 100, "price": (loom / 2).to_string(),
+        "secret": bytes_in_hex(&secret), "seen": read(one), "coin": bytes_in_hex(&coin), "has": has.to_string(),
+        "network": bytes_in_hex(&one.stamps.make(0)[4..20]), "turn": one.turn(), "period": 100, "price": (loom / 2).to_string(),
         "friend": [spelled::hidden(&friends.address()), spelled::open(&friend.pubkey())],
     });
     let start = r#"
@@ -19398,7 +19398,7 @@ fn a_wallet_in_javascript_pays_in_private_and_the_machines_agree() {
     match signed_in_a_browser(&first["twice"]) {
         Event::RingPayment { payment, last_id } => {
             let mut books = one.books();
-            assert_eq!(books.process_ring_payment(payment, last_id), Err(AccountingError::HiddenCoin(CoinError::Spent)));
+            assert_eq!(books.process_ring_payment(payment, last_id), Err(AccountingError::HiddenCoin(CoinError::AlreadySpent)));
         }
         other => panic!("{:?}", other),
     }
