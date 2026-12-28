@@ -91,8 +91,11 @@ impl SecondMarket {
         self.coins + self.waiting.iter().filter(|wish| !wish.is_buy).map(|wish| wish.brings).sum::<u128>()
     }
 
-    /// Is this the last turn of the opening, or of a round after it?
+    /// Are orders settled at the end of this turn?
     pub fn is_over(&self, turn: u64) -> bool {
+        if !self.has_rounds {
+            return true;
+        }
         let turns = turn + 1 - self.opened;
         turns >= OPENING && (turns - OPENING) % ROUND == 0
     }
