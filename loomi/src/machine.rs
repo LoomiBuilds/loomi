@@ -1197,8 +1197,9 @@ impl Machine {
         }
         let signatures = &mut self.signatures;
         let mut possible = self.stakes.keys().chain(self.branches.stakers());
-        let signer = match possible.find(|key| piece.verify_with(key, signatures)) {
-            Some(signer) => *signer,
+        let signer = possible.find(|key| piece.verify_with(key, signatures)).cloned();
+        let signer = match signer {
+            Some(signer) => signer,
             None => {
                 self.found(Finding::NotSigned { turn: piece.number });
                 return false;
