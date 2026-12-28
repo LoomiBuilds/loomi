@@ -35,7 +35,7 @@
 //! was one for every `ROUND` turns. Old ledgers have that in them, so it is still in here. A market from
 //! that time first settles what waits in it when it was told, and then goes over, see `settle_every_turn`.
 
-use pool::{Order, Pool, Side};
+use pool::{Order, Pool, Side, FIRST_THREADS_BEFORE};
 use signature::PublicKey;
 use std::collections::{HashMap, HashSet};
 use std::mem::replace;
