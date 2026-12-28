@@ -5,6 +5,10 @@
 //! a new one takes a transaction and no new code. There, each coin has an account of its own.
 //! Here a coin is named by the signature of the transaction that made it, which is
 //! already in the ledger and which the accountant never accepts twice.
+//!
+//! A coin can also have a name for people, see `coin_name`. Others can take the same one. So every coin gets a
+//! number too, in the order in which they are in the ledger, the ones without a name as well. Everyone who reads the
+//! same ledger comes to the same numbers. Nobody can choose one.
 
 use holding::Holding;
 use signature::{PublicKey, Signature};
