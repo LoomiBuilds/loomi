@@ -41,6 +41,9 @@ const NOTICE: u64 = 6;
 /// From this version on, nobody may make a hidden coin without an address, or show which one they use.
 const NO_BARE_COINS: u32 = 2;
 
+/// From this version on, a coin that somebody makes can have a name.
+const NAMES: u32 = 3;
+
 /// What kind of thing went wrong.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Wrong {
