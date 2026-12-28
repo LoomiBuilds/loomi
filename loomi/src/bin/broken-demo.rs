@@ -872,6 +872,51 @@ fn say_what_is_missing() {
         all of this ran on one computer.");
 }
 
+/// The end of it if the machines are programs. A new one joins, all are killed, and then only the files count.
+fn check_programs(
+    town: &Town,
+    programs: Programs,
+    invitation: &Invitation,
+    (eve, baker): (&Wallet, &KeyPair),
+    paid: (i64, u64, usize),
+    proven: Vec<(String, Vec<u8>)>,
+    mut sightings: Vec<Sighting>,
+) {
+    let broke = |i: usize| programs.screen(i).lines().find(|line| {
+        line.contains("listens broke") || line.contains("in this machine broke") || line.contains("panicked")
+    }).map(|line| line.to_string());
+    if let Some(line) = (0..HONEST.len()).filter_map(&broke).next() {
+        give_up(&format!("a part of a machine broke. it said: {}", line));
+    }
+    if !programs.are_on() {
+        give_up("a machine stopped by itself");
+    }
+    println!("all four machines are still on, and no part of them broke and had to start again.");
+
+    println!("\na fifth machine comes in, with a new key and an empty folder. it only knows ann's address, and reads everything \
+        from the first turn on, also what mallory wrote.");
+    let (last, door) = (HONEST.len(), town.cards[0].address);
+    good(good(Home::create_near(&home_of(&programs.folder, last), door)).join_at(invitation, door));
+    programs.start(last);
+    let (began, after) = (Instant::now(), town.turn() + 3);
+    while !(0..=last).all(|i| programs.sighting(i, 0).map_or(false, |seen| seen.turn > after)) {
+        if began.elapsed() > PATIENCE {
+            give_up("a machine doesn't get to where the others are");
+        }
+        sleep(Duration::from_millis(100));
+    }
+    let end = town.turn();
+    sightings.extend((0..=last).filter_map(|i| programs.sighting(i, end)));
+
+    // What the wallets say.
+    let baker_keys = ReceiverKeys::from_keypair(baker);
+    let bakers = town.wallet(good(KeyPair::from_pkcs8_of(baker)), &town.cards[..last]);
+    let claims: Vec<Claim> = vec![];
+    if !programs.are_on() || broke(last).is_some() {
+        give_up("a machine stopped by itself");
+    }
+}
+
 /// Somebody new asks mallory first what they have, and then ann. If mallory is too slow, the wallet goes on without her,
 /// and then somebody else tries.
 fn ask_mallory_first(town: &Town, mallory: &Card) {
