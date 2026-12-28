@@ -219,6 +219,12 @@ impl Node {
         self.link.neighbours.write().unwrap().show(paper);
     }
 
+    /// False if something broke that it can't mend by itself. It does nothing any more then, so whoever
+    /// started it should say so instead of waiting.
+    pub fn is_running(&self) -> bool {
+        !self.thread.is_finished()
+    }
+
     fn enter(&self) -> MutexGuard<Machine> {
         self.visitors.fetch_add(1, Ordering::SeqCst);
         let machine = self.machine.lock().unwrap();
