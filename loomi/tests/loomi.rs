@@ -18242,7 +18242,7 @@ fn the_candles_of_a_coin_add_up_trade_by_trade() {
         cap(tick.price, supply).to_string(), (tick.price.0 - 5_000).to_string(), tick.traded.to_string(), tick.buys, tick.sells)).collect();
     assert_eq!(told, seen);
 
-    // The website learns when all of the coin first cost 10,000 and 25,000. That stays, although now it is far less again. How
+    // The website learns when all of the coin first cost 10,000 and 25,000. That stays, although now it is less than either again. How
     // little money it took stands next to it. Nothing says who traded.
     let about = books.coins.about(&coin).unwrap();
     let card = CoinCard::new(about, &books.coins, &one.ledger, &[0; 16]).unwrap();
