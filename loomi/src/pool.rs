@@ -12,10 +12,11 @@
 //! Swap do it on other chains, as far as I know.
 //!
 //! It matters which price that is. My first one was the lowest that the rule above allows: all threads with the
-//! buyers' ones, divided by all coins with the sellers' ones. But after such a round the pool itself asks for much more
-//! than everybody just paid. So whoever sold first in the next round made money, and the others paid for it. I found that
-//! when I let a machine try it, see `cutter`. Now a round has the price that the pool has afterwards. Nobody can buy
-//! together with somebody else, sell right after, and be better off. This comes from Canidio and Fritsch (2023), who
+//! buyers' ones, divided by all coins with the sellers' ones. But after that the pool itself asks for much more
+//! than everybody just paid. So whoever sold first in the next turn made money, and the others paid for it. I found that
+//! when I let a machine try it, see `cutter`. Now everybody gets the price that the pool has afterwards. Nobody can buy
+//! together with somebody else in one turn, sell right after, and be better off. Whoever buys a turn before somebody
+//! else can be, because the price moves in between. This comes from Canidio and Fritsch (2023), who
 //! call it a function-maximizing market maker.
 //!
 //! With T threads and C coins in the pool, A threads from buyers and S coins from sellers, that price is
