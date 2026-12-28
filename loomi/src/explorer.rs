@@ -204,7 +204,7 @@ impl Story {
     }
 }
 
-fn explain_event(event: &Event, entry_index: usize) -> String {
+fn explain_event(event: &Event, entry_index: usize, coins: &CoinNames) -> String {
     match *event {
         Event::Transaction(ref tr) => explain_transaction(tr, entry_index),
         Event::Signature { from, tx_sig, .. } => {
