@@ -31,6 +31,7 @@ use solana::trades::Trades;
 use solana::user_coin::CoinId;
 use solana::versions::VERSION;
 use solana::wallet::Wallet;
+use std::cell::RefCell;
 use std::env::{args_os, current_exe, temp_dir};
 use std::ffi::OsString;
 use std::fmt::Display;
@@ -64,13 +65,10 @@ const BIG: u64 = 2_000;
 const GIFT: i64 = 5_000;
 const MALLORYS: i64 = 20_000;
 
-/// The price grows by so many percent before ann's first order gets there, or it isn't what this wants to show.
-const LOOKS_BACK: usize = 3;
-
 /// How long the bar is for the price that the coin opened with.
 const BAR: f64 = 14.0;
 
-/// How often to let ben try again, if mallory's machine was too slow for him.
+/// How often to try again if mallory's machine was too slow.
 const TRIES: usize = 4;
 
 /// The first word for the machine that cheats.
@@ -203,7 +201,8 @@ impl Person {
 struct Town {
     folder: PathBuf,
     invitation: Invitation,
-    wallet: Wallet,
+    /// It has the first money, and signs what the others want to do.
+    wallet: RefCell<Wallet>,
     robots: Vec<Person>,
     ann: Person,
     ben: Person,
@@ -225,7 +224,7 @@ impl Town {
         let invitation = Invitation::new(network, TURN, cards);
         good(invitation.write(&folder.join("invitation")));
         homes.iter().for_each(|home| good(home.join(&invitation)));
-        let wallet = wallet_of(&invitation, bank);
+        let wallet = RefCell::new(wallet_of(&invitation, bank));
         let robots = (1..ROBOTS + 1).map(|i| Person::new(&format!("robot {}", i))).collect();
         let mallory = good(key_file::open_or_create(&folder.join("mallory"))).pubkey();
         let (ann, ben) = (Person::new("ann"), Person::new("ben"));
@@ -260,21 +259,23 @@ impl Town {
         }
     }
 
-    /// Sign an order now and hand it to every machine.
-    fn order(&mut self, key: &KeyPair, coin: CoinId, order: Order) -> Event {
-        let event = self.sign(key, coin, order);
-        self.wallet.hand_in(&event);
-        event
+    /// Sign an order now. Nobody else has it yet.
+    fn sign(&self, who: &Person, coin: &CoinId, order: Order) -> Event {
+        let turn = self.turn();
+        let mut wallet = self.wallet.borrow_mut();
+        wallet.it_is(turn);
+        wallet.trade(Some(&who.key), *coin, order, turn + ON_ITS_WAY)
     }
 
-    fn sign(&mut self, key: &KeyPair, coin: CoinId, order: Order) -> Event {
-        let turn = self.turn();
-        self.wallet.it_is(turn);
-        self.wallet.trade(Some(key), coin, order, turn + ON_ITS_WAY)
+    /// The same, and hand it to every machine at once.
+    fn order(&self, who: &Person, coin: &CoinId, order: Order) -> Event {
+        let event = self.sign(who, coin, order);
+        self.wallet.borrow().hand_in(&event);
+        event
     }
 }
 
-/// A wallet that says when something goes out, and hands it to all machines at once.
+/// A wallet that hands in to all machines at once, and only when it is told to.
 fn wallet_of(invitation: &Invitation, key: KeyPair) -> Wallet {
     let network = &invitation.network;
     let mut wallet = good(Wallet::new(key, network.seed, network.stakes(), &invitation.addrs()));
@@ -284,14 +285,7 @@ fn wallet_of(invitation: &Invitation, key: KeyPair) -> Wallet {
     wallet
 }
 
-/// Wait until all of these are written down.
-fn prove(wallet: &Wallet, events: &[Event]) {
-    if !events.iter().all(|event| wallet.prove(event, PATIENCE).is_some()) {
-        give_up("something wasn't written down");
-    }
-}
-
-/// What everybody wants to buy or sell for, whatever it costs.
+/// An order that takes whatever price there is.
 fn any(side: Side, brings: u64) -> Order {
     Order { side, brings, least: 1 }
 }
@@ -315,11 +309,13 @@ struct Chart {
     /// How many turns it has read.
     turns: usize,
     ticks: Vec<Tick>,
+    /// Say nothing about turns in which nobody ordered.
+    is_brief: bool,
 }
 
 impl Chart {
     fn new(reading: &Reading, coin: CoinId) -> Self {
-        Chart { trades: Trades::new(&reading.history[1]), coin, turns: 0, ticks: vec![] }
+        Chart { trades: Trades::new(&reading.history[1]), coin, turns: 0, ticks: vec![], is_brief: false }
     }
 
     /// Read what is new, and say each turn aloud from the one on in which the coin was made.
@@ -344,6 +340,9 @@ impl Chart {
     /// The newest turn on one line.
     fn draw(&self, town: &Town) {
         let tick = &self.ticks[self.ticks.len() - 1];
+        if self.is_brief && tick.orders.is_empty() {
+            return;
+        }
         let price = per_shown(tick.price);
         let bar = "#".repeat((price / per_shown((5_000, SUPPLY)) * BAR).round().min(60.0) as usize);
         let told: Vec<String> = tick.orders.iter().map(|settled| {
@@ -354,7 +353,7 @@ impl Chart {
                 (_, None) => format!("{} wanted more for that, and has it back", name),
             }
         }).collect();
-        println!("  turn {:<4} {:>6.2}  {:<30} {}", tick.turn, price, bar, told.join(". "));
+        println!("{}", format!("  turn {:<4} {:>6.2}  {:<30} {}", tick.turn, price, bar, told.join(". ")).trim_end());
     }
 
     /// All orders of somebody, with their turn.
@@ -385,13 +384,13 @@ fn pool_of(reading: &Reading, coin: &CoinId) -> Pool {
 }
 
 /// What a wallet would say about buying for so many threads, at the newest price that is settled.
-fn look(town: &Town, reading: &Reading, coin: &CoinId, brings: u64) -> Preview {
+fn look_at(town: &Town, reading: &Reading, coin: &CoinId, brings: u64) -> Preview {
     let market = found(reading.books.coins.markets().get(coin));
     found(Preview::new(market, Side::Buy, brings, town.turn()))
 }
 
 fn show(folder: &Path) {
-    let mut town = Town::new(folder);
+    let town = Town::new(folder);
     println!("a network with four machines starts. a turn takes one second. its money is called threads and is worth nothing. one of \
         the four machines belongs to mallory, and it cheats whenever that brings more than it costs.");
     let mut running: Vec<Running> = (0..MACHINES).map(|i| {
@@ -403,28 +402,28 @@ fn show(folder: &Path) {
     }).collect();
     running.iter_mut().for_each(|machine| machine.wait_for("it is on"));
     let mia = KeyPair::new();
-    let turn = town.turn();
-    town.wallet.it_is(turn);
-    let gifts: Vec<Event> = town.people().iter().map(|person| (person.pubkey(), GIFT))
-        .chain(vec![(town.mallory, MALLORYS), (mia.pubkey(), 100)])
-        .map(|(to, tokens)| town.wallet.pay(to, tokens))
-        .collect();
-    gifts.iter().for_each(|gift| town.wallet.hand_in(gift));
-    prove(&town.wallet, &gifts);
+    {
+        let mut wallet = town.wallet.borrow_mut();
+        wallet.it_is(town.turn());
+        let gifts: Vec<Event> = town.people().iter().map(|person| (person.pubkey(), GIFT))
+            .chain(vec![(town.mallory, MALLORYS), (mia.pubkey(), 100)])
+            .map(|(to, tokens)| wallet.pay(to, tokens))
+            .collect();
+        gifts.iter().for_each(|gift| wallet.hand_in(gift));
+        if !gifts.iter().all(|gift| wallet.prove(gift, PATIENCE).is_some()) {
+            give_up("somebody has no money");
+        }
+    }
 
-    let coin = first_minute(&mut town, mia);
-    let mut chart = coin.1;
-    let coin = coin.0;
-    who_got_what(&town, &mut chart, &coin);
+    let (coin, mut chart) = first_minute(&town, mia);
+    who_got_what(&town, &chart);
     let cheat = &running[MACHINES - 1];
-    let alone = cheat.lines_with("would earn nothing").len();
-    let cheated = cheat.lines_with("it bought for").len();
-    println!("\nall that time, mallory's machine looked at every order that came by when it had the next turn. {} of them were \
-        for {} threads, and it left those alone: cheating on them would have cost more than it brings. it cheated {} times so far.",
-        alone, SMALL, cheated);
-    squeezed(&mut town, &mut chart, &coin, cheat);
+    println!("\nmallory's machine was looking for something to earn all that time. {} orders came by when it had the next turn, and \
+        it cheated on {} of them. on an order for {} threads, cheating brings less than the fees for it.",
+        cheat.lines_with("would earn nothing").len() + cheat.lines_with("it bought for").len(),
+        cheat.lines_with("it bought for").len(), SMALL);
+    big_orders(&town, &mut chart, cheat);
 
-    // The machines can go now, and somebody else counts.
     let reading = town.read();
     let claims = town.people().into_iter().map(|person| {
         let owner = person.pubkey();
@@ -432,55 +431,278 @@ fn show(folder: &Path) {
         let coins = vec![(coin, reading.books.coins.balance(&coin, &owner))];
         Claim { who: person.name.clone(), owner, keys: ReceiverKeys::from_keypair(&person.key), open, secret: 0, coins }
     }).collect();
+    // The machines can go now, and somebody else counts.
     drop(running);
     check_all(&town, claims);
     println!("\nwhat this doesn't do: it doesn't make a coin worth anything, and whoever buys can lose most of it. whoever is there \
-        first gets more, and nobody stops a program from being first. everybody can see each order and the key it belongs to. \
-        nobody can prove that a machine left an order out on purpose, so only the limit keeps that small. and all of this ran on one \
-        computer.");
+        first pays less, and nobody stops a program from being first. everybody can see each order and the key it belongs to. \
+        nobody can prove that a machine left an order out, so there is no punishment for it, only the limit. a machine that has \
+        two turns in a row can earn a bit more than this one did. and all of this ran on one computer.");
 }
 
 /// What happens in one of the first turns.
 #[derive(Clone, Copy, PartialEq)]
 enum Step {
-    Robot(usize),
-    /// Robots that sell all they have.
-    GoesOut(usize),
+    /// This robot buys, and later sells all it has.
+    Buys(usize),
+    Sells(usize),
     AnnLooks,
     AnnOrders,
     AnnTriesAgain,
     Ben,
     Rest,
 }
+use Step::*;
 
-/// Mia makes the coin, and people buy at different times. Returns the coin and everything that happened to its price.
-fn first_minute(town: &mut Town, mia: KeyPair) -> (CoinId, Chart) {
-    use Step::*;
-    let steps = [Robot(1), Robot(2), Robot(3), AnnLooks, Robot(4), Robot(5), Robot(6), AnnOrders, Robot(7), Rest, AnnTriesAgain,
-        Robot(8), Rest, Robot(9), Rest, Robot(10), Rest, GoesOut(0), GoesOut(1), GoesOut(2), Rest, Rest, Rest, Rest, Rest, Ben, Rest];
+/// One of these in each turn, after the first robot.
+const STEPS: [Step; 23] = [Buys(1), Buys(2), AnnLooks, Buys(3), Buys(4), Buys(5), AnnOrders, Buys(6), Rest, AnnTriesAgain, Buys(7), Rest,
+    Buys(8), Rest, Buys(9), Rest, Sells(0), Sells(1), Sells(2), Rest, Rest, Ben, Rest];
+
+/// Mia makes the coin, and people buy at different times. Returns the coin, and everything that happened to its price.
+fn first_minute(town: &Town, mia: KeyPair) -> (CoinId, Chart) {
     let mut wallet = wallet_of(&town.invitation, mia);
+    let look = good(CoinLook::new("It's only paper, but it floats!", None));
+    let reading = town.read();
     let mut turn = town.turn() + 1;
     town.wait_for_turn(turn);
     wallet.it_is(turn);
-    let look = good(CoinLook::read("It's only paper, but it floats!\n"));
     let made = wallet.open_market(SUPPLY, good(CoinName::new("Paper Boat", "BOAT")), look);
     let coin = found(match made {
         Event::Transaction(ref tr) => Some(tr.sig),
         _ => None,
     });
-    println!("\nmia makes a coin for her paper boats. all {} of them are in its market from the start. the first robot hears of it \
-        on the way, before it is written down, and orders in the same turn.", SUPPLY);
-    let reading = town.read();
+    // What was there before the coin has no price, so this says nothing about it.
     let mut chart = Chart::new(&reading, coin);
-    // What was there before the coin has no price, so nothing is said about it.
     chart.follow(town, &reading);
-    let first = town.robots[0].key.pubkey();
     wallet.hand_in(&made);
-    let order = town.sign(&KeyPair::from_other(&town.robots[0].key), coin, any(Side::Buy, SMALL));
-    town.wallet.hand_in(&order);
-    println!("this is what {} boats cost after each turn, in threads, as it comes out of the ledger. every robot brings {}:\n", SHOWN, SMALL);
-    let mut orders = vec![order];
-    let mut hers: Option<(Preview, Event)> = None;
-    let _ = (first, &mut orders, &mut hers, &steps, &mut turn);
-    unimplemented!()
+    let mut orders = vec![town.order(&town.robots[0], &coin, any(Side::Buy, SMALL))];
+    println!("\nmia makes a coin for her paper boats. all {} of them are in its market from the start. the first robot hears of it \
+        on the way, before it is written down, and orders in the same turn. each robot brings {} threads.", SUPPLY, SMALL);
+    println!("this is the price of {} boats in threads, after every turn, as it comes out of the ledger:\n", SHOWN);
+
+    let mut hers: Option<Preview> = None;
+    let mut steps = STEPS.iter().peekable();
+    let start = Instant::now();
+    loop {
+        let reading = town.read();
+        chart.follow(town, &reading);
+        let settled = chart.ticks.iter().map(|tick| tick.orders.len()).sum::<usize>();
+        if steps.peek().is_none() && settled == orders.len() {
+            break;
+        }
+        if start.elapsed() > PATIENCE {
+            give_up("this never came into the ledger");
+        }
+        if town.turn() == turn {
+            sleep(Duration::from_millis(50));
+            continue;
+        }
+        turn = town.turn();
+        // Some wait until everybody before them is done.
+        let waits = match steps.peek() {
+            Some(AnnTriesAgain) => chart.of(town.ann.pubkey()).next().is_none(),
+            Some(Ben) | Some(Sells(0)) => settled < orders.len(),
+            _ => false,
+        };
+        if waits {
+            continue;
+        }
+        match steps.next() {
+            Some(Buys(i)) => orders.push(town.order(&town.robots[*i], &coin, any(Side::Buy, SMALL))),
+            Some(Sells(i)) => {
+                let robot = &town.robots[*i];
+                let has = reading.books.coins.balance(&coin, &robot.pubkey());
+                orders.push(town.order(robot, &coin, any(Side::Sell, has)));
+            }
+            Some(AnnLooks) => {
+                let preview = look_at(town, &reading, &coin, SMALL);
+                aside(&format!("ann looks. for {} she would get {}. she thinks about it for a moment", threads(SMALL), preview.gets));
+                hers = Some(preview);
+            }
+            Some(AnnOrders) => {
+                let preview = found(hers.take());
+                aside(&format!("ann orders for {}, and wants at least {}, as her wallet says. that is {} percent less than she saw",
+                    threads(SMALL), preview.least(), preview.usual()));
+                let order = Order { side: Side::Buy, brings: SMALL, least: preview.least() };
+                orders.push(town.order(&town.ann, &coin, order));
+            }
+            Some(AnnTriesAgain) => {
+                let preview = look_at(town, &reading, &coin, SMALL);
+                let least = preview.within(20);
+                aside(&format!("the price ran away from ann, and she only paid the fee. in such a crowd she needs more room. she \
+                    sees {} now, and takes 20 percent less if it has to be", preview.gets));
+                orders.push(town.order(&town.ann, &coin, Order { side: Side::Buy, brings: SMALL, least }));
+            }
+            Some(Ben) => {
+                let preview = look_at(town, &reading, &coin, SMALL);
+                aside(&format!("the crowd is gone. ben sees {} for {}, and orders with the limit of his wallet", preview.gets,
+                    threads(SMALL)));
+                orders.push(town.order(&town.ben, &coin, Order { side: Side::Buy, brings: SMALL, least: preview.least() }));
+            }
+            Some(Rest) | None => {}
+        }
+    }
+    (coin, chart)
+}
+
+/// Something between the lines of the chart.
+fn aside(text: &str) {
+    println!("                 {}.", text);
+}
+
+/// What everybody got in the end, what they have left, and what that would bring now.
+fn who_got_what(town: &Town, chart: &Chart) {
+    let reading = town.read();
+    let pool = pool_of(&reading, &chart.coin);
+    println!("\nthis is what each of them got for {} threads, and what they have now. the last number is what they would get back if \
+        they sold the rest, and nobody else did:\n", SMALL);
+    println!("  {:<12}{:>10}{:>12}{:>16}{:>12}{:>14}", "", "in turn", "boats", "sold again for", "has left", "worth now");
+    let mut rows: Vec<(u64, String, u64, u64, u64, u64)> = town.people().into_iter().map(|person| {
+        let all: Vec<_> = chart.of(person.pubkey()).filter(|(_, settled)| settled.gets.is_some()).collect();
+        let gets = |side: Side| all.iter().filter(|(_, settled)| settled.order.side == side).filter_map(|(_, settled)| settled.gets);
+        let (turn, got, sold) = (found(all.first()).0, gets(Side::Buy).sum(), gets(Side::Sell).sum());
+        let left = reading.books.coins.balance(&chart.coin, &person.pubkey());
+        let worth = pool.clone().settle(&[any(Side::Sell, left)]).gets[0].unwrap_or(0);
+        (turn, person.name.clone(), got, sold, left, worth)
+    }).collect();
+    rows.sort_by_key(|row| row.0);
+    for (turn, name, got, sold, left, worth) in &rows {
+        let sold = if *sold > 0 { sold.to_string() } else { "-".to_string() };
+        println!("  {:<12}{:>10}{:>12}{:>16}{:>12}{:>14}", name, turn, got, sold, left, worth);
+    }
+    let sellers: Vec<_> = rows.iter().filter(|row| row.3 > 0).collect();
+    let (first, last) = (&rows[0], &rows[rows.len() - 1]);
+    println!("\n{} was first and got {} boats. {} came last and got {} for the same money. those who came early and sold again have {} for \
+        their {} threads. if somebody makes money here, it comes from those who bought after them.",
+        first.1, first.2, last.1, last.2, sellers.iter().map(|row| row.3.to_string()).collect::<Vec<_>>().join(", "), SMALL);
+}
+
+/// How a big order went.
+struct Outcome {
+    /// What the wallet showed.
+    preview: Preview,
+    least: u64,
+    got: u64,
+    /// What the cheat has more than before, and what it said about it. None if it left the order alone.
+    cheated: Option<(i64, String)>,
+}
+
+/// Ben and ann order for the same big amount, at the worst time. Ben takes any price, and ann has the limit of her wallet.
+fn big_orders(town: &Town, chart: &mut Chart, cheat: &Running) {
+    chart.is_brief = true;
+    println!("\nbig orders are another matter. ben wants to have more, for {} at once. he says that any price is fine. he orders at the worst \
+        time, when mallory's machine has the next turn:\n", threads(BIG));
+    let bens = worst_time(town, chart, cheat, &town.ben, |_| 1);
+    println!("\nhis wallet showed him {} boats, and he got {}. that is {:.1} percent less.", bens.preview.gets, bens.got, bens.less());
+    let earned = match bens.cheated {
+        Some((earned, ref said)) => {
+            println!("mallory's machine says: {}.", said);
+            earned
+        }
+        None => give_up("mallory's machine didn't want to cheat"),
+    };
+
+    println!("\nben goes out again with all he has. now ann wants the same, for the same {} threads, at the same bad time. but she has the limit \
+        that her wallet picks:\n", BIG);
+    go_out(town, chart, &town.ben);
+    let anns = worst_time(town, chart, cheat, &town.ann, Preview::least);
+    println!("\nher wallet said: {}.", anns.preview.explain_limit("BOAT-1", anns.least).join(". "));
+    println!("it showed her {} boats, and she got {}. that is {:.1} percent less.", anns.preview.gets, anns.got, anns.less());
+    let hers = match anns.cheated {
+        Some((earned, ref said)) => {
+            println!("mallory's machine says: {}.", said);
+            earned
+        }
+        None => {
+            println!("mallory's machine saw that order too, and left it alone. there was nothing to earn.");
+            0
+        }
+    };
+    println!("\nso the same machine made {} from ben, and {} from ann. it didn't break a rule that anybody could prove. what kept \
+        it small was one number that ann signed.", threads(earned), threads(hers));
+}
+
+impl Outcome {
+    /// How many percent less it was than the wallet showed.
+    fn less(&self) -> f64 {
+        100.0 - self.got as f64 * 100.0 / self.preview.gets as f64
+    }
+}
+
+/// Somebody sells everything they have. Wait until that is settled.
+fn go_out(town: &Town, chart: &mut Chart, who: &Person) {
+    let has = town.read().books.coins.balance(&chart.coin, &who.pubkey());
+    let count = chart.of(who.pubkey()).count();
+    town.order(who, &chart.coin, any(Side::Sell, has));
+    chart.follow_until(town, |chart| chart.of(who.pubkey()).count() > count);
+}
+
+/// Somebody orders shortly before a turn of mallory's machine. So it has a moment to think, and nobody writes the order down
+/// before that. If it was too slow to do anything, they go out again and it gets another chance.
+fn worst_time<F: Fn(&Preview) -> u64>(town: &Town, chart: &mut Chart, cheat: &Running, who: &Person, limit: F) -> Outcome {
+    let network = &town.invitation.network;
+    let schedule = good(network.machine(KeyPair::new()).map_err(|err| format!("{:?}", err)));
+    let is_mallorys = |turn: u64| schedule.leader(turn) == town.invitation.machines[MACHINES - 1].key;
+    for _ in 0..TRIES {
+        let turn = found((town.turn() + 3..).find(|turn| is_mallorys(*turn) && !is_mallorys(turn - 1) && !is_mallorys(turn + 1)));
+        town.wait_for_turn(turn - 2);
+        let before = town.read();
+        chart.follow(town, &before);
+        let had = before.books.coins.balance(&chart.coin, &who.pubkey());
+        let preview = look_at(town, &before, &chart.coin, BIG);
+        let least = limit(&preview);
+        let event = town.sign(who, &chart.coin, Order { side: Side::Buy, brings: BIG, least });
+        let (count, sales) = (chart.of(who.pubkey()).count(), chart.of(town.mallory).count());
+        let (cheated, alone) = (cheat.lines_with("it bought for").len(), cheat.lines_with("would earn nothing").len());
+        // Whoever has the turn before writes it at its start. After that moment, only mallory's machine can write this down.
+        town.wait_for_turn(turn - 1);
+        sleep(TURN / 5);
+        town.wallet.borrow().hand_in(&event);
+        let reading = chart.follow_until(town, |chart| chart.of(who.pubkey()).count() > count);
+        let got = reading.books.coins.balance(&chart.coin, &who.pubkey()) - had;
+        if chart.of(town.mallory).count() > sales {
+            // It says what came out when it has sold everything.
+            let start = Instant::now();
+            let said = loop {
+                match cheat.lines_with("it bought for").into_iter().nth(cheated) {
+                    Some(said) => break said,
+                    None if start.elapsed() > PATIENCE => give_up("mallory's machine doesn't get out again"),
+                    None => sleep(Duration::from_millis(100)),
+                }
+            };
+            let coin = chart.coin;
+            let has = |reading: &Reading, key: &PublicKey| reading.books.coins.balance(&coin, key);
+            while has(&town.read(), &town.mallory) > 0 {
+                sleep(Duration::from_millis(100));
+            }
+            let end = town.read();
+            chart.follow(town, &end);
+            // Everybody can see that in the ledger. Nobody else pays this key anything.
+            let money = |reading: &Reading| reading.books.get_balance(&town.mallory).unwrap_or(0);
+            let earned = money(&end) - money(&before);
+            return Outcome { preview, least, got, cheated: Some((earned, said)) };
+        }
+        if cheat.lines_with("would earn nothing").len() > alone {
+            return Outcome { preview, least, got, cheated: None };
+        }
+        aside("mallory's machine was too slow this time. everything goes back, and it gets another chance");
+        go_out(town, chart, who);
+    }
+    give_up("mallory's machine is always too slow");
+}
+
+/// Let somebody who believes no machine read what all of them left behind.
+fn check_all(town: &Town, claims: Vec<Claim>) {
+    let ledgers: Vec<(String, PathBuf)> = (0..MACHINES).map(|i| {
+        (format!("machine {}", i + 1), town.folder.join(format!("machine-{}", i + 1)).join("ledger"))
+    }).collect();
+    println!("\neverything is switched off. a checker that believes no machine reads all {} ledgers, and works out every order again \
+        by itself:\n", ledgers.len());
+    let (sightings, proven, awake) = (vec![], vec![], vec![]);
+    let network = &town.invitation.network;
+    let verdict = judge(&Evidence { network, ledgers, sightings, proven, claims, awake, patience: 0 });
+    // Nobody watched the network while it ran, so it can't say anything about what was there before.
+    let is_about_now = |line: &&String| !line.contains("ever went away") && !line.contains("the network went on");
+    verdict.explain().iter().filter(is_about_now).for_each(|line| println!("  {}", line));
+    assert!(verdict.is_good(), "the checker found something");
 }
