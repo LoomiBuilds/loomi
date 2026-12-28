@@ -383,9 +383,11 @@ impl Desk {
             };
             number += 1;
             // On some systems it doesn't wait, because the listener doesn't.
-            if stream.set_nonblocking(false).is_err() || self.seat(number, &stream).is_err() {
-                continue;
-            }
+            let own = match stream.set_nonblocking(false).and_then(|_| stream.try_clone()) {
+                Ok(own) => own,
+                Err(_) => continue,
+            };
+            enter(&self.talks).push_back((number, Instant::now(), own));
             let desk = self.clone();
             let talk = Builder::new().name("door".to_string()).spawn(move || {
                 let leave = Leave { desk: &desk, number };
