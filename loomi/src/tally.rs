@@ -117,6 +117,9 @@ pub fn explain(runs: &[Run]) -> Vec<String> {
         format!("machines were killed {} times, and networks were cut in two {} times", all.kills, all.cuts),
         format!("{} things were written down, and {} of them were payments in secret", all.written, all.private),
     ];
+    if all.orders > 0 {
+        lines.push(format!("{} orders were settled at markets", all.orders));
+    }
     if all.unfinished > 0 {
         lines.push(format!("{} never got to the end, so nobody checked them, and what happened in them isn't counted here",
             all.unfinished));
