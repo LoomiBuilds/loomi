@@ -473,7 +473,7 @@ fn explain_transaction(tr: &Transaction, entry_index: usize, coins: &CoinNames) 
             return format!("{} makes a new coin, {}, {}, and has all {} of it", from, name.name(), coin, supply);
         }
         Plan::Coin(CoinAction::Send { coin, amount, to }) => {
-            let (to, coin) = (short(&to), short(&coin));
+            let (to, coin) = (short(&to), coins.show(&coin));
             return format!("{} sends {} {} of the coin {}", from, to, amount, coin);
         }
         Plan::Coin(CoinAction::Offer {
