@@ -97,6 +97,7 @@ use solana::turn::{SignedTurn, Turn, TurnError, TurnPiece, TurnRules};
 use solana::two_stories::TwoStories;
 use solana::two_views::{explain_to_owner, explain_to_stranger};
 use solana::unsent::Unsent;
+use solana::pool::{Order, Pool, Side, FIRST_THREADS, SUPPLY};
 use solana::user_coin::CoinAction;
 use solana::versions::{self, Ready, NAMED_COINS, NOTICE, VERSION};
 use solana::visitor::Visitor;
@@ -10109,6 +10110,41 @@ fn a_damaged_ledger_is_made_whole_again() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn a_closed_ledger_is_free_while_another_program_starts() {
+    use std::os::unix::net::UnixStream;
+    use std::os::unix::process::CommandExt;
+    let folder = std::env::temp_dir().join(format!("loomi-free-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (path, name) = (folder.join("ledger"), Hash::default());
+    let ledger = LedgerFile::open(&path, &name).unwrap();
+    let in_use = |path| LedgerFile::open(path, &name).err().map(|err| err.kind());
+    assert_eq!(in_use(&path), Some(ErrorKind::WouldBlock));
+
+    // A new process has a copy of every open file at first, and gives them up when its program begins. This one
+    // stops between the two, says so, and goes on when it hears something.
+    let (mut here, there) = UnixStream::pair().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_testnet"));
+    command.stderr(std::process::Stdio::null());
+    let pause = move || {
+        std::io::Write::write_all(&mut &there, b"x")?;
+        std::io::Read::read_exact(&mut &there, &mut [0])
+    };
+    unsafe { command.pre_exec(pause) };
+    let starting = spawn(move || command.status().unwrap());
+    std::io::Read::read_exact(&mut here, &mut [0]).unwrap();
+
+    // It is still in use, until it is closed.
+    assert_eq!(in_use(&path), Some(ErrorKind::WouldBlock));
+    drop(ledger);
+    let after = in_use(&path);
+    std::io::Write::write_all(&mut here, b"x").unwrap();
+    starting.join().unwrap();
+    assert_eq!(after, None);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn a_damaged_ledger_does_not_look_like_a_short_one() {
     let folder = std::env::temp_dir().join(format!("loomi-damage-{}", std::process::id()));
@@ -13760,8 +13796,32 @@ fn start_in(place: &std::path::Path, program: &str, args: &[&str], password: &st
     let mut command = Command::new(program);
     command.current_dir(place).args(args).stdin(std::process::Stdio::piped());
     let mut child = command.stdout(fs::File::create(&said).unwrap()).spawn().unwrap();
-    std::io::Write::write_all(&mut child.stdin.as_mut().unwrap(), format!("{}\n", password).as_bytes()).unwrap();
+    type_password(&mut child, password);
     OnItsOwn(child, said)
+}
+
+/// A program that says no before it asks has nobody left to hear this. Then whoever started it sees how it ended.
+fn type_password(child: &mut std::process::Child, password: &str) {
+    let line = format!("{}\n", password);
+    let typed = std::io::Write::write_all(&mut child.stdin.as_mut().unwrap(), line.as_bytes());
+    let is_gone = typed.as_ref().err().map_or(false, |err| err.kind() == std::io::ErrorKind::BrokenPipe);
+    assert!(typed.is_ok() || is_gone, "{:?}", typed);
+}
+
+#[test]
+fn a_program_may_say_no_before_it_hears_the_password() {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_testnet"));
+    command.current_dir(std::env::temp_dir()).arg(format!("loomi-nothing-here-{}", std::process::id()));
+    command.stdin(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    // It has ended for sure. On a busy computer that can also happen between two lines of a test.
+    while child.try_wait().unwrap().is_none() {
+        sleep(Duration::from_millis(5));
+    }
+    type_password(&mut child, "otter");
+    let done = child.wait_with_output().unwrap();
+    assert!(!done.status.success());
+    assert!(String::from_utf8_lossy(&done.stderr).contains("there is no test network in loomi-nothing-here"));
 }
 
 #[test]
@@ -16533,6 +16593,127 @@ fn a_running_network_goes_over_to_coins_with_names() {
     early[2 + first as usize - 1].events.push(boat(first - 1));
     assert!(wrong(&early));
     fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Threads in the pool that aren't there count too: this times the coins may never get smaller.
+fn worth(pool: &Pool) -> u128 {
+    let (threads, coins) = pool.price();
+    u128::from(threads) * u128::from(coins)
+}
+
+fn buy(brings: u64) -> Order {
+    Order { side: Side::Buy, brings, least: 1 }
+}
+
+fn sell(brings: u64) -> Order {
+    Order { side: Side::Sell, brings, least: 1 }
+}
+
+#[test]
+fn many_small_trades_never_take_out_more_than_they_put_in() {
+    assert_eq!((Pool::new(SUPPLY.0 - 1), Pool::new(SUPPLY.1 + 1)), (None, None));
+    let mut dice = solana::dice::Dice::new(2_018, "small trades");
+    for supply in vec![SUPPLY.0, 21_000, 1_000_000_007, SUPPLY.1] {
+        let mut pool = Pool::new(supply).unwrap();
+        assert_eq!((pool.threads(), pool.coins()), (0, supply));
+
+        // Somebody else bought before, and holds on to it. There is something to steal now.
+        let theirs = pool.settle(&[buy(500)]).gets[0].unwrap();
+        let (started_with, before) = (100_000, pool);
+
+        // A thief trades back and forth, in pieces of every size, and with up to five wallets in one round.
+        let (mut threads, mut coins) = (started_with, 0);
+        for _ in 0..3_000 {
+            let mut orders = vec![];
+            let (mut free_threads, mut free_coins) = (threads, coins);
+            for _ in 0..dice.between(1, 5) {
+                let most = if dice.below(2) == 0 { 3 } else { 5_000 };
+                if dice.below(2) == 0 && free_threads > 0 {
+                    orders.push(buy(dice.between(1, free_threads.min(most))));
+                    free_threads -= orders.last().unwrap().brings;
+                } else if free_coins > 0 {
+                    // Just enough coins for the smallest numbers of threads, where rounding matters most.
+                    let (price, of) = pool.price();
+                    let some = (u128::from(most) * u128::from(of) / u128::from(price)) as u64 + 1;
+                    orders.push(sell(dice.between(1, free_coins.min(some))));
+                    free_coins -= orders.last().unwrap().brings;
+                }
+            }
+            let (was_worth, had) = (worth(&pool), (pool.threads(), pool.coins()));
+            let round = pool.settle(&orders);
+            for (order, gets) in orders.iter().zip(round.gets) {
+                match (order.side, gets) {
+                    (Side::Buy, Some(gets)) => { threads -= order.brings; coins += gets; }
+                    (Side::Sell, Some(gets)) => { coins -= order.brings; threads += gets; }
+                    (_, None) => {}
+                }
+            }
+            assert!(worth(&pool) >= was_worth, "{:?} from {:?}", orders, had);
+            assert_eq!((pool.threads() + threads, pool.coins() + coins + theirs), (500 + started_with, supply));
+        }
+        // In the end the thief sells all of it, and has less than at the start.
+        while coins > 0 {
+            match pool.settle(&[sell(coins)]).gets[0] {
+                Some(gets) => { threads += gets; coins = 0; }
+                None => break,
+            }
+        }
+        assert!(threads < started_with, "{} of {}", threads, started_with);
+        assert!(pool.threads() > before.threads());
+
+        // Even if every coin comes back, there are threads left. And no amount of money buys the last coin.
+        pool.settle(&[sell(theirs)]);
+        assert!(pool.threads() > 0);
+        pool.settle(&[buy(1_000_000_000_000_000)]);
+        assert!(pool.coins() > 0);
+    }
+}
+
+#[test]
+fn everybody_in_a_round_gets_the_same_price_in_any_order() {
+    let mut pool = Pool::new(1_000_000).unwrap();
+    // Being first is worth nothing, and neither is being four people.
+    let gets = pool.clone().settle(&[buy(100), buy(400), buy(100), buy(100), buy(100), buy(100)]).gets;
+    assert_eq!(gets[0], gets[2]);
+    assert!(gets[2..].iter().map(|gets| gets.unwrap()).sum::<u64>() <= gets[1].unwrap());
+    // The first price is there although nobody put in anything: 99 of these 100 threads count.
+    assert_eq!(pool.settle(&[buy(100)]).gets, vec![Some(99 * 1_000_000 / (FIRST_THREADS + 99))]);
+
+    // Whoever asks for more than there is gets everything back, and changes nothing for the others.
+    let (cheap, dear) = (Order { least: 80_000, ..buy(100) }, Order { least: 500, ..sell(1_000) });
+    let plain = [buy(100), sell(20_000), buy(300)];
+    let without = pool.clone().settle(&plain);
+    let mut orders = vec![plain[0], cheap, plain[1], dear, plain[2], buy(0), Order { least: 0, ..buy(5) }];
+    let with = pool.clone().settle(&orders);
+    assert_eq!(with.price, without.price);
+    assert_eq!(with.gets, vec![without.gets[0], None, without.gets[1], None, without.gets[2], None, None]);
+
+    // However they are shuffled, each gets the same, and nobody gets less than they said.
+    let mut dice = solana::dice::Dice::new(2_018, "shuffled");
+    for _ in 0..300 {
+        orders.truncate(0);
+        for _ in 0..dice.between(1, 12) {
+            orders.push(if dice.below(2) == 0 {
+                Order { least: dice.between(1, 100_000), ..buy(dice.between(1, 200)) }
+            } else {
+                Order { least: dice.between(1, 100), ..sell(dice.between(1, 7_000)) }
+            });
+        }
+        let mut first = pool.clone();
+        let round = first.settle(&orders);
+        let mut places: Vec<usize> = (0..orders.len()).collect();
+        for i in (1..places.len()).rev() {
+            places.swap(i, dice.below(i as u64 + 1) as usize);
+        }
+        let mut second = pool.clone();
+        let shuffled: Vec<Order> = places.iter().map(|place| orders[*place]).collect();
+        let other = second.settle(&shuffled);
+        assert_eq!((first, round.price), (second, other.price));
+        for (place, gets) in places.iter().zip(other.gets) {
+            assert_eq!(gets, round.gets[*place]);
+            assert!(gets.map_or(true, |gets| gets >= orders[*place].least), "{:?}: {:?}", orders[*place], gets);
+        }
+    }
 }
 
 #[test]

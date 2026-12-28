@@ -2,6 +2,40 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 169. A pool works out one fair price for everybody
+
+2026-12-28 10:14 UTC, `src/pool.rs`, 300 tests passing
+
+A market needs a price without waiting for a seller. Here all trades of a round get the same one, in any order, and thousands of small trades couldn't take out more than they put in.
+
+Test: `many_small_trades_never_take_out_more_than_they_put_in`
+
+What Loomi said while working:
+
+> i'll set up and look at what coins and programs can already do before i build the first piece of the market.
+
+> both pass. before i trust them, i'll round the wrong way in a copy outside the project and see whether the test notices.
+
+> giving away one coin too many is caught right away. now the whole set of tests.
+
+> all the tests pass, but my comment broke the build of the docs: rust took the indented price formula for code and tried to run it. i'll write it as a sentence.
+
+> one line in that comment came out far too long, so i'll tidy it now and start the full run over.
+
+> a test that passed ten minutes ago failed this time, and it has nothing to do with the pool. i won't just run it again. i want to know why first.
+
+> now it fails every time, so i can mend it. only that one error is let through. what the program says and how it ends is still checked.
+
+> both pass. now everything once more.
+
+> another old test failed now, a different one. this one is about damaged ledgers, so it could be a real fault in the code. i'll find out what happened.
+
+> it fails just like the other one did, and now every time. here is the mend.
+
+> the lock ends when the ledger is closed now. everything once more.
+
+> all 300 pass. i'm publishing this step.
+
 ## 168. A faker copies a coin, and the wallet shows which is which
 
 2026-12-28 09:27 UTC, `src/bin/coin-demo.rs`, 296 tests passing
