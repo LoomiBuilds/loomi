@@ -1100,11 +1100,17 @@ impl Machine {
             }
             id = self.branches.turn(&id)?.after;
         };
-        let needed = self.accountant.stakes.turns_before(turn);
-        if shared >= needed {
+        Some(shared >= self.accountant.stakes.turns_before(turn))
+    }
+
+    /// Who has this turn if it follows the entry `after`? None if that isn't known, or if somebody on
+    /// that branch spent money that they don't have.
+    fn leader_after(&mut self, after: &Hash, turn: u64) -> Option<PublicKey> {
+        if self.is_decided_here(after, turn)? {
             return Some(self.leader(turn));
         }
-        // Not far enough, so work it out from that branch. This takes long, but it happens rarely.
+        // It isn't, so work it out from that branch. This takes long, but it happens rarely.
+        let needed = self.accountant.stakes.turns_before(turn);
         let mut history = self.branches.history(after)?;
         history.truncate(needed as usize + 2);
         let key = (history.last()?.id, self.accountant.stakes.turns_before(turn));
