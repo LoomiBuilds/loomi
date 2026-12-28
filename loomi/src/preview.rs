@@ -107,6 +107,26 @@ impl Preview {
         self.end + ON_ITS_WAY
     }
 
+    /// What it means to insist on so much.
+    pub fn explain_limit(&self, coin: &str, least: u64) -> Vec<String> {
+        let mut lines = vec![format!("if it comes to less than {}, you get back what you brought", match self.side {
+            Side::Buy => format!("{} of {}", least, coin),
+            Side::Sell => threads(least),
+        })];
+        if self.is_quick {
+            let cheat = match self.side {
+                Side::Buy => "a machine that cheats could buy one turn before you and sell after you",
+                Side::Sell => "a machine that cheats could sell one turn before you and buy again after you",
+            };
+            lines.push(match self.squeezed(least) {
+                0 => format!("{}. with this limit it would earn nothing from that", cheat),
+                gains => format!("{}. with this limit it could earn up to about {} from that. it earns less if you make \
+                    several small orders, one after another", cheat, threads(gains)),
+            });
+        }
+        lines
+    }
+
     pub fn explain(&self, coin: &str) -> Vec<String> {
         let mut lines = vec![match self.side {
             Side::Buy => format!("for {} you would get {} of {}, if nobody else comes", threads(self.brings), self.gets, coin),
