@@ -35,6 +35,7 @@ use solana::coin_record::{CoinError, CoinRecord};
 use solana::coin_ring::CoinRing;
 use solana::commitment::{Blinding, Commitment};
 use solana::entry::{create_entry, next_hash, next_tick, Entry};
+use solana::door::{Door, GUIDE};
 use solana::event::Event;
 use solana::fee;
 use solana::crowd::Crowd;
@@ -18383,6 +18384,324 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
     assert!(text.contains("you sold 5000 of BOAT-2") && text.contains("could sell one turn before you"), "{}", text);
     drop(machine);
     fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Say this to a door, and hear what it says until it hangs up. The head is first, and the port that this came from last.
+fn say_to_door(door: SocketAddr, question: &[u8]) -> (String, String, u16) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(door).unwrap();
+    let port = stream.local_addr().unwrap().port();
+    stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    // Whoever talks nonsense may be interrupted.
+    let _ = stream.write_all(question);
+    let mut answer = vec![];
+    let _ = stream.read_to_end(&mut answer);
+    let text = String::from_utf8(answer).unwrap();
+    let mut parts = text.splitn(2, "\r\n\r\n");
+    (parts.next().unwrap().to_string(), parts.next().unwrap_or("").to_string(), port)
+}
+
+/// How a browser asks, and what it and a server in front of the door say about somebody on the way.
+fn as_a_browser(method: &str, path: &str, body: &str) -> Vec<u8> {
+    format!("{} {} HTTP/1.1\r\nHost: example\r\nUser-Agent: marble-browser\r\nX-Forwarded-For: 203.0.113.77\r\nCookie: who=pat\r\n\
+        Referer: http://pat.example/\r\nContent-Length: {}\r\n\r\n{}", method, path, body.len(), body).into_bytes()
+}
+
+fn in_hex(event: &Event) -> String {
+    serialize(event).unwrap().iter().map(|byte| format!("{:02x}", byte)).collect()
+}
+
+/// Every file in a folder, and in the folders in it.
+fn files_in(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let all = fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path());
+    all.flat_map(|path| if path.is_dir() { files_in(&path) } else { vec![path] }).collect()
+}
+
+#[test]
+fn a_website_can_ask_a_machine_and_it_remembers_nobody() {
+    let folder = std::env::temp_dir().join(format!("loomi-door-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let home = homes_in(&folder, &["machine"], 14_000).remove(0);
+    let bank = KeyPair::new();
+    let stakes: HashMap<_, _> = Some((home.card().key, 1_000)).into_iter().collect();
+    let network = Network::open_with_stakes(&bank, 100_000, &stakes, 2, 600, 0).with_rules(VERSION);
+    let stamps = Stamps::new(&network.seed, &network.stakes());
+    let paper = Invitation::new(network, Duration::from_millis(200), vec![home.card().clone()]);
+    home.join(&paper).unwrap();
+    let place = folder.join("machine");
+    // Nobody uses this port for UDP either, so nothing else in these tests takes it.
+    let door = SocketAddr::from(([127, 0, 0, 1], home.card().address.port()));
+
+    // A machine has no door unless its owner says so.
+    let machine = OnItsOwn::start(&place, folder.join("said-1"));
+    machine.wait_until_it_says("settled up to turn");
+    assert!(std::net::TcpStream::connect(door).is_err());
+    assert!(!fs::read_to_string(folder.join("said-1")).unwrap().contains("http"));
+    drop(machine);
+    let said = folder.join("said-2");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_machine"));
+    command.arg("start").arg(&place).args(&["door", &door.to_string()]).stdin(std::process::Stdio::null());
+    let file = fs::File::create(&said).unwrap();
+    let errors = file.try_clone().unwrap();
+    let machine = OnItsOwn(command.stdout(file).stderr(errors).spawn().unwrap(), said);
+    machine.wait_until_it_says(&format!("it has a door for websites, at http://{}", door));
+
+    let mut ports = vec![];
+    let mut heard = String::new();
+    let mut ask = |method: &str, path: &str, body: &str| {
+        let (head, text, port) = say_to_door(door, &as_a_browser(method, path, body));
+        heard.push_str(&head);
+        heard.push_str(&text);
+        ports.push(port);
+        let status: u32 = head.split_whitespace().nth(1).unwrap_or("0").parse().unwrap();
+        (status, text)
+    };
+    let json = |text: &str| -> serde_json::Value { serde_json::from_str(text).unwrap() };
+    let turn = || paper.clock().turn().unwrap();
+
+    // Somebody signs in their browser that they make a coin, and then an order. The door only hears the result.
+    let name = CoinName::new("Paper Boat", "BOAT").unwrap();
+    let made = Transaction::new_coin_with_market(&bank, 1_000_000, name, stamps.make(turn()));
+    let coin = made.sig;
+    let made = in_hex(&Event::Transaction(made));
+    let (status, text) = ask("POST", "/transaction", &made);
+    let id: String = coin.iter().map(|byte| format!("{:02x}", byte)).collect();
+    assert_eq!((status, &json(&text)["id"]), (200, &id[..].into()), "{}", text);
+    let start = Instant::now();
+    while ask("GET", "/coin/BOAT", "").0 != 200 {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        sleep(Duration::from_millis(200));
+    }
+    let order = Transaction::new_trade(&bank, coin, buy(1_000), turn() + 300, stamps.make(turn()));
+    assert_eq!(ask("POST", "/transaction", &in_hex(&Event::Transaction(order))).0, 200);
+    let card = loop {
+        let (_, text) = ask("GET", "/coin/BOAT-1", "");
+        if json(&text)["market"]["rounds"] == 1 {
+            break json(&text);
+        }
+        assert!(start.elapsed() < Duration::from_secs(120), "{}", text);
+        sleep(Duration::from_millis(200));
+    };
+
+    // The explorer reads the whole ledger and checks it. Both say the same about the coin and its price.
+    let explorer = |words: &[&str]| {
+        let done = Command::new(env!("CARGO_BIN_EXE_explorer")).args(words).current_dir(&folder).output().unwrap();
+        json(&String::from_utf8(done.stdout).unwrap())
+    };
+    let without_the_time = |mut value: serde_json::Value| {
+        let map = value.as_object_mut().unwrap();
+        for name in &["up_to_turn", "ask_next_from_turn"] {
+            map.remove(*name);
+        }
+        value
+    };
+    assert_eq!(without_the_time(card), without_the_time(explorer(&["coin-json", "machine", "BOAT"])));
+    for (path, words) in &[("/candles/BOAT-1/1", ["candles-json", "machine", "BOAT", "1"]),
+        ("/prices/BOAT-1/0", ["since-json", "machine", "BOAT", "0"])]
+    {
+        let (status, text) = ask("GET", path, "");
+        // Whether a candle can still change also goes by the time, but this one is over long before anybody asks.
+        assert_eq!(status, 200, "{}", text);
+        assert_eq!(without_the_time(json(&text)), without_the_time(explorer(words)), "{}", path);
+    }
+    let coins = json(&ask("GET", "/coins/1", "").1);
+    let prices = explorer(&["prices-json", "machine"]);
+    assert_eq!((&coins["coins"], &coins["ask_next_from_number"]), (&prices["coins"], &serde_json::Value::Null));
+    let machines = json(&ask("GET", "/machines", "").1);
+    assert_eq!(machines["machines"][0]["key"], spelled::open(&home.card().key));
+    assert_eq!((&machines["machines"][0]["stake_in_threads"], &machines["machines"][0]["is_this_one"]), (&"1000".into(), &true.into()));
+    let now = json(&ask("GET", "/turn", "").1);
+    assert_eq!((&now["network"], &now["fee_in_threads"], &now["turn_ms"]), (&spelled::network(&paper.name())[..].into(), &"2".into(), &200.into()));
+    assert!(now["turn"].as_u64().unwrap() >= now["up_to_turn"].as_u64().unwrap() && now["rules"] == VERSION, "{}", now);
+
+    // Whoever builds a page only has the guide, and everything on it works.
+    let (status, guide) = ask("GET", "/", "");
+    assert_eq!((status, &guide[..]), (200, GUIDE));
+    let paths: Vec<&str> = GUIDE.lines().filter_map(|line| line.strip_prefix("GET ")).collect();
+    assert_eq!(paths.len(), 6);
+    for path in &paths {
+        let (status, text) = ask("GET", path, "");
+        assert!(status == 200 && json(&text)["network"] == now["network"], "{} {}", path, text);
+    }
+
+    // What isn't there, and what isn't signed by whoever pays. The money hasn't moved after all of that.
+    for (path, expected) in &[("/", 200), ("/nothing", 404), ("/coin/CAT", 404), ("/coin/%", 404), ("/candles/BOAT-1/0", 400),
+        ("/candles/BOAT-1/+5", 400), ("/prices/BOAT-1/-1", 400), ("/coins/", 400), ("/coins/99", 200), ("/turn?x=1", 200)]
+    {
+        assert_eq!(ask("GET", path, "").0, *expected, "{}", path);
+    }
+    let thief = KeyPair::new();
+    let mut stolen = Transaction::new(&bank, thief.pubkey(), 500, stamps.make(turn()));
+    stolen.tokens = 700;
+    let elsewhere = Stamps::new(&hash(b"another network"), &stakes);
+    let bad = vec![
+        (in_hex(&Event::Transaction(stolen)), "doesn't fit"),
+        (in_hex(&Event::Transaction(Transaction::new(&bank, thief.pubkey(), 5, elsewhere.make(turn())))), "another network"),
+        (in_hex(&Event::Transaction(Transaction::new(&thief, thief.pubkey(), 5, stamps.make(turn())))), "doesn't have enough"),
+        (made.clone(), "written down already"),
+        (made.clone() + "00", "isn't something signed"),
+        (made[..made.len() - 2].to_string(), "isn't something signed"),
+        (in_hex(&Event::Price(0)), "isn't something signed"),
+        ("my secret words".to_string(), "isn't something signed"),
+        (String::new(), "isn't something signed"),
+    ];
+    for (body, expected) in &bad {
+        let (status, text) = ask("POST", "/transaction", body);
+        assert!(status == 400 && json(&text)["problem"].as_str().unwrap().contains(expected), "{:?} {}", expected, text);
+    }
+    assert_eq!(ask("PUT", "/turn", "").0, 405);
+    // Any website may ask, so a browser lets it.
+    assert!(heard.contains("Access-Control-Allow-Origin: *"));
+    sleep(Duration::from_secs(1));
+    drop(machine);
+
+    // Now somebody takes the computer and looks for who was here. The machine wrote nothing down about them, and told nobody.
+    let mut traces: Vec<String> = ["203.0.113.77", "marble-browser", "who=pat", "pat.example"].iter().map(|text| text.to_string()).collect();
+    traces.extend(ports.iter().map(|port| format!("127.0.0.1:{}", port)));
+    let mut files: Vec<(String, Vec<u8>)> = files_in(&folder).into_iter()
+        .map(|path| (path.display().to_string(), fs::read(&path).unwrap())).collect();
+    assert!(files.iter().any(|(name, _)| name.contains("said-2")) && files.len() > 4);
+    files.push(("the answers".to_string(), heard.into_bytes()));
+    for (name, bytes) in &files {
+        for trace in &traces {
+            assert!(!bytes.windows(trace.len()).any(|part| part == trace.as_bytes()), "{} is in {}", trace, name);
+        }
+    }
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_crowd_with_junk_at_the_door_keeps_nobody_out() {
+    use std::io::Write;
+    use std::net::TcpStream;
+    let (bank, mint) = (KeyPair::new(), Mint::new(10));
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 1_000)].into_iter().collect();
+    let network = Network::open_with_stakes(&bank, 100_000, &stakes, 2, 600, 0).with_rules(VERSION);
+    let stamps = Stamps::new(&network.seed, &network.stakes());
+    let machine = network.machine(mint.keypair()).unwrap();
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let paper = Invitation::new(network, Duration::from_millis(200), vec![Card { key: mint.pubkey(), address: socket.local_addr().unwrap() }]);
+    let node = Node::start_locked(machine, socket, &[], paper.clock()).unwrap();
+    let nowhere = SocketAddr::from(([127, 0, 0, 1], 0));
+    let door = Door::open(nowhere, node.guest(), paper.clone(), mint.pubkey()).unwrap();
+    let address = door.address();
+    let turn = |what: &str| -> u64 {
+        let (head, text, _) = say_to_door(address, &as_a_browser("GET", "/turn", ""));
+        assert!(head.starts_with("HTTP/1.1 200"), "{} {}", what, head);
+        let now: serde_json::Value = serde_json::from_str(&text).unwrap();
+        now["up_to_turn"].as_u64().unwrap()
+    };
+    let start = Instant::now();
+    while !say_to_door(address, &as_a_browser("GET", "/turn", "")).1.contains("\"up_to_turn\":1") {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        sleep(Duration::from_millis(50));
+    }
+    let before = turn("at first");
+
+    // Three hundred come in and say nothing, or half a word. There isn't room for that many. Whoever really asks gets an answer at once.
+    let mut idle: Vec<TcpStream> = (0..300).map(|i| {
+        let mut stream = TcpStream::connect(address).unwrap();
+        if i % 2 == 0 {
+            let _ = stream.write_all(b"GET /tu");
+        }
+        stream
+    }).collect();
+    for i in 0..20 {
+        let asked = Instant::now();
+        turn("in a crowd");
+        assert!(asked.elapsed() < Duration::from_secs(2), "{} {:?}", i, asked.elapsed());
+        idle.iter_mut().for_each(|stream| drop(stream.write_all(b"r")));
+    }
+
+    // Four hundred real questions in one moment. That is more than there is room for, and everybody gets an answer.
+    let at_once = Arc::new(std::sync::Barrier::new(400));
+    let crowd: Vec<_> = (0..400).map(|_| {
+        let at_once = at_once.clone();
+        std::thread::spawn(move || {
+            at_once.wait();
+            let mut stream = TcpStream::connect(address).unwrap();
+            // Like a browser, which first knocks and then thinks about what to say.
+            sleep(Duration::from_millis(30));
+            let mut answer = vec![];
+            let _ = stream.write_all(&as_a_browser("GET", "/machines", ""));
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
+            let _ = std::io::Read::read_to_end(&mut stream, &mut answer);
+            answer.starts_with(b"HTTP/1.1 200") && answer.ends_with(b"]}")
+        })
+    }).collect();
+    let answered = crowd.into_iter().map(|one| one.join().unwrap()).filter(|is_good| *is_good).count();
+    assert_eq!(answered, 400);
+
+    // Too long, too big, and what could be read in two ways.
+    let long = format!("GET /turn HTTP/1.1\r\nCookie: {}\r\n\r\n", "x".repeat(20_000));
+    let is_refused = |question: &[u8], status: &str| {
+        let head = say_to_door(address, question).0;
+        assert!(head.starts_with(&format!("HTTP/1.1 {}", status)), "{} {}", status, head);
+    };
+    is_refused(long.as_bytes(), "431");
+    is_refused(b"POST /transaction HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n", "413");
+    is_refused(b"POST /transaction HTTP/1.1\r\nContent-Length: 99999999999999999999999999\r\n\r\n", "400");
+    is_refused(b"POST /transaction HTTP/1.1\r\nContent-Length: 2\r\nContent-Length: 4\r\n\r\nabcd", "400");
+    is_refused(b"POST /transaction HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", "400");
+    is_refused(b"hello\r\n\r\n", "400");
+    is_refused(b"\xff\xfe /turn HTTP/1.1\r\n\r\n", "400");
+
+    // Good questions with something broken in them, each time in another way. The signed ones are the interesting part, because a
+    // stranger can sign whatever they like.
+    let mut breaker = Breaker::new(28);
+    let mut tower = Tower::new(paper.network.seed, paper.network.hashes_per_turn);
+    let vote = SignedVote::new(&mut tower, &mint.keypair(), &paper.network.opening).unwrap();
+    let events = every_event(&bank, &stamps, paper.clock().turn().unwrap_or(0), &vote);
+    let asked = [as_a_browser("GET", "/candles/BOAT-1/60", ""), as_a_browser("GET", "/coins/1", "")];
+    for i in 0..600 {
+        let question = match i % 3 {
+            0 => breaker.change(&asked[0], &asked[1]),
+            1 => breaker.change(&as_a_browser("POST", "/transaction", &in_hex(breaker_pick(&events, i))), &asked[1]),
+            _ => {
+                let (one, other) = (breaker_pick(&events, i), breaker_pick(&events, i * 7 + 1));
+                match breaker.change_event(one, other, &bank) {
+                    Some(event) => as_a_browser("POST", "/transaction", &in_hex(&event)),
+                    None => continue,
+                }
+            }
+        };
+        let mut stream = TcpStream::connect(address).unwrap();
+        let _ = stream.write_all(&question);
+        // Some hang up at once, and some wait for what it says.
+        if i % 5 == 0 {
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let _ = std::io::Read::read_to_end(&mut stream, &mut vec![]);
+        }
+        if i % 100 == 0 {
+            turn("among junk");
+        }
+    }
+    drop(idle);
+
+    // The machine never noticed. It goes on settling, and a payment that comes through the door after all that is written down.
+    assert!(door.is_open() && node.is_running());
+    let friend = KeyPair::new();
+    let now = paper.clock().turn().unwrap();
+    let paid = Event::Transaction(Transaction::new(&bank, friend.pubkey(), 7, stamps.make(now)));
+    let (head, text, _) = say_to_door(address, &as_a_browser("POST", "/transaction", &in_hex(&paid)));
+    assert!(head.starts_with("HTTP/1.1 200"), "{}", text);
+    let start = Instant::now();
+    while node.look(|machine| machine.balance(&friend.pubkey())) != 7 {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        sleep(Duration::from_millis(50));
+    }
+    assert!(turn("after all") > before);
+    // The door doesn't keep a machine on. When that stops, the door closes by itself.
+    node.stop();
+    let start = Instant::now();
+    while door.is_open() {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        sleep(Duration::from_millis(20));
+    }
+}
+
+fn breaker_pick(events: &[Event], i: usize) -> &Event {
+    &events[i % events.len()]
 }
 
 #[test]

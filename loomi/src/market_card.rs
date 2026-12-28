@@ -15,7 +15,7 @@ use spelled;
 use std::collections::HashMap;
 use threads::threads;
 use trades::{decimal, Round, Trades};
-use user_coin::{CoinBook, CoinId};
+use user_coin::{CoinBook, CoinId, MadeCoin};
 
 /// A card has the newest prices, up to so many. A market that runs for years has millions.
 pub const NEWEST: usize = 100;
@@ -171,6 +171,26 @@ pub struct Quote {
     pub last_settled: Option<u64>,
 }
 
+impl Quote {
+    /// The `card` is about this coin, and `rounds` too.
+    pub fn new(coin: &MadeCoin, book: &CoinBook, card: MarketCard, rounds: &[Round]) -> Self {
+        Quote {
+            label: coin_finder::label(coin),
+            id: spelled::coin(&coin.id),
+            ticker: coin.name.as_ref().map(|name| name.ticker().to_string()),
+            name: coin.name.as_ref().map(|name| name.name().to_string()),
+            like: coin_finder::like(book, coin).into_iter().map(coin_finder::label).collect(),
+            is_opening: card.is_opening,
+            price_in_threads: card.price_in_threads,
+            market_cap_in_threads: card.market_cap_in_threads,
+            reached: card.reached,
+            threads: card.threads,
+            threads_traded: card.threads_traded,
+            last_settled: rounds.last().map(|round| round.turn),
+        }
+    }
+}
+
 /// All coins that have a market, in the order in which they were made. It isn't sorted by price or by how much people
 /// trade, because then it would pay to make a coin look busy.
 #[derive(Serialize, Debug, PartialEq, Eq, Clone)]
@@ -190,20 +210,7 @@ impl Prices {
         let coins = book.made().iter().filter_map(|coin| {
             let rounds: &[Round] = rounds.get(&coin.id).map_or(&[], |rounds| rounds);
             let card = MarketCard::new(book.markets().get(&coin.id)?, coin.supply, turns, rounds);
-            Some(Quote {
-                label: coin_finder::label(coin),
-                id: spelled::coin(&coin.id),
-                ticker: coin.name.as_ref().map(|name| name.ticker().to_string()),
-                name: coin.name.as_ref().map(|name| name.name().to_string()),
-                like: coin_finder::like(book, coin).into_iter().map(coin_finder::label).collect(),
-                is_opening: card.is_opening,
-                price_in_threads: card.price_in_threads,
-                market_cap_in_threads: card.market_cap_in_threads,
-                reached: card.reached,
-                threads: card.threads,
-                threads_traded: card.threads_traded,
-                last_settled: rounds.last().map(|round| round.turn),
-            })
+            Some(Quote::new(coin, book, card, rounds))
         }).collect();
         Prices {
             network: spelled::network(network),

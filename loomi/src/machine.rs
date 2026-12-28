@@ -1388,6 +1388,32 @@ impl Machine {
         messages
     }
 
+    /// Why it would do nothing with this event now, in plain words. This looks at no signatures and no proofs, so it costs
+    /// next to nothing. None if it could be written down, as far as that can be seen here.
+    pub fn refusal(&self, event: &Event, now: u64) -> Option<&'static str> {
+        if self.too_old().is_some() {
+            return Some("this machine doesn't know the newest rules, so it takes nothing in");
+        }
+        if !self.rules.allows(event, now) {
+            return Some("this was signed for another network, or too long ago. sign it again");
+        }
+        if !fits_in_a_turn(event) {
+            return Some("this is too big to be written down");
+        }
+        match self.accountant.backing(event) {
+            None => Some("this was written down already, or it can't be as things are now"),
+            Some(ref backing) if !backing.is_enough() => Some("whoever signed this doesn't have enough for it and the fee"),
+            Some(_) => None,
+        }
+    }
+
+    /// The turns after the first `known` ones that nothing can undo any more, the oldest first and up to so many of them. None
+    /// if this machine doesn't have the newest ones itself.
+    pub fn settled_after(&self, known: u64, most: usize) -> Option<&[Entry]> {
+        let later = self.certain_history()?.get(2 + known as usize..)?;
+        Some(&later[..later.len().min(most)])
+    }
+
     /// Hand in something without everybody hearing where it came from. `is_first` is for what a
     /// wallet hands in, and not another machine. A `Message::Quiet` that this returns is for one
     /// other machine, and that should be the same one for a while. Everything else is for all.

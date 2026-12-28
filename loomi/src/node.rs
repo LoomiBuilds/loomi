@@ -47,7 +47,7 @@ use std::io;
 use std::mem;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 use std::thread::{sleep, spawn, JoinHandle};
 use std::time::{Duration, SystemTime};
 use wire::{Sender, Wire};
@@ -88,6 +88,40 @@ impl Clock {
     }
 }
 
+/// So much can wait to be taken to the machine. It takes all of it many times in a second.
+const MAX_HANDED: usize = 100;
+
+/// For something else in the same program that needs the machine now and then, such as a `door`. It doesn't keep the machine
+/// on: when the machine stops, this is of no use any more.
+#[derive(Clone)]
+pub struct Guest {
+    machine: Weak<Mutex<Machine>>,
+    visitors: Arc<AtomicUsize>,
+    handed: Arc<Mutex<Vec<Event>>>,
+}
+
+impl Guest {
+    /// See `Node::look`. None if the machine is off.
+    pub fn look<T, F: FnOnce(&Machine) -> T>(&self, question: F) -> Option<T> {
+        let machine = self.machine.upgrade()?;
+        self.visitors.fetch_add(1, Ordering::SeqCst);
+        let answer = machine.lock().ok().map(|machine| question(&machine));
+        self.visitors.fetch_sub(1, Ordering::SeqCst);
+        answer
+    }
+
+    /// Hand in something like a wallet does that only tells this machine. It is passed on quietly from here, see `quiet`. False
+    /// if there is no room.
+    pub fn hand_in(&self, event: Event) -> bool {
+        let mut handed = self.handed.lock().unwrap();
+        let has_room = handed.len() < MAX_HANDED && self.machine.upgrade().is_some();
+        if has_room {
+            handed.push(event);
+        }
+        has_room
+    }
+}
+
 /// A machine that is switched on. It goes on by itself until it is stopped or dropped.
 pub struct Node {
     addr: SocketAddr,
@@ -95,6 +129,8 @@ pub struct Node {
     machine: Arc<Mutex<Machine>>,
     /// How many are waiting to use the machine from outside.
     visitors: Arc<AtomicUsize>,
+    /// What a `Guest` handed in, and nobody took to the machine yet.
+    handed: Arc<Mutex<Vec<Event>>>,
     thread: JoinHandle<Arc<Mutex<Machine>>>,
 }
 
@@ -179,12 +215,15 @@ impl Node {
         let visitors = Arc::new(AtomicUsize::new(0));
         let (own_link, own_machine) = (link.clone(), machine.clone());
         let own_visitors = visitors.clone();
+        let handed: Arc<Mutex<Vec<Event>>> = Arc::default();
+        let own_handed = handed.clone();
         Ok(Node {
             addr,
             link,
             machine,
             visitors,
-            thread: spawn(move || run(own_machine, &own_visitors, &own_link, clock)),
+            handed,
+            thread: spawn(move || run(own_machine, &own_visitors, &own_handed, &own_link, clock)),
         })
     }
 
@@ -225,6 +264,14 @@ impl Node {
         !self.thread.is_finished()
     }
 
+    pub fn guest(&self) -> Guest {
+        Guest {
+            machine: Arc::downgrade(&self.machine),
+            visitors: self.visitors.clone(),
+            handed: self.handed.clone(),
+        }
+    }
+
     fn enter(&self) -> MutexGuard<Machine> {
         self.visitors.fetch_add(1, Ordering::SeqCst);
         let machine = self.machine.lock().unwrap();
@@ -259,9 +306,15 @@ impl Node {
     pub fn stop(self) -> Machine {
         // The thread ends when it is the only one left that holds the machine.
         drop(self.machine);
-        let machine = self.thread.join().expect("the machine crashed");
-        let machine = Arc::try_unwrap(machine).ok().expect("nobody else holds the machine");
-        machine.into_inner().unwrap()
+        let mut machine = self.thread.join().expect("the machine crashed");
+        loop {
+            match Arc::try_unwrap(machine) {
+                Ok(machine) => return machine.into_inner().unwrap(),
+                // A `Guest` looks at it right now.
+                Err(shared) => machine = shared,
+            }
+            sleep(STEP_ASIDE);
+        }
     }
 }
 
@@ -499,6 +552,7 @@ fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
 fn run(
     machine: Arc<Mutex<Machine>>,
     visitors: &AtomicUsize,
+    handed: &Mutex<Vec<Event>>,
     link: &Link,
     clock: Clock,
 ) -> Arc<Mutex<Machine>> {
@@ -549,6 +603,15 @@ fn run(
                     }
                 }
             }
+        }
+
+        // What a guest handed in goes the same quiet way as if a wallet had sent it.
+        let events = mem::replace(&mut *handed.lock().unwrap(), vec![]);
+        for event in events {
+            let now = turn.unwrap_or(0);
+            ways.pick(now, &link.members());
+            let messages = machine.lock().unwrap().hand_on(event, true, now);
+            link.send(ways.send(link, messages, false));
         }
 
         // Handle one message, or none, and then look at the clock again.

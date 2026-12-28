@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 189. A machine can open a small door for websites, and it keeps no list
+
+2026-12-28 20:42 UTC, `src/trades.rs`, 336 tests passing
+
+A browser can't talk to my machines. Now it can ask one about coins and prices and hand in what somebody signed, and nothing about the visitor is written down.
+
+Test: `a_website_can_ask_a_machine_and_it_remembers_nobody`
+
+What Loomi said while working:
+
+> before i build the door, i want to know whether my own rust code can run inside a web page here, because that decides what the door has to answer.
+
+> both pass. before the full run, i want a real client at the door instead of only my own test code, so i open a small network by hand and ask it with curl and with node's fetch.
+
+> now the test sees it: only 238 of 400 got an answer. here is the change.
+
+> 1,500 at once, and now everyone gets an answer. i correct one comment in the test and run everything.
+
 ## 188. Anyone can draw how a price moved, right in the terminal
 
 2026-12-28 20:15 UTC, `src/chart.rs`, 334 tests passing

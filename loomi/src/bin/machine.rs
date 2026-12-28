@@ -41,6 +41,10 @@
 //! long as it runs. So it should be a wallet with nothing else in it. Use a machine that has a stake, because
 //! all others know those.
 //!
+//! With the words `door 127.0.0.1:8080` after it, `start` also opens a small door for websites at that address, see `door`. A browser
+//! can ask there what is in the ledger, and hand in what somebody signed. The machine never gets a key that way, and it
+//! keeps no list of who asks. Nobody has a door who doesn't say so.
+//!
 //! With the word `aloud` after it, `start` makes a machine that tells everyone at once what its
 //! wallets hand in, so that all of them know where it came from. That is only there to compare.
 //!
@@ -54,6 +58,7 @@
 
 extern crate solana;
 
+use solana::door::Door;
 use solana::finding::explain;
 use solana::home::{Card, Home, Invitation};
 use solana::key_file;
@@ -107,9 +112,9 @@ pub fn run(args: &[OsString]) {
         (Some(&"join"), 3) => join(Path::new(&args[1]), Path::new(&args[2])),
         (Some(&"join"), 4) => join_at(Path::new(&args[1]), words[2], words[3]),
         (Some(&"move"), 3) => move_to(Path::new(&args[1]), words[2]),
-        (Some(&"start"), 2) => start(Path::new(&args[1]), false, None),
-        (Some(&"start"), 3) if words[2] == "aloud" => start(Path::new(&args[1]), true, None),
-        (Some(&"start"), 4) if words[2] == "tap" => start_tap(Path::new(&args[1]), Path::new(&args[3])),
+        (Some(&"start"), n) if n >= 2 && Extras::read(&args[2..]).is_some() => {
+            Extras::read(&args[2..]).map_or(Ok(()), |extras| start_with(Path::new(&args[1]), &extras))
+        }
         (Some(&"open"), n) if n > 4 => {
             let (rules, count) = Rules::read(&words[4..]);
             open(Path::new(&args[1]), Path::new(&args[2]), words[3], &rules, &args[4 + count..])
@@ -120,13 +125,38 @@ pub fn run(args: &[OsString]) {
                 <invitation> <wallet> <money> <card> <card> ... to make everything cost a little there, \
                 say fee <number> after the money. to let others get a say later, say stake <number> \
                 reward <number> there. to let somebody hand out test money, say gift <number> there, and \
-                then start <folder> tap <wallet>.");
+                then start <folder> tap <wallet>. to answer websites too, say start <folder> door <address>, such as \
+                127.0.0.1:8080.");
             exit(2);
         }
     };
     if let Err(err) = done {
         eprintln!("this didn't work: {}", err);
         exit(1);
+    }
+}
+
+/// What somebody says after `start` and the folder.
+#[derive(Default)]
+struct Extras<'a> {
+    is_aloud: bool,
+    tap: Option<&'a Path>,
+    door: Option<&'a str>,
+}
+
+impl<'a> Extras<'a> {
+    /// None if it makes no sense, or says something twice.
+    fn read(words: &'a [OsString]) -> Option<Self> {
+        let (mut extras, mut words) = (Extras::default(), words.iter());
+        while let Some(word) = words.next() {
+            match word.to_str()? {
+                "aloud" if !extras.is_aloud => extras.is_aloud = true,
+                "tap" if extras.tap.is_none() => extras.tap = Some(Path::new(words.next()?)),
+                "door" if extras.door.is_none() => extras.door = Some(words.next()?.to_str()?),
+                _ => return None,
+            }
+        }
+        Some(extras)
     }
 }
 
@@ -301,7 +331,7 @@ fn join_at(folder: &Path, door: &str, name: &str) -> Result<()> {
     };
     home.join_at(&invitation, door)?;
     loop {
-        match start(folder, false, None) {
+        match start(folder, false, None, None) {
             // Nobody has heard of a new machine yet, so it can still go somewhere else. An old one stays where
             // its owner put it.
             Err(ref err) if is_new && err.kind() == ErrorKind::AddrInUse => {
@@ -314,18 +344,23 @@ fn join_at(folder: &Path, door: &str, name: &str) -> Result<()> {
     }
 }
 
-fn start_tap(folder: &Path, wallet: &Path) -> Result<()> {
+fn start_with(folder: &Path, extras: &Extras) -> Result<()> {
+    let door = extras.door.map(read_address).transpose()?;
+    let tap = extras.tap.map(open_tap).transpose()?;
+    start(folder, extras.is_aloud, tap, door)
+}
+
+fn open_tap(wallet: &Path) -> Result<KeyPair> {
     if !wallet.exists() {
         let problem = format!("there is no wallet called {}", wallet.display());
         return Err(Error::new(ErrorKind::NotFound, problem));
     }
     println!("the password for {}. it can be seen while you type:", wallet.display());
-    let key = key_file::open_locked(wallet, &password::ask()?)?;
-    start(folder, false, Some(key))
+    key_file::open_locked(wallet, &password::ask()?)
 }
 
 /// `testnet` uses this too. It only comes back if something went wrong.
-pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> {
+pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>, door: Option<SocketAddr>) -> Result<()> {
     let home = Home::open(folder)?;
     if is_aloud {
         println!("this machine tells everyone at once what a wallet hands in. so all of them can \
@@ -358,6 +393,19 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
         println!("it hands out test money, {} at a time, and one gift every {} turns at most. it isn't told \
             who gets one, and keeps no list.", test_threads(invitation.gift.unwrap_or(0)), EVERY);
     }
+    let mut door = match door {
+        Some(address) => Some(Door::open(address, node.guest(), invitation.clone(), key).map_err(|err| {
+            Error::new(err.kind(), format!("the door for websites can't be at {}: {}", address, err))
+        })?),
+        None => None,
+    };
+    if let Some(ref door) = door {
+        println!("it has a door for websites, at http://{}. it keeps no list of who asks, and never asks for a key.", door.address());
+        if !door.address().ip().is_loopback() {
+            println!("what goes through that door isn't locked. so put a server in front of it that speaks https, and see to it \
+                that this one keeps no list of addresses either.");
+        }
+    }
     println!("anyone who should join can say: join <folder> {} {}",
         node.addr(), spelled::network(&invitation.name()));
     // What is settled stays like that, so it never has to be counted again.
@@ -386,11 +434,17 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> 
                 again, and please tell whoever makes this program.", folder.display());
             exit(BROKEN);
         }
+        if door.as_ref().map_or(false, |door| !door.is_open()) {
+            eprintln!("the door for websites is closed, because something in it broke. the machine goes on. to open the door again, \
+                start the machine again.");
+            door = None;
+        }
         let (known, change, stopped) = node.look(|machine| {
             (machine.knows_version(), machine.settled_change(), machine.too_old())
         });
         if let Some(stopped) = stopped {
             eprintln!("{}", explain_stop(stopped, known));
+            drop(door);
             node.stop();
             exit(TOO_OLD);
         }

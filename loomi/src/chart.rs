@@ -21,6 +21,7 @@ use entry::Entry;
 use home::Invitation;
 use serde_json;
 use spelled;
+use std::borrow::Cow;
 use trades::{decimal, Round, Trades};
 use user_coin::{CoinBook, MadeCoin};
 
@@ -100,28 +101,37 @@ pub struct Moved {
 }
 
 /// Everything that was ever traded of one coin.
-pub struct Chart {
+pub struct Chart<'a> {
     supply: u64,
     /// What it cost before anybody bought it.
     start: Price,
     /// Only the turns in which something changed sides.
-    rounds: Vec<Round>,
+    rounds: Vec<Cow<'a, Round>>,
     /// How many turns are settled.
     turns: u64,
 }
 
-impl Chart {
+impl<'a> Chart<'a> {
     /// `history` is the whole ledger, and `book` has its coins. None if this coin has no market.
     pub fn new(coin: &MadeCoin, book: &CoinBook, history: &[Entry]) -> Option<Self> {
+        let rounds = Trades::read(history).remove(&coin.id).unwrap_or_default();
+        Self::open(coin, book, rounds.into_iter().map(Cow::Owned), history.len().saturating_sub(2) as u64)
+    }
+
+    /// The same if somebody read the ledger already, see `TradeLog`. So many turns are settled.
+    pub fn of_rounds(coin: &MadeCoin, book: &CoinBook, rounds: &'a [Round], turns: u64) -> Option<Self> {
+        Self::open(coin, book, rounds.iter().map(Cow::Borrowed), turns)
+    }
+
+    fn open<I: Iterator<Item = Cow<'a, Round>>>(coin: &MadeCoin, book: &CoinBook, rounds: I, turns: u64) -> Option<Self> {
         let market = book.markets().get(&coin.id)?;
-        let mut rounds = Trades::read(history).remove(&coin.id).unwrap_or_default();
-        rounds.retain(|round| round.buys + round.sells > 0);
+        let rounds: Vec<_> = rounds.filter(|round| round.buys + round.sells > 0).collect();
         let start = match rounds.first() {
             // In the old rules, the opening was over before there was any price.
             Some(first) if first.is_opening => first.after,
             _ => (market.pool().counted(), coin.supply),
         };
-        Some(Chart { supply: coin.supply, start, rounds, turns: history.len().saturating_sub(2) as u64 })
+        Some(Chart { supply: coin.supply, start, rounds, turns })
     }
 
     /// The newest candles with so many turns in each, the oldest first, and how many older ones are left out. Candles start
@@ -131,7 +141,7 @@ impl Chart {
         if size == 0 {
             return None;
         }
-        let mut groups: Vec<&[Round]> = vec![];
+        let mut groups: Vec<&[Cow<Round>]> = vec![];
         let mut rest = &self.rounds[..];
         while let Some(first) = rest.first() {
             let end = rest.iter().position(|round| round.turn / size != first.turn / size).unwrap_or(rest.len());
@@ -149,7 +159,7 @@ impl Chart {
     }
 
     /// There is at least one of these rounds.
-    fn candle(&self, size: u64, open: Price, rounds: &[Round]) -> Candle {
+    fn candle(&self, size: u64, open: Price, rounds: &[Cow<Round>]) -> Candle {
         let (mut high, mut low, mut close) = (open, open, open);
         for round in rounds {
             close = round.after;

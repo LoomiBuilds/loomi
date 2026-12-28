@@ -294,6 +294,11 @@ impl Accountant {
         self.prices.at(self.prices.turns())
     }
 
+    /// The version of the rules that count in the next turn. See `versions`.
+    pub fn version(&self) -> u32 {
+        self.stakes.version_at(self.stakes.turns())
+    }
+
     /// How much was paid in fees so far. That money is gone. Together with everyone's open money, what
     /// is hidden, what programs hold, what is in markets and what is `staked`, it is always as much as there was at the
     /// start and what was `earned` since, without what was `destroyed`.
