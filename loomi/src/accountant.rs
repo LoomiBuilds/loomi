@@ -273,6 +273,7 @@ impl Accountant {
         if let Event::Transaction(ref tr) = entry1.events[0] {
             acc.time_sources.insert(tr.from);
         }
+        acc.look_at_the_rules();
         acc
     }
 
