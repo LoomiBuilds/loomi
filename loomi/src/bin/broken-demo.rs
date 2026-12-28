@@ -333,7 +333,11 @@ impl<'a> Gang<'a> {
             }
         }
         for events in turns {
-            let turn = Turn::with_events(&self.key, now, last, events, self.town.network.hashes_per_turn);
+            // None if she was too slow, and somebody else has the next turn already.
+            let turn = match rules.write(&history, &self.key, now, events) {
+                Some(turn) => turn,
+                None => return,
+            };
             for (i, piece) in turn.cut(&self.key).unwrap_or_default().into_iter().enumerate() {
                 let message = Message::Piece(piece);
                 self.town.cards[..HONEST.len()].iter().for_each(|card| self.say(&message, card));
