@@ -139,10 +139,15 @@ fn drop_last(limits: &mut Vec<Limit>, count: fn(&Limit) -> u128) -> u128 {
 impl Pool {
     /// A pool with all of a new coin in it, and no threads. None if there are too few or too many.
     pub fn new(supply: u64) -> Option<Self> {
+        Pool::counting(supply, FIRST_THREADS)
+    }
+
+    /// The same with another number of threads that are only counted.
+    pub fn counting(supply: u64, counted: u64) -> Option<Self> {
         if supply < SUPPLY.0 || supply > SUPPLY.1 {
             return None;
         }
-        Some(Pool { threads: FIRST_THREADS, coins: supply })
+        Some(Pool { threads: counted, coins: supply, counted })
     }
 
     /// How many threads are really in here.
