@@ -625,9 +625,9 @@ fn show(folder: Option<&Path>) {
     // A program finds its key in its folder.
     let mut keys: Vec<KeyPair> = (homes.len()..=HONEST.len()).map(|_| KeyPair::new()).collect();
     let sockets: Vec<UdpSocket> = keys.iter().map(|_| good(UdpSocket::bind("127.0.0.1:0"))).collect();
-    let cards: Vec<Card> = keys.iter().zip(&sockets).map(|(key, socket)| {
+    let cards: Vec<Card> = homes.iter().map(|home| home.card().clone()).chain(keys.iter().zip(&sockets).map(|(key, socket)| {
         Card { key: key.pubkey(), address: good(socket.local_addr()) }
-    }).collect();
+    })).collect();
     let stakes: HashMap<PublicKey, i64> = cards.iter().map(|card| (card.key, STAKE)).collect();
     let network = Network::open_with_stakes(&bank, BANK, &stakes, 0, PERIOD, 0).with_rules(VERSION);
     let town = Town {
