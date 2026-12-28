@@ -14765,6 +14765,59 @@ fn the_rules_change_while_machines_stop_and_start() {
 }
 
 #[test]
+fn a_liar_goes_on_until_both_stories_are_heard() {
+    let folder = std::env::temp_dir().join(format!("loomi-two-stories-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let names = ["ann", "ben", "cat", "dan", "mallory"];
+    let homes = homes_in(&folder, &names, 6_000);
+    let (bank, cards) = (KeyPair::new(), homes.iter().map(|home| home.card().clone()).collect::<Vec<_>>());
+    let mallory = cards[4].key;
+    let stakes: HashMap<_, _> = cards.iter().map(|card| (card.key, 1_000)).collect();
+    let network = Network::open_with_stakes(&bank, 10_000, &stakes, 2, 10, 0).with_rules(VERSION);
+    let invitation = Invitation::new(network.clone(), Duration::from_millis(500), cards.clone());
+    homes.iter().for_each(|home| home.join(&invitation).unwrap());
+    let start = |i: usize| OnItsOwn::start(&folder.join(names[i]), folder.join(format!("said-{}", names[i])));
+    let honest = Mutex::new((0..4).map(|i| Some(start(i))).collect::<Vec<_>>());
+    let addrs: Vec<_> = cards[..4].iter().map(|card| card.address).collect();
+    let mut wallet = Wallet::new(bank, network.seed, stakes, &addrs).unwrap();
+    wallet.lock(&network.opening[1].id, &cards[..4]);
+    wallet.learn(&network);
+    wallet.it_is(0);
+    assert!(wallet.prove(&wallet.pay(mallory, 604), Duration::from_secs(60)).is_some());
+
+    // When it lies, both machines that should hear the second story are off. They come back three seconds later, and
+    // the turn is long over then.
+    let to = [KeyPair::new().pubkey(), KeyPair::new().pubkey()];
+    let off = |_: &_| {
+        honest.lock().unwrap()[2..].iter_mut().for_each(|machine| drop(machine.take()));
+        Ok(())
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while honest.lock().unwrap()[2].is_some() {
+                sleep(Duration::from_millis(20));
+            }
+            sleep(Duration::from_secs(3));
+            (2..4).for_each(|i| honest.lock().unwrap()[i] = Some(start(i)));
+        });
+        lie_once(&homes[4], 5, to, off, |_| {}).unwrap();
+    });
+    // The honest ones compare what they heard, and one of them has it written down.
+    let ledgers: Vec<_> = names[..4].iter().map(|name| folder.join(name).join("ledger")).collect();
+    let ledgers: Vec<(&str, &std::path::Path)> = names.iter().cloned().zip(ledgers.iter().map(|path| &**path)).collect();
+    let since = Instant::now();
+    while judge(&evidence(&network, &ledgers[..1])).caught.is_empty() {
+        assert!(since.elapsed() < Duration::from_secs(40), "nobody noticed that it told two stories");
+        sleep(Duration::from_millis(500));
+    }
+    drop(honest);
+    let verdict = judge(&evidence(&network, &ledgers));
+    assert!(verdict.is_good(), "{:?}", verdict.explain());
+    assert_eq!((verdict.caught.len(), verdict.caught[0].liar), (1, mallory));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_ledger_that_was_broken_on_purpose_is_always_caught() {
     let folder = std::env::temp_dir().join(format!("loomi-broken-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
