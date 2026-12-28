@@ -260,7 +260,7 @@ impl Neighbours {
             }
             None => card.address != self.own.address,
         };
-        if is_news {
+        if is_news && is_shared {
             self.outside = Some((card.address, now));
             self.tell(News::Outside { address: card.address });
         }
