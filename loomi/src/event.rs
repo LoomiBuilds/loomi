@@ -25,6 +25,7 @@ pub enum Event {
     },
     Timestamp {
         from: PublicKey,
+        #[serde(with = "date")]
         dt: DateTime<Utc>,
         sig: Signature,
     },
