@@ -73,7 +73,7 @@ impl Run {
         let is_over = is_good || text.lines().any(|line| line.starts_with("something went wrong in this run"));
         let mut counts = Counts { runs: 1, good: is_good as u64, unfinished: !is_over as u64, ..Counts::default() };
         for line in text.lines() {
-            // Only these two lines start like this, and people have no way to write anything in here.
+            // Only these lines look like this, and people have no way to write anything in here.
             match (line.starts_with("machines were killed "), &numbers(line)[..]) {
                 (true, [kills, cuts, _, turns]) => {
                     counts.kills = *kills;
