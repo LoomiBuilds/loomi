@@ -566,7 +566,17 @@ impl<'a> Person<'a> {
             ("make-coin", Some(coin)) => self.coins.push((coin, 1)),
             ("open-market", _) => {
                 let label = text.lines().filter_map(|line| line.split("tell people the number too: ").nth(1)).next();
-                self.town.markets.lock().unwrap().extend(label.map(|label| label.to_string()));
+                label.into_iter().for_each(|label| self.town.hear_of(label));
+            }
+            ("find-coin", _) => {
+                let mut label = "";
+                for line in text.lines() {
+                    if let Some(title) = line.strip_prefix("coin ") {
+                        label = title.split(',').next().unwrap_or(title);
+                    } else if line.starts_with("  its market is opening") || line.starts_with("  it has a market") {
+                        self.town.hear_of(label);
+                    }
+                }
             }
             ("publish", Some(program)) => *self.town.jar.lock().unwrap() = Some(program),
             _ => {}
