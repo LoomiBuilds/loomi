@@ -16630,7 +16630,7 @@ fn everybody_in_a_round_gets_the_same_price_in_any_order() {
     assert_eq!(with.gets, vec![without.gets[0], None, without.gets[1], None, without.gets[2], None, None]);
 
     // However they are shuffled, each gets the same, and nobody gets less than they said.
-    let mut dice = Dice::new(2_018, "shuffled");
+    let mut dice = solana::dice::Dice::new(2_018, "shuffled");
     for _ in 0..300 {
         orders.truncate(0);
         for _ in 0..dice.between(1, 12) {
