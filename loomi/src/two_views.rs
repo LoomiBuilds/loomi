@@ -127,7 +127,7 @@ fn limit(payment: &HiddenPayment, stranger: &Stranger) -> String {
     let most = payment.outputs.first().and_then(|output| stranger.most(&output.amount));
     match (payment.outputs.len(), most) {
         (1, Some(most)) => format!("the new coin holds {} at most", threads(most)),
-        (_, Some(most)) => format!("the new coins hold {} at most together", most),
+        (_, Some(most)) => format!("the new coins hold {} at most together", threads(most)),
         (_, None) => "there is no new coin".to_string(),
     }
 }
