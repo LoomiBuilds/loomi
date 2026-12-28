@@ -500,6 +500,7 @@ fn first_minute(town: &Town, mia: KeyPair) -> (CoinId, Chart) {
         turn = town.turn();
         // Some wait until everybody before them is done.
         let waits = match steps.peek() {
+            Some(AnnLooks) => chart.ticks.is_empty(),
             Some(AnnTriesAgain) => chart.of(town.ann.pubkey()).next().is_none(),
             Some(Ben) | Some(Sells(0)) => settled < orders.len(),
             _ => false,
