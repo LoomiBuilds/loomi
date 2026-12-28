@@ -9,6 +9,9 @@ use signature::PublicKey;
 const NOT_THERE: u128 = 5_000;
 const NOT_THERE_BEFORE: u128 = 1_000;
 
+/// The same where the network counts its money in millions of threads.
+const NOT_THERE_IN_LOOMS: u128 = 5_000_000_000;
+
 /// So many of a coin have to be there for a market, at least and at most.
 const SUPPLY: (u128, u128) = (1_000, 1_000_000_000_000_000);
 
