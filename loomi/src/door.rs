@@ -14,8 +14,8 @@
 //!
 //! Strangers send junk, and want to keep everybody else out. Since nobody is counted here, nobody can be told to
 //! wait because they asked too much. Instead everybody gets little: a short question, a few seconds, and one answer. If too many
-//! talk at once, the one who has been there longest has to go. An honest question takes a few milliseconds, so it is rarely
-//! that one. All answers together keep one processor busy at most, and checking signatures another one, so the
+//! talk at once, the next ones wait outside. Whoever has been there longest has to go then, but not before they had a moment. An
+//! honest question takes a few milliseconds, so it is rarely that one. All answers together keep one processor busy at most, and checking signatures another one, so the
 //! machine still has the rest.
 
 use bincode::{deserialize, serialize};
