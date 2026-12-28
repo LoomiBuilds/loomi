@@ -46,7 +46,7 @@ use solana::event::Event;
 use solana::hard_day::Plan;
 use solana::home::{Home, Invitation, OLD_RULES};
 use solana::jar;
-use solana::judge::{judge, who_counts, Claim, Evidence, Sighting};
+use solana::judge::{coins_in, judge, who_counts, Claim, Evidence, Sighting};
 use solana::key_file;
 use solana::liar::{lie_once, Lie};
 use solana::network_file::Network;
