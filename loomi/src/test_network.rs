@@ -161,8 +161,8 @@ BOAT-1 open-... 25:
   cargo run --release --bin wallet send-coin my-wallet my-machine
 
 what others can see: that your machine is there, and its address on the internet. the machines that it talks to
-can guess that a payment or a wish came from it, and one person runs the first four. the ledger shows that somebody
-paid, but not who, to whom or how much. each payment hides its coin among 8, and that is a small crowd.
+can guess that a payment or a wish came from it, and one person runs the first four. of a payment in secret, the ledger shows
+that somebody paid, but not who, to whom or how much. each one hides its coin among 8, and that is a small crowd.
 whoever gives the test money knows which coins they gave away. while few people are here, they can often tell when
 one of those is spent. they can't tell who had it.
 ")
