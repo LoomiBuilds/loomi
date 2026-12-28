@@ -14,6 +14,8 @@
 //! wants the number too, such as BOAT-2, or the id. It prints nothing but the JSON, and if something is wrong, it
 //! says so on the other output and ends with 1. See `coin_card` for what is in there.
 //!
+//! `prices-json` always lists all of them, so whoever asks for it doesn't say which one they care about. See `market_card`.
+//!
 //! It reads the whole ledger each time and finds the coin by itself. So no machine hears which one you look for. That gets
 //! slower as the ledger grows. A website shouldn't run it for every visitor, but now and then, and keep
 //! what it printed.
