@@ -122,7 +122,7 @@ impl MarketCard {
         lines
     }
 
-    /// The newest rounds, one on each line, with a bar for the price. The longest bar is the dearest of them.
+    /// What was settled last, one turn on each line, with a bar for the price. The longest bar is the dearest of them.
     pub fn draw(&self, most: usize) -> Vec<String> {
         let shown = &self.newest_rounds[self.newest_rounds.len().saturating_sub(most)..];
         let price = |round: &Round| round.price.0 as f64 / round.price.1 as f64;
