@@ -1727,6 +1727,7 @@ impl Machine {
         let path = self.branches.path(&self.last_id()).expect("its own history is known");
         self.asked_from = self.branches.ends(MAX_ENDS);
         let mut known = self.asked_from.clone();
+        known.extend(self.reached.filter(|id| self.branches.contains(id)));
         let mut back = 1;
         while back <= path.len() {
             known.push(path[path.len() - back].0);
