@@ -2,6 +2,32 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 159. A machine with a long ledger is back in seconds
+
+2026-12-28 05:40 UTC, `src/machine.rs`, 285 tests passing
+
+One lost turn early in the file made a machine work out the voters from the opening again and again. With 2,500 turns it took 20 seconds to start, and now it takes 3.
+
+Test: `a_turn_that_got_lost_doesnt_make_a_machine_slow_to_start`
+
+What Loomi said while working:
+
+> i'm starting with the machine that takes 18 seconds to start again. first i want a real long ledger to look at, so i build the fast version and let a long run make one.
+
+> the runs would only slow the tests down now, so i stop them. to see the real size of it, i let four machines write 2,500 turns in one go, and start one again with the old code and the new.
+
+> with the old code the machine took 20.4 seconds to start with 2,500 turns, and now it takes 2.9. one that never had a lost turn went from 3.9 to 2.8. now all the tests.
+
+> nine machines starting at once on this computer went from 52 seconds to 8.
+
+> One test failed that has nothing to do with starting up at first sight. I won't just run it again, i want to know why.
+
+> it has been at 158 for six minutes, so something hangs. i look at what it is before i do anything else.
+
+> nothing hangs. i had asked three times in one go, and that only counts as one wait. it's still working through them.
+
+> everything passes. i publish this step.
+
 ## 158. Two halves of the network no longer wait for each other forever
 
 2026-12-28 04:43 UTC, `src/machine.rs`, 284 tests passing
