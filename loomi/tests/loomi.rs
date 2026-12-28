@@ -13302,7 +13302,18 @@ fn machines_that_were_all_alone_vote_together_again() {
     let mut machines: Vec<Machine> =
         mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
     machines[0].keep_ledger(&folder.join("ann")).unwrap();
-    (0..45).for_each(|turn| live_through(&mut machines, &[0, 1, 2, 3], turn));
+    // For a while the first one is alone, so there is a road in its ledger that leads nowhere.
+    let gift = |to: usize, tokens, turn| {
+        let gift = Transaction::new(&bank.keypair(), mints[to].pubkey(), tokens, stamps.make(turn));
+        Event::Transaction(gift)
+    };
+    (0..12).for_each(|turn| live_and_ask_one(&mut machines, turn));
+    machines[0].submit(gift(0, 7, 12));
+    for turn in 12..25 {
+        live_through(&mut machines, &[0], turn);
+        live_through(&mut machines, &[1, 2, 3], turn);
+    }
+    (25..45).for_each(|turn| live_and_ask_one(&mut machines, turn));
     let before = machines[0].certain().unwrap().clone();
     assert!(before.slot > 40);
 
