@@ -176,7 +176,7 @@ fn tell_owner(event: &Event, owner: &PublicKey, used: u64, got: u64) -> Option<S
     let mut parts = vec![];
     if let Some((to, tokens)) = public {
         let who = if to == *owner { "you get".to_string() } else { format!("{} gets", short(&to)) };
-        parts.push(format!("{} {} of it in public", who, tokens));
+        parts.push(format!("{} {} of it in public", who, threads(tokens)));
     }
     if given > 0 {
         parts.push(format!("{} goes to someone in secret", given));
