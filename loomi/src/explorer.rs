@@ -183,11 +183,14 @@ struct Story {
     coins: CoinNames,
     /// Does anything cost a fee here?
     has_fees: bool,
+    /// None if these entries don't show everything that ever came to a market.
+    trades: Option<Trades>,
 }
 
 impl Story {
     fn new(entries: &[Entry]) -> Self {
         Story {
+            trades: Clock::new(entries).source.map(|_| Trades::default()),
             programs: ProgramBook::default(),
             clock: Clock::new(entries),
             coins: CoinNames {
