@@ -16534,7 +16534,7 @@ fn a_running_network_goes_over_to_coins_with_names() {
         machine
     };
     // Nobody gave the fourth machine the new program.
-    let mut machines: Vec<Machine> = (0..3).map(|i| make(i, VERSION)).collect();
+    let mut machines: Vec<Machine> = (0..3).map(|i| make(i, NAMED_COINS)).collect();
     machines.push(reopen(NAMED_COINS - 1));
     let all = [0, 1, 2, 3];
     let first = (1 + NOTICE) * 10;
