@@ -722,8 +722,18 @@ fn show(folder: Option<&Path>) {
         scope.spawn(|| listen(&their_ears, &impossible, &sent));
         let is_done = |number: usize| {
             number >= PAYMENTS && sent.count() >= BROKEN && sent.is_long_refused.load(Ordering::Relaxed)
-                && nodes[0].look(|machine| machine.stake(&mallory.key)) == 0
+                && machines.window().look(|machine| machine.stake(&mallory.key)) == 0
         };
+        if let Machines::Programs(ref programs) = machines {
+            let (town, sent, sightings) = (&town, &sent, &sightings);
+            // What was settled at some moment, for the checker.
+            scope.spawn(move || while !sent.is_over.load(Ordering::Relaxed) {
+                let now = town.turn();
+                let seen: Vec<_> = (0..HONEST.len()).filter_map(|i| programs.sighting(i, now)).collect();
+                sightings.lock().unwrap().extend(seen);
+                town.wait_for_turn(now + 1);
+            });
+        }
         while !is_done(number) {
             if start.elapsed() > PATIENCE * 4 {
                 give_up("the flood took too long");
