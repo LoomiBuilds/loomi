@@ -90,7 +90,7 @@ impl CheckUp {
         lines.push(format!(
             "things written in it: {}. private payments among them: {}. how much those were for \
              can't be seen here either, only that {} is hidden in all",
-            events().count(), private, self.hidden_total
+            events().count(), private, threads(self.hidden_total).trim_end_matches(" threads")
         ));
         if self.left_out > 0 {
             lines.push(format!(
