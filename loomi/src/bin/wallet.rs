@@ -589,7 +589,7 @@ fn collect(wallet: &str, place: &str) -> Result<()> {
                 amount right after, they can guess.", threads(tokens));
             Ok(())
         }
-        None => wrong(format!("your machine has {}, and that isn't more than the fee", own.open)),
+        None => wrong(format!("your machine has {}, and that isn't more than the fee", threads(own.open))),
     }
 }
 
