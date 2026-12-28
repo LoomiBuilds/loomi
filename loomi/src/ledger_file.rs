@@ -230,8 +230,33 @@ fn length_of(len: u32) -> [u8; LENGTH_BYTES] {
     bytes
 }
 
+/// A file that nobody else can open while this is around. A program that is just being started has a copy of every open
+/// file for an instant, and the lock would stay until that is closed too. So give it back on purpose.
+struct Locked(File);
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        // If this doesn't work, closing the file still does it.
+        let _ = self.0.unlock();
+    }
+}
+
+impl Deref for Locked {
+    type Target = File;
+
+    fn deref(&self) -> &File {
+        &self.0
+    }
+}
+
+impl DerefMut for Locked {
+    fn deref_mut(&mut self) -> &mut File {
+        &mut self.0
+    }
+}
+
 /// Everything in this file, which nobody else can open from now on until it is closed.
-fn read_locked(path: &Path) -> Result<(File, Vec<u8>)> {
+fn read_locked(path: &Path) -> Result<(Locked, Vec<u8>)> {
     let mut file = OpenOptions::new().read(true).write(true).create(true).open(path)?;
     let problem = |kind, problem: &str| Err(Error::new(kind, problem));
     if !file.metadata()?.is_file() {
