@@ -7,8 +7,11 @@
 //! instead of votes). Solana picks its heaviest fork in much the same way, as far as I know.
 
 use entry::Entry;
+use event::Event;
 use hash::Hash;
+use plan::Plan;
 use signature::PublicKey;
+use stake_book::StakeAction;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use turn::{Turn, TurnRules};
