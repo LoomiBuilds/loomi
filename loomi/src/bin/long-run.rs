@@ -11,7 +11,11 @@
 //! without warning, and so are some wallets while they pay. Every machine has a bad line, see `weather`.
 //!
 //! People pay in secret and openly, make coins of their own, and keep money in a jar, which is a program in the
-//! ledger. Whoever has a machine can put up money for it, and then it gets a say. If a run is long enough for that to
+//! ledger. In a run of 150 turns or more they also open markets for coins of their own and trade there, see `market`. Some orders
+//! want too much, some come too late because of a crash, and some wallets are closed right after they ordered. What a
+//! wallet has at a market belongs to another key for each coin, and the checker looks at all of those too.
+//!
+//! Whoever has a machine can put up money for it, and then it gets a say. If a run is long enough for that to
 //! count, two more machines come while it goes on. They know one address and the name of the network, like any
 //! stranger. There is also a fifth first machine then, and it belongs to somebody who lies: once, it signs its turn
 //! twice, and pays Ann and Bob with the same money. See `liar`.
