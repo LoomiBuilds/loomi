@@ -843,7 +843,6 @@ impl Machine {
                 untrue.push(Untrue { place, number: numbers[i] });
             }
         }
-        let (votes, old) = SettledFile::new(path).look(&name)?;
         self.follow_settled(old);
 
         let path = self.branches.path(&self.last_id()).expect("its own history is known");
