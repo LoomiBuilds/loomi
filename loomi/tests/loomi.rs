@@ -16176,6 +16176,7 @@ fn a_running_network_goes_over_to_coins_with_names() {
     let known = machines[3].history().to_vec();
 
     // From the first turn with the new rules on it works. The old coin has the first number, and can be sent.
+    live_through(&mut machines, &all, first);
     let named = boat(first);
     machines[0].submit(named.clone()).unwrap();
     let send = Transaction::new_coin_payment(&ann, old_coin.sig, bob, 3, stamps.make(first));
