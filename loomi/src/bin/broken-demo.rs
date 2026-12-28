@@ -458,7 +458,7 @@ fn main() {
     // A new wallet has to read what happened since the opening once two periods are over. Mallory waits for that.
     town.wait_for_turn(2 * PERIOD + 2);
 
-    // Mallory's machine didn't have to run for this. She only needs its address, its key and its stake.
+    // Mallory never runs a real machine. All she needs is its address, its key and its stake.
     let sent = Sent::default();
     let findings = Mutex::new(vec![]);
     let own_socket = found(sockets.next());
