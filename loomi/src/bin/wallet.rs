@@ -528,6 +528,10 @@ impl Pocket {
                 wrong(format!("this wallet has {} in the open, and that isn't enough for this and the fee",
                     threads(self.open)))
             }
+            (AccountingError::TooEarly, Plan::Coin(CoinAction::CreateWithMarket { .. })) => {
+                wrong(format!("this network doesn't have markets yet. they begin with version {} of the rules, and its \
+                    machines have to agree on that first", MARKETS))
+            }
             (AccountingError::TooEarly, _) => {
                 wrong(format!("this network doesn't have names for coins yet. they begin with version {} of the rules, \
                     and its machines have to agree on that first. a coin without a name works now", NAMED_COINS))
