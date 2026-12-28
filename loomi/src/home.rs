@@ -425,26 +425,24 @@ impl Home {
     }
 
     /// The same, and it hands out the money that belongs to the key `tap`.
-    pub fn start_with<F: FnMut(String)>(&self, is_aloud: bool, tap: Option<&KeyPair>, tell: F) -> Result<Node> {
-        self.start_knowing(VERSION, is_aloud, tap, tell)
-    }
-
-    /// The same like a program that only knows the rules up to `version`. This is there to try what an old one does.
-    pub fn start_knowing<F: FnMut(String)>(
+    pub fn start_with<F: FnMut(String)>(
         &self,
-        version: u32,
         is_aloud: bool,
         tap: Option<&KeyPair>,
         mut tell: F,
     ) -> Result<Node> {
         let invitation = self.invitation()?;
         let ledger = self.folder.join("ledger");
-        let mut machine = self.new_machine(&invitation, version)?;
+        let mut machine = self.new_machine(&invitation)?;
+        if let Some(version) = self.plays()? {
+            tell(format!("there is a file called {} in this folder. so this machine plays a program that knows the \
+                rules up to version {}.", OLD_RULES, version));
+        }
         let reopened = match machine.keep_ledger(&ledger) {
             Err(ref err) if err.kind() == ErrorKind::InvalidData => {
                 tell(err.to_string());
                 // The first one may have half of the ledger in it.
-                machine = self.new_machine(&invitation, version)?;
+                machine = self.new_machine(&invitation)?;
                 let mended = machine.mend_ledger(&ledger)?;
                 tell(format!("it can use {} turns, and {} more when it has what is missing",
                     mended.reopened.turns, mended.loose));
@@ -515,11 +513,9 @@ impl Home {
         Ok(node)
     }
 
-    fn new_machine(&self, invitation: &Invitation, version: u32) -> Result<Machine> {
+    fn new_machine(&self, invitation: &Invitation) -> Result<Machine> {
         let machine = invitation.network.machine(self.key()?);
-        let mut machine = machine.map_err(|_| wrong("the opening of this network isn't valid"))?;
-        machine.know_version(version);
-        Ok(machine)
+        machine.map_err(|_| wrong("the opening of this network isn't valid"))
     }
 }
 
