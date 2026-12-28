@@ -960,10 +960,13 @@ enum Limit {
 }
 
 impl Limit {
-    fn read(words: &[&str]) -> Result<Self> {
+    fn read(side: Side, words: &[&str]) -> Result<Self> {
         match *words {
             [] => Ok(Limit::Usual),
-            [least] => read_amount(least).map(Limit::Fewest),
+            [least] => match side {
+                Side::Buy => read_amount(least).map(Limit::Fewest),
+                Side::Sell => read_money(least).map(Limit::Fewest),
+            },
             ["within", percent] => match percent.parse() {
                 Ok(percent) if percent < 100 => Ok(Limit::Percent(percent)),
                 _ => wrong("behind within there has to be a whole number of percent, from 0 to 99"),
