@@ -1287,7 +1287,7 @@ fn the_history_can_be_read_in_plain_words() {
         "entry 2:".to_string(),
         format!("  {} pays {} 30 threads", a, b),
         format!(
-            "  {} sets 40 aside as {}: {} gets 40 once {} signs, or {} gets 40 once {} signs",
+            "  {} sets 40 threads aside as {}: {} gets 40 threads once {} signs, or {} gets 40 threads once {} signs",
             a, short(&buy.sig), b, a, a, b
         ),
         format!(
