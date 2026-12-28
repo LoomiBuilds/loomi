@@ -40,6 +40,9 @@ use std::cmp::Ordering;
 /// at 0.005 threads each with this.
 pub const FIRST_THREADS: u64 = 5_000;
 
+/// The same in a network that counts its money in looms, see `versions::LOOMS`: 5,000 LOOM.
+pub const FIRST_LOOMS: u64 = 5_000 * LOOM;
+
 /// The same for markets that opened before `versions::EVERY_TURN`. They keep it for good.
 pub const FIRST_THREADS_BEFORE: u64 = 1_000;
 
