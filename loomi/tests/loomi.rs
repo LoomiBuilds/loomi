@@ -16770,7 +16770,7 @@ fn a_cheating_machine_earns_little_from_an_order_with_a_close_limit() {
     assert!(rows[4][1] == 1 && rows[4][5] > 3 * rows[4][2], "{:?}", rows);
 
     // Now it really does that, with orders in a ledger. Ann looks and signs. Mallory's machine leaves her order out and
-    // buys first, as much as is best for it. It sells in the ten turns after hers.
+    // buys first, as much as is best for it. It sells in the turns after hers.
     let mut cheat = |ann_wants: &dyn Fn(&Preview) -> u64, more: u64| {
         let preview = look(&one, Side::Buy, 400);
         let least = ann_wants(&preview);
