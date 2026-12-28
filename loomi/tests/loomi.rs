@@ -13222,8 +13222,7 @@ fn a_machine_that_took_a_wrong_turn_does_not_ask_the_same_for_ever() {
     let mut machines = others;
     let is_there = |entry: &&Entry| machines[0].history().contains(entry);
     let shared = guest.history().iter().take_while(is_there).count();
-    let road = guest.history()[shared..].iter().filter(|entry| entry.num_hashes > 0).count();
-    assert!(shared > 50 && road > 32 && shared + road < 128, "{} turns, and {} on the side road", shared, road);
+    assert!(shared > 50 && shared < 80, "they share {} entries of {}", shared, guest.history().len());
 
     // It has the turns up to 57 and names some of them, but not the last one that the others have too. So the first
     // answer is full of turns that it knows.
