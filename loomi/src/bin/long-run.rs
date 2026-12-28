@@ -648,8 +648,10 @@ impl<'a> Person<'a> {
             let (choice, other) = (self.dice.below(100), self.dice.below(NAMES.len() as u64 - 1) as usize);
             let amount = self.dice.between(1, 60);
             // Out of hiding comes more at once, or nobody would have open money for a coin or a jar.
-            let stake = (100 + amount * 4).to_string();
-            let (is_even, amount, more_open) = (amount % 2 == 0, amount.to_string(), (amount * 3).to_string());
+            let (stake, more_open) = (self.town.money(100 + amount * 4), self.town.money(amount * 3));
+            // A program only knows threads, and of a coin there are only whole ones.
+            let (is_even, in_threads) = (amount % 2 == 0, (amount * self.town.unit).to_string());
+            let (money, amount) = (self.town.money(amount), amount.to_string());
             let (is_hasty, haste) = (self.dice.below(4) == 0, self.dice.between(100, 8_000));
             sleep(Duration::from_millis(wait));
             let (friend, hidden, open) = &self.town.people[(self.i + 1 + other) % NAMES.len()];
