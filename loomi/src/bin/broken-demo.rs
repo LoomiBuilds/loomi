@@ -239,6 +239,11 @@ impl<'a> Gang<'a> {
         self.messages = messages.into_iter().map(|(_, all)| all).collect();
     }
 
+    /// Did an honest machine say by now that it got the long turn and refused it?
+    fn is_refused(&self) -> bool {
+        self.sent.is_long_refused.load(Ordering::Relaxed)
+    }
+
     fn victim(&mut self) -> Card {
         self.town.cards[self.breaker.below(HONEST.len() as u64) as usize].clone()
     }
