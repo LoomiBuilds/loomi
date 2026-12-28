@@ -125,10 +125,19 @@ impl Settled {
     }
 }
 
+/// Which orders were settled together. The first two are from the old rules.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Kind {
+    Opening,
+    Round,
+    Turn,
+}
+
 /// What happened when the orders of a market were settled together.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Closed {
     pub coin: CoinId,
+    pub kind: Kind,
     /// So many threads for so many coins.
     pub price: (u128, u128),
     /// In the order in which they were written.
