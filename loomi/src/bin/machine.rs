@@ -64,6 +64,7 @@ use solana::signature::KeyPair;
 use solana::stake_book::stakes_in;
 use solana::stamp::PERIOD;
 use solana::tap::EVERY;
+use solana::threads::{test_threads, threads};
 use solana::versions::{explain_change, explain_stop, VERSION};
 use std::env::args_os;
 use std::ffi::OsString;
@@ -310,17 +311,12 @@ fn start_tap(folder: &Path, wallet: &Path) -> Result<()> {
 
 /// `testnet` uses this too. It only comes back if something went wrong.
 pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> {
-    start_knowing(VERSION, folder, is_aloud, tap)
-}
-
-/// The same like a program that only knows the rules up to `version`. `long-run` uses this to play an old one.
-pub fn start_knowing(version: u32, folder: &Path, is_aloud: bool, tap: Option<KeyPair>) -> Result<()> {
     let home = Home::open(folder)?;
     if is_aloud {
         println!("this machine tells everyone at once what a wallet hands in. so all of them can \
             tell that it came from here. use this only to compare.");
     }
-    let node = home.start_knowing(version, is_aloud, tap.as_ref(), |line| println!("{}", line))?;
+    let node = home.start_with(is_aloud, tap.as_ref(), |line| println!("{}", line))?;
     let invitation = home.invitation()?;
     let clock = invitation.clock();
     let opening = invitation.network.opening.len();
