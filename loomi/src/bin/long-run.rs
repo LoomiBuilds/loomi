@@ -262,6 +262,17 @@ impl<'a> Machines<'a> {
         }
     }
 
+    /// Give this machine the new program. False if it has that already.
+    fn update(&mut self, i: usize) -> bool {
+        let old = self.home(i).join(OLD_RULES);
+        let is_old = old.exists();
+        if is_old {
+            self.kill(i);
+            good(remove_file(&old));
+        }
+        is_old
+    }
+
     /// Do what the plan says for now, and look at everyone once in each turn.
     fn step(&mut self) {
         let turn = self.clock.turn().unwrap_or(0);
