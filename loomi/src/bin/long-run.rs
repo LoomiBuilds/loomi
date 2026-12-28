@@ -849,7 +849,8 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
     // A gift could still come in while somebody counts, so the first machine goes on without giving any.
     machines.has_tap = false;
     machines.kill(0);
-    let quiet = town.turn() + QUIET;
+    let settled = people.iter().map(|person| person.waits_until).max().unwrap_or(0);
+    let quiet = town.turn().max(settled) + QUIET;
     // At the end of a period machines earn something, or lose a little. Nobody should count just then.
     let is_calm = |turn: u64| !is_long || (turn % PERIOD >= 5 && turn % PERIOD <= PERIOD / 2);
     machines.step_until(|machines| {
