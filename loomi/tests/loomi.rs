@@ -18526,7 +18526,7 @@ fn a_website_can_ask_a_machine_and_it_remembers_nobody() {
     let (status, guide) = ask("GET", "/", "");
     assert_eq!((status, &guide[..]), (200, GUIDE));
     let paths: Vec<&str> = GUIDE.lines().filter_map(|line| line.strip_prefix("GET ")).collect();
-    assert_eq!(paths.len(), 6);
+    assert_eq!(paths.len(), 10);
     for path in &paths {
         let (status, text) = ask("GET", path, "");
         assert!(status == 200 && json(&text)["network"] == now["network"], "{} {}", path, text);
