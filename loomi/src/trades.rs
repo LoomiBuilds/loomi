@@ -71,9 +71,10 @@ pub fn decimal((threads, coins): (u128, u128)) -> String {
 }
 
 /// The markets in a ledger, one turn after the other from its beginning.
-#[derive(Default)]
 pub struct Trades {
     markets: MarketBook,
+    /// The voters decide when the rules change, and with that, when orders are settled.
+    voters: StakeBook,
     supplies: HashMap<CoinId, u64>,
 }
 
