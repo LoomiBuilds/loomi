@@ -38,6 +38,9 @@ use std::time::Duration;
 /// How long to wait for the machines.
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// How many rounds fit on a page.
+const ROUNDS: usize = 20;
+
 #[allow(dead_code)]
 fn main() {
     run(&args().skip(1).collect::<Vec<_>>());
