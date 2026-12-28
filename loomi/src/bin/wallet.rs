@@ -18,6 +18,10 @@
 //!     cargo run --bin wallet publish <wallet> <machine> <file>              a program in plain words
 //!     cargo run --bin wallet call <wallet> <machine> <program> <money> <what to say to it> ...
 //!
+//! For <coin>, say its ticker, such as BOAT. Somebody else can make a coin with the same one. Then add its number,
+//! such as BOAT-2, or give its id. Whoever has nothing in the open can still make a coin and send it: the fee comes
+//! out of hiding first, and nothing more. See `coin_finder`.
+//!
 //! These are for somebody who has a machine too, in a network that has stakes. See `owner`:
 //!
 //!     cargo run --bin wallet stake <wallet> <machine> <amount>              put up money for it
