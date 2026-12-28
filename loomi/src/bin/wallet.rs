@@ -362,7 +362,7 @@ impl Pocket {
         if amount > total {
             let more = if self.open > 0 {
                 format!(". it has {} in the open, so hide some first, and not right before you \
-                    pay, because everyone sees when and how much", self.open)
+                    pay, because everyone sees when and how much", threads(self.open))
             } else {
                 String::new()
             };
