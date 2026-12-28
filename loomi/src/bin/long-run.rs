@@ -49,6 +49,7 @@ use solana::jar;
 use solana::judge::{coins_in, judge, who_counts, Claim, Evidence, Sighting};
 use solana::key_file;
 use solana::liar::{lie_once, Lie};
+use solana::market::{OPENING, ROUND};
 use solana::network_file::Network;
 use solana::node::Clock;
 use solana::one_time_address::ReceiverKeys;
