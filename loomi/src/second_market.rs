@@ -4,8 +4,10 @@
 
 use signature::PublicKey;
 
-/// So many threads are counted in every pool, and aren't there.
-const NOT_THERE: u128 = 1_000;
+/// So many threads are counted in every pool, and aren't there. The first number is for a market that opens now, and the
+/// other one for those that opened while there were still rounds.
+const NOT_THERE: u128 = 5_000;
+const NOT_THERE_BEFORE: u128 = 1_000;
 
 /// So many of a coin have to be there for a market, at least and at most.
 const SUPPLY: (u128, u128) = (1_000, 1_000_000_000_000_000);
