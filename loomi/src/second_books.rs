@@ -435,7 +435,10 @@ impl<'a> SecondBooks<'a> {
                 let is_open = self.coins
                     .open_market(tr.sig, tr.from, supply, name.clone(), look.clone(), self.turn);
                 match market {
-                    Some(market) if is_open => drop(self.markets.insert(tr.sig, market)),
+                    Some(market) if is_open => {
+                        self.markets.insert(tr.sig, market);
+                        self.traded.markets += 1;
+                    }
                     _ => self.wrong(Wrong::Money, "somebody makes a market that can't be"),
                 }
             }
