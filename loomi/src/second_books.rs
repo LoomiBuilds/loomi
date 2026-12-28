@@ -117,6 +117,9 @@ pub struct SecondBooks<'a> {
     here: HashSet<PublicKey>,
     missed: HashSet<PublicKey>,
     culprits: Vec<Culprit>,
+    /// Which rules count from which period on, and which ones each voter said last that it knows, and when.
+    rules: Vec<(u64, u32)>,
+    knows: BTreeMap<PublicKey, (u32, u64)>,
     /// The turn that is being read.
     turn: u64,
     has_leak: bool,
