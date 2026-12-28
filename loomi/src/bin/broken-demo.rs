@@ -955,7 +955,8 @@ fn check_programs(
     }
     println!("the baker has {} in the open and {} in secret. eve paid exactly that, in {} payments.", bakers.0, bakers.1, paid.2);
     if verdict.caught.iter().any(|one| one.liar == town.cards[last].key) {
-        println!("mallory signed two things that can't both be true. that is in the ledger, and her stake is gone.");
+        println!("mallory signed two things that can't both be true. that is in the ledger. of the {} that she put up, {} are \
+            still locked, and she has no vote any more.", STAKE, verdict.stakes.get(&town.cards[last].key).cloned().unwrap_or(0));
     } else {
         give_up("mallory got away with it");
     }
