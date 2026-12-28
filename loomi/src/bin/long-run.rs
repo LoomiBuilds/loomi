@@ -131,6 +131,13 @@ fn main() {
         Some(LATE) => join_late(&args().skip(2).collect::<Vec<_>>()),
         Some(LIAR) => lie(&args().skip(2).collect::<Vec<_>>()),
         Some("wallet") => wallet_program::run(&args().skip(2).collect::<Vec<_>>()),
+        Some("total") => {
+            let runs: Vec<Run> = args().skip(2).map(|path| {
+                let run = Run::read(&good(read_to_string(&path)));
+                good(run.ok_or(format!("{} isn't what a run printed", path)))
+            }).collect();
+            tally::explain(&runs).iter().for_each(|line| println!("{}", line));
+        }
         word => {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
             let read = |text: &str| good(text.parse::<u64>().map_err(|_| "say a number and how many turns"));
