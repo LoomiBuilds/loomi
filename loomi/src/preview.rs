@@ -86,7 +86,10 @@ impl Preview {
         if self.side == Side::Buy {
             lines.push(format!("if you sold all of it again right after, you would have {} left", threads(self.back)));
         }
-        lines.push(if self.is_opening {
+        lines.push(if self.is_quick {
+            "that is at the newest price. every turn can move it, so it can change until your order has its turn. all orders \
+                in one turn get the same price".to_string()
+        } else if self.is_opening {
             format!("this is the opening. everybody who buys until the end of turn {} pays the same price, whoever is \
                 first. the more come, the fewer coins each one gets", self.end)
         } else {
