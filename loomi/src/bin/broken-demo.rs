@@ -742,6 +742,10 @@ fn show(folder: Option<&Path>) {
             if number == ASKS_MALLORY {
                 ask_mallory_first(&town, &mallory);
             }
+            if let Machines::Programs(ref programs) = machines {
+                let crash = CRASHES.iter().find(|(before, _)| *before == number);
+                crash.into_iter().for_each(|&(_, i)| drop(scope.spawn(move || programs.crash(i))));
+            }
             let is_private = number % PRIVATE == 0;
             let (opening, hashes) = (&town.network.opening, town.network.hashes_per_turn);
             let mut began = Instant::now();
