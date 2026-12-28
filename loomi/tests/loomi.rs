@@ -17832,6 +17832,11 @@ fn the_checker_counts_every_coin_at_a_market() {
     assert!(verdict.is_good(), "{:?}", verdict.explain());
     assert_eq!((verdict.traded.markets, verdict.traded.rounds, verdict.traded.orders), (1, 2, 3));
     assert!(verdict.explain().contains(&"3 orders were settled at 1 markets, in 2 rounds".to_string()));
+    // Many runs are added up from what each of them printed.
+    let run = Run::read(&format!("the number of this run is 7. to play it again: long-run 7 200\n  {}\nnothing went wrong in \
+        this run\n", verdict.explain().join("\n  "))).unwrap();
+    assert_eq!((run.counts.good, run.counts.orders), (1, 3));
+    assert!(tally::explain(&[run.clone(), run]).contains(&"6 orders were settled at markets".to_string()));
     all.claims = vec![claim(0, 0), claim(1, 1)];
     let verdict = judge(&all);
     let wrong = verdict.about(Question::WalletsAgree);
