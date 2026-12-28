@@ -648,6 +648,7 @@ impl<'a> SecondBooks<'a> {
     }
 
     fn end_turn(&mut self, entry: &Entry) {
+        self.settle_markets();
         if self.least > 0 && !entry.events.is_empty() {
             self.bytes += packed::size(entry).min(MAX_TURN_BYTES) as u128;
         }
