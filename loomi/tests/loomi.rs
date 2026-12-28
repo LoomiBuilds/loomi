@@ -13039,7 +13039,7 @@ fn a_wish_that_ran_out_is_made_again() {
     drop(machines.remove(0));
     let args = ["start", "ann", "tap", "bank"];
     let tap = start_in(&folder, env!("CARGO_BIN_EXE_machine"), &args, "otter", "said-tap");
-    tap.wait_until_it_says("of test money left to give");
+    tap.wait_until_it_says("test threads left to give");
 
     let start = Instant::now();
     while dan.0.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(40) {
