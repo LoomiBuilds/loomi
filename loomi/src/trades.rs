@@ -125,13 +125,12 @@ impl Trades {
         }
     }
 
-    /// Everything that is settled at the end of this turn, and whether that was the opening.
-    pub fn end_turn(&mut self, turn: u64) -> Vec<(Closed, bool)> {
+    /// Everything that is settled at the end of this turn. `entry` is all that was written in it.
+    pub fn end_turn(&mut self, turn: u64, entry: &Entry) -> Vec<Closed> {
         let done = self.markets.end_turn(turn);
-        done.into_iter().map(|closed| {
-            let is_opening = self.markets.get(&closed.coin).map_or(false, |market| market.opening_ends() == turn);
-            (closed, is_opening)
-        }).collect()
+        self.voters.read(entry);
+        self.look_at_the_rules(turn + 1);
+        done
     }
 
     /// Everything that was ever settled in a whole ledger, for each coin, and the oldest first. A round without orders
