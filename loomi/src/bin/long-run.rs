@@ -519,7 +519,9 @@ impl<'a> Person<'a> {
         for i in 0..gone.min(self.pending.len()) {
             let events = self.pending.remove(0);
             // Only the ones from the last time can run out.
-            if i == 0 && text.contains("can never happen any more") {
+            if i == 0 && text.contains("can never happen any more") && events.iter().any(is_order) {
+                self.town.count(TOO_LATE.to_string());
+            } else if i == 0 && text.contains("can never happen any more") {
                 self.town.count(RAN_OUT.to_string());
                 // Whoever wants to know why finds it here.
                 let name = format!("{}.ran-out-{}", NAMES[self.i], self.town.turn());
