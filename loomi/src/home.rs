@@ -49,6 +49,9 @@ const TURN_LENGTH: Duration = Duration::from_secs(1);
 /// can use the same one again the next time.
 const FIRST_PORT: u16 = 4_001;
 
+/// If this file is there, the machine only knows the rules up to the version in it.
+pub const OLD_RULES: &str = "old-rules";
+
 /// How others know a machine.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone)]
 pub struct Card {
