@@ -1551,7 +1551,7 @@ fn a_coin_can_be_traded_without_trusting_anyone() {
     let offer_name = short(&offer_id);
     for line in vec![
         format!("{} offers 20 of the coin {} for 300 threads, as {}", short(&b), short(&id), offer_name),
-        format!("{} pays 300 for the offer {}", short(&a), offer_name),
+        format!("{} pays 300 threads for the offer {}", short(&a), offer_name),
         format!("{} takes back the offer {}", short(&b), short(&second_id)),
     ] {
         assert!(story.contains(&line), "{} is missing from:\n{}", line, story);
