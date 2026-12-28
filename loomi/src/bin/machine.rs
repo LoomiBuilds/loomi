@@ -443,6 +443,7 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>, door: Option<S
         });
         if let Some(stopped) = stopped {
             eprintln!("{}", explain_stop(stopped, known));
+            drop(door);
             node.stop();
             exit(TOO_OLD);
         }
