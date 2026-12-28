@@ -659,6 +659,13 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         println!("machine {}: everything takes {} to {} thousandths of a second, and {} of 1000 parts get lost", i + 1,
             weather.delay, weather.delay + weather.shuffle, weather.lost);
         good(write(folder.join(format!("machine-{}", i + 1)).join("weather"), weather.to_bytes()));
+        if rules_change {
+            good(write(folder.join(format!("machine-{}", i + 1)).join(OLD_RULES), first_rules.to_string()));
+        }
+    }
+    if rules_change {
+        println!("it opens with version {} of the rules, and all machines have a program that only knows those",
+            first_rules);
     }
 
     good(write(folder.join("jar.txt"), jar::text()));
