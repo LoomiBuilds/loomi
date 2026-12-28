@@ -16315,6 +16315,52 @@ fn the_speed_demo_runs_from_start_to_finish() {
 }
 
 #[test]
+fn a_faker_copies_a_coin_and_the_wallet_tells_which_is_which() {
+    let demo = Command::new(env!("CARGO_BIN_EXE_coin-demo")).output().unwrap();
+    let text = String::from_utf8(demo.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&demo.stderr);
+    assert!(demo.status.success(), "{}\n{}", text, errors);
+
+    // These have to come in this order.
+    let mut rest = &text[..];
+    for line in &[
+        "mia types: cargo run --release --bin wallet make-coin my-wallet my-machine 1000 BOAT Paper Boat",
+        "you made BOAT-1, Paper Boat. there are 1000 of it",
+        "send-coin my-wallet my-machine BOAT open-",
+        "you sent 250 of BOAT-1, Paper Boat",
+        "coin BOAT-1, Paper Boat. made by open-",
+        // Rex tries what is easier to see through first.
+        "this didn't work: a ticker has 3 to 6 capital letters",
+        "this didn't work: only the network's own money is called threads",
+        "this didn't work: this wallet doesn't have that much of this coin",
+        "rex types: cargo run --release --bin wallet make-coin my-wallet my-machine 1000 BOAT Paper Boat",
+        "you made BOAT-2, Paper Boat. there are 1000 of it",
+        "don't mix it up with BOAT-1",
+        "this is what ben sees",
+        "coin BOAT-1, Paper Boat",
+        "coin BOAT-2, Paper Boat",
+        "this didn't work: 2 coins have this ticker",
+        "you sent 50 of BOAT-1, Paper Boat",
+        "explorer coin my-machine BOAT",
+        "coin BOAT-1, Paper Boat",
+        "there are 1000 of it, and there will never be more",
+        "coin BOAT-2, Paper Boat",
+        "explorer coin-json my-machine BOAT-1",
+        "every machine has the same history",
+        "every wallet has what the ledger says",
+        "what this doesn't do",
+    ] {
+        let place = rest.find(line);
+        let place = place.unwrap_or_else(|| panic!("{:?} is missing in\n{}\nafter that comes\n{}", line, text, rest));
+        rest = &rest[place + line.len()..];
+    }
+    // What it printed for a website is whole, and can be read by one.
+    let json = &text[text.find("\n{\n").unwrap()..text.find("\n}\n").unwrap() + 2];
+    let card: serde_json::Value = serde_json::from_str(json).unwrap();
+    assert_eq!((&card["label"], &card["supply"], &card["like"][0]), (&"BOAT-1".into(), &"1000".into(), &"BOAT-2".into()));
+}
+
+#[test]
 fn a_coin_has_a_name_that_never_changes() {
     // Nothing odd fits in a name. The last ones look harmless on a screen.
     let good = CoinName::new("Paper Boat 2", "BOAT").unwrap();
