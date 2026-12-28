@@ -41,6 +41,13 @@ pub struct Round {
     /// So many threads for so many coins.
     #[serde(skip_serializing)]
     pub price: (u128, u128),
+    /// The price that the pool has after this. A `chart` is made of these.
+    #[serde(skip_serializing)]
+    pub after: (u64, u64),
+    #[serde(skip_serializing)]
+    pub threads_in_market: u64,
+    #[serde(skip_serializing)]
+    pub traded: u128,
 }
 
 impl Round {
