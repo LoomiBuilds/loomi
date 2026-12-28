@@ -278,14 +278,9 @@ impl MarketBook {
         let mut done = vec![];
         for coin in self.due.remove(&turn).unwrap_or_default() {
             let market = self.markets.get_mut(&coin).expect("a market never goes away");
-            let waiting = replace(&mut market.waiting, vec![]);
-            let orders: Vec<Order> = waiting.iter().map(|(_, order)| *order).collect();
-            let round = market.pool.settle(&orders);
-            for ((owner, order), gets) in waiting.into_iter().zip(round.gets) {
-                let settled = Settled { coin, owner, order, gets };
-                self.threads -= settled.threads();
-                done.push(settled);
-            }
+            let closed = market.close(coin, turn);
+            self.threads -= closed.orders.iter().map(Settled::threads).sum::<u64>() + closed.maker_part;
+            done.push(closed);
             self.changed.insert(coin);
         }
         done
