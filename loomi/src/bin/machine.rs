@@ -355,8 +355,7 @@ fn open_tap(wallet: &Path) -> Result<KeyPair> {
         return Err(Error::new(ErrorKind::NotFound, problem));
     }
     println!("the password for {}. it can be seen while you type:", wallet.display());
-    let key = key_file::open_locked(wallet, &password::ask()?)?;
-    start(folder, false, Some(key))
+    key_file::open_locked(wallet, &password::ask()?)
 }
 
 /// `testnet` uses this too. It only comes back if something went wrong.
