@@ -135,6 +135,7 @@ fn change(question: &Message, answer: &mut Message) -> Option<String> {
                         Holding::Slot { ref program, .. } | Holding::Note { ref program, .. } => {
                             format!("the {} remembers {{}}", short(program))
                         }
+                        Holding::Market { ref coin, .. } => format!("the market of {} has {{}}", short(coin)),
                     };
                     (holding.key(), about)
                 }
