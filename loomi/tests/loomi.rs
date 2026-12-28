@@ -4640,7 +4640,7 @@ fn a_stranger_and_an_owner_read_the_same_ledger() {
     assert_eq!((stranger.most(&mine), stranger.most(&created)), (Some(30), Some(34)));
     let last = |lines: Vec<String>| lines.last().unwrap().clone();
     let seen = last(explain_to_stranger(&ledger, &seed));
-    let whole = format!("  {} gets 3 out of hiding, and someone may get more in secret. it comes \
+    let whole = format!("  {} gets 3 threads out of hiding, and someone may get more in secret. it comes \
                          from one of 8 coins, and the new coins hold 34 at most together", short(&carol));
     assert_eq!(seen, whole);
 
