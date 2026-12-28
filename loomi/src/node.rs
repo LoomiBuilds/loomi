@@ -103,7 +103,7 @@ const MAX_HANDED: usize = 100;
 pub struct Guest {
     machine: Weak<Mutex<Machine>>,
     visitors: Arc<AtomicUsize>,
-    handed: Arc<Mutex<Vec<Event>>>,
+    handed: Arc<Mutex<Vec<Handed>>>,
 }
 
 impl Guest {
