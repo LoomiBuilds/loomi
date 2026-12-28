@@ -65,7 +65,7 @@ pub fn decimal((threads, coins): (u128, u128)) -> String {
     let places = 1_000_000_000_000_000;
     let all = threads * places / coins;
     let text = format!("{}.{:015}", all / places, all % places);
-    text.trim_right_matches('0').trim_right_matches('.').to_string()
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// The markets in a ledger, one turn after the other from its beginning.
