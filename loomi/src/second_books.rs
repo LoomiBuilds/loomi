@@ -543,6 +543,9 @@ impl<'a> SecondBooks<'a> {
             .map(|(coin, market)| (*coin, market.settle()))
             .filter(|(_, paid)| !paid.is_empty())
             .collect();
+        self.traded.rounds += mine.len();
+        // The last one of each is the maker.
+        self.traded.orders += mine.values().map(|paid| paid.len() - 1).sum::<usize>();
         for &(owner, threads, _) in mine.values().flat_map(|paid| paid) {
             self.in_markets -= threads as i128;
             self.give(owner, threads as i128);
