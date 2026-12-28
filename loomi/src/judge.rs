@@ -200,8 +200,8 @@ impl Verdict {
         let money = &self.money;
         lines.push(format!("the network opened with {}, and machines earned {}. of that, {} is open, {} hidden, {} put \
             up as stake, {} in programs, {} in markets and {} waiting. {} was paid in fees and {} destroyed, and nobody has that any \
-            more", money.opened, money.earned, money.open, money.hidden, money.staked, money.in_programs,
-            money.in_markets, money.waiting, money.fees, money.destroyed));
+            more", threads(money.opened), threads(money.earned), threads(money.open), threads(money.hidden), threads(money.staked),
+            threads(money.in_programs), threads(money.in_markets), threads(money.waiting), threads(money.fees), threads(money.destroyed)));
         if self.traded.markets > 0 {
             lines.push(format!("{} orders were settled at {} markets, in {} goes with one price each", self.traded.orders, self.traded.markets,
                 self.traded.rounds));
