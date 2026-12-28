@@ -265,6 +265,7 @@ class Ledger {
             if (!(page.ask_next_from_turn > next)) throw caught('turns that lead nowhere');
             next = page.ask_next_from_turn;
         }
+        this.#coins.push(...events.filter(isNewCoin).map((event) => event.slice(-64)));
         const found = events.map(hiddenIn).filter(({ coins, marks }) => coins.length || marks.length);
         found.forEach(({ coins, marks }) => this.#purses.forEach((purse) => purse.read(coins, marks)));
     }
