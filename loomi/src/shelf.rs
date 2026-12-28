@@ -106,6 +106,51 @@ pub struct Machines {
     pub machines: Vec<Voter>,
 }
 
+/// The opening of the network, which its name is a hash of.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Opening {
+    pub network: String,
+    pub opening: String,
+}
+
+/// What was written down in some turns, each thing as bytes in hex.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Written {
+    pub network: String,
+    pub up_to_turn: u64,
+    pub ask_next_from_turn: u64,
+    pub events: Vec<String>,
+    /// The votes for the ledger that ends here. They are missing if there is more to ask for.
+    pub votes: Option<Vec<String>>,
+}
+
+/// Accounts next to each other, in the order of their keys, and what they are hashed with on the way to the root.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Neighbours {
+    pub accounts: Vec<String>,
+    pub path: Vec<String>,
+}
+
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Accounts {
+    pub network: String,
+    pub up_to_turn: u64,
+    /// Then there are none in here, and somebody has to ask with one more digit.
+    pub too_many: bool,
+    pub groups: Vec<Neighbours>,
+    pub votes: Vec<String>,
+}
+
+/// All events that were settled, one after the other. The machine has these too, but then it would have work with everybody
+/// who asks.
+#[derive(Default)]
+struct WrittenDown {
+    bytes: Vec<u8>,
+    /// Where each event ends, and how many there were when each turn was over.
+    ends: Vec<usize>,
+    turns: Vec<usize>,
+}
+
 pub struct Shelf {
     invitation: Invitation,
     /// The key of the machine that this stands next to.
