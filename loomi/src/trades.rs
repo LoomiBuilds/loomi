@@ -160,7 +160,7 @@ impl Trades {
     }
 }
 
-/// Tell in plain words how a round ended. `name` is what to call the coin, and `short` what to call somebody. With
+/// Tell in plain words how some orders were settled. `name` is what to call the coin, and `short` what to call somebody. With
 /// `only`, it leaves out everybody else, and there is nothing to tell if that one had no part in it.
 pub fn tell(
     closed: &Closed,
