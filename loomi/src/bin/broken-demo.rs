@@ -439,7 +439,6 @@ fn main() {
     let addrs: Vec<SocketAddr> = town.cards.iter().map(|card| card.address).collect();
     let mut sockets = sockets.into_iter();
     let nodes: Vec<Node> = keys.into_iter().zip(&mut sockets).map(|(key, socket)| town.start(key, socket, &addrs)).collect();
-    // The library can't copy a key. So her machine gets one that says the same, and she keeps the other.
     let mallory = town.cards[HONEST.len()].clone();
     let honest = &town.cards[..HONEST.len()];
 
