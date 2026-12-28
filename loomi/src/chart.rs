@@ -106,7 +106,7 @@ pub struct Chart<'a> {
     /// What it cost before anybody bought it.
     start: Price,
     /// Only the turns in which something changed sides.
-    rounds: Vec<Round>,
+    rounds: Vec<Cow<'a, Round>>,
     /// How many turns are settled.
     turns: u64,
 }
