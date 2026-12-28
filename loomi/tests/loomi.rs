@@ -17808,9 +17808,10 @@ fn robots_and_a_machine_that_cuts_in_line_pay_the_same_as_ann() {
 
     // The numbers behind each name are the turn, what they got here, and what they would get one after another.
     let row = |name: &str| -> Vec<u64> {
-        let row = text.lines().find_map(|line| line.trim_start().strip_prefix(name).filter(|_| line.starts_with("  ")
-            && line.ends_with(|c: char| c.is_ascii_digit())));
-        row.unwrap().split_whitespace().map(|number| number.parse().unwrap()).collect()
+        text.lines().filter_map(|line| line.trim_start().strip_prefix(name)).find_map(|rest| {
+            let numbers: Result<Vec<u64>, _> = rest.split_whitespace().map(|number| number.parse()).collect();
+            numbers.ok().filter(|numbers| numbers.len() == 3)
+        }).unwrap()
     };
     let (mallory, robot, ann) = (row("mallory's machine "), row("robot 10 "), row("ann "));
     let share = 396 * 1_000_000 / (FIRST_THREADS + 2 * 12 * 396);
