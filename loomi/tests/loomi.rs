@@ -16046,6 +16046,88 @@ fn the_speed_demo_runs_from_start_to_finish() {
 }
 
 #[test]
+fn a_coin_has_a_name_that_never_changes() {
+    // Nothing odd fits in a name. The last ones look harmless on a screen.
+    let good = CoinName::new("Paper Boat 2", "BOAT").unwrap();
+    assert_eq!((good.name(), good.ticker()), ("Paper Boat 2", "BOAT"));
+    let long = "a".repeat(31);
+    for name in &["", "ab", &long, " boat", "boat ", "paper  boat", "2 boats", "boat!", "bo\nat", "p\u{430}per", "bo\u{200b}at"] {
+        assert!(CoinName::new(name, "BOAT").is_err(), "{:?}", name);
+    }
+    for ticker in &["", "AB", "BOATING", "boat", "B0AT", "BO T", "BO\u{410}T"] {
+        assert!(CoinName::new("Paper Boat", ticker).is_err(), "{:?}", ticker);
+    }
+    // And no coin passes for the network's own money.
+    for (name, ticker) in &[("threads", "ABC"), ("Real THREADS", "ABC"), ("thr34d5", "ABC"), ("t h r e a d s", "ABC"),
+        ("Paper Boat", "THREAD"), ("Paper Boat", "THRDS")]
+    {
+        let problem = CoinName::new(name, ticker).unwrap_err();
+        assert_eq!(problem, "only the network's own money is called threads", "{} {}", name, ticker);
+    }
+
+    let (bank, ann, mallory) = (Mint::new(1), KeyPair::new(), KeyPair::new());
+    let stakes: HashMap<_, _> = Some((bank.pubkey(), 10)).into_iter().collect();
+    let network = Network::open(&bank.keypair(), 1_000, &stakes);
+    let id = network.seed;
+    let boat = || CoinName::new("Paper Boat", "BOAT").unwrap();
+    let old = Transaction::new_coin(&ann, 7, id);
+    let hers = Transaction::new_named_coin(&ann, 100, boat(), id);
+    let copy = Transaction::new_named_coin(&mallory, 100, boat(), id);
+
+    // With the rules of today no machine writes a name down, and none believes one that does.
+    let mut acc = Accountant::new_from_entries(network.clone().with_rules(NAMED_COINS - 1).opening, None);
+    assert_eq!(acc.process_transaction(hers.clone()), Err(AccountingError::TooEarly));
+    assert!(acc.coins.made().is_empty());
+
+    // With the next ones, a coin without a name still works, and mallory may use the same words as ann.
+    let mut ledger = network.with_rules(NAMED_COINS).opening;
+    let seed = Hash::default();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    for tr in &[&old, &hers, &copy] {
+        acc.process_transaction((*tr).clone()).unwrap();
+    }
+    // Nobody can say it again with another name. Then it isn't signed any more.
+    let mut renamed = hers.clone();
+    renamed.plan = Plan::Coin(CoinAction::CreateNamed { supply: 100, name: CoinName::new("Tin Boat", "BOAT").unwrap() });
+    assert_eq!(acc.process_transaction(renamed), Err(AccountingError::InvalidTransfer));
+    assert_eq!(acc.process_transaction(hers.clone()), Err(AccountingError::InvalidTransferSignature));
+    // A bad name that somebody put together by hand and signed is refused by every machine. The text has to
+    // stay as long as it was.
+    let bytes = serialize(&hers.plan).unwrap();
+    let place = bytes.windows(10).position(|part| part == b"Paper Boat").unwrap();
+    for bad in &[&b"Paper\nBoat"[..], b"My Threads"] {
+        let mut bytes = bytes.clone();
+        bytes[place..place + 10].copy_from_slice(bad);
+        let mut tr = hers.clone();
+        tr.plan = deserialize(&bytes).unwrap();
+        tr.sign(&ann);
+        assert_eq!(acc.process_transaction(tr), Err(AccountingError::InvalidTransfer));
+    }
+    let give = Transaction::new_coin_payment(&ann, hers.sig, bank.pubkey(), 30, id);
+    acc.process_transaction(give).unwrap();
+    record(acc, &mut ledger);
+
+    // Whoever reads the ledger comes to the same numbers. They tell the two apart, and the words can't.
+    let read = Accountant::replay(&ledger, &seed, None).unwrap();
+    let made = read.coins.made();
+    assert_eq!(made.iter().map(|coin| (coin.number, coin.id)).collect::<Vec<_>>(),
+        vec![(1, old.sig), (2, hers.sig), (3, copy.sig)]);
+    let same = read.coins.with_ticker("BOAT");
+    assert_eq!(same, vec![&made[1], &made[2]]);
+    assert_eq!((same[0].maker, same[1].maker), (ann.pubkey(), mallory.pubkey()));
+    let hers = read.coins.about(&hers.sig).unwrap();
+    assert_eq!((hers.supply, hers.name.clone()), (100, Some(boat())));
+    assert_eq!(read.coins.about(&old.sig).unwrap().name, None);
+    assert_eq!((read.coins.balance(&hers.id, &ann.pubkey()), read.coins.balance(&hers.id, &bank.pubkey())), (70, 30));
+    let told = explain(&ledger, &seed).join("\n");
+    assert!(told.contains(&format!("makes a new coin, Paper Boat (BOAT), {}, and has all 100", short(&hers.id))), "{}", told);
+
+    // A ledger from before is read like it always was, because the new kind came after the others.
+    let withdraw = CoinAction::Withdraw { offer: Signature::default() };
+    assert_eq!(serialize(&withdraw).unwrap()[..4], [4, 0, 0, 0]);
+}
+
+#[test]
 fn the_networks_own_money_is_called_threads() {
     assert_eq!((threads(1u64), threads(0i64), test_threads(100)),
         ("1 thread".to_string(), "0 threads".to_string(), "100 test threads".to_string()));
