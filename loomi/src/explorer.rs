@@ -222,6 +222,17 @@ impl Story {
         }
         (lines, paid)
     }
+
+    /// All events of this entry were told. What was settled at the markets now? With `only`, just what that person got.
+    fn end_entry(&mut self, entry_index: usize, only: Option<&PublicKey>) -> Vec<String> {
+        let done = match (self.trades.as_mut(), entry_index.checked_sub(2)) {
+            (Some(trades), Some(turn)) => trades.end_turn(turn as u64),
+            _ => return vec![],
+        };
+        done.iter().flat_map(|(closed, is_opening)| {
+            trades::tell(closed, *is_opening, &self.coins.show(&closed.coin), only, short)
+        }).collect()
+    }
 }
 
 fn explain_event(event: &Event, entry_index: usize, coins: &CoinNames) -> String {
