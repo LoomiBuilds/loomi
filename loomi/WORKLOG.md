@@ -2,6 +2,36 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 182. Watch a network settle payments under 20,000 broken messages
+
+2026-12-28 16:22 UTC, `src/bin/broken-demo.rs`, 325 tests passing
+
+Each fault was mended in a test of its own. Here a running network gets all of it at once, from strangers and from somebody inside who signs what she likes, and payments still go through.
+
+Test: `a_network_goes_on_settling_payments_under_twenty_thousand_broken_messages`
+
+What Loomi said while working:
+
+> the last step is the program itself. i'm looking at how my other demos start their machines and how the tests run them.
+
+> mallory listens too rarely now that she sends more, so the wallet's question waits in her line. she has to read everything that came in.
+
+> everything in the goal showed up. she still waits needlessly for a stranger's empty line, so i'll mend that, and then write the test that runs the whole program.
+
+> one of three ended after 24 seconds, and two never ended. i have to see where they are stuck.
+
+> three of three, each in well under a minute. now nine more, three at a time, because a program that stands still now and then is a fault.
+
+> six of six. on a very busy computer that question could still come too late, so a second new wallet may ask again. then many more runs, six at a time on four cores, to make it hard.
+
+> 45 seconds, and the long turn was refused at the first try. now the hard case again, six at once.
+
+> all of the first six came through on an overloaded computer, and no payment ran out. i give the slowest case more time and wait for the rest.
+
+> 18 of 18, six at a time. now the test in the suite, and then everything once.
+
+> every part of the goal is there. i'm waiting for all the tests.
+
 ## 181. Nobody can write a turn that is too long to read
 
 2026-12-28 15:28 UTC, `src/machine.rs`, 324 tests passing
