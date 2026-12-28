@@ -5,8 +5,8 @@
 //! was traded. The price is always the one that the pool has after a turn, because that is what the next one starts from. So each
 //! candle opens where the one before it closed, and nothing can hide in between.
 //!
-//! The first one also shows which part of the way up nobody else could have had. All prices come out of the ledger, see
-//! `trades`, and only turns that are settled are in here. So what is over never changes, and a website can keep it.
+//! All prices come out of the ledger, see `trades`, and only turns that are settled are in here. So what is over never
+//! changes, and a website can keep it.
 //!
 //! What all of a coin would cost at the newest price is often called its market cap. It is a big number that takes little
 //! money: nobody ever paid that much, and nobody can get it out. So the threads that are really in the market always stand next
