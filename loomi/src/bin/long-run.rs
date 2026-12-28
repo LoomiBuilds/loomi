@@ -176,9 +176,14 @@ fn lie(words: &[String]) {
     // If it is killed while it lies, it doesn't do that again.
     let note = |lie: &Lie| write(folder.join(LIED), format!("{} {}", lie.turn, lie.tokens));
     let home = good(Home::open(&folder));
-    let lie = good(lie_once(&home, from, [to(&words[2]), to(&words[3])], note, |line| println!("{}", line)));
-    println!("it wrote turn {} twice, and paid two people with the same {}.", lie.turn, lie.tokens);
-    good(write(folder.join(LIED), format!("{} {} {}", lie.turn, lie.tokens, TOLD)));
+    match lie_once(&home, from, [to(&words[2]), to(&words[3])], note, |line| println!("{}", line)) {
+        Err(ref err) if err.kind() == ErrorKind::TimedOut => println!("{}", err),
+        lie => {
+            let lie = good(lie);
+            println!("it wrote turn {} twice, and paid two people with the same {}.", lie.turn, lie.tokens);
+            good(write(folder.join(LIED), format!("{} {} {}", lie.turn, lie.tokens, TOLD)));
+        }
+    }
     good(testnet_program::start_one(&folder));
 }
 
