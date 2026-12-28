@@ -135,6 +135,11 @@ impl SecondMarket {
             self.threads -= threads;
             self.coins -= coins;
             (wish.owner, threads as u64, coins as u64)
-        }).collect()
+        }).collect();
+        let part = self.traded / 200 - self.maker_got;
+        self.maker_got += part;
+        self.threads -= part;
+        paid.push((self.maker, part as u64, 0));
+        paid
     }
 }
