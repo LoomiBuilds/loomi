@@ -8,7 +8,7 @@
 //! things in plain numbers: how much worse the price is than the one that stands there now, and what would be
 //! left if they sold all of it again right away.
 
-use market::{Market, ROUND};
+use market::Market;
 use pool::{Order, Pool, Side};
 use threads::threads;
 
