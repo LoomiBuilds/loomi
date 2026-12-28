@@ -45,7 +45,7 @@ use std::net::{SocketAddr, UdpSocket};
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::process::{exit, id, Child, Command, Stdio};
-use std::thread::{sleep, spawn};
+use std::thread::{scope, sleep, spawn};
 use std::time::{Duration, Instant};
 
 /// In front of every line on the page that somebody has to type.
