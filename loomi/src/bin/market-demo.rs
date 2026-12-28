@@ -593,7 +593,7 @@ fn everybody_out(
     let end = town.read_when(|reading| market(reading, coin).pool().coins() == 1_000_000);
     let left = market(&end, coin).pool().threads();
     assert!(left > 0 && end.books.coins.iter().all(|(other, _, amount)| other != *coin || amount == 0));
-    println!("all 1000000 boats are back in the market now, and {} are still in there. nobody can take those out, because it \
+    println!("\nall 1000000 boats are back in the market now, and {} are still in there. nobody can take those out, because it \
         takes boats to get threads, and nobody has any. whoever buys next finds them there. everyone can look at it:",
         threads(left));
     ann.does_aloud("explorer market", "BOAT");
