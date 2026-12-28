@@ -246,7 +246,7 @@ fn open(
             too.", threads(stake), threads(reward), PERIOD);
     } else {
         println!("all the money there will ever be is {}, and it is in {}. if that file or its \
-            password is lost, so is the money.", tokens, wallet.display());
+            password is lost, so is the money.", threads(tokens), wallet.display());
     }
     if price > 0 {
         println!("a payment costs {} here, open or in secret, and more if it is big or while the network \
