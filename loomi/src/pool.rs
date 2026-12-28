@@ -34,6 +34,7 @@
 //! All rounding is in favor of the pool, so cutting a trade into many small ones never gives more.
 
 use std::cmp::Ordering;
+use threads::LOOM;
 
 /// What a new pool counts as if it was there. It is the same for every coin, so there is nothing to set up in
 /// a clever way. With a small number, the first few trades would already move the price a lot. A million coins start
