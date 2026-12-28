@@ -63,6 +63,11 @@ pub const HIDDEN_SENDERS: u32 = 2;
 /// were made before have none, and go on as they are.
 pub const NAMED_COINS: u32 = 3;
 
+/// From this version on, a coin can be made together with a `market`. `VERSION` isn't there yet: a machine only says that it
+/// knows new rules when all of them are in its program, and more will belong to this one. Until then only
+/// networks that are opened to try it out have it.
+pub const MARKETS: u32 = 4;
+
 /// The new rules start this many periods after the one in which enough confirmed that they are ready. With
 /// ordinary periods, everyone knows of it for fifty minutes before.
 pub const NOTICE: u64 = 6;

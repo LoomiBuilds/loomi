@@ -5,10 +5,10 @@
 //!
 //! It never refuses anything, because what it reads has happened already. It goes on counting and says what was
 //! wrong. All money is always in one of these places: open, waiting for a signature or a date, in a program,
-//! hidden, put up as stake, paid as a fee, or destroyed.
+//! in a market, hidden, put up as stake, paid as a fee, or destroyed.
 //!
 //! What it doesn't do by itself: programs run in the same `program_book` as on the machines, and coins that people
-//! made are counted by the same `user_coin`.
+//! made are counted by the same `user_coin`. What their markets pay is worked out twice, see `second_market`.
 
 use bincode::serialized_size;
 use chrono::prelude::*;
@@ -22,9 +22,11 @@ use machine::MAX_TURN_BYTES;
 use one_time_address::OneTimeAddress;
 use packed;
 use plan::{Plan, Witness};
+use pool::{Order, Side};
 use program_book::ProgramBook;
 use ring_payment::RingPayment;
 use ring_signature::KeyImage;
+use second_market::{Paid, SecondMarket};
 use signature::{PublicKey, Signature};
 use stake_book::StakeAction;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -43,6 +45,9 @@ const NO_BARE_COINS: u32 = 2;
 
 /// From this version on, a coin that somebody makes can have a name.
 const NAMES: u32 = 3;
+
+/// From this version on, a coin can have a market.
+const MARKETS: u32 = 4;
 
 /// What kind of thing went wrong.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -93,6 +98,9 @@ pub struct SecondBooks<'a> {
     pub open: HashMap<PublicKey, i128>,
     waiting: HashMap<Signature, (i128, Plan)>,
     pub in_programs: i128,
+    /// In the pools, and what buyers brought that isn't settled yet.
+    pub in_markets: i128,
+    markets: BTreeMap<Signature, SecondMarket>,
     pub hidden: i128,
     pub fees: i128,
     pub destroyed: i128,
@@ -151,6 +159,8 @@ impl<'a> SecondBooks<'a> {
             open: HashMap::new(),
             waiting: HashMap::new(),
             in_programs: 0,
+            in_markets: 0,
+            markets: BTreeMap::new(),
             hidden: 0,
             fees: 0,
             destroyed: 0,
@@ -244,8 +254,8 @@ impl<'a> SecondBooks<'a> {
 
     /// Everything that can be found, wherever it is.
     pub fn found(&self) -> i128 {
-        self.open.values().sum::<i128>() + self.waiting() + self.in_programs + self.hidden + self.staked()
-            + self.fees + self.destroyed
+        self.open.values().sum::<i128>() + self.waiting() + self.in_programs + self.in_markets + self.hidden
+            + self.staked() + self.fees + self.destroyed
     }
 
     /// Whose stake counts in this turn.
@@ -408,6 +418,22 @@ impl<'a> SecondBooks<'a> {
                     self.wrong(Wrong::Money, "somebody takes back an offer that isn't there");
                 }
             }
+            Plan::Coin(CoinAction::CreateWithMarket { supply, ref name }) => {
+                self.market_rules();
+                let market = SecondMarket::open(supply, self.turn);
+                let is_open = self.coins.open_market(tr.sig, tr.from, supply, name.clone(), self.turn);
+                match market {
+                    Some(market) if is_open => drop(self.markets.insert(tr.sig, market)),
+                    _ => self.wrong(Wrong::Money, "somebody makes a market that can't be"),
+                }
+            }
+            Plan::Coin(CoinAction::MarketBuy { coin, least, last }) => {
+                self.in_markets += tokens;
+                self.trade(tr, coin, Order { side: Side::Buy, brings: tr.tokens.max(0) as u64, least }, last);
+            }
+            Plan::Coin(CoinAction::MarketSell { coin, amount, least, last }) => {
+                self.trade(tr, coin, Order { side: Side::Sell, brings: amount, least }, last);
+            }
             Plan::Coin(ref action) => {
                 if let CoinAction::CreateNamed { .. } = *action {
                     if self.rules_now() < NAMES {
@@ -468,6 +494,46 @@ impl<'a> SecondBooks<'a> {
                 let now = Witness::Timestamp(self.clock);
                 self.witness(&now, Some(tr.sig));
             }
+        }
+    }
+
+    fn market_rules(&mut self) {
+        if self.rules_now() < MARKETS {
+            self.wrong(Wrong::Rules, "somebody uses a market before the rules have markets");
+        }
+    }
+
+    fn trade(&mut self, tr: &Transaction, coin: Signature, order: Order, last: u64) {
+        self.market_rules();
+        let is_kept = self.coins.trade(&tr.from, coin, order, last, self.turn).is_ok();
+        let turn = self.turn;
+        match self.markets.get_mut(&coin) {
+            Some(ref mut market) if is_kept && market.is_in_time(turn, last) => {
+                market.add(tr.from, order.side == Side::Buy, order.brings, order.least);
+            }
+            _ => self.wrong(Wrong::Money, format!("{} brings something to a market that can't take it", short(&tr.from))),
+        }
+    }
+
+    /// Work out what the markets pay at the end of this turn, and look whether the machines' own way comes to the same.
+    fn settle_markets(&mut self) {
+        let mut theirs: BTreeMap<Signature, Vec<Paid>> = BTreeMap::new();
+        for settled in self.coins.end_turn(self.turn) {
+            let paid = (settled.owner, settled.threads(), settled.coins());
+            theirs.entry(settled.coin).or_insert_with(Vec::new).push(paid);
+        }
+        let turn = self.turn;
+        let mine: BTreeMap<Signature, Vec<Paid>> = self.markets.iter_mut()
+            .filter(|(_, market)| market.is_over(turn))
+            .map(|(coin, market)| (*coin, market.settle()))
+            .filter(|(_, paid)| !paid.is_empty())
+            .collect();
+        for &(owner, threads, _) in mine.values().flat_map(|paid| paid) {
+            self.in_markets -= threads as i128;
+            self.give(owner, threads as i128);
+        }
+        if mine != theirs {
+            self.wrong(Wrong::Money, "a market comes to other amounts when they are worked out a second time");
         }
     }
 
@@ -582,6 +648,7 @@ impl<'a> SecondBooks<'a> {
     }
 
     fn end_turn(&mut self, entry: &Entry) {
+        self.settle_markets();
         if self.least > 0 && !entry.events.is_empty() {
             self.bytes += packed::size(entry).min(MAX_TURN_BYTES) as u128;
         }

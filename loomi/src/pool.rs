@@ -102,13 +102,18 @@ impl Limit {
     }
 }
 
-/// Take away the last one, and everybody who said the same. Nobody is luckier than somebody else then.
-fn drop_last(limits: &mut Vec<Limit>) {
-    if let Some(last) = limits.pop() {
-        while limits.last().map_or(false, |limit| limit.compare(&last) == Ordering::Equal) {
-            limits.pop();
-        }
+/// Take away the last one, and everybody who said the same. Nobody is luckier than somebody else then. Returns how
+/// much is gone. Counting everything again each time would let a few thousand picky orders keep all machines busy.
+fn drop_last(limits: &mut Vec<Limit>, count: fn(&Limit) -> u128) -> u128 {
+    let last = match limits.pop() {
+        Some(last) => last,
+        None => return 0,
+    };
+    let mut gone = count(&last);
+    while limits.last().map_or(false, |limit| limit.compare(&last) == Ordering::Equal) {
+        gone += limits.pop().map_or(0, |limit| count(&limit));
     }
+    gone
 }
 
 impl Pool {
@@ -167,12 +172,10 @@ impl Pool {
             }
             // If it is both, then without one of the two it is even worse for the other.
             if is_too_high {
-                drop_last(&mut buys);
-                threads = own_threads + total(&buys, |limit| limit.threads);
+                threads -= drop_last(&mut buys, |limit| limit.threads);
             }
             if is_too_low {
-                drop_last(&mut sells);
-                coins = own_coins + total(&sells, |limit| limit.coins);
+                coins -= drop_last(&mut sells, |limit| limit.coins);
             }
         }
 

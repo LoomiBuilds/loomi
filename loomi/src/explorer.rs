@@ -43,7 +43,8 @@ impl CoinNames {
     fn hear(&mut self, tr: &Transaction) {
         let name = match tr.plan {
             Plan::Coin(CoinAction::Create { .. }) => None,
-            Plan::Coin(CoinAction::CreateNamed { ref name, .. }) => Some(name),
+            Plan::Coin(CoinAction::CreateNamed { ref name, .. })
+            | Plan::Coin(CoinAction::CreateWithMarket { ref name, .. }) => Some(name),
             _ => return,
         };
         self.count = self.count.map(|count| count + 1);
@@ -471,6 +472,19 @@ fn explain_transaction(tr: &Transaction, entry_index: usize, coins: &CoinNames) 
         Plan::Coin(CoinAction::CreateNamed { supply, ref name }) => {
             let coin = coins.show(&tr.sig);
             return format!("{} makes a new coin, {}, {}, and has all {} of it", from, name.name(), coin, supply);
+        }
+        Plan::Coin(CoinAction::CreateWithMarket { supply, ref name }) => {
+            let coin = coins.show(&tr.sig);
+            return format!("{} makes a new coin, {}, {}, and all {} of it are in its market", from, name.name(), coin,
+                supply);
+        }
+        Plan::Coin(CoinAction::MarketBuy { coin, least, .. }) => {
+            return format!("{} brings {} to the market, and wants at least {} of the coin {}", from,
+                threads(tr.tokens), least, coins.show(&coin));
+        }
+        Plan::Coin(CoinAction::MarketSell { coin, amount, least, .. }) => {
+            return format!("{} brings {} of the coin {} to the market, and wants at least {}", from, amount,
+                coins.show(&coin), threads(least));
         }
         Plan::Coin(CoinAction::Send { coin, amount, to }) => {
             let (to, coin) = (short(&to), coins.show(&coin));

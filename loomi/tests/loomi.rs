@@ -52,6 +52,7 @@ use solana::leader_schedule::LeaderSchedule;
 use solana::ledger::{next_ticks, verify_hashes, verify_slice};
 use solana::ledger_file::{LedgerFile, SavedTurn};
 use solana::machine::{Machine, Message};
+use solana::market::{Market, TradeError, OPENING, ROUND};
 use solana::members;
 use solana::meter::{Meter, Work, ALL_WORK};
 use solana::mint::Mint;
@@ -99,7 +100,7 @@ use solana::two_views::{explain_to_owner, explain_to_stranger};
 use solana::unsent::Unsent;
 use solana::pool::{Order, Pool, Side, FIRST_THREADS, SUPPLY};
 use solana::user_coin::CoinAction;
-use solana::versions::{self, Ready, NAMED_COINS, NOTICE, VERSION};
+use solana::versions::{self, Ready, MARKETS, NAMED_COINS, NOTICE, VERSION};
 use solana::visitor::Visitor;
 use solana::vote_tower::{Tower, VoteError};
 use solana::waiting::Waiting;
@@ -16714,6 +16715,222 @@ fn everybody_in_a_round_gets_the_same_price_in_any_order() {
             assert!(gets.map_or(true, |gets| gets >= orders[*place].least), "{:?}: {:?}", orders[*place], gets);
         }
     }
+}
+
+#[test]
+fn whoever_comes_last_in_the_opening_pays_what_the_first_one_pays() {
+    let bank = KeyPair::new();
+    let (network, mints) = open_with_stakes(&bank, &[1_000; 4]);
+    let network = network.with_rules(MARKETS);
+    let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
+    let mut machines: Vec<Machine> = mints.iter().map(|mint| {
+        let mut machine = network.machine(mint.keypair()).unwrap();
+        machine.know_version(MARKETS);
+        machine
+    }).collect();
+    let all = [0, 1, 2, 3];
+    // They have to hear in which turn it comes. One that thinks it is still the turn before would take a stamp
+    // of a new period for one from the future.
+    let hand_in = |machines: &mut Vec<Machine>, tr: Transaction, turn: u64| {
+        all.iter().for_each(|i| drop(machines[*i].receive(Message::Event(Event::Transaction(tr.clone())), turn)));
+    };
+    // Four robots, one who wants too much, somebody who sees every message and always goes ahead, and ann.
+    let people: Vec<KeyPair> = (0..7).map(|_| KeyPair::new()).collect();
+    let (ann, picky) = (&people[6], &people[5]);
+    for person in &people {
+        hand_in(&mut machines, Transaction::new(&bank, person.pubkey(), 500, stamps.make(0)), 0);
+    }
+    (0..5).for_each(|turn| live_through(&mut machines, &all, turn));
+
+    let name = CoinName::new("Paper Boat", "BOAT").unwrap();
+    let made = Transaction::new_coin_with_market(&bank, 1_000_000, name, stamps.make(5));
+    let coin = made.sig;
+    hand_in(&mut machines, made, 5);
+    let order = |who: &KeyPair, order: Order, last: u64, turn: u64| {
+        Transaction::new_trade(who, coin, order, last, stamps.make(turn))
+    };
+    // The robots don't even wait until the market is there.
+    for robot in &people[..5] {
+        hand_in(&mut machines, order(robot, buy(100), 1_000, 5), 5);
+    }
+    hand_in(&mut machines, order(picky, Order { least: 500_000, ..buy(100) }, 1_000, 5), 5);
+    (5..20).for_each(|turn| live_through(&mut machines, &all, turn));
+    let books = |machine: &Machine| Accountant::replay(machine.history(), &network.seed, None).unwrap();
+    let ends = books(&machines[0]).coins.markets().get(&coin).map(Market::opening_ends).unwrap();
+    assert!(ends >= 5 + OPENING - 1 && ends < 10 + OPENING);
+
+    // Ann thinks about it for nearly two minutes. Until the opening is over, nobody has any of it, also its maker.
+    // Somebody whose order can't be settled in time isn't written down at all.
+    (20..ends - 4).for_each(|turn| live_through(&mut machines, &all, turn));
+    let late = order(ann, buy(7), ends - 1, ends - 4);
+    assert!(machines[0].hand_on(Event::Transaction(late.clone()), true, ends - 4).is_empty());
+    hand_in(&mut machines, late.clone(), ends - 4);
+    hand_in(&mut machines, order(ann, buy(100), ends, ends - 4), ends - 4);
+    (ends - 4..ends).for_each(|turn| live_through(&mut machines, &all, turn));
+    let before = books(&machines[0]);
+    assert_eq!(before.coins.iter().count(), 0);
+    assert_eq!((before.coins.markets().threads(), before.get_balance(&ann.pubkey())), (700, Some(400)));
+
+    let mut votes = vec![];
+    for turn in ends..ends + ROUND + 5 {
+        votes.extend(live_and_listen(&mut machines, &all, turn));
+    }
+    let after = books(&machines[0]);
+    let has = |acc: &Accountant, who: &KeyPair| {
+        (acc.get_balance(&who.pubkey()).unwrap(), acc.coins.balance(&coin, &who.pubkey()))
+    };
+    let share = 99 * 1_000_000 / (FIRST_THREADS + 6 * 99);
+    let same: Vec<_> = people[..5].iter().chain(Some(ann)).map(|who| has(&after, who)).collect();
+    assert_eq!(same, vec![(400, share); 6]);
+    assert_eq!((has(&after, picky), has(&after, &bank).1), ((500, 0), 0));
+    let written = |tr: &Transaction| {
+        machines[0].history().iter().any(|entry| entry.events.contains(&Event::Transaction(tr.clone())))
+    };
+    assert!(!written(&late));
+
+    // What the machines signed covers the market, and whoever reads the ledger comes to the same tree.
+    let vote = votes.iter().filter_map(|(_, message)| match *message {
+        Message::Vote(ref vote) => Some(vote),
+        _ => None,
+    }).last().unwrap();
+    let then = &machines[0].history()[..vote.slot as usize + 2];
+    let second = SecondBooks::count(then, &network.stakes());
+    assert_eq!(vote.holdings, Some(holding::tree(&second.coins, &second.programs).root()));
+    assert!(second.problems.is_empty(), "{:?}", second.problems);
+    let told = explain(machines[0].history(), &network.seed).join("\n");
+    assert!(told.contains("Paper Boat, BOAT-1") && told.contains("and all 1000000 of it are in its market"), "{}", told);
+
+    // Then everybody wants to get out at the same time. All coins go back, and all get the same for them. It is less than
+    // they paid, and the rest is still in there.
+    let now = ends + ROUND + 5;
+    for who in people[..5].iter().chain(Some(ann)) {
+        hand_in(&mut machines, order(who, sell(share), now + 100, now), now);
+    }
+    (now..now + 2 * ROUND + 5).for_each(|turn| live_through(&mut machines, &all, turn));
+    let end = books(&machines[3]);
+    let same: Vec<_> = people[..5].iter().chain(Some(ann)).map(|who| has(&end, who)).collect();
+    let back = same[0].0 - 400;
+    assert_eq!(same, vec![(400 + back, 0); 6]);
+    assert!(back >= 90 && back < 100, "{}", back);
+    let pool = *end.coins.markets().get(&coin).unwrap().pool();
+    assert_eq!((pool.coins(), pool.threads()), (1_000_000, 6 * (100 - back as u64)));
+    let second = SecondBooks::count(machines[3].history(), &network.stakes());
+    assert!(second.problems.is_empty(), "{:?}", second.problems);
+}
+
+#[test]
+fn markets_pay_the_same_when_somebody_counts_a_second_time() {
+    let bank = KeyPair::new();
+    let network = open_with_stakes(&bank, &[1_000]).0;
+    let seed = network.seed;
+    let stamps = Stamps::with_period(&seed, &network.stakes(), 10);
+    let coin = |ticker: &str| CoinName::new("Paper Boat", ticker).unwrap();
+    let small = Transaction::new_coin_with_market(&bank, SUPPLY.0, coin("BOAT"), stamps.make(0));
+    let large = Transaction::new_coin_with_market(&bank, SUPPLY.1, coin("SHIP"), stamps.make(0));
+    let coins = [small.sig, large.sig];
+
+    // The rules of today don't have this yet. And a market that is too small or too big can't be made.
+    let mut acc = Accountant::new_from_entries(network.clone().with_rules(MARKETS - 1).opening, None);
+    assert_eq!(acc.process_transaction(small.clone()), Err(AccountingError::TooEarly));
+    let mut ledger = network.clone().with_rules(MARKETS).opening;
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    for supply in &[SUPPLY.0 - 1, SUPPLY.1 + 1] {
+        let bad = Transaction::new_coin_with_market(&bank, *supply, coin("BOAT"), stamps.make(0));
+        assert_eq!(acc.process_transaction(bad), Err(AccountingError::InvalidTransfer));
+    }
+    let nowhere = Transaction::new_trade(&bank, small.sig, buy(5), 500, stamps.make(0));
+    assert_eq!(acc.process_transaction(nowhere), Err(AccountingError::Market(TradeError::NoSuchMarket)));
+    let people: Vec<KeyPair> = (0..6).map(|_| KeyPair::new()).collect();
+    acc.process_transaction(small.clone()).unwrap();
+    for person in &people {
+        acc.process_transaction(Transaction::new(&bank, person.pubkey(), 1_500, stamps.make(0))).unwrap();
+    }
+    record(acc, &mut ledger);
+
+    // People order whatever comes to their mind, some of it too picky or too late. The second market opens later.
+    let mut dice = solana::dice::Dice::new(2_018, "markets");
+    let (mut settled, mut refused, mut late) = (0, 0, 0);
+    for turn in 1..OPENING + 60 {
+        let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+        if turn == 15 {
+            acc.process_transaction(large.clone()).unwrap();
+        }
+        for _ in 0..dice.below(5) {
+            let who = &people[dice.below(6) as usize];
+            let coin = coins[dice.below(2) as usize];
+            let (tokens, has) = (acc.get_balance(&who.pubkey()).unwrap() as u64, acc.coins.balance(&coin, &who.pubkey()));
+            let (threads_in, coins_in) = match acc.coins.markets().get(&coin) {
+                Some(market) => market.pool().price(),
+                None => continue,
+            };
+            let mut order = if has > 0 && dice.below(2) == 0 {
+                sell(dice.between(1, has))
+            } else {
+                buy(dice.between(1, 60).min(tokens.max(1)))
+            };
+            // About what they would get if nobody else came. Some want a little more, and some a little less.
+            let fair = match order.side {
+                Side::Buy => order.brings as u128 * coins_in as u128 / threads_in as u128,
+                Side::Sell => order.brings as u128 * threads_in as u128 / coins_in as u128,
+            };
+            if dice.below(3) > 0 {
+                order.least = (fair as u64 / 100 * dice.between(50, 110)).max(1);
+            }
+            let last = turn + dice.below(OPENING);
+            let is_there = tokens >= order.brings || order.side == Side::Sell;
+            match acc.process_transaction(Transaction::new_trade(who, coin, order, last, stamps.make(turn))) {
+                Ok(()) => settled += 1,
+                Err(AccountingError::Market(TradeError::TooLate)) => late += 1,
+                Err(AccountingError::InsufficientFunds) if !is_there => refused += 1,
+                // The same order again in the same turn has the same signature.
+                Err(AccountingError::InvalidTransferSignature) => {}
+                Err(error) => panic!("{:?} for {:?}", error, order),
+            }
+        }
+        record(acc, &mut ledger);
+    }
+    println!("{} orders, {} too late, {} without money", settled, late, refused);
+    assert!(settled > 100 && late > 10);
+
+    let acc = Accountant::replay(&ledger, &seed, None).unwrap();
+    let books = SecondBooks::count(&ledger, &network.stakes());
+    assert!(books.problems.is_empty(), "{:?}", books.problems);
+    let markets = acc.coins.markets();
+    assert_eq!((books.in_markets, books.found()), (markets.threads() as i128, 10_000 + 1_000));
+    assert!(books.in_markets > 0);
+    let root = |coins, programs| holding::tree(coins, programs).root();
+    assert_eq!(root(&acc.coins, &acc.programs), root(&books.coins, &books.programs));
+    for (tr, supply) in &[(&small, SUPPLY.0), (&large, SUPPLY.1)] {
+        let market = markets.get(&tr.sig).unwrap();
+        let out: u64 = acc.coins.iter().filter(|(coin, _, _)| *coin == tr.sig).map(|(_, _, amount)| amount).sum();
+        let wait: u64 = market.waiting().iter().filter(|(_, order)| order.side == Side::Sell)
+            .map(|(_, order)| order.brings).sum();
+        assert_eq!(out + wait + market.pool().coins(), *supply);
+        assert!(out > 0);
+    }
+
+    // Break the ledger on purpose. Coins that nobody has are sold, and an order is there that comes too late.
+    let turn = ledger.len() as u64 - 2;
+    let wrong = |tr: Transaction| {
+        let mut broken = ledger.clone();
+        broken.push(create_entry(&ledger[ledger.len() - 1].id, 0, vec![Event::Transaction(tr)]));
+        assert!(Accountant::replay(&broken, &seed, None).is_err());
+        let books = SecondBooks::count(&broken, &network.stakes());
+        books.problems.iter().any(|(_, problem)| problem.contains("a market that can't take it"))
+    };
+    assert!(wrong(Transaction::new_trade(&bank, small.sig, sell(5), turn + 500, stamps.make(turn))));
+    assert!(wrong(Transaction::new_trade(&bank, small.sig, buy(5), turn - 1, stamps.make(turn))));
+    // And a market is there before the rules have any.
+    let mut early = ledger.clone();
+    early[1] = network.clone().with_rules(MARKETS - 1).opening[1].clone();
+    let books = SecondBooks::count(&early, &network.stakes());
+    assert!(books.problems.iter().any(|(_, problem)| problem.contains("before the rules have markets")));
+
+    // Twenty thousand people who all want too much, each a little more than the last, don't keep a machine busy.
+    let crowd: Vec<Order> = (0..20_000).map(|i| Order { least: 1_000_000 + i, ..buy(100) }).collect();
+    let start = Instant::now();
+    let round = Pool::new(1_000_000).unwrap().settle(&crowd);
+    assert!(round.gets.iter().all(Option::is_none) && start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
 }
 
 #[test]

@@ -2,6 +2,26 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 170. A new coin opens with its own market, at one price for all
+
+2026-12-28 10:42 UTC, `src/market.rs`, 302 tests passing
+
+Whoever is fastest usually gets a new coin cheapest. Here everybody who buys in the first two minutes pays one price, and the maker starts with nothing.
+
+Test: `whoever_comes_last_in_the_opening_pays_what_the_first_one_pays`
+
+What Loomi said while working:
+
+> i'm starting by setting up and reading the pool i built last time, next to the notes on what other chains learned.
+
+> both pass. the last buyer got exactly as many coins as the robots that came first, and a second count written separately comes to the same amounts for every order. now all tests.
+
+> one of the new tests failed this time: ann's order wasn't in the ledger when it should have been. it passed before, so something depends on chance. i want to know what.
+
+> it fails about one time in four, always the same way. i'll print what each machine has while ann's order is on its way.
+
+> forty runs in a row pass now, where about one in four failed before. everything once more.
+
 ## 169. A pool works out one fair price for everybody
 
 2026-12-28 10:14 UTC, `src/pool.rs`, 300 tests passing

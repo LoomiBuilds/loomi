@@ -12,6 +12,8 @@
 
 use coin_name::CoinName;
 use holding::Holding;
+use market::{MarketBook, Settled, TradeError, PARTS};
+use pool::{Order, Side, SUPPLY};
 use signature::{PublicKey, Signature};
 use std::collections::{HashMap, HashSet};
 
@@ -42,6 +44,14 @@ pub enum CoinAction {
     /// Make a new coin that has a name. This is the last one here, so that the others are still written like before.
     /// It counts from `versions::NAMED_COINS` on.
     CreateNamed { supply: u64, name: CoinName },
+    /// Make a new coin, and its `market` with all of it inside. This one and the next two count from
+    /// `versions::MARKETS` on.
+    CreateWithMarket { supply: u64, name: CoinName },
+    /// Bring the transaction's `tokens` to the market of a coin, and get coins. Whoever signs wants at least
+    /// `least` of them, and it has to be settled in the turn `last` or before.
+    MarketBuy { coin: CoinId, least: u64, last: u64 },
+    /// Bring some of a coin to its market, and get at least `least` ordinary tokens.
+    MarketSell { coin: CoinId, amount: u64, least: u64, last: u64 },
 }
 
 impl CoinAction {
@@ -50,6 +60,11 @@ impl CoinAction {
         match *self {
             CoinAction::Create { supply } => supply > 0,
             CoinAction::CreateNamed { supply, ref name } => supply > 0 && name.check().is_ok(),
+            CoinAction::CreateWithMarket { supply, ref name } => {
+                supply >= SUPPLY.0 && supply <= SUPPLY.1 && name.check().is_ok()
+            }
+            CoinAction::MarketBuy { least, .. } => least > 0,
+            CoinAction::MarketSell { amount, least, .. } => amount > 0 && least > 0,
             CoinAction::Send { amount, .. } => amount > 0,
             CoinAction::Offer { amount, price, .. } => amount > 0 && price > 0,
             CoinAction::Buy { .. } | CoinAction::Withdraw { .. } => true,
@@ -86,6 +101,8 @@ pub struct MadeCoin {
 pub struct CoinBook {
     balances: HashMap<(CoinId, PublicKey), u64>,
     offers: HashMap<Signature, Offer>,
+    /// The coins in there belong to nobody either.
+    markets: MarketBook,
     /// In the order in which they were made, and where to find each. This isn't in the tree that the votes cover,
     /// because it can be worked out from the ledger.
     made: Vec<MadeCoin>,
@@ -119,20 +136,68 @@ impl CoinBook {
         self.made.iter().filter(has_it).collect()
     }
 
+    pub fn markets(&self) -> &MarketBook {
+        &self.markets
+    }
+
+    /// Make a coin together with its market. The caller checks that the signature `id` hasn't been used
+    /// before. Returns false, and changes nothing, if there can't be a market for so many.
+    pub fn open_market(&mut self, id: CoinId, maker: PublicKey, supply: u64, name: CoinName, turn: u64) -> bool {
+        let is_open = self.markets.open(id, supply, turn);
+        if is_open {
+            self.note(id, maker, supply, Some(name));
+        }
+        is_open
+    }
+
+    /// Bring something to a market. If these are threads, the caller takes them away from `from`.
+    pub fn trade(
+        &mut self,
+        from: &PublicKey,
+        coin: CoinId,
+        order: Order,
+        last: u64,
+        turn: u64,
+    ) -> Result<(), TradeError> {
+        if order.side == Side::Sell && self.balance(&coin, from) < order.brings {
+            return Err(TradeError::NotEnough);
+        }
+        self.markets.add(coin, *from, order, last, turn)?;
+        if order.side == Side::Sell {
+            self.take(coin, from, order.brings);
+        }
+        Ok(())
+    }
+
+    /// Settle what is due in the markets, and hand out the coins. The threads are for the caller to hand out.
+    pub fn end_turn(&mut self, turn: u64) -> Vec<Settled> {
+        let done = self.markets.end_turn(turn);
+        for settled in done.iter().filter(|settled| settled.coins() > 0) {
+            self.give(settled.coin, settled.owner, settled.coins());
+        }
+        done
+    }
+
     /// Everything of a new coin goes to whoever made it.
     fn make(&mut self, id: CoinId, maker: PublicKey, supply: u64, name: Option<CoinName>) {
+        self.note(id, maker, supply, name);
+        self.set(id, maker, supply);
+    }
+
+    fn note(&mut self, id: CoinId, maker: PublicKey, supply: u64, name: Option<CoinName>) {
         // The accountant never does this twice. A checker that reads a broken ledger might.
         if !self.places.contains_key(&id) {
             self.places.insert(id, self.made.len());
             let number = self.made.len() as u64 + 1;
             self.made.push(MadeCoin { id, number, maker, supply, name });
         }
-        self.set(id, maker, supply);
     }
 
     /// What may have changed since the last time that somebody asked.
     pub(crate) fn take_changed<'a>(&'a mut self) -> impl Iterator<Item = Holding> + 'a {
-        self.changed.drain().map(|(coin, owner)| Holding::Coin { coin, owner })
+        let markets = self.markets.take_changed().into_iter()
+            .flat_map(|coin| PARTS.iter().map(move |part| Holding::Market { coin, part: *part }));
+        self.changed.drain().map(|(coin, owner)| Holding::Coin { coin, owner }).chain(markets)
     }
 
     fn set(&mut self, coin: CoinId, owner: PublicKey, amount: u64) {
@@ -143,7 +208,8 @@ impl CoinBook {
     /// Carry out an action signed by `from` in a transaction with the signature `sig`.
     /// The caller checks that signature, and that it hasn't been used before.
     /// Returns false, and changes nothing, if `from` doesn't have enough.
-    /// Buying and withdrawing aren't done here. See `close_offer`.
+    /// Buying and withdrawing aren't done here. See `close_offer`. Neither is what has to do with a market,
+    /// because that depends on the turn. See `open_market` and `trade`.
     pub fn apply(&mut self, from: &PublicKey, sig: &Signature, action: &CoinAction) -> bool {
         match *action {
             CoinAction::Create { supply } => self.make(*sig, *from, supply, None),
@@ -171,6 +237,9 @@ impl CoinBook {
                 self.offers.insert(*sig, offer);
             }
             CoinAction::Buy { .. } | CoinAction::Withdraw { .. } => return false,
+            CoinAction::CreateWithMarket { .. }
+            | CoinAction::MarketBuy { .. }
+            | CoinAction::MarketSell { .. } => return false,
         }
         true
     }
@@ -207,8 +276,8 @@ impl CoinBook {
         }
     }
 
-    /// This can't overflow. A coin's balances, its offers and what programs hold of it add up to
-    /// its supply.
+    /// This can't overflow. A coin's balances, its offers, what programs hold of it and what is in its
+    /// market add up to its supply.
     pub(crate) fn give(&mut self, coin: CoinId, to: PublicKey, amount: u64) {
         let has = self.balance(&coin, &to);
         self.set(coin, to, has + amount);

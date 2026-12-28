@@ -140,6 +140,7 @@ pub struct Money {
     pub open: i128,
     pub waiting: i128,
     pub in_programs: i128,
+    pub in_markets: i128,
     pub hidden: i128,
     pub staked: i128,
     pub fees: i128,
@@ -196,9 +197,9 @@ impl Verdict {
         }
         let money = &self.money;
         lines.push(format!("the network opened with {}, and machines earned {}. of that, {} is open, {} hidden, {} put \
-            up as stake, {} in programs and {} waiting. {} was paid in fees and {} destroyed, and nobody has that any \
+            up as stake, {} in programs, {} in markets and {} waiting. {} was paid in fees and {} destroyed, and nobody has that any \
             more", money.opened, money.earned, money.open, money.hidden, money.staked, money.in_programs,
-            money.waiting, money.fees, money.destroyed));
+            money.in_markets, money.waiting, money.fees, money.destroyed));
         lines
     }
 }
@@ -281,6 +282,7 @@ pub fn judge(evidence: &Evidence) -> Verdict {
             open: books.open.values().sum(),
             waiting: books.waiting(),
             in_programs: books.in_programs,
+            in_markets: books.in_markets,
             hidden: books.hidden,
             staked: books.staked(),
             fees: books.fees,

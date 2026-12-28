@@ -17,8 +17,10 @@ use hidden_withdrawal::HiddenWithdrawal;
 use historian::Historian;
 use holding::Holdings;
 use ledger::verify_slice;
+use market::TradeError;
 use mint::Mint;
 use plan::{Plan, Witness};
+use pool::{Order, Side};
 use price::Prices;
 use program::ProgramError;
 use program_book::{ProgramAction, ProgramBook, Work};
@@ -30,8 +32,8 @@ use std::collections::hash_map::Entry::Occupied;
 use std::collections::{HashMap, HashSet};
 use std::result;
 use transaction::Transaction;
-use user_coin::{CoinAction, CoinBook};
-use versions::{HIDDEN_SENDERS, NAMED_COINS};
+use user_coin::{CoinAction, CoinBook, CoinId};
+use versions::{HIDDEN_SENDERS, MARKETS, NAMED_COINS};
 use waiting::Backing;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -65,6 +67,8 @@ pub enum AccountingError {
     ShowsTheCoin,
     /// The rules that count now don't have this yet.
     TooEarly,
+    /// The order at a `market` can't be carried out.
+    Market(TradeError),
     SendError,
 }
 
@@ -151,8 +155,14 @@ impl Accountant {
     }
 
     /// This entry is over, and its events were carried out. How full it was can change the price,
-    /// and at the end of a period the machines get what they earned.
+    /// and at the end of a period the machines get what they earned. Orders at a market that are due
+    /// now are settled, and nobody can come between them any more.
     pub(crate) fn end_turn(&mut self, entry: &Entry) {
+        for settled in self.coins.end_turn(self.stakes.turns()) {
+            if settled.threads() > 0 {
+                self.balances.give(settled.owner, settled.threads() as i64);
+            }
+        }
         self.prices.end_turn(entry);
         for (owner, tokens) in self.stakes.end_turn(entry) {
             self.balances.give(owner, tokens as i64);
@@ -265,7 +275,7 @@ impl Accountant {
     }
 
     /// How much was paid in fees so far. That money is gone. Together with everyone's open money, what
-    /// is hidden, what programs hold and what is `staked`, it is always as much as there was at the
+    /// is hidden, what programs hold, what is in markets and what is `staked`, it is always as much as there was at the
     /// start and what was `earned` since, without what was `destroyed`.
     pub fn burned(&self) -> u64 {
         self.burned
@@ -401,15 +411,32 @@ impl Accountant {
 
     /// Is this something that only newer rules have? Machines that don't know them could not read it.
     fn is_too_early(&self, event: &Event) -> bool {
-        match *event {
+        let needs = match *event {
             Event::Transaction(ref tr) => match tr.plan {
-                Plan::Coin(CoinAction::CreateNamed { .. }) => {
-                    self.stakes.version_at(self.stakes.turns()) < NAMED_COINS
-                }
-                _ => false,
+                Plan::Coin(CoinAction::CreateNamed { .. }) => NAMED_COINS,
+                Plan::Coin(CoinAction::CreateWithMarket { .. })
+                | Plan::Coin(CoinAction::MarketBuy { .. })
+                | Plan::Coin(CoinAction::MarketSell { .. }) => MARKETS,
+                _ => return false,
             },
-            _ => false,
-        }
+            _ => return false,
+        };
+        self.stakes.version_at(self.stakes.turns()) < needs
+    }
+
+    /// Is this an order that can't be settled in time any more? If it is, it will never be again.
+    fn is_too_late(&self, event: &Event) -> bool {
+        let (coin, last) = match *event {
+            Event::Transaction(ref tr) => match tr.plan {
+                Plan::Coin(CoinAction::MarketBuy { coin, last, .. })
+                | Plan::Coin(CoinAction::MarketSell { coin, last, .. }) => (coin, last),
+                _ => return false,
+            },
+            _ => return false,
+        };
+        let turn = self.stakes.turns();
+        // The market itself may still be on its way.
+        last < turn || self.coins.markets().check(&coin, last, turn) == Err(TradeError::TooLate)
     }
 
     /// Does a waiting payment change if this person signs it? Try it on a copy, so a signature
@@ -425,7 +452,7 @@ impl Accountant {
     /// What would pay for this event as things are now? None if it was carried out already, or
     /// its coins are gone. This is only a quick look, to tell what deserves a place in line.
     pub(crate) fn backing(&self, event: &Event) -> Option<Backing> {
-        if self.shows_the_coin(event) || self.is_too_early(event) {
+        if self.shows_the_coin(event) || self.is_too_early(event) || self.is_too_late(event) {
             return None;
         }
         let fee = match self.fee(event) {
@@ -554,12 +581,35 @@ impl Accountant {
                 .close_offer(offer, &tr.from, None)
                 .map(|_| ())
                 .ok_or(AccountingError::NoSuchOffer),
+            CoinAction::CreateWithMarket { supply, ref name } => {
+                let turn = self.stakes.turns();
+                if self.coins.open_market(tr.sig, tr.from, supply, name.clone(), turn) {
+                    Ok(())
+                } else {
+                    Err(AccountingError::InvalidTransfer)
+                }
+            }
+            CoinAction::MarketBuy { coin, least, last } => {
+                // That the buyer has so much was checked before.
+                let order = Order { side: Side::Buy, brings: tr.tokens as u64, least };
+                self.trade(&tr.from, coin, order, last)?;
+                self.balances.take(tr.from, tr.tokens);
+                Ok(())
+            }
+            CoinAction::MarketSell { coin, amount, least, last } => {
+                self.trade(&tr.from, coin, Order { side: Side::Sell, brings: amount, least }, last)
+            }
             _ => if self.coins.apply(&tr.from, &tr.sig, action) {
                 Ok(())
             } else {
                 Err(AccountingError::InsufficientFunds)
             },
         }
+    }
+
+    fn trade(&mut self, from: &PublicKey, coin: CoinId, order: Order, last: u64) -> Result<()> {
+        let turn = self.stakes.turns();
+        self.coins.trade(from, coin, order, last, turn).map_err(AccountingError::Market)
     }
 
     /// That whoever signed has enough was checked before, also for the `fee`. How long a program runs

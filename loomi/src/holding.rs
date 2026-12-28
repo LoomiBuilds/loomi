@@ -21,6 +21,7 @@
 use balance_tree::BalanceTree;
 use bincode::serialize;
 use hash::{hash, Hash};
+use market::{MarketPart, PARTS};
 use program::Value;
 use program_book::{ProgramBook, ProgramId};
 use signature::PublicKey;
@@ -44,6 +45,8 @@ pub enum Holding {
     },
     /// How much a program holds of a coin that people made.
     ProgramCoin { program: ProgramId, coin: CoinId },
+    /// One of the numbers of a coin's market.
+    Market { coin: CoinId, part: MarketPart },
 }
 
 impl Holding {
@@ -70,6 +73,9 @@ impl Holding {
             }
             Holding::ProgramCoin { ref program, ref coin } => {
                 programs.get(program).map(|program| Value::Number(program.coins(coin) as i64))
+            }
+            Holding::Market { ref coin, part } => {
+                coins.markets().get(coin).map(|market| Value::Number(market.part(part) as i64))
             }
         };
         found.unwrap_or(Value::Number(0))
@@ -101,6 +107,12 @@ impl Holdings {
 pub fn tree(coins: &CoinBook, programs: &ProgramBook) -> BalanceTree {
     // There can be more of a coin than fits in an i64. The bits are the same either way, and
     // `Statement::verify_holding` turns them back.
+    let markets = coins.markets().iter().flat_map(|(coin, market)| {
+        PARTS.iter().map(move |part| {
+            let holding = Holding::Market { coin: *coin, part: *part };
+            (holding.key(), Value::Number(market.part(*part) as i64))
+        })
+    });
     let coins = coins
         .iter()
         .map(|(coin, owner, amount)| {
@@ -121,5 +133,5 @@ pub fn tree(coins: &CoinBook, programs: &ProgramBook) -> BalanceTree {
         });
         Some(held).into_iter().chain(slots).chain(notes).chain(coins)
     });
-    BalanceTree::with_values(coins.chain(programs))
+    BalanceTree::with_values(coins.chain(markets).chain(programs))
 }
