@@ -35,6 +35,7 @@ use solana::coin_record::{CoinError, CoinRecord};
 use solana::coin_ring::CoinRing;
 use solana::commitment::{Blinding, Commitment};
 use solana::entry::{create_entry, next_hash, next_tick, Entry};
+use solana::door::{Door, GUIDE};
 use solana::event::Event;
 use solana::fee;
 use solana::crowd::Crowd;
