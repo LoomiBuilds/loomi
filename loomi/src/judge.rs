@@ -26,7 +26,7 @@ use network_file::Network;
 use one_time_address::ReceiverKeys;
 use rayon::prelude::*;
 use ring_signature::KeyImage;
-use second_books::{SecondBooks, Voters, Wrong};
+use second_books::{SecondBooks, Traded, Voters, Wrong};
 use settled::SettledFile;
 use sha2::{Digest, Sha256};
 use signature::PublicKey;
