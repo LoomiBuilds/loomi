@@ -29,6 +29,7 @@ use settled::with_end;
 use signature::Signature;
 use std::fs::{copy, hard_link, read, rename, File, OpenOptions, TryLockError};
 use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use turn::Turn;
 
