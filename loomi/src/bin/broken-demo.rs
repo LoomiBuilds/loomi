@@ -310,6 +310,11 @@ impl<'a> Gang<'a> {
         let vote = found(self.spy.look(|machine| machine.certain().cloned()));
         let key = if self.is_refused() { &self.key } else { &self.other_key };
         self.events = every_event(key, &self.town.stamps, now, &vote);
+        self.too_many = if self.is_refused() { vec![] } else {
+            (0..TOO_MANY).map(|_| {
+                Event::Transaction(Transaction::new(&self.key, self.key.pubkey(), 1, self.town.stamps.make(now)))
+            }).collect()
+        };
         let address = self.town.cards[0].address;
         let paper = self.town.invitation.to_bytes();
         let hashes = self.town.network.hashes_per_turn;
