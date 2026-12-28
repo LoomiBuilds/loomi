@@ -98,8 +98,18 @@ where
         sleep(PAUSE);
     }
     let mut buffer = vec![0; 65_536];
-    while now() == turn {
-        for (version, half) in versions.iter().zip(others.chunks((others.len() + 1) / 2)) {
+    let halves: Vec<_> = others.chunks((others.len() + 1) / 2).collect();
+    // How often it told each of them since they answered.
+    let mut told: HashMap<PublicKey, usize> = HashMap::new();
+    let is_heard = |told: &HashMap<PublicKey, usize>| halves.iter().all(|half| {
+        half.iter().any(|card| told.get(&card.key).map_or(false, |times| *times >= TIMES))
+    });
+    while now() == turn || !is_heard(&told) {
+        if now() > turn + LONGEST {
+            return Err(Error::new(ErrorKind::TimedOut, "nobody heard one of its two stories"));
+        }
+        told.values_mut().for_each(|times| *times += 1);
+        for (version, half) in versions.iter().zip(&halves) {
             for piece in version.cut(&key).unwrap_or_default() {
                 let bytes = serialize(&Message::Piece(piece)).unwrap();
                 half.iter().for_each(|card| drop(wire.send(&bytes, card.address, Some(card.key))));
