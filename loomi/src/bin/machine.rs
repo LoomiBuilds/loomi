@@ -240,7 +240,7 @@ fn open(
         invitation.machines.len(), invitation.needed());
     if let Some(stake) = stake {
         println!("{} has {}. if that file or its password is lost, so is the money.",
-            wallet.display(), tokens);
+            wallet.display(), threads(tokens));
         println!("each machine puts up {} besides that. one that lies loses it, and those that are on \
             share up to {} new tokens every {} turns. others can put up money later, and get a say \
             too.", stake, reward, PERIOD);
