@@ -677,7 +677,7 @@ impl<'a> Person<'a> {
                     Some(ref jar) if is_even => {
                         ("call", vec![&jar[..], &money[..], "0"], format!("puts {} into a jar", money))
                     }
-                    Some(ref jar) => ("call", vec![&jar[..], "0", &amount[..]], format!("takes {} out of a jar", amount)),
+                    Some(ref jar) => ("call", vec![&jar[..], "0", &in_threads[..]], format!("takes {} out of a jar", money)),
                 },
                 85..=88 => ("ask", vec![], "asks for test money".to_string()),
                 // A few of these are as much as one of the first machines has.
