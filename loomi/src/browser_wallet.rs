@@ -13,6 +13,7 @@
 //! The page has to come from somewhere, and whoever sends it could send another one that keeps
 //! the secret for itself. Nothing in here can help against that.
 
+use browser_ledger;
 use browser_math;
 
 /// All of it. It puts one thing on the page, called loom.
