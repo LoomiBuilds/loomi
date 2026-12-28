@@ -14640,8 +14640,6 @@ fn same_key(number: u64, i: usize) -> KeyPair {
 
 #[test]
 fn nobody_waits_for_somebody_who_waits_for_them() {
-    let read = |name: &str, usual: u64| std::env::var(name).ok().and_then(|text| text.parse().ok()).unwrap_or(usual);
-    let (first, count) = (read("LOOMI_FIRST", 1), read("LOOMI_COUNT", 20));
     let stakes_of = [1_000, 1_000, 1_000, 1_000, 1_000, 184, 292, 433];
     let mut late = vec![];
     for number in first..first + count {
