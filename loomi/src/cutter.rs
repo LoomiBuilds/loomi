@@ -104,8 +104,10 @@ pub struct Elsewhere {
 }
 
 impl Elsewhere {
-    pub fn new(supply: u64) -> Self {
-        Elsewhere { threads: u128::from(FIRST_THREADS), coins: u128::from(supply) }
+    /// With as much in it as this one has now.
+    pub fn like(pool: &Pool) -> Self {
+        let (threads, coins) = pool.price();
+        Elsewhere { threads: u128::from(threads), coins: u128::from(coins) }
     }
 
     /// Whoever comes next gets this. Threads times coins stays the same, apart from the part that is left here.
