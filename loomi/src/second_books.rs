@@ -252,8 +252,8 @@ impl<'a> SecondBooks<'a> {
 
     /// Everything that can be found, wherever it is.
     pub fn found(&self) -> i128 {
-        self.open.values().sum::<i128>() + self.waiting() + self.in_programs + self.hidden + self.staked()
-            + self.fees + self.destroyed
+        self.open.values().sum::<i128>() + self.waiting() + self.in_programs + self.in_markets + self.hidden
+            + self.staked() + self.fees + self.destroyed
     }
 
     /// Whose stake counts in this turn.
