@@ -36,8 +36,10 @@ pub struct MarketCard {
     pub waiting_threads: String,
     pub waiting_coins: String,
     pub threads_traded: String,
-    /// With the key that made the coin. Nobody can see what they bought with another key.
-    pub maker_bought_in_opening: String,
+    /// How many the maker bought until the end of this turn, with the key that made the coin. Nobody can see what they
+    /// bought with another key.
+    pub maker_counted_until_turn: u64,
+    pub maker_bought_early: String,
     pub maker_got: String,
     /// In how many rounds anybody ordered something.
     pub rounds: usize,
