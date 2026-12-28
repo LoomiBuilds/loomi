@@ -523,7 +523,7 @@ fn main() {
                 ask_mallory_first(&town, &mallory);
             }
             wallet.it_is(town.turn());
-            let is_private = PRIVATE.contains(&number);
+            let is_private = number % PRIVATE == 0;
             let (opening, hashes) = (&town.network.opening, town.network.hashes_per_turn);
             // To pay in private, a wallet reads the whole ledger first. That isn't in the time below.
             let purse = if is_private { wallet.purse(opening, hashes, PATIENCE) } else { None };
