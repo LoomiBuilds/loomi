@@ -153,6 +153,36 @@ impl Market {
         self.opening_ends + (after + ROUND - 1) / ROUND * ROUND
     }
 
+    pub fn maker(&self) -> &PublicKey {
+        &self.maker
+    }
+
+    /// What the maker got so far. It is worked out from everything that was ever traded, so what is too little for a
+    /// whole thread today counts later. This can't be more than what the trades left here: each of them leaves
+    /// twice as much, and at least one thread.
+    pub fn maker_got(&self) -> u64 {
+        (self.traded * u128::from(MAKER_PART) / 1_000) as u64
+    }
+
+    /// Settle all orders that wait.
+    fn close(&mut self, coin: CoinId, turn: u64) -> Closed {
+        let waiting = replace(&mut self.waiting, vec![]);
+        let orders: Vec<Order> = waiting.iter().map(|(_, order)| *order).collect();
+        let round = self.pool.settle(&orders);
+        let orders: Vec<Settled> = waiting.into_iter().zip(round.gets)
+            .map(|((owner, order), gets)| Settled { coin, owner, order, gets })
+            .collect();
+        let got = self.maker_got();
+        self.traded += round.traded;
+        let maker_part = self.maker_got() - got;
+        self.pool.take_out(maker_part);
+        if turn == self.opening_ends {
+            let theirs = orders.iter().filter(|settled| settled.owner == self.maker);
+            self.maker_bought = theirs.map(Settled::coins).sum();
+        }
+        Closed { coin, price: round.price, orders, maker: self.maker, maker_part }
+    }
+
     pub fn part(&self, part: MarketPart) -> u64 {
         let waits = |side: Side| -> u64 {
             self.waiting.iter().filter(|(_, order)| order.side == side).map(|(_, order)| order.brings).sum()
