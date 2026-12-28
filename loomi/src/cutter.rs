@@ -97,7 +97,7 @@ pub fn cut_once<F: FnMut(String)>(home: &Home, key: &KeyPair, threads: u64, tell
 }
 
 /// A pool where each trade has its own price, the way that Uniswap made known (2018) and that most places use, as far as I
-/// know. It starts like ours, and as much of each trade stays in it.
+/// know. It can start like ours, and as much of each trade stays in it.
 pub struct Elsewhere {
     pub threads: u128,
     pub coins: u128,
