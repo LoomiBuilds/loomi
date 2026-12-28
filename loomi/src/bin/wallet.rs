@@ -1084,9 +1084,9 @@ fn publish(wallet: &str, place: &str, file: &str) -> Result<()> {
 
 fn call(wallet: &str, place: &str, program: &str, tokens: &str, input: &[&str]) -> Result<()> {
     let program = spelled::read_program(program).or_else(wrong)?;
-    let tokens = if tokens == "0" { 0 } else { read_amount(tokens)? };
+    let (typed, tokens) = (tokens, if tokens == "0" { 0 } else { read_money(tokens)? });
     let input = input.iter().map(|word| read_value(word)).collect::<Result<Vec<Value>>>()?;
-    let mut pocket = Pocket::open(wallet, place)?;
+    let mut pocket = Pocket::open_for(wallet, place, typed)?;
     let event = pocket.wallet.call(program, tokens as i64, input);
     pocket.try_and_send(event)?;
     println!("the program did it, with {} from you. everyone can see who called it and what they said to it.",
