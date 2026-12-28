@@ -19766,6 +19766,150 @@ fn a_wallet_in_a_page_follows_the_voters_as_they_change() {
 }
 
 #[test]
+fn a_wallet_in_a_page_comes_back_with_twelve_words() {
+    let folder = std::env::temp_dir().join(format!("loomi-js-words-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    // The list is the one that everybody uses, and so is what comes out of it. These are examples from BIP 39.
+    let list: Vec<&str> = words::WORDS.split_whitespace().collect();
+    assert_eq!(bytes_in_hex(&hash((list.join("\n") + "\n").as_bytes())), "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda");
+    let examples = [
+        (0u8, "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+            "c55257c360c07c72029aebc1b53c05ed0362ada38ead3e3e9efa3708e53495531f09a6987599d18264c1e1c92f2cf141630c7a3c4ab7c81b2f001698e7463b04"),
+        (0x7f, "legal winner thank year wave sausage worth useful legal winner thank yellow",
+            "2e8905819b8723fe2c1d161860e5ee1830318dbf49a83bd451cfb8440c28bd6fa457fe1296106559a3c80937a1c1069be3a3a5bd381ee6260e8d9739fce1f607"),
+        (0xff, "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong",
+            "ac27495480225222079d7be181583751e86f571027b0497b5b5d11218e0a8a13332572917f0f8e5a589620c6f15b11c61dee327651a14c34e18231052e48c069"),
+    ];
+    for (byte, text, seed) in &examples {
+        assert_eq!((&words::spell(&[*byte; 16])[..], &bytes_in_hex(&words::seed(text, "TREZOR"))[..]), (*text, *seed));
+    }
+
+    // A network of one machine, with two coins and some people in it.
+    let (bank, mint, loom) = (KeyPair::new(), Mint::new(10), 1_000_000);
+    let stakes: HashMap<_, _> = vec![(mint.pubkey(), 1_000)].into_iter().collect();
+    let network = Network::open_with_stakes(&bank, 10_000 * loom as i64, &stakes, loom / 2, 600, 0).with_rules(VERSION);
+    let stamps = Stamps::new(&network.seed, &network.stakes());
+    let paper = Invitation::new(network, Duration::from_secs(1), vec![Card { key: mint.pubkey(), address: "127.0.0.1:9".parse().unwrap() }]);
+    let machine = std::cell::RefCell::new((paper.network.machine(mint.keypair()).unwrap(), Shelf::new(paper.clone(), mint.pubkey()).unwrap(), 0));
+    // Write these down, and wait until they are settled.
+    let write = |events: Vec<Event>| {
+        let (ref mut machine, ref mut shelf, ref mut turn) = *machine.borrow_mut();
+        let count = events.len();
+        assert_eq!(machine.submit_all(events).len(), count);
+        for _ in 0..5 {
+            machine.take_turn(*turn);
+            *turn += 1;
+        }
+        read_from(shelf, machine);
+        assert!(machine.history().iter().rev().take(5).any(|entry| entry.events.len() >= count), "not everything was written down");
+    };
+    let coins: Vec<Transaction> = ["BOAT", "KITE"].iter().map(|ticker| {
+        Transaction::new_coin_with_market(&bank, 1_000_000, CoinName::new("Paper Toy", ticker).unwrap(), stamps.make(0))
+    }).collect();
+    let boat = coins[0].sig;
+    write(coins.into_iter().map(Event::Transaction).collect());
+
+    // Somebody opens a page, and it makes the words. Nobody else ever hears them.
+    let page = |script: &str, more: serde_json::Value| {
+        let said = serde_json::json!({
+            "answers": answers_of(&machine.borrow().1, &["/network", "/turns/0", "/accounts/", "/holdings/"].iter().map(|path| path.to_string()).collect::<Vec<_>>()),
+            "name": spelled::network(&paper.name()), "turn": machine.borrow().2, "boat": bytes_in_hex(&boat), "more": more,
+        });
+        run_in_node(&folder, &format!(r#"(async () => {{
+            const LOOM = 1000000n;
+            const come = async (typed) => {{
+                const wallet = loom.openWallet(loom.readWords(typed));
+                const asked = [];
+                const ledger = await loom.openLedger(said.name, async (path) => {{ asked.push(path); return said.answers[path]; }});
+                const purse = ledger.follow(wallet.newPurse());
+                await ledger.catchUp();
+                return {{ wallet, ledger, purse, asked, stamp: () => ledger.stamp(said.turn), price: ledger.price(said.turn) }};
+            }};
+            const what = async ({{ wallet, ledger, purse }}) => {{
+                const {{ hidden, open, coins }} = await ledger.everything(wallet, purse);
+                return [hidden, open, ...coins.flatMap(({{ coin, amount, threads }}) => [loom.hex(coin), amount, threads])].map(String);
+            }};
+            {}
+        }})().catch((err) => {{ console.error(err); process.exit(1); }});"#, script), &said)
+    };
+    let new = page(r#"
+        const typed = loom.newWords();
+        const from = performance.now();
+        const wallet = loom.openWallet(loom.readWords(typed));
+        const tries = (typed) => { try { return loom.hex(loom.readWords(typed)) && 'taken'; } catch (err) { return err.message; } };
+        const all = typed.split(' ');
+        const other = all.map((word, i) => i ? word : word === 'zoo' ? 'zone' : 'zoo');
+        const zoo = Array(11).fill('zoo');
+        console.log(JSON.stringify({
+            typed, address: wallet.hiddenAddress, open: wallet.openAddress, ms: performance.now() - from, another: loom.newWords(),
+            secrets: said.more.map(([byte, text]) => [loom.spellWords(new Uint8Array(16).fill(byte)), loom.hex(loom.seedOf(text, 'TREZOR')), loom.hex(loom.readWords(text))]),
+            tries: [all.slice(1).join(' '), [...all, 'zoo'].join(' '), [...zoo, 'wrog'].join(' '), [...zoo, 'wronk'].join(' '), [...zoo, 'zoo'].join(' '), ['wrong', ...zoo].join(' '), ''].map(tries),
+        }));
+    "#, serde_json::json!(examples.iter().map(|(byte, text, _)| (byte, text)).collect::<Vec<_>>()));
+    println!("it took {} ms to open a wallet from its words", new["ms"]);
+    for ((_, text, seed), found) in examples.iter().zip(new["secrets"].as_array().unwrap()) {
+        assert_eq!(*found, serde_json::json!([text, seed, bytes_in_hex(&words::secret_of(text).unwrap())]));
+    }
+    let typed = new["typed"].as_str().unwrap();
+    assert!(typed.split(' ').count() == 12 && new["another"] != new["typed"]);
+    let key = solana::signature::from_secret(&words::secret_of(typed).unwrap());
+    assert_eq!(new["open"], spelled::open(&key.pubkey()));
+    let tries: Vec<&str> = new["tries"].as_array().unwrap().iter().map(|problem| problem.as_str().unwrap()).collect();
+    for (problem, expected) in tries.iter().zip(&["here are 11", "here are 13", "word 12, wrog, isn't one", "did you mean wrong?", "don't belong together", "don't belong together", "here are 0"]) {
+        assert!(problem.contains(expected), "{:?}", tries);
+    }
+    for wrong in &["zoo zoo", "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wronk", "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo"] {
+        assert!(words::secret_of(wrong).is_err());
+    }
+
+    // She gets hidden money among that of others. Then she takes some out for a key of its own, buys a coin with it, and sends some on.
+    let hers = spelled::read_hidden(new["address"].as_str().unwrap()).unwrap();
+    let stranger = ReceiverKeys::new().address();
+    write((0..9).map(|i| {
+        let (hidden, note) = CoinNote::new(if i == 4 { &hers } else { &stranger }, 100 * loom).unwrap();
+        Event::HiddenDeposit(HiddenDeposit::with_note(&bank, &hidden, Some(note), stamps.make(machine.borrow().2)))
+    }).collect());
+    write(vec![Event::Transaction(Transaction::new(&bank, key.pubkey(), 3 * loom as i64, stamps.make(machine.borrow().2)))]);
+    let signed = |found: &serde_json::Value| -> Vec<Event> { found.as_array().unwrap().iter().map(signed_in_a_browser).collect() };
+    let out = page(r#"
+        const { wallet, purse, stamp, price } = await come(said.more);
+        console.log(JSON.stringify([loom.hex(wallet.unhide(purse, wallet.marketKey(loom.unhex(said.boat)).pub, 20n * LOOM, price, stamp()))]));
+    "#, new["typed"].clone());
+    write(signed(&out));
+    let bought = page(r#"
+        const { wallet, stamp } = await come(said.more);
+        console.log(JSON.stringify([loom.hex(loom.buy(wallet.marketKey(loom.unhex(said.boat)), loom.unhex(said.boat), 10n * LOOM, 1n, said.turn + 50, stamp()))]));
+    "#, new["typed"].clone());
+    write(signed(&bought));
+    let before = page("console.log(JSON.stringify(await what(await come(said.more))));", new["typed"].clone());
+
+    // The page is closed, and everything in it is gone. On another computer she types the words again, not very tidily.
+    let untidy = format!("  {}\n", typed.to_uppercase().replace(' ', "  \n "));
+    let after = page(r#"
+        const she = await come(said.more);
+        const has = await what(she);
+        const { coins: [{ coin, key, amount }] } = await she.ledger.everything(she.wallet, she.purse);
+        // The wallet of somebody else has nothing of it.
+        const nobody = await what(await come(loom.newWords()));
+        const asked = she.asked.length;
+        console.log(JSON.stringify({ has, nobody, asked, sold: [loom.hex(loom.sell(key, coin, amount, 1n, said.turn + 50, she.stamp()))] }));
+    "#, untidy.into());
+    assert_eq!(after["has"], before);
+    let bought = 9_900_000 * 1_000_000 / (FIRST_LOOMS + 2 * 9_900_000);
+    let expected = vec![(100 - 20) * loom - loom / 2, 3 * loom].into_iter().map(|threads| threads.to_string())
+        .chain(vec![bytes_in_hex(&boat), bought.to_string(), (9 * loom + loom / 2).to_string()]).collect::<Vec<_>>();
+    assert_eq!(after["has"], serde_json::json!(expected));
+    assert_eq!(after["nobody"], serde_json::json!(["0", "0"]));
+    // It asked once for each kind of thing, and not once for each coin.
+    assert_eq!(after["asked"], 6);
+    // And it isn't only a picture of the money: she can sell the coin with it.
+    write(signed(&after["sold"]));
+    let trader = market_key(&key, &boat).pubkey();
+    assert!(machine.borrow().0.balance(&trader) > 18 * loom as i64, "{}", machine.borrow().0.balance(&trader));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_wallet_in_a_page_works_out_what_a_payment_costs() {
     let folder = std::env::temp_dir().join(format!("loomi-js-price-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
