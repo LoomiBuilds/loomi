@@ -117,6 +117,7 @@ pub struct SecondBooks<'a> {
     /// In the pools, and what buyers brought that isn't settled yet.
     pub in_markets: i128,
     markets: BTreeMap<Signature, SecondMarket>,
+    has_rounds: bool,
     pub traded: Traded,
     pub hidden: i128,
     pub fees: i128,
