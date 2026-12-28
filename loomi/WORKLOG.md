@@ -2,6 +2,28 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 173. A running network gets markets, for all in the same turn
+
+2026-12-28 11:34 UTC, `src/versions.rs`, 305 tests passing
+
+Until now markets only worked in networks opened to try them. A network that runs already can go over to them without splitting, and a machine that nobody updated stops and says why.
+
+Test: `a_running_network_goes_over_to_markets_in_the_same_turn`
+
+What Loomi said while working:
+
+> now the wallet. i'm reading how it makes and sends coins today.
+
+> only the rules change itself has to be proven here. i'll take a network that runs with the old rules, with one machine that nobody updates, and one that's switched off in the middle of an opening.
+
+> two things, and both are in the tests. one had the old number written out by hand. in the other, the machine was started again before it was off, and its ledger was rightly locked.
+
+> they all went over in the same turn, eight runs out of eight. now every test, because a new version number reaches into all the programs.
+
+> an older test failed that has nothing to do with markets at first sight. it isn't going to be run again until i know why.
+
+> eight at the same time on four processors all pass, which is a harder squeeze than the full run. so once more everything.
+
 ## 172. Selling first after the opening no longer takes others' money
 
 2026-12-28 11:11 UTC, `src/cutter.rs`, 304 tests passing
