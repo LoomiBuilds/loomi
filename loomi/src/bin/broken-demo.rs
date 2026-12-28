@@ -1,7 +1,7 @@
 //! A network settles payments while thousands of broken messages come in. Some are from strangers. Others are from mallory,
 //! who has a machine with a stake and signs whatever she likes. Four of these messages used to stop a machine or a
-//! wallet, or hide a part of the ledger for good. Run it with `cargo run --bin broken-demo`. It takes one or two minutes, and
-//! makes new keys each time.
+//! wallet, or hide a part of the ledger for good. Run it with `cargo run --bin broken-demo`. It takes about a minute, and makes
+//! new keys each time.
 //!
 //! The machines are real ones, each with its own thread, and they talk over connections of this computer that are
 //! locked. How the messages are broken is in `breaker`. At the end a machine that wasn't there before comes in, reads
@@ -307,6 +307,11 @@ impl<'a> Gang<'a> {
     /// This is mallory's turn. First she writes one that is too long to read. When that was refused, she writes
     /// three, with broken events in them that have a good signature.
     fn write_turns(&mut self, now: u64) {
+        // The turn before may still be on its way. There are two entries before the first turn.
+        let began = Instant::now();
+        while began.elapsed() < TURN / 3 && self.nodes[0].look(|machine| machine.history().len() as u64) < now + 2 {
+            sleep(Duration::from_millis(5));
+        }
         let last = found(self.nodes[0].look(|machine| machine.history().last().map(|entry| entry.id)));
         let is_first = !self.is_refused();
         let mut turns: Vec<Vec<Event>> = vec![];
