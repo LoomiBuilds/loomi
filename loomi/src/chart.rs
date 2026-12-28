@@ -28,7 +28,8 @@ use user_coin::{CoinBook, MadeCoin};
 /// A page has the newest candles, or the next prices, up to so many.
 pub const MOST: usize = 1_000;
 
-/// When all of a coin costs so many threads together, a website may want to say so. A new coin starts at 5,000.
+/// When all of a coin costs so many threads together, a website may want to say so. A new coin starts at 5,000. In a network that
+/// counts in looms, all three are looms.
 pub const MARKS: [u64; 2] = [10_000, 25_000];
 
 /// How many lines a drawing has.
