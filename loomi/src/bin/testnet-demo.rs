@@ -395,7 +395,7 @@ fn show(folder: &Path) {
     println!("\nafter {} turns rex has {} gifts, and not {}. there is one every {} turns at most, however many \
         wishes there are and whoever makes them.", turns, got, GREED, EVERY);
     assert!(got as u64 <= turns / EVERY + 1 && got < GREED, "rex got more than there should be");
-    let line = giver.wait_for("test money left");
+    let line = giver.wait_for("left to give");
     let left: u64 = found(line.split(' ').filter_map(|word| word.parse().ok()).last());
     let invitation = &greedy.invitation;
     let gifts = left / (found(invitation.gift) + invitation.network.price());
