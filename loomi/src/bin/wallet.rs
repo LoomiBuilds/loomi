@@ -658,6 +658,6 @@ fn pay_openly(wallet: &str, place: &str, to: &str, amount: &str) -> Result<()> {
     let pocket = Pocket::open(wallet, place)?;
     pocket.check_open(amount, 1)?;
     pocket.send(&[pocket.wallet.pay(to, amount as i64)])?;
-    println!("{} is paid. everyone can see who paid, who got it and how much it was.", amount);
+    println!("you paid {}. everyone can see who paid, who got it and how much it was.", threads(amount));
     Ok(())
 }
