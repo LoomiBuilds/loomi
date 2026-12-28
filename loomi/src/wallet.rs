@@ -8,6 +8,7 @@
 
 use accountant::Accountant;
 use addressed_payment::AddressedPayment;
+use coin_name::CoinName;
 use coin_note::CoinNote;
 use entry::Entry;
 use event::Event;
