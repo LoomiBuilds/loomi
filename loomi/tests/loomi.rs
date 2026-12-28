@@ -13326,8 +13326,7 @@ fn machines_that_were_all_alone_vote_together_again() {
 
     // Then nobody hears anybody. Each writes something else, votes for that, and has it all alone.
     for (i, machine) in machines.iter_mut().enumerate() {
-        let gift = Transaction::new(&bank.keypair(), mints[i].pubkey(), 1 + i as i64, stamps.make(45));
-        machine.submit(Event::Transaction(gift));
+        machine.submit(gift(i, 1 + i as i64, 45));
     }
     for turn in 45..90 {
         (0..4).for_each(|i| live_through(&mut machines, &[i], turn));
