@@ -18,6 +18,18 @@
 //!     cargo run --bin wallet publish <wallet> <machine> <file>              a program in plain words
 //!     cargo run --bin wallet call <wallet> <machine> <program> <money> <what to say to it> ...
 //!
+//! A coin can also have a market, where anybody can buy and sell it. See `market` for how that is fair:
+//!
+//!     cargo run --bin wallet open-market <wallet> <machine> <how many> <ticker> <name> [about <file>]
+//!     cargo run --bin wallet price <wallet> <machine> <coin> [buy or sell] [<amount>]     only look
+//!     cargo run --bin wallet buy <wallet> <machine> <coin> <threads> [<the fewest you take>]
+//!     cargo run --bin wallet sell <wallet> <machine> <coin> <how many or all> [<the fewest threads you take>]
+//!     cargo run --bin wallet take-home <wallet> <machine>                   hide what came back from markets
+//!
+//! What somebody buys is paid with secret money, by a key that this wallet only uses for that one coin. Everyone sees what
+//! this key does, but not whose it is. What a sale brings goes back into hiding. The file for `about` has what
+//! you say about the coin, then an empty line, and then a picture if you like, see `coin_look`.
+//!
 //! For <coin>, say its ticker, such as BOAT. Somebody else can make a coin with the same one. Then add its number,
 //! such as BOAT-2, or give its id. Whoever has nothing in the open can still make a coin and send it: the fee comes
 //! out of hiding first, and nothing more. See `coin_finder`.
