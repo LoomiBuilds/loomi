@@ -166,6 +166,7 @@ pub fn explain_person(entries: &[Entry], start: &Hash, person: &PublicKey) -> Ve
 struct Story {
     programs: ProgramBook,
     clock: Clock,
+    coins: CoinNames,
     /// Does anything cost a fee here?
     has_fees: bool,
 }
