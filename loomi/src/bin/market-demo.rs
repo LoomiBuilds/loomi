@@ -371,6 +371,21 @@ impl Town {
         }
     }
 
+    /// Read it again until it is like this.
+    fn read_when<F: Fn(&Reading) -> bool>(&self, is_ready: F) -> Reading {
+        let start = Instant::now();
+        loop {
+            let reading = self.read();
+            if is_ready(&reading) {
+                return reading;
+            }
+            if start.elapsed() > PATIENCE {
+                give_up("this never came into the ledger");
+            }
+            sleep(Duration::from_millis(100));
+        }
+    }
+
     fn wait_for_turn(&self, turn: u64) {
         while self.turn() < turn {
             sleep(Duration::from_millis(20));
