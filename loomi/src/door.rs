@@ -331,8 +331,11 @@ impl Desk {
     fn follow(&self) {
         while !self.is_closed.load(Ordering::SeqCst) {
             let known = enter(&self.shelf).turns();
-            let entries = match self.guest.look(|machine| machine.settled_after(known, TURNS_AT_ONCE).map(<[_]>::to_vec)) {
-                Some(entries) => entries,
+            let news = self.guest.look(|machine| {
+                (machine.settled_after(known, TURNS_AT_ONCE).map(<[_]>::to_vec), machine.sure())
+            });
+            let (entries, sure) = match news {
+                Some(news) => news,
                 None => break,
             };
             let count = entries.as_ref().map(Vec::len);
