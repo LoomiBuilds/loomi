@@ -68,6 +68,11 @@ pub const NAMED_COINS: u32 = 3;
 /// needs another version, because a network may run with these rules already.
 pub const MARKETS: u32 = 4;
 
+/// From this version on, a turn may not be longer than a machine makes it by itself. Before, everybody took any length
+/// from whoever had the turn. The machines had no trouble with it, because turns travel in pieces. But a wallet reads
+/// the ledger in pages, and one has to fit in a packet. So one long turn, and no wallet could read past it any more.
+pub const SHORT_TURNS: u32 = 5;
+
 /// The new rules start this many periods after the one in which enough confirmed that they are ready. With
 /// ordinary periods, everyone knows of it for fifty minutes before.
 pub const NOTICE: u64 = 6;
