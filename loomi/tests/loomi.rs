@@ -5930,7 +5930,7 @@ fn the_shop_demo_runs_from_start_to_finish() {
         "the baker has 10",
         "the shop holds 7. 7 of it is earned, and 0 is set aside",
         "what happened to ben",
-        "ben orders item 2. it is order 2, and 12 is set aside until it arrives",
+        "ben orders item 2. it is order 2, with 12 threads set aside until it arrives",
         "the buyer says that order 2 didn't arrive, so ben gets the 12 back",
         "ben says yes to proposal 1. that makes 75 of 100 shares, so it is decided",
         "the shop spends 10 of its earnings on the baker",
