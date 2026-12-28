@@ -16416,6 +16416,7 @@ fn a_faker_copies_a_coin_and_the_wallet_tells_which_is_which() {
         // Rex tries what is easier to see through first.
         "this didn't work: a ticker has 3 to 6 capital letters",
         "this didn't work: only the network's own money is called threads",
+        "this didn't work: only the network's own money is called LOOM",
         "this didn't work: this wallet doesn't have that much of this coin",
         "rex types: cargo run --release --bin wallet make-coin my-wallet my-machine 1000 BOAT Paper Boat",
         "you made BOAT-2, Paper Boat. there are 1000 of it",
