@@ -14672,6 +14672,36 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
 }
 
 #[test]
+fn three_that_need_each_other_dont_all_wait() {
+    let bank = Mint::new(10_000);
+    let mints: Vec<Mint> = (0..3).map(|_| Mint::new(10)).collect();
+    let stakes: HashMap<_, _> = mints.iter().map(|mint| (mint.pubkey(), 1_000)).collect();
+    let network = Network::new(bank.seed(), bank.create_entries(), &stakes, 5);
+    let mut machines: Vec<Machine> = mints.iter().map(|mint| network.machine(mint.keypair()).unwrap()).collect();
+    (0..5).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+
+    // The first is alone for a while. It writes turns with nothing in them, and votes for those as long as it
+    // votes alone.
+    (5..45).for_each(|turn| live_through(&mut machines, &[0], turn));
+    // Then it is off, and the other two write a payment. Their next turn has all the empty ones in it, so
+    // the first one's votes were for something that is in there too, but not for this turn.
+    let pay = Transaction::new(&bank.keypair(), mints[1].pubkey(), 5, bank.seed());
+    for message in machines[1].submit(Event::Transaction(pay)) {
+        machines[2].receive(message, 44);
+    }
+    (45..85).for_each(|turn| live_through(&mut machines, &[1, 2], turn));
+    let slot = |machine: &Machine| machine.certain().map_or(0, |vote| vote.slot);
+    assert!(machines.iter().all(|machine| slot(machine) < 45));
+
+    // Now all three are on, and it takes all three.
+    (85..115).for_each(|turn| live_through(&mut machines, &[0, 1, 2], turn));
+    for machine in &machines {
+        assert_eq!(machine.balance(&mints[1].pubkey()), 5);
+        assert!(slot(machine) > 85, "nothing is settled after {}", slot(machine));
+    }
+}
+
+#[test]
 fn a_machine_doesnt_go_back_and_forth_between_two_histories_forever() {
     // Ben gets all of his stake back at turn 30. Turn 28 is cat's and she votes for it, and ben hasn't heard
     // it, so he votes for his own turn 29. On her side his vote still counts, and on his it doesn't. So
