@@ -17301,7 +17301,7 @@ fn a_running_network_goes_over_to_markets_in_the_same_turn() {
     };
     // Nobody gave the fourth machine the new program. The others have the one that everybody gets.
     let old = MARKETS - 1;
-    let mut machines: Vec<Machine> = (0..4).map(|i| switch_on(i, if i < 3 { VERSION } else { old })).collect();
+    let mut machines: Vec<Machine> = (0..4).map(|i| switch_on(i, if i < 3 { MARKETS } else { old })).collect();
     let all = [0, 1, 2, 3];
     let first = (1 + NOTICE) * 10;
     let stamps = Stamps::with_period(&network.seed, &network.stakes(), 10);
