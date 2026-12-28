@@ -22,6 +22,8 @@ pub struct CoinCard {
     /// Coins from before there were names have neither of these.
     pub ticker: Option<String>,
     pub name: Option<String>,
+    /// What its maker says about it. Nobody checked that. It can't have a link in it, or anything that breaks a page.
+    pub text: Option<String>,
     pub id: String,
     /// The open address of whoever made it.
     pub maker: String,
@@ -46,6 +48,7 @@ impl CoinCard {
             number: coin.number,
             ticker: coin.name.as_ref().map(|name| name.ticker().to_string()),
             name: coin.name.as_ref().map(|name| name.name().to_string()),
+            text: coin.look.as_ref().map(|look| look.text().to_string()).filter(|text| !text.is_empty()),
             id: spelled::coin(&coin.id),
             maker: spelled::open(&coin.maker),
             supply: coin.supply.to_string(),
@@ -69,6 +72,9 @@ impl CoinCard {
             format!("  made by {} in turn {}", self.maker, self.made_in_turn),
             format!("  there are {} of it, and there will never be more", self.supply),
         ];
+        if let Some(ref text) = self.text {
+            lines.push(format!("  its maker says: {}", text));
+        }
         if !self.like.is_empty() {
             lines.push(format!("  don't mix it up with {}. anyone can use the same words, and nobody checked who is who",
                 self.like.join(", ")));

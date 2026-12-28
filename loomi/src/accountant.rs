@@ -158,9 +158,12 @@ impl Accountant {
     /// and at the end of a period the machines get what they earned. Orders at a market that are due
     /// now are settled, and nobody can come between them any more.
     pub(crate) fn end_turn(&mut self, entry: &Entry) {
-        for settled in self.coins.end_turn(self.stakes.turns()) {
-            if settled.threads() > 0 {
-                self.balances.give(settled.owner, settled.threads() as i64);
+        for closed in self.coins.end_turn(self.stakes.turns()) {
+            let paid = closed.orders.iter().map(|settled| (settled.owner, settled.threads()));
+            for (owner, threads) in paid.chain(Some((closed.maker, closed.maker_part))) {
+                if threads > 0 {
+                    self.balances.give(owner, threads as i64);
+                }
             }
         }
         self.prices.end_turn(entry);
@@ -581,9 +584,9 @@ impl Accountant {
                 .close_offer(offer, &tr.from, None)
                 .map(|_| ())
                 .ok_or(AccountingError::NoSuchOffer),
-            CoinAction::CreateWithMarket { supply, ref name } => {
+            CoinAction::CreateWithMarket { supply, ref name, ref look } => {
                 let turn = self.stakes.turns();
-                if self.coins.open_market(tr.sig, tr.from, supply, name.clone(), turn) {
+                if self.coins.open_market(tr.sig, tr.from, supply, name.clone(), look.clone(), turn) {
                     Ok(())
                 } else {
                     Err(AccountingError::InvalidTransfer)

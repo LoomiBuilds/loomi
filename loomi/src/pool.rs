@@ -57,6 +57,8 @@ pub struct Round {
     pub price: (u128, u128),
     /// What each order gets, in the same order as they were given. None if it didn't happen.
     pub gets: Vec<Option<u64>>,
+    /// All threads that changed sides, those from buyers and those for sellers, before any part was taken.
+    pub traded: u128,
 }
 
 /// The threads are `FIRST_THREADS` more than are really there.
@@ -139,6 +141,12 @@ impl Pool {
         (self.threads, self.coins)
     }
 
+    /// Take some threads out, from the parts of the trades that stayed here. Those aren't needed for the rule at the
+    /// top, it holds without them. The caller must not take more than that.
+    pub(crate) fn take_out(&mut self, threads: u64) {
+        self.threads -= threads;
+    }
+
     /// Settle all of these at one price. If somebody would get less than they said, their order doesn't happen, and
     /// the price is worked out again without it. The pickiest go first. So somebody can be left out although the last
     /// price would have been good enough, but nobody gets less than they agreed to.
@@ -180,14 +188,18 @@ impl Pool {
         }
 
         let mut gets = vec![None; orders.len()];
+        let mut traded = 0;
         for buy in &buys {
             let amount = (buy.threads * coins / threads) as u64;
             self.threads += orders[buy.place].brings;
+            traded += u128::from(orders[buy.place].brings);
             gets[buy.place] = Some(amount);
         }
         for sell in &sells {
             self.coins += orders[sell.place].brings;
-            gets[sell.place] = Some(without_part(sell.coins * threads / coins) as u64);
+            let worth = sell.coins * threads / coins;
+            traded += worth;
+            gets[sell.place] = Some(without_part(worth) as u64);
         }
         // Only now, because the buyers can get more than the pool had before the sellers came.
         for (order, amount) in orders.iter().zip(&gets) {
@@ -196,6 +208,6 @@ impl Pool {
                 Side::Sell => self.threads -= amount.unwrap_or(0),
             }
         }
-        Round { price: (threads, coins), gets }
+        Round { price: (threads, coins), gets, traded }
     }
 }

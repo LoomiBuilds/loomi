@@ -2,6 +2,7 @@
 
 use bincode::serialize;
 use chrono::prelude::*;
+use coin_look::CoinLook;
 use coin_name::CoinName;
 use hash::Hash;
 use plan::{Condition, Payment, Plan};
@@ -111,7 +112,18 @@ impl Transaction {
 
     /// Make a coin that is all in its own market. Nobody has any of it yet, also whoever signs this.
     pub fn new_coin_with_market(from_keypair: &KeyPair, supply: u64, name: CoinName, last_id: Hash) -> Self {
-        Self::new_coin_action(from_keypair, CoinAction::CreateWithMarket { supply, name }, 0, last_id)
+        Self::new_coin_with_look(from_keypair, supply, name, CoinLook::default(), last_id)
+    }
+
+    /// The same, and say or show something about it.
+    pub fn new_coin_with_look(
+        from_keypair: &KeyPair,
+        supply: u64,
+        name: CoinName,
+        look: CoinLook,
+        last_id: Hash,
+    ) -> Self {
+        Self::new_coin_action(from_keypair, CoinAction::CreateWithMarket { supply, name, look }, 0, last_id)
     }
 
     /// Buy or sell some of a coin at its market. It has to be settled in the turn `last` or before.

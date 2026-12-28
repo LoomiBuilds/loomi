@@ -45,17 +45,22 @@ pub struct SecondMarket {
     threads: u128,
     coins: u128,
     opened: u64,
+    maker: PublicKey,
+    /// The maker gets one of every 200 threads that change sides, and got so many.
+    traded: u128,
+    maker_got: u128,
     waiting: Vec<Wish>,
 }
 
 impl SecondMarket {
     /// None if there are too few coins, or too many.
-    pub fn open(supply: u64, turn: u64) -> Option<Self> {
+    pub fn open(maker: PublicKey, supply: u64, turn: u64) -> Option<Self> {
         let coins = u128::from(supply);
         if coins < SUPPLY.0 || coins > SUPPLY.1 {
             return None;
         }
-        Some(SecondMarket { threads: NOT_THERE, coins, opened: turn, waiting: vec![] })
+        let (threads, opened) = (NOT_THERE, turn);
+        Some(SecondMarket { threads, coins, opened, maker, traded: 0, maker_got: 0, waiting: vec![] })
     }
 
     /// Is this the last turn of the opening, or of a round after it?
@@ -73,8 +78,12 @@ impl SecondMarket {
         self.waiting.push(Wish { owner, is_buy, brings: u128::from(brings), least: u128::from(least) });
     }
 
-    /// Threads for each order, and coins, in the order in which they came.
+    /// Threads for each order, and coins, in the order in which they came. The last one is what the maker earns. Empty if
+    /// nobody ordered anything.
     pub fn settle(&mut self) -> Vec<Paid> {
+        if self.waiting.is_empty() {
+            return vec![];
+        }
         let wishes: Vec<Wish> = self.waiting.drain(..).collect();
         let mut counts: Vec<bool> = wishes.iter().map(|wish| wish.weight() > 0).collect();
         loop {
@@ -113,7 +122,10 @@ impl SecondMarket {
         for wish in wishes {
             *(if wish.is_buy { &mut self.threads } else { &mut self.coins }) += wish.brings;
         }
-        wishes.iter().zip(counts).map(|(wish, counts)| {
+        let mut paid: Vec<Paid> = wishes.iter().zip(counts).map(|(wish, counts)| {
+            if *counts {
+                self.traded += if wish.is_buy { wish.brings } else { gets(wish) };
+            }
             let (threads, coins) = match (*counts, wish.is_buy) {
                 (true, true) => (0, gets(wish)),
                 (true, false) => (gets(wish) * 99 / 100, 0),
@@ -123,6 +135,11 @@ impl SecondMarket {
             self.threads -= threads;
             self.coins -= coins;
             (wish.owner, threads as u64, coins as u64)
-        }).collect()
+        }).collect();
+        let part = self.traded / 200 - self.maker_got;
+        self.maker_got += part;
+        self.threads -= part;
+        paid.push((self.maker, part as u64, 0));
+        paid
     }
 }

@@ -24,6 +24,8 @@ use solana::balance_tree::BalanceTree;
 use solana::balances::Balances;
 use solana::branches::Branches;
 use solana::checked::{Checked, Signatures};
+use solana::coin_card::CoinCard;
+use solana::coin_look::{CoinLook, Picture, COLORS, DOTS};
 use solana::coin_name::CoinName;
 use solana::coin_note::CoinNote;
 use solana::coin_record::{CoinError, CoinRecord};
@@ -52,7 +54,7 @@ use solana::leader_schedule::LeaderSchedule;
 use solana::ledger::{next_ticks, verify_hashes, verify_slice};
 use solana::ledger_file::{LedgerFile, SavedTurn};
 use solana::machine::{Machine, Message};
-use solana::market::{Market, TradeError, OPENING, ROUND};
+use solana::market::{Market, MarketPart, TradeError, OPENING, ROUND};
 use solana::members;
 use solana::meter::{Meter, Work, ALL_WORK};
 use solana::mint::Mint;
@@ -16813,7 +16815,11 @@ fn whoever_comes_last_in_the_opening_pays_what_the_first_one_pays() {
     assert_eq!(same, vec![(400 + back, 0); 6]);
     assert!(back >= 90 && back < 100, "{}", back);
     let pool = *end.coins.markets().get(&coin).unwrap().pool();
-    assert_eq!((pool.coins(), pool.threads()), (1_000_000, 6 * (100 - back as u64)));
+    // Since makers get a part, that is missing from the rest. The bank started with 10000, and gave away 7 times 500.
+    let makers = end.coins.markets().get(&coin).unwrap().maker_got();
+    assert_eq!(end.get_balance(&bank.pubkey()), Some(10_000 - 7 * 500 + makers as i64));
+    assert!(makers == 5, "{}", makers);
+    assert_eq!((pool.coins(), pool.threads()), (1_000_000, 6 * (100 - back as u64) - makers));
     let second = SecondBooks::count(machines[3].history(), &network.stakes());
     assert!(second.problems.is_empty(), "{:?}", second.problems);
 }
@@ -16931,6 +16937,141 @@ fn markets_pay_the_same_when_somebody_counts_a_second_time() {
     let start = Instant::now();
     let round = Pool::new(1_000_000).unwrap().settle(&crowd);
     assert!(round.gets.iter().all(Option::is_none) && start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_maker_earns_from_trades_and_shows_a_picture_that_never_changes() {
+    // A boat on the sea, typed by hand.
+    let row = |i: usize| match i {
+        4..=15 => format!("{}1{}{}", "c".repeat(15), "4".repeat(i - 3), "c".repeat(19 - i)),
+        18..=22 => format!("{}{}{}", "c".repeat(i - 13), "f".repeat(58 - 2 * i), "c".repeat(i - 13)),
+        23..=31 => "a".repeat(32),
+        _ => "c".repeat(32),
+    };
+    let typed: String = (0..DOTS).map(|i| row(i) + "\n").collect();
+    let boat = Picture::read(&typed).unwrap();
+    assert_eq!(boat.write(), typed);
+    for bad in &[typed.replace("4", "g"), typed.replace("4", ""), typed.clone() + &row(0), String::new()] {
+        assert!(Picture::read(bad).is_err());
+    }
+    // As a file it says how big it is, and the first dot in it is the lower left one, which is the sea.
+    let file = boat.to_bmp();
+    assert_eq!((&file[..2], file[2..6].to_vec(), file.len()), (&b"BM"[..], (118u32 + 512).to_le_bytes().to_vec(), 630));
+    assert_eq!((file[10], file[18], file[22], file[28], file[118]), (118, 32, 32, 4, 0xaa));
+    assert_eq!(file[54 + 4 * 10..54 + 4 * 10 + 3], [COLORS[10][2], COLORS[10][1], COLORS[10][0]]);
+
+    // The text can't be a link, break a page or hide something.
+    let words = "It's only paper, but it floats! (100% of the time)";
+    let look = CoinLook::new(words, Some(boat.clone())).unwrap();
+    let long = "a".repeat(201);
+    for bad in &["see http://x", "write to a@b", "<b>", "a  b", " a", "a\nb", "b\u{200b}oat", &long] {
+        assert!(CoinLook::new(bad, None).is_err(), "{:?}", bad);
+    }
+
+    let bank = KeyPair::new();
+    let network = open_with_stakes(&bank, &[1_000]).0.with_rules(MARKETS);
+    let seed = network.seed;
+    let stamps = Stamps::with_period(&seed, &network.stakes(), 10);
+    let (mia, ann, rex) = (KeyPair::new(), KeyPair::new(), KeyPair::new());
+    let name = || CoinName::new("Paper Boat", "BOAT").unwrap();
+    let made = Transaction::new_coin_with_look(&mia, 1_000_000, name(), look.clone(), stamps.make(0));
+    let coin = made.sig;
+    let mut ledger = network.opening.clone();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    for person in &[&mia, &ann, &rex] {
+        acc.process_transaction(Transaction::new(&bank, person.pubkey(), 3_000, stamps.make(0))).unwrap();
+    }
+    // Another picture under the same signature is refused. So is one of another size, also if it was signed like that.
+    let bytes = serialize(&made.plan).unwrap();
+    let place = bytes.windows(4).position(|part| part == [0xcc; 4]).unwrap();
+    let mut painted = bytes.clone();
+    painted[place] = 0;
+    let mut other = made.clone();
+    other.plan = deserialize(&painted).unwrap();
+    assert_eq!(acc.process_transaction(other), Err(AccountingError::InvalidTransfer));
+    let mut short_one = bytes[..place - 8].to_vec();
+    short_one.extend(serialize(&vec![0xccu8; 511]).unwrap());
+    let mut other = made.clone();
+    other.plan = deserialize(&short_one).unwrap();
+    other.sign(&mia);
+    assert_eq!(acc.process_transaction(other), Err(AccountingError::InvalidTransfer));
+    acc.process_transaction(made.clone()).unwrap();
+    record(acc, &mut ledger);
+
+    // Mia has to buy her own coin like everybody else, for the same price. Everyone can see how much she took.
+    let mut turn = 1;
+    let mut trade = |ledger: &mut Vec<Entry>, orders: &[(&KeyPair, Order)]| {
+        let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+        for (who, order) in orders {
+            let tr = Transaction::new_trade(who, coin, *order, 5_000, stamps.make(turn));
+            acc.process_transaction(tr).unwrap();
+        }
+        record(acc, ledger);
+        turn += 1;
+        // Wait until it is settled.
+        while turn < OPENING || (turn - OPENING) % ROUND != 0 {
+            let id = ledger[ledger.len() - 1].id;
+            ledger.push(create_entry(&id, 0, vec![]));
+            turn += 1;
+        }
+        Accountant::new_from_entries(ledger.clone(), None)
+    };
+    let part = |acc: &Accountant, part| acc.coins.markets().get(&coin).unwrap().part(part);
+    let has = |acc: &Accountant, who: &KeyPair| {
+        (acc.get_balance(&who.pubkey()).unwrap(), acc.coins.balance(&coin, &who.pubkey()))
+    };
+    let acc = trade(&mut ledger, &[(&ann, buy(1_000)), (&mia, buy(1_000)), (&rex, buy(1_000))]);
+    let share = 990 * 1_000_000 / (FIRST_THREADS + 3 * 990);
+    assert_eq!((has(&acc, &ann), has(&acc, &rex)), ((2_000, share), (2_000, share)));
+    assert_eq!(has(&acc, &mia), (2_000 + 15, share));
+    assert_eq!((part(&acc, MarketPart::MakerBought), part(&acc, MarketPart::Traded)), (share, 3_000));
+    // The maker's part comes out of what the trades leave in the pool. Nobody pays more for it.
+    assert_eq!(part(&acc, MarketPart::Threads), 3_000 - 15);
+
+    // She earns when others trade, and what she buys later doesn't count as the opening. Trades that are too small for a
+    // whole thread add up.
+    let had = has(&acc, &mia).0;
+    let mut acc = acc;
+    for _ in 0..20 {
+        acc = trade(&mut ledger, &[(&ann, buy(20))]);
+    }
+    assert_eq!((has(&acc, &mia).0 - had, part(&acc, MarketPart::Traded)), (2, 3_400));
+    let gross = |acc: &Accountant, coins: u64| {
+        let (threads_in, coins_in) = acc.coins.markets().get(&coin).unwrap().pool().price();
+        coins as u128 * threads_in as u128 / (coins_in + coins) as u128
+    };
+    let (worth, before) = (gross(&acc, 100_000) as i64, has(&acc, &rex).0);
+    acc = trade(&mut ledger, &[(&rex, sell(100_000))]);
+    assert_eq!((has(&acc, &rex).0 - before, has(&acc, &mia).0 - had), (worth * 99 / 100, (3_400 + worth) / 200 - 15));
+    assert_eq!(part(&acc, MarketPart::MakerBought), share);
+
+    // To look busy, she buys and sells with herself. Each time she has less than before.
+    let mine = has(&acc, &mia);
+    let mut left = mine.0;
+    for _ in 0..5 {
+        acc = trade(&mut ledger, &[(&mia, buy(1_000))]);
+        let more = has(&acc, &mia).1 - mine.1;
+        acc = trade(&mut ledger, &[(&mia, sell(more))]);
+        assert!(has(&acc, &mia).0 < left && has(&acc, &mia).1 == mine.1);
+        left = has(&acc, &mia).0;
+    }
+    // Everyone gets out, and there is still something in there.
+    let all: Vec<(&KeyPair, Order)> = [&mia, &ann, &rex].iter().map(|who| (*who, sell(has(&acc, who).1))).collect();
+    acc = trade(&mut ledger, &all);
+    assert_eq!(part(&acc, MarketPart::Coins), 1_000_000);
+    assert!(part(&acc, MarketPart::Threads) > 0);
+
+    // Whoever reads the ledger sees the same picture, reads the same words, and counts the same money.
+    let read = Accountant::replay(&ledger, &seed, None).unwrap();
+    let there = read.coins.about(&coin).unwrap();
+    assert_eq!(there.look, Some(look));
+    let card = CoinCard::new(there, &read.coins, &ledger, &[0; 16]).unwrap();
+    assert!(card.explain().contains(&format!("  its maker says: {}", words)));
+    let told = explain(&ledger, &seed).join("\n");
+    assert!(told.contains(&format!("in its market. it has a picture. its maker says: {}", words)), "{}", told);
+    let books = SecondBooks::count(&ledger, &network.stakes());
+    assert!(books.problems.is_empty(), "{:?}", books.problems);
+    assert_eq!((books.in_markets, books.found()), (read.coins.markets().threads() as i128, 11_000));
 }
 
 #[test]

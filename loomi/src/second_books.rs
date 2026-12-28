@@ -418,10 +418,11 @@ impl<'a> SecondBooks<'a> {
                     self.wrong(Wrong::Money, "somebody takes back an offer that isn't there");
                 }
             }
-            Plan::Coin(CoinAction::CreateWithMarket { supply, ref name }) => {
+            Plan::Coin(CoinAction::CreateWithMarket { supply, ref name, ref look }) => {
                 self.market_rules();
-                let market = SecondMarket::open(supply, self.turn);
-                let is_open = self.coins.open_market(tr.sig, tr.from, supply, name.clone(), self.turn);
+                let market = SecondMarket::open(tr.from, supply, self.turn);
+                let is_open = self.coins
+                    .open_market(tr.sig, tr.from, supply, name.clone(), look.clone(), self.turn);
                 match market {
                     Some(market) if is_open => drop(self.markets.insert(tr.sig, market)),
                     _ => self.wrong(Wrong::Money, "somebody makes a market that can't be"),
@@ -518,9 +519,9 @@ impl<'a> SecondBooks<'a> {
     /// Work out what the markets pay at the end of this turn, and look whether the machines' own way comes to the same.
     fn settle_markets(&mut self) {
         let mut theirs: BTreeMap<Signature, Vec<Paid>> = BTreeMap::new();
-        for settled in self.coins.end_turn(self.turn) {
-            let paid = (settled.owner, settled.threads(), settled.coins());
-            theirs.entry(settled.coin).or_insert_with(Vec::new).push(paid);
+        for closed in self.coins.end_turn(self.turn) {
+            let paid = closed.orders.iter().map(|settled| (settled.owner, settled.threads(), settled.coins()));
+            theirs.insert(closed.coin, paid.chain(Some((closed.maker, closed.maker_part, 0))).collect());
         }
         let turn = self.turn;
         let mine: BTreeMap<Signature, Vec<Paid>> = self.markets.iter_mut()
