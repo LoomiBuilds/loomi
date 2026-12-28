@@ -800,9 +800,11 @@ fn run(folder: &Path, number: u64, turns: u64) -> bool {
         (*name, hidden, spelled::open(&key.pubkey()))
     }).collect();
     let cards: Vec<_> = homes[..voters].iter().map(|home| home.card().clone()).collect();
-    let stakes = cards.iter().map(|card| (card.key, STAKE)).collect();
-    let network = Network::open_with_stakes(&bank, TOKENS, &stakes, PRICE, PERIOD, REWARD).with_rules(first_rules);
-    let invitation = good(Invitation::new(network, TURN, cards).with_gift(GIFT));
+    let unit = if first_rules >= LOOMS { LOOM } else { 1 };
+    let stakes = cards.iter().map(|card| (card.key, STAKE * unit as i64)).collect();
+    let network = Network::open_with_stakes(&bank, TOKENS * unit as i64, &stakes, PRICE * unit, PERIOD, REWARD * unit)
+        .with_rules(first_rules);
+    let invitation = good(Invitation::new(network, TURN, cards).with_gift(GIFT * unit));
     good(invitation.write(&folder.join("invitation")));
     for (i, home) in homes.iter().enumerate() {
         if i < voters {
