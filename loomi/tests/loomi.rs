@@ -14680,17 +14680,6 @@ fn nobody_waits_for_somebody_who_waits_for_them() {
         while slot(&machines) <= back && waited < 60 {
             live(&mut machines, 1, &[without(&[4])]);
             waited += 1;
-            if std::env::var("LOOMI_LINES").is_ok() {
-                let leader = machines[0].leader(back + waited - 1);
-                let l: Vec<_> = machines.iter().map(|m| m.history().len()).collect();
-                let who = keys().position(|key| key.pubkey() == leader);
-                eprintln!("w{} turn {} leader {:?} {:?} {:?} {:?}", waited, back + waited - 1, who, l, machines.iter().map(|m| m.caught().len()).collect::<Vec<_>>(), machines.iter_mut().map(|m| m.take_findings()).collect::<Vec<_>>());
-            }
-            if waited == 45 { std::env::set_var("LOOMI_DEBUG", "1"); eprintln!("number {} back {}", number, back);
-                for m in &machines { eprintln!("  decided {:?} certain {:?} tail {:?}", m.decided().map(|v| (v.slot, v.id[0], m.history().iter().any(|e| e.id == v.id))),
-                    m.certain().map(|v| (v.slot, v.id[0])), m.history().iter().enumerate().rev().take(90).map(|(i, e)| (i, e.id[0])).collect::<Vec<_>>()); }
-            }
-            if waited == 47 { std::env::remove_var("LOOMI_DEBUG"); }
         }
         if waited > 20 {
             late.push((number, waited));
