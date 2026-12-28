@@ -133,5 +133,5 @@ pub fn tree(coins: &CoinBook, programs: &ProgramBook) -> BalanceTree {
         });
         Some(held).into_iter().chain(slots).chain(notes).chain(coins)
     });
-    BalanceTree::with_values(coins.chain(programs))
+    BalanceTree::with_values(coins.chain(markets).chain(programs))
 }
