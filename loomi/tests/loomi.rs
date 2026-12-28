@@ -94,6 +94,7 @@ use solana::sealed;
 use solana::second_books::SecondBooks;
 use solana::second_market::SecondMarket;
 use solana::settled::{Settled, SettledFile};
+use solana::shelf::Shelf;
 use solana::shop;
 use solana::signature::{KeyPair, KeyPairUtil, PublicKey, Signature};
 use solana::spelled;
