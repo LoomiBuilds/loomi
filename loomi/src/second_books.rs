@@ -56,6 +56,14 @@ const LONGEST: usize = 57_600;
 /// From this version on, a market settles its orders in every turn.
 const NO_ROUNDS: u32 = 6;
 
+/// From this version on, no new coin may be called like a million threads. A network that opens with it also counts that way.
+const LOOMS: u32 = 7;
+
+/// Is this one of the words for the network's own money? A zero looks like an O.
+fn is_loom(word: &str) -> bool {
+    ["LOOM", "LOOMS"].contains(&&word.replace('0', "O").to_uppercase()[..])
+}
+
 /// What kind of thing went wrong.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Wrong {
