@@ -119,6 +119,15 @@ impl Guest {
     /// Hand in something like a wallet does that only tells this machine. It is passed on quietly from here, see `quiet`. False
     /// if there is no room.
     pub fn hand_in(&self, event: Event) -> bool {
+        self.hand(Handed::Event(event))
+    }
+
+    /// The same for a wish for test money. It goes from one machine to the next too, before everyone hears it.
+    pub fn hand_in_wish(&self, wish: Wish) -> bool {
+        self.hand(Handed::Wish(wish))
+    }
+
+    fn hand(&self, something: Handed) -> bool {
         let mut handed = self.handed.lock().unwrap();
         let has_room = handed.len() < MAX_HANDED && self.machine.upgrade().is_some();
         if has_room {
