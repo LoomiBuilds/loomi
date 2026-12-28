@@ -26,6 +26,7 @@ use program_text;
 use retell::{introduce, retell, retell_spending, Told};
 use signature::PublicKey;
 use stake_book::StakeAction;
+use std::collections::HashMap;
 use threads::threads;
 use transaction::Transaction;
 use two_stories::TwoStories;
