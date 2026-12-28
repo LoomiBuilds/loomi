@@ -280,7 +280,12 @@ impl<'a> Gang<'a> {
             add(&self.sent.dates);
         }
         // A piece of a turn that would follow an entry from long ago, and another entry each time.
-        let (now, history) = (self.town.turn(), self.breaker.below(self.town.turn().max(3) - 2));
+        let now = self.town.turn();
+        // In her own turn that would be a second story.
+        if !self.is_refused() && self.nodes[0].look(|machine| machine.leader(now)) == self.key.pubkey() {
+            return;
+        }
+        let history = self.breaker.below(now.max(3) - 2);
         let id = self.nodes[0].look(|machine| machine.history().get(history as usize + 1).map(|entry| entry.id));
         if let Some(id) = id {
             let turn = Turn::with_events(&self.key, now, id, vec![], 1);
