@@ -20,6 +20,7 @@ use ledger::verify_slice;
 use market::TradeError;
 use mint::Mint;
 use plan::{Plan, Witness};
+use pool::{Order, Side};
 use price::Prices;
 use program::ProgramError;
 use program_book::{ProgramAction, ProgramBook, Work};
