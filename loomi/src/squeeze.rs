@@ -85,10 +85,13 @@ fn gains(pool: &Pool, order: &Order, brings: u64) -> u64 {
         return 0;
     }
     let other = if order.side == Side::Buy { Side::Sell } else { Side::Buy };
-    let back: u64 = (0..PARTS).map(|i| {
-        let part = got / PARTS + (i < got % PARTS) as u64;
-        first(&mut pool, Order { side: other, brings: part, least: 1 })
-    }).sum();
+    let back = PARTS.iter().map(|parts| {
+        let mut pool = pool;
+        (0..*parts).map(|i| {
+            let part = got / parts + (i < got % parts) as u64;
+            first(&mut pool, Order { side: other, brings: part, least: 1 })
+        }).sum::<u64>()
+    }).max().unwrap_or(0);
     let more = i128::from(back) - i128::from(brings);
     let (left, traded) = match order.side {
         Side::Buy => (more, brings + back),
