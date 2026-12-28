@@ -351,7 +351,7 @@ fn show(folder: &Path) {
     let bens = ben.switch_on("machine join", "screen");
     let text = ben.wallet("wallet new", "", true);
     let to_ben = found(text.split_whitespace().find(|word| word.starts_with("hidden-")));
-    mia.wallet("wallet pay", &format!(" {} 35", to_ben), true);
+    mia.wallet("wallet pay", &format!(" {} 35 LOOM", to_ben), true);
     let (hers, his) = (mia.secret(), ben.secret());
     println!("\nmia has {} now, and ben has {}. a payment costs 2. this is what the ledger tells everyone else \
         about it:", hers, his);
