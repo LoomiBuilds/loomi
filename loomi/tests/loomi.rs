@@ -13620,7 +13620,7 @@ fn a_whole_test_network_opens_with_one_command() {
     let text = finish(3, &[]);
     assert!(text.contains("in secret: 100") && text.contains("hidden-"), "{}", text);
     let friend = spelled::hidden(&ReceiverKeys::new().address());
-    assert!(finish(4, &[&friend, "35"]).contains("35 is paid in secret"));
+    assert!(finish(4, &[&friend, "35"]).contains("you paid 35 threads in secret"));
 
     // With every gift there is, somebody would have less than a third of the stake.
     let paper = Invitation::read(&folder.join("net").join("invitation")).unwrap();
