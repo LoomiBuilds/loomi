@@ -8,8 +8,11 @@
 //! The orders are signed right here, with the limits that a wallet picks, see `preview`. A real wallet does more: it takes
 //! the threads out of hiding first, and orders with a key that is only for this one coin, see `market-demo`.
 
+extern crate serde_json;
 extern crate solana;
 
+#[path = "explorer.rs"]
+mod explorer_program;
 #[path = "machine.rs"]
 mod machine_program;
 
