@@ -5,7 +5,7 @@
 //!
 //! It never refuses anything, because what it reads has happened already. It goes on counting and says what was
 //! wrong. All money is always in one of these places: open, waiting for a signature or a date, in a program,
-//! hidden, put up as stake, paid as a fee, or destroyed.
+//! in a market, hidden, put up as stake, paid as a fee, or destroyed.
 //!
 //! What it doesn't do by itself: programs run in the same `program_book` as on the machines, and coins that people
 //! made are counted by the same `user_coin`.
