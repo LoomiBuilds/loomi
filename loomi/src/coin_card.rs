@@ -48,6 +48,7 @@ impl CoinCard {
             number: coin.number,
             ticker: coin.name.as_ref().map(|name| name.ticker().to_string()),
             name: coin.name.as_ref().map(|name| name.name().to_string()),
+            text: coin.look.as_ref().map(|look| look.text().to_string()).filter(|text| !text.is_empty()),
             id: spelled::coin(&coin.id),
             maker: spelled::open(&coin.maker),
             supply: coin.supply.to_string(),
