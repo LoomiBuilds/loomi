@@ -68,7 +68,7 @@ pub struct Order {
     pub least: u64,
 }
 
-/// How a round ended.
+/// What came out when some orders were settled together.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Round {
     /// The price was so many threads for so many coins.
