@@ -312,8 +312,16 @@ impl<'a> Machines<'a> {
                     if is_new { "is new, and asks the first ones to let it in" } else { "is started" });
             }
             let ended = self.running[i].as_mut().and_then(|machine| good(machine.try_wait()));
-            if ended.is_some() {
-                let screen = read_to_string(self.screen(i)).unwrap_or_default();
+            let screen = ended.map(|_| read_to_string(self.screen(i)).unwrap_or_default()).unwrap_or_default();
+            if ended.map_or(false, |status| status.code() == Some(testnet_program::TOO_OLD)) && self.update(i) {
+                let since = screen.lines().last().and_then(|line| {
+                    line.split(" of the rules counts since turn ").nth(1)?.split(',').next()?.parse::<u64>().ok()
+                });
+                println!("turn {}: machine {} stops, because nobody gave it the new program. it says that the new \
+                    rules count since turn {}. now it gets that program", turn, i + 1, since.unwrap_or(0));
+                self.too_old.push((i, since.unwrap_or(0)));
+                self.running[i] = None;
+            } else if ended.is_some() {
                 let lines: Vec<&str> = screen.lines().rev().take(3).collect();
                 let problem = format!("turn {}: machine {} stopped by itself. {}", turn, i + 1, lines.join(" / "));
                 println!("{}", problem);
