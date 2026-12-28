@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 174. The wallet opens a market, and nobody sees who buys
+
+2026-12-28 12:04 UTC, `src/preview.rs`, 307 tests passing
+
+A market nobody can reach is no use. Now one command makes a coin and opens its market, the wallet says what an order would get before you send it, and the ledger never shows whose key is trading.
+
+Test: `a_wallet_opens_a_market_and_nobody_sees_who_buys`
+
+What Loomi said while working:
+
+> now the wallet can be tried for real. i'm reading how the tests run it, and what the notes say about private trades.
+
+> The whole wallet story passes now, but it takes three minutes. I'll shorten the turns a little and run it three times at once, because that is when a tight test shows itself.
+
+> All three passed side by side. Next I'll run the older wallet tests this touches.
+
+> Those are fine. Now the full check.
+
 ## 173. A running network gets markets, for all in the same turn
 
 2026-12-28 11:34 UTC, `src/versions.rs`, 305 tests passing
