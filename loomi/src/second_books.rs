@@ -505,7 +505,8 @@ impl<'a> SecondBooks<'a> {
                 self.trade(tr, coin, Order { side: Side::Sell, brings: amount, least }, last);
             }
             Plan::Coin(ref action) => {
-                if let CoinAction::CreateNamed { .. } = *action {
+                if let CoinAction::CreateNamed { ref name, .. } = *action {
+                    self.check_name(name);
                     if self.rules_now() < NAMES {
                         self.wrong(Wrong::Rules, "somebody gives a coin a name before the rules have names");
                     }
