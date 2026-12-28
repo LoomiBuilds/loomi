@@ -95,7 +95,7 @@ fn coins(place: &str) -> Result<()> {
     println!("people made {} coins in this network.", made.len());
     for coin in made {
         let price = reading.books.coins.markets().get(&coin.id).map_or(String::new(), |market| {
-            match reading.history.len() as u64 - 2 <= market.opening_ends() {
+            match market.is_opening(reading.history.len() as u64 - 2) {
                 true => " its market is opening.".to_string(),
                 false => format!(" {}.", price(market.pool())),
             }
