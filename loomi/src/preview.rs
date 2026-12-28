@@ -74,11 +74,32 @@ impl Preview {
         Some(Preview { side, brings, gets, worse: worse as u64, back, is_quick, is_opening, start, end, pool: before })
     }
 
-    /// What to insist on if somebody doesn't say it. In the opening many others may still come, and each of them makes it
-    /// dearer for all, so this only asks for half.
+    /// How many percent less than this is still fine, if somebody doesn't say it. In the opening many others may still come,
+    /// and each of them makes it dearer for all, so there it is half. In a market that settles every turn, it is less for
+    /// orders that are worth cheating for, but never less than one percent. Otherwise hardly any would get through.
+    pub fn usual(&self) -> u64 {
+        match (self.is_opening, self.is_quick) {
+            (true, _) => 50,
+            (_, false) => WIDEST,
+            _ => (1..=WIDEST).rev().find(|percent| self.squeezed(self.within(*percent)) == 0).unwrap_or(1),
+        }
+    }
+
+    /// What to insist on if somebody doesn't say it.
     pub fn least(&self) -> u64 {
-        let part = if self.is_opening { 50 } else { 95 };
-        ((u128::from(self.gets) * part / 100) as u64).max(1)
+        self.within(self.usual())
+    }
+
+    /// What to insist on if so many percent less is still fine. Rounded up, so it isn't more percent than they said.
+    pub fn within(&self, percent: u64) -> u64 {
+        let part = u128::from(100 - percent.min(100));
+        (((u128::from(self.gets) * part + 99) / 100) as u64).max(1)
+    }
+
+    /// The threads that a machine could earn by going in front of this order, if its owner insists on so much. This is for
+    /// a market that settles every turn, and one machine that has one turn before it.
+    pub fn squeezed(&self, least: u64) -> u64 {
+        squeeze(&self.pool, &Order { side: self.side, brings: self.brings, least }).gains
     }
 
     /// The last turn to sign for. That is a little more, in case the way through the network takes long.
