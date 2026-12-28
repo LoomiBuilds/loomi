@@ -36,7 +36,7 @@ use solana::signature::{KeyPair, KeyPairUtil, PublicKey};
 use solana::stamp::Stamps;
 use solana::threads::threads;
 use solana::transaction::Transaction;
-use solana::turn::Turn;
+use solana::turn::{Turn, TurnRules};
 use solana::versions::VERSION;
 use solana::wallet::Wallet;
 use solana::wire::{Sender, Wire};
