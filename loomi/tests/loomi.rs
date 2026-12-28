@@ -17766,6 +17766,32 @@ fn anyone_can_look_at_a_market_without_a_wallet() {
 }
 
 #[test]
+fn an_order_that_came_too_late_does_not_hold_up_the_wallet() {
+    // The stamp of this order is good for two minutes, and its last turn is much sooner. After that, no machine can write it
+    // down any more. A wallet that goes by the stamp sends it again and again until then, and does nothing else.
+    let bank = KeyPair::new();
+    let network = open_with_stakes(&bank, &[1_000]).0.with_rules(MARKETS);
+    let mut wallet = Wallet::new(bank, network.seed, network.stakes(), &[]).unwrap();
+    wallet.only_sign();
+    wallet.read_opening(&network.opening);
+    wallet.it_is(5);
+    let (coin, last) = (Signature::default(), 8);
+    let orders = [wallet.trade(None, coin, buy(10), last), wallet.trade(None, coin, sell(10), last)];
+    let paid = wallet.pay(KeyPair::new().pubkey(), 1);
+    let ends = Stamps::with_period(&network.seed, &network.stakes(), 10).last_turn(paid.last_id().unwrap());
+    assert_eq!(ends, 19);
+    // It has proof of the turns up to the last one, so that one was the last chance.
+    wallet.has_seen(last);
+    assert!(orders.iter().all(|order| !wallet.is_too_late(order)));
+    wallet.has_seen(last + 1);
+    assert!(orders.iter().all(|order| wallet.is_too_late(order)) && !wallet.is_too_late(&paid));
+    // An order for a turn that is far away still ends with its stamp.
+    let far = wallet.trade(None, coin, buy(10), 5_000);
+    wallet.has_seen(ends + 1);
+    assert!(wallet.is_too_late(&far) && wallet.is_too_late(&paid));
+}
+
+#[test]
 fn the_networks_own_money_is_called_threads() {
     assert_eq!((threads(1u64), threads(0i64), test_threads(100)),
         ("1 thread".to_string(), "0 threads".to_string(), "100 test threads".to_string()));
