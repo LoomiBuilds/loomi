@@ -261,6 +261,38 @@ impl Wallet {
         self.submit(Transaction::new_coin_payment(&self.keypair, coin, to, amount, id))
     }
 
+    /// Make a coin that is all in its own market. See `market`.
+    pub fn open_market(&self, supply: u64, name: CoinName, look: CoinLook) -> Event {
+        self.submit(Transaction::new_coin_with_look(&self.keypair, supply, name, look, self.new_id()))
+    }
+
+    /// A key that this wallet only uses at the market of one coin. Orders are in the open, and with the ordinary key,
+    /// everyone could see what somebody buys next to everything else that they do. Nobody else can tell that
+    /// this one belongs to the same person. It always comes out the same, so there is nothing more to keep.
+    pub fn market_key(&self, coin: &CoinId) -> KeyPair {
+        // Whoever has this signature has all of these keys, so never sign it for anyone.
+        let secret = self.keypair.sign(b"loomi market keys, never sign this for anyone");
+        let seed = hash(&serialize(&("loomi market key", secret.as_ref(), coin)).unwrap());
+        let mut bytes = [0; 32];
+        bytes.copy_from_slice(&seed);
+        from_secret(&bytes)
+    }
+
+    /// Buy or sell at the market of a coin, with one of the keys of this wallet.
+    pub fn trade(&self, key: &KeyPair, coin: CoinId, order: Order, last: u64) -> Event {
+        self.submit(Transaction::new_trade(key, coin, order, last, self.new_id()))
+    }
+
+    /// The same as `send_coin`, for coins that belong to another key of this wallet.
+    pub fn send_coin_from(&self, key: &KeyPair, coin: CoinId, to: PublicKey, amount: u64) -> Event {
+        self.submit(Transaction::new_coin_payment(key, coin, to, amount, self.new_id()))
+    }
+
+    /// The ordinary key again, for whoever has to pick one of them.
+    pub fn is_ordinary(&self, key: &PublicKey) -> bool {
+        self.pubkey() == *key
+    }
+
     /// Put a program in the ledger. The signature of this event is its address.
     pub fn publish(&self, code: Vec<Op>) -> Event {
         self.submit(Transaction::new_program(&self.keypair, code, self.new_id()))
