@@ -367,7 +367,17 @@ impl<'a> SecondBooks<'a> {
                         short(&vote.voter)));
                 }
             }
-            Event::Ready(_) => {}
+            Event::Ready(ref ready) => {
+                let (now, who) = (self.turn / self.period, short(&ready.voter));
+                if !self.voters_at(self.turn).contains_key(&ready.voter) || self.is_culprit(&ready.voter) {
+                    self.wrong(Wrong::Rules, format!("{} says which rules it knows, and has no say", who));
+                }
+                let before = self.knows.insert(ready.voter, (ready.version, now));
+                let known = before.map_or(self.rules[0].1, |(version, _)| version);
+                if known == ready.version || before.map_or(false, |(_, when)| when == now) {
+                    self.wrong(Wrong::Rules, format!("{} says again which rules it knows, and that is no news", who));
+                }
+            }
             Event::Caught { ref stories, by } => self.punish(stories, by),
             Event::Price(_) | Event::Period(_) | Event::Rules(_) | Event::FirstStakes { .. } => {
                 self.wrong(Wrong::Money, "somebody changes what only the opening can say");
