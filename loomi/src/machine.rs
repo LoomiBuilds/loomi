@@ -1641,7 +1641,9 @@ impl Machine {
             }
             Message::Events(events) => {
                 for event in self.keep_good(events) {
-                    self.wait(event);
+                    if self.wait(event.clone()) && self.overheard.len() < MAX_WAITING {
+                        self.overheard.push_back(Handed { event, said: now + long_wait(0), repeats: 0 });
+                    }
                 }
                 self.make_room();
                 vec![]
