@@ -342,7 +342,7 @@ impl Pocket {
                 coins costs more. it goes up a little while the network is full. nobody gets the fee.", threads(self.secret.price()));
         }
         if let Ok(own) = self.machine() {
-            println!("your machine has a stake of {}. {} of its stake counts now.", own.stake, own.counts);
+            println!("your machine has a stake of {}. what counts of it now: {}", threads(own.stake), threads(own.counts));
             if own.leaving > 0 {
                 println!("on its way back: {}. a machine that lied or was off gets less.", own.leaving);
             }
