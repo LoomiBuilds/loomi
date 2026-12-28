@@ -190,7 +190,7 @@ struct Story {
 impl Story {
     fn new(entries: &[Entry]) -> Self {
         Story {
-            trades: Clock::new(entries).source.map(|_| Trades::default()),
+            trades: Clock::new(entries).source.map(|_| Trades::new(&entries[1])),
             programs: ProgramBook::default(),
             clock: Clock::new(entries),
             coins: CoinNames {
