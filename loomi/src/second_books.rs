@@ -161,6 +161,11 @@ impl<'a> SecondBooks<'a> {
         let mut books = Self::open(history, stakes);
         for (i, entry) in history.iter().enumerate().skip(2) {
             books.turn = i as u64 - 2;
+            if books.has_rounds && books.rules_now() >= NO_ROUNDS {
+                books.has_rounds = false;
+                books.coins.settle_every_turn();
+                books.markets.values_mut().for_each(SecondMarket::end_rounds);
+            }
             for event in &entry.events {
                 books.read(event, history);
             }
