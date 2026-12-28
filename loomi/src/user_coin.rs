@@ -86,6 +86,10 @@ pub struct MadeCoin {
 pub struct CoinBook {
     balances: HashMap<(CoinId, PublicKey), u64>,
     offers: HashMap<Signature, Offer>,
+    /// In the order in which they were made, and where to find each. This isn't in the tree that the votes cover,
+    /// because it can be worked out from the ledger.
+    made: Vec<MadeCoin>,
+    places: HashMap<CoinId, usize>,
     /// Whose balance changed since `take_changed`.
     changed: HashSet<(CoinId, PublicKey)>,
 }
