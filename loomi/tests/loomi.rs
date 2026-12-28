@@ -13212,7 +13212,7 @@ fn a_machine_that_took_a_wrong_turn_does_not_ask_the_same_for_ever() {
     // Then the guest only hears the first machine, and that one hears nobody. The other three go on without them.
     let (alone, others) = machines.split_at_mut(1);
     let stamps = Stamps::new(&network.seed, &stakes);
-    let pay = |tokens| Event::Transaction(Transaction::new(&bank.keypair(), mints[0].pubkey(), tokens, stamps.make(58)));
+    let pay = |tokens| Event::Transaction(Transaction::new(&bank.keypair(), mints[0].pubkey(), tokens, stamps.make(120)));
     alone[0].submit(pay(1));
     others[0].submit(pay(2));
     for turn in 58..200 {
