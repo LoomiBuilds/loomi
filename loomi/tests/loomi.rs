@@ -16701,7 +16701,7 @@ fn same_price_in_any_order(mut pool: Pool) {
     assert_eq!(gets[0], gets[2]);
     assert!(gets[2..].iter().map(|gets| gets.unwrap()).sum::<u64>() <= gets[1].unwrap());
     // The first price is there although nobody put in anything: 99 of these 100 threads count.
-    assert_eq!(pool.settle(&[buy(100)]).gets, vec![Some(99 * 1_000_000 / (FIRST_THREADS + 2 * 99))]);
+    assert_eq!(pool.settle(&[buy(100)]).gets, vec![Some(99 * 1_000_000 / (counted + 2 * 99))]);
 
     // Whoever asks for more than there is gets everything back, and changes nothing for the others.
     let (cheap, dear) = (Order { least: 80_000, ..buy(100) }, Order { least: 500, ..sell(1_000) });
