@@ -16043,3 +16043,53 @@ fn the_speed_demo_runs_from_start_to_finish() {
     let same = "the people have 2000000, the bank 7999760, and 240 is hidden";
     assert_eq!(text.matches(same).count(), 10, "{}", text);
 }
+
+#[test]
+fn the_networks_own_money_is_called_threads() {
+    assert_eq!((threads(1u64), threads(0i64), test_threads(100)),
+        ("1 thread".to_string(), "0 threads".to_string(), "100 test threads".to_string()));
+    assert_eq!((threads::read("35 threads"), threads::read("7"), threads::read("some")), (Some(35), Some(7), None));
+
+    // Alice pays bob one, hides forty for herself, and makes a coin.
+    let (alice, bob) = (Mint::new(1_000), KeyPair::new().pubkey());
+    let (seed, key) = (alice.seed(), alice.keypair());
+    let keys = ReceiverKeys::from_keypair(&key);
+    let mut ledger = alice.create_entries();
+    let before = serialize(&ledger).unwrap();
+    let mut acc = Accountant::new_from_entries(ledger.clone(), None);
+    acc.process_transaction(Transaction::new(&key, bob, 1, seed)).unwrap();
+    let (coin, note) = CoinNote::new(&keys.address(), 40).unwrap();
+    acc.process_hidden_deposit(HiddenDeposit::with_note(&key, &coin, Some(note), seed)).unwrap();
+    let made = Transaction::new_coin(&key, 7, seed);
+    let id = short(&made.sig);
+    acc.process_transaction(made).unwrap();
+    record(acc, &mut ledger);
+
+    // Whoever reads it reads threads, with the keys or without. The coin isn't called that.
+    let (a, b) = (short(&alice.pubkey()), short(&bob));
+    let told = explain(&ledger, &seed).join("\n");
+    for line in &[
+        format!("{} starts with all the money, 1000 threads", a),
+        format!("{} pays {} 1 thread\n", a, b),
+        format!("{} turns 40 threads into a hidden coin", a),
+        format!("{} makes a new coin, {}, and has all 7 of it", a, id),
+    ] {
+        assert!(told.contains(line), "{:?} is missing in\n{}", line, told);
+    }
+    let hers = explain_to_owner(&ledger, &seed, &alice.pubkey(), &keys).join("\n");
+    assert!(hers.contains("you hide 40 threads. everyone can see that"), "{}", hers);
+    // These are only words. The ledger has none of them in it, and what it had stays as it was.
+    let bytes = serialize(&ledger).unwrap();
+    assert!(bytes.windows(6).all(|part| part != b"thread"));
+    assert_eq!(serialize(&ledger[..2].to_vec()).unwrap(), before);
+
+    // The page for strangers says it too, and that it is worth nothing.
+    let folder = std::env::temp_dir().join(format!("loomi-threads-{}", std::process::id()));
+    let door = SocketAddr::from(([127, 0, 0, 1], 4_001));
+    let card = Home::create(&folder, door).unwrap().card().clone();
+    let paper = Invitation::open_with_price(&key, 1_000, vec![card], 2).unwrap().with_gift(100).unwrap();
+    let page = guide(&door, &paper);
+    assert!(page.contains("the money in here is called threads, and it is worth nothing"), "{}", page);
+    assert!(page.contains("get 100 test threads."), "{}", page);
+    fs::remove_dir_all(&folder).unwrap();
+}
