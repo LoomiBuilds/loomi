@@ -67,9 +67,10 @@ pub enum MarketPart {
     Coins,
     WaitingThreads,
     WaitingCoins,
-    /// The last turn of the opening. Zero if there is no such market.
-    OpeningEnds,
-    /// How many coins the maker bought in the opening, with the key that made the coin.
+    /// The last turn in which the maker is counted. In the old rules that is the end of the opening. Zero if there is
+    /// no such market.
+    CountedUntil,
+    /// How many coins the maker bought until then, with the key that made the coin.
     MakerBought,
     /// All threads that ever changed sides here.
     Traded,
