@@ -13324,6 +13324,7 @@ fn machines_that_were_all_alone_vote_together_again() {
     let mut again = network.machine(mints[0].keypair()).unwrap();
     drop(machines.remove(0));
     assert_eq!(again.keep_ledger(&folder.join("ann")).unwrap().settled, Some(before.slot - 1));
+    again.keep_promises(&promises(0)).unwrap();
     machines.insert(0, again);
 
     // Then nobody hears anybody. Each writes something else, votes for that, and has it all alone.
