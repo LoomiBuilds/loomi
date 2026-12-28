@@ -70,6 +70,10 @@ const NEWCOMERS: usize = 2;
 const LIARS: usize = 1;
 const LONG: u64 = 4;
 
+/// If the run takes at least this many periods, the rules change while it goes on. They count six periods after enough
+/// have said that they are ready, and that takes a while too.
+const RULES_CHANGE: u64 = 14;
+
 /// No run has more machines than this.
 const MOST_MACHINES: usize = 10;
 
