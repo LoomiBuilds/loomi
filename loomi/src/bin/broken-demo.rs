@@ -600,7 +600,7 @@ fn main() {
         long message takes several, and one that came too fast can get lost. these are the ones that used to break something:", sent.count(), start.elapsed().as_secs(),
         count(&town.read));
     println!("  a strange date: {}", count(&sent.dates));
-    println!("  a piece of an old turn: {} times", count(&sent.old_pieces));
+    println!("  a piece of an old turn: {}", count(&sent.old_pieces));
     println!("  impossible stakes for a wallet: {} times", count(&sent.impossible));
     println!("  a turn with {} payments, too long for a page: {} times", TOO_MANY, count(&sent.long_turns));
     println!("  turns that mallory signed, with broken things in them: {}", count(&sent.strange_turns));
