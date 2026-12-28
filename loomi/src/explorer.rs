@@ -370,7 +370,7 @@ fn explain_work(
         let (program, said) = (short(&call.program), explain_input(&call.input));
         lines.push(format!("{} calls the program {} with {}{}", name, program, threads(call.tokens), said));
     }
-    lines.push(format!("{} holds {} now", name, work.held));
+    lines.push(format!("{} holds {} now", name, threads(work.held)));
     let program = programs.get(&work.program).expect("it was just called");
     for coin in &moved {
         let (held, coin) = (program.coins(coin), short(coin));
