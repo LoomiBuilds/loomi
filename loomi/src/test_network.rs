@@ -141,7 +141,8 @@ one that starts with open- is for coins that people make, and everyone sees what
 
   cargo run --release --bin wallet show my-wallet my-machine
 
-5. pay somebody. put their hidden address and an amount at the end:
+5. pay somebody. {price}, and more while the network is full. put their hidden address and an amount at the end, such as
+hidden-... 2.5 LOOM. you can go down to a single thread: 0.000001 LOOM:
 
   cargo run --release --bin wallet pay my-wallet my-machine
 
