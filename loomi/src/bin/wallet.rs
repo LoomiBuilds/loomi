@@ -726,9 +726,9 @@ fn ask(wallet: &str, place: &str) -> Result<()> {
     Err(Error::new(ErrorKind::TimedOut, problem))
 }
 
-fn hide(wallet: &str, place: &str, amount: &str) -> Result<()> {
-    let amount = read_amount(amount)?;
-    let pocket = Pocket::open(wallet, place)?;
+fn hide(wallet: &str, place: &str, typed: &str) -> Result<()> {
+    let amount = read_money(typed)?;
+    let pocket = Pocket::open_for(wallet, place, typed)?;
     let events = pocket.wallet.hide_in_parts(&pocket.secret, amount);
     // Nothing was sent yet.
     pocket.check_open(amount, events.len())?;
