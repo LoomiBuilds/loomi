@@ -195,7 +195,14 @@ impl CoinBook {
         self.set(id, maker, supply);
     }
 
-    fn note(&mut self, id: CoinId, maker: PublicKey, supply: u64, name: Option<CoinName>) {
+    fn note(
+        &mut self,
+        id: CoinId,
+        maker: PublicKey,
+        supply: u64,
+        name: Option<CoinName>,
+        look: Option<CoinLook>,
+    ) {
         // The accountant never does this twice. A checker that reads a broken ledger might.
         if !self.places.contains_key(&id) {
             self.places.insert(id, self.made.len());
