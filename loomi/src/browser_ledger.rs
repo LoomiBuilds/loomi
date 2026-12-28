@@ -241,20 +241,25 @@ class Ledger {
 
     // Read everything new. All of it is checked before any of it is used.
     async catchUp() {
-        const [root, events] = [this.#root.copy(), []];
+        const [root, voters, events] = [this.#root.copy(), this.#voters.copy(), []];
         for (let next = this.turns; ;) {
             const page = await this.#ask('/turns/' + next);
             const vote = believe('turns that nobody can read', () => {
-                for (const event of page.events.map(unhex)) {
-                    root.add(event);
-                    events.push(event);
+                const written = page.events.map(unhex);
+                for (const [turn, count] of page.turns) {
+                    const those = written.splice(0, count);
+                    if (!(turn >= next && turn < page.ask_next_from_turn) || !(count > 0) || those.length !== count) throw new Error();
+                    those.forEach((event) => root.add(event));
+                    voters.read(turn, those, hex(root.hash()));
+                    events.push(...those);
                 }
-                return page.votes && this.#decided(page.votes);
+                if (written.length) throw new Error();
+                voters.rest(page.ask_next_from_turn);
+                return page.votes && this.#decided(page.votes, voters);
             });
             if (vote) {
-                if (vote.root !== hex(root.hash())) throw caught('something else than what the machines agreed on');
-                this.turns = vote.turns;
-                this.#root = root;
+                if (vote.root !== hex(root.hash()) || vote.turns !== voters.turns) throw caught('something else than what the machines agreed on');
+                [this.turns, this.#root, this.#voters] = [vote.turns, root, voters];
                 break;
             }
             if (!(page.ask_next_from_turn > next)) throw caught('turns that lead nowhere');
