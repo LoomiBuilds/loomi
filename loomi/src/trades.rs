@@ -14,6 +14,7 @@ use plan::Plan;
 use pool::{Order, Side};
 use preview::price_in_words;
 use signature::PublicKey;
+use stake_book::StakeBook;
 use std::collections::HashMap;
 use threads::threads;
 use transaction::Transaction;
