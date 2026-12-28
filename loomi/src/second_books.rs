@@ -616,6 +616,7 @@ impl<'a> SecondBooks<'a> {
         };
         if 3 * stake_of(true) > 2 * stake_of(false) {
             self.change_voters(period);
+            self.change_rules(period);
             self.fine(absent);
         }
         self.here.clear();
