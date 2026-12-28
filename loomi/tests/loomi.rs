@@ -19414,6 +19414,8 @@ fn a_wallet_in_javascript_pays_in_private_and_the_machines_agree() {
                 loom.sell(trader, coin, BigInt(said.has) - 100n, 1n, said.turn + 5, stamp()),
                 loom.sendCoin(trader, coin, loom.readOpen(said.friend[1]), 100n, stamp()),
                 wallet.hide(wallet.key, 3n * LOOM, stamp()),
+                // More than either of her coins, so it takes both.
+                wallet.payHidden(purse, loom.readHidden(said.friend[0]), 75n * LOOM, price, stamp()),
             ].map(loom.hex),
         }));
     "#), &said(&one, has));
