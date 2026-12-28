@@ -108,17 +108,19 @@ fn gains(pool: &Pool, order: &Order, brings: u64, cheat: &Cheat) -> (u64, u64) {
         return (0, 0);
     }
     let other = if order.side == Side::Buy { Side::Sell } else { Side::Buy };
-    let back = PARTS.iter().map(|parts| {
+    let (gains, parts) = PARTS.iter().map(|parts| {
         let mut pool = pool;
-        (0..*parts).map(|i| {
+        let back: u64 = (0..*parts).map(|i| {
             let part = got / parts + (i < got % parts) as u64;
             first(&mut pool, Order { side: other, brings: part, least: 1 })
-        }).sum::<u64>()
-    }).max().unwrap_or(0);
-    let more = i128::from(back) - i128::from(brings);
-    let (left, traded) = match order.side {
-        Side::Buy => (more, brings + back),
-        Side::Sell => (more * i128::from(threads) / i128::from(coins), got * 2),
-    };
-    (left + i128::from(traded * MAKER_PART / 1_000)).max(0) as u64
+        }).sum();
+        let more = i128::from(back) - i128::from(brings);
+        let (left, traded) = match order.side {
+            Side::Buy => (more, brings + back),
+            Side::Sell => (more * i128::from(threads) / i128::from(coins), got * 2),
+        };
+        let fees = i128::from(cheat.fee * (1 + parts));
+        (left + i128::from(traded * cheat.maker_part / 1_000) - fees, Reverse(*parts))
+    }).max().unwrap_or((0, Reverse(0)));
+    (parts.0, gains.max(0) as u64)
 }
