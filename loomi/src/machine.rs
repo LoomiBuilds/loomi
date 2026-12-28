@@ -655,7 +655,7 @@ impl Machine {
         let entries = turns.iter().flat_map(|(_, saved)| &saved.turn.entries);
         let events: Vec<&Event> = entries.flat_map(|entry| &entry.events).collect();
         let before = self.meter.switch(Some(Work::Checking));
-        Self::are_good(self.old_way, &mut self.checked, &events);
+        self.checked.verify_all(&events);
         self.meter.switch(before);
     }
 
