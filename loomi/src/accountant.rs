@@ -31,7 +31,7 @@ use std::collections::{HashMap, HashSet};
 use std::result;
 use transaction::Transaction;
 use user_coin::{CoinAction, CoinBook};
-use versions::HIDDEN_SENDERS;
+use versions::{HIDDEN_SENDERS, NAMED_COINS};
 use waiting::Backing;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -63,6 +63,8 @@ pub enum AccountingError {
     WrongFee,
     /// This shows which hidden coin it uses, or makes one that can't hide, and that isn't allowed any more.
     ShowsTheCoin,
+    /// The rules that count now don't have this yet.
+    TooEarly,
     SendError,
 }
 
@@ -344,6 +346,9 @@ impl Accountant {
         if self.shows_the_coin(event) {
             return Err(AccountingError::ShowsTheCoin);
         }
+        if self.is_too_early(event) {
+            return Err(AccountingError::TooEarly);
+        }
         match *event {
             Event::Transaction(ref tr) => {
                 if self.get_balance(&tr.from).unwrap_or(0) < tr.tokens {
@@ -394,6 +399,19 @@ impl Accountant {
         }
     }
 
+    /// Is this something that only newer rules have? Machines that don't know them could not read it.
+    fn is_too_early(&self, event: &Event) -> bool {
+        match *event {
+            Event::Transaction(ref tr) => match tr.plan {
+                Plan::Coin(CoinAction::CreateNamed { .. }) => {
+                    self.stakes.version_at(self.stakes.turns()) < NAMED_COINS
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     /// Does a waiting payment change if this person signs it? Try it on a copy, so a signature
     /// that changes nothing can be refused.
     fn is_asked_to_sign(&self, from: PublicKey, tx_sig: &Signature) -> bool {
@@ -407,7 +425,7 @@ impl Accountant {
     /// What would pay for this event as things are now? None if it was carried out already, or
     /// its coins are gone. This is only a quick look, to tell what deserves a place in line.
     pub(crate) fn backing(&self, event: &Event) -> Option<Backing> {
-        if self.shows_the_coin(event) {
+        if self.shows_the_coin(event) || self.is_too_early(event) {
             return None;
         }
         let fee = match self.fee(event) {

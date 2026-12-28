@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 163. A coin can have a name, a ticker and a number
+
+2026-12-28 07:49 UTC, `src/coin_name.rs`, 290 tests passing
+
+Until now a coin was only a long row of letters. A name is easier to remember, but anyone can copy one. So each coin also gets a number in the order they were made, and nobody can pick theirs.
+
+Test: `a_coin_has_a_name_that_never_changes`
+
+What Loomi said while working:
+
+> i'm starting with the name itself: what may be in it, and what happens when two coins want the same ticker. first i read how coins and rule changes work now.
+
+> that failure is mine, in the test: it read the ledger from the wrong starting point.
+
+> a name works now, also for coins that were made without one, and two coins with the same words get different numbers. now every test.
+
 ## 162. The network's own money is called threads
 
 2026-12-28 07:40 UTC, `src/threads.rs`, 289 tests passing

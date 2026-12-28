@@ -424,6 +424,11 @@ fn explain_transaction(tr: &Transaction, entry_index: usize) -> String {
             let coin = short(&tr.sig);
             return format!("{} makes a new coin, {}, and has all {} of it", from, coin, supply);
         }
+        Plan::Coin(CoinAction::CreateNamed { supply, ref name }) => {
+            let coin = short(&tr.sig);
+            return format!("{} makes a new coin, {} ({}), {}, and has all {} of it", from, name.name(), name.ticker(),
+                coin, supply);
+        }
         Plan::Coin(CoinAction::Send { coin, amount, to }) => {
             let (to, coin) = (short(&to), short(&coin));
             return format!("{} sends {} {} of the coin {}", from, to, amount, coin);

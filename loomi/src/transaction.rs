@@ -2,6 +2,7 @@
 
 use bincode::serialize;
 use chrono::prelude::*;
+use coin_name::CoinName;
 use hash::Hash;
 use plan::{Condition, Payment, Plan};
 use program::{check, Op, SomeCoins, Value};
@@ -100,6 +101,11 @@ impl Transaction {
     /// Make a coin of your own. The signature of this transaction becomes its name.
     pub fn new_coin(from_keypair: &KeyPair, supply: u64, last_id: Hash) -> Self {
         Self::new_coin_action(from_keypair, CoinAction::Create { supply }, 0, last_id)
+    }
+
+    /// The same, with a name for people.
+    pub fn new_named_coin(from_keypair: &KeyPair, supply: u64, name: CoinName, last_id: Hash) -> Self {
+        Self::new_coin_action(from_keypair, CoinAction::CreateNamed { supply, name }, 0, last_id)
     }
 
     /// Send some of a coin that somebody made.

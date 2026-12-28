@@ -5,7 +5,12 @@
 //! a new one takes a transaction and no new code. There, each coin has an account of its own.
 //! Here a coin is named by the signature of the transaction that made it, which is
 //! already in the ledger and which the accountant never accepts twice.
+//!
+//! A coin can also have a name for people, see `coin_name`. Others can take the same one. So every coin gets a
+//! number too, in the order in which they are in the ledger, the ones without a name as well. Everyone who reads the
+//! same ledger comes to the same numbers. Nobody can choose one.
 
+use coin_name::CoinName;
 use holding::Holding;
 use signature::{PublicKey, Signature};
 use std::collections::{HashMap, HashSet};
@@ -34,6 +39,9 @@ pub enum CoinAction {
     Buy { offer: Signature },
     /// Take back an offer of your own that nobody bought.
     Withdraw { offer: Signature },
+    /// Make a new coin that has a name. This is the last one here, so that the others are still written like before.
+    /// It counts from `versions::NAMED_COINS` on.
+    CreateNamed { supply: u64, name: CoinName },
 }
 
 impl CoinAction {
@@ -41,6 +49,7 @@ impl CoinAction {
     pub fn verify(&self) -> bool {
         match *self {
             CoinAction::Create { supply } => supply > 0,
+            CoinAction::CreateNamed { supply, ref name } => supply > 0 && name.check().is_ok(),
             CoinAction::Send { amount, .. } => amount > 0,
             CoinAction::Offer { amount, price, .. } => amount > 0 && price > 0,
             CoinAction::Buy { .. } | CoinAction::Withdraw { .. } => true,
@@ -56,6 +65,18 @@ struct Offer {
     price: i64,
 }
 
+/// What the ledger says about a coin since it was made. None of this ever changes.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct MadeCoin {
+    pub id: CoinId,
+    /// The first coin of the network has number 1.
+    pub number: u64,
+    pub maker: PublicKey,
+    pub supply: u64,
+    /// The coins that were made before there were names have none.
+    pub name: Option<CoinName>,
+}
+
 /// Who has how much of each coin that people made, and what is for sale.
 ///
 /// Trading in one step, so that nobody has to go first, is called an atomic swap. Exchanges
@@ -65,6 +86,10 @@ struct Offer {
 pub struct CoinBook {
     balances: HashMap<(CoinId, PublicKey), u64>,
     offers: HashMap<Signature, Offer>,
+    /// In the order in which they were made, and where to find each. This isn't in the tree that the votes cover,
+    /// because it can be worked out from the ledger.
+    made: Vec<MadeCoin>,
+    places: HashMap<CoinId, usize>,
     /// Whose balance changed since `take_changed`.
     changed: HashSet<(CoinId, PublicKey)>,
 }
@@ -77,6 +102,32 @@ impl CoinBook {
     /// Who has how much of what. Coins in an offer belong to nobody until it is closed.
     pub fn iter<'a>(&'a self) -> impl Iterator<Item = (CoinId, PublicKey, u64)> + 'a {
         self.balances.iter().map(|(&(coin, owner), amount)| (coin, owner, *amount))
+    }
+
+    /// All coins that people made, the oldest first.
+    pub fn made(&self) -> &[MadeCoin] {
+        &self.made
+    }
+
+    pub fn about(&self, coin: &CoinId) -> Option<&MadeCoin> {
+        self.places.get(coin).map(|place| &self.made[*place])
+    }
+
+    /// Every coin with this ticker, the oldest first. The oldest isn't more real than the others.
+    pub fn with_ticker(&self, ticker: &str) -> Vec<&MadeCoin> {
+        let has_it = |coin: &&MadeCoin| coin.name.as_ref().map_or(false, |name| name.ticker() == ticker);
+        self.made.iter().filter(has_it).collect()
+    }
+
+    /// Everything of a new coin goes to whoever made it.
+    fn make(&mut self, id: CoinId, maker: PublicKey, supply: u64, name: Option<CoinName>) {
+        // The accountant never does this twice. A checker that reads a broken ledger might.
+        if !self.places.contains_key(&id) {
+            self.places.insert(id, self.made.len());
+            let number = self.made.len() as u64 + 1;
+            self.made.push(MadeCoin { id, number, maker, supply, name });
+        }
+        self.set(id, maker, supply);
     }
 
     /// What may have changed since the last time that somebody asked.
@@ -95,9 +146,8 @@ impl CoinBook {
     /// Buying and withdrawing aren't done here. See `close_offer`.
     pub fn apply(&mut self, from: &PublicKey, sig: &Signature, action: &CoinAction) -> bool {
         match *action {
-            CoinAction::Create { supply } => {
-                self.set(*sig, *from, supply);
-            }
+            CoinAction::Create { supply } => self.make(*sig, *from, supply, None),
+            CoinAction::CreateNamed { supply, ref name } => self.make(*sig, *from, supply, Some(name.clone())),
             CoinAction::Send { coin, amount, to } => {
                 if !self.take(coin, from, amount) {
                     return false;
