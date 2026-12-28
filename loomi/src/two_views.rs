@@ -90,7 +90,7 @@ fn tell_stranger(event: &Event, stranger: &Stranger) -> Option<String> {
                     let who = short(&payout.to);
                     let others = payment.hidden.payment.outputs.len() > 1;
                     let more = if others { ", and someone may get more in secret" } else { "" };
-                    format!("{} gets {} out of hiding{}", who, payout.tokens, more)
+                    format!("{} gets {} out of hiding{}", who, threads(payout.tokens), more)
                 }
             };
             let from = where_from(payment, stranger);
