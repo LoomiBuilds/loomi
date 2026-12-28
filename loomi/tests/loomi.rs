@@ -18611,6 +18611,7 @@ fn nobody_can_write_a_turn_that_a_wallet_cannot_read() {
     // on a page of the ledger there are votes too.
     let (hidden, long) = pay_many(&bank, &stamps, 0, 81);
     let size = serialize(&Message::Event(long.clone())).unwrap().len();
+    println!("{} bytes", size);
     assert!(long.verify() && size < PACKET && size > PACKET - 1_000, "{} bytes", size);
     machines.iter_mut().for_each(|machine| drop(machine.submit_all(hidden.clone())));
     (0..4).for_each(|turn| live_through(&mut machines, &all, turn));
