@@ -14624,6 +14624,20 @@ fn a_payment_isnt_lost_with_the_machine_that_looked_after_it() {
     assert!(said.len() >= 1 && said.len() <= 2 && said.iter().all(|(i, turn)| *i >= 4 && *turn >= 8), "{:?}", said);
 }
 
+/// The key that belongs to these two numbers. It is only good for trying the same thing twice.
+fn same_key(number: u64, i: usize) -> KeyPair {
+    use sha2::Digest;
+    let secret = hash(&serialize(&(number, i as u64)).unwrap());
+    let public = sha2::Sha512::digest(&secret);
+    let mut half = [0; 32];
+    half.copy_from_slice(&public[..32]);
+    let public = curve25519_dalek::EdwardsPoint::mul_base_clamped(half).compress();
+    let mut file = KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).unwrap().to_vec();
+    file[16..48].copy_from_slice(&secret);
+    file[53..].copy_from_slice(public.as_bytes());
+    KeyPair::from_pkcs8(untrusted::Input::from(&file)).unwrap()
+}
+
 #[test]
 fn nobody_waits_for_somebody_who_waits_for_them() {
     let read = |name: &str, usual: u64| std::env::var(name).ok().and_then(|text| text.parse().ok()).unwrap_or(usual);
