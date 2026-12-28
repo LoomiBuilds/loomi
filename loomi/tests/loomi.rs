@@ -13761,8 +13761,29 @@ fn start_in(place: &std::path::Path, program: &str, args: &[&str], password: &st
     let mut command = Command::new(program);
     command.current_dir(place).args(args).stdin(std::process::Stdio::piped());
     let mut child = command.stdout(fs::File::create(&said).unwrap()).spawn().unwrap();
-    std::io::Write::write_all(&mut child.stdin.as_mut().unwrap(), format!("{}\n", password).as_bytes()).unwrap();
+    type_password(&mut child, password);
     OnItsOwn(child, said)
+}
+
+fn type_password(child: &mut std::process::Child, password: &str) {
+    let line = format!("{}\n", password);
+    std::io::Write::write_all(&mut child.stdin.as_mut().unwrap(), line.as_bytes()).unwrap();
+}
+
+#[test]
+fn a_program_may_say_no_before_it_hears_the_password() {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_testnet"));
+    command.current_dir(std::env::temp_dir()).arg(format!("loomi-nothing-here-{}", std::process::id()));
+    command.stdin(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    // It has ended for sure. On a busy computer that can also happen between two lines of a test.
+    while child.try_wait().unwrap().is_none() {
+        sleep(Duration::from_millis(5));
+    }
+    type_password(&mut child, "otter");
+    let done = child.wait_with_output().unwrap();
+    assert!(!done.status.success());
+    assert!(String::from_utf8_lossy(&done.stderr).contains("there is no test network in loomi-nothing-here"));
 }
 
 #[test]
