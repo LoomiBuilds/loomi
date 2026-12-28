@@ -618,7 +618,12 @@ fn free_addresses(count: usize) -> Vec<SocketAddr> {
 /// With a folder, the machines are programs that live in there.
 fn show(folder: Option<&Path>) {
     let (bank, eve, baker) = (KeyPair::new(), KeyPair::new(), KeyPair::new());
-    let mut keys: Vec<KeyPair> = (0..=HONEST.len()).map(|_| KeyPair::new()).collect();
+    let homes: Vec<Home> = folder.iter().flat_map(|folder| {
+        let addrs = free_addresses(HONEST.len());
+        addrs.into_iter().enumerate().map(move |(i, addr)| good(Home::create(&home_of(folder, i), addr)))
+    }).collect();
+    // A program finds its key in its folder.
+    let mut keys: Vec<KeyPair> = (homes.len()..=HONEST.len()).map(|_| KeyPair::new()).collect();
     let sockets: Vec<UdpSocket> = keys.iter().map(|_| good(UdpSocket::bind("127.0.0.1:0"))).collect();
     let cards: Vec<Card> = keys.iter().zip(&sockets).map(|(key, socket)| {
         Card { key: key.pubkey(), address: good(socket.local_addr()) }
