@@ -13380,7 +13380,7 @@ fn a_machine_does_not_jump_between_two_roads_for_ever() {
     let stories = TwoStories::from_turns(mints[4].pubkey(), &turns[0], &turns[1]).unwrap();
     machines.truncate(4);
     machines.iter_mut().for_each(|machine| drop(machine.receive(Message::Caught(stories.clone()), 13)));
-    let put = Transaction::new_stake(&dan, StakeAction::Put, 5_000, stamps.make(13));
+    let put = Transaction::new_stake(&dan, 5_000, stamps.make(13));
     machines[0].submit(Event::Transaction(put));
     let lonely = Transaction::new(&bank.keypair(), dan.pubkey(), 1, stamps.make(13));
     machines[3].submit(Event::Transaction(lonely));
