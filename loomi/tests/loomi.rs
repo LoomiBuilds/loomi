@@ -17724,6 +17724,8 @@ fn a_preview_says_what_an_order_will_get() {
     assert_eq!((preview.is_opening, preview.start, preview.end), (true, 50, OPENING - 1));
     assert_eq!(preview.gets, 990 * 1_000_000 / (FIRST_THREADS_BEFORE + 2 * (990 + 495)));
     assert_eq!(preview.least(), preview.gets / 2);
+    // It may take a minute longer on its way, so that a slow computer doesn't lose it.
+    assert_eq!(preview.last(), OPENING - 1 + 60);
     assert!(preview.worse > 290 && preview.worse < 310 && preview.back < 700, "{:?}", preview);
     let told = preview.explain("BOAT-1").join("\n");
     assert!(told.contains("percent worse than the price now") && told.contains(&format!("you would have {} threads left", preview.back)));
