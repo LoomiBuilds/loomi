@@ -270,6 +270,7 @@ fn read_locked(path: &Path) -> Result<(Locked, Vec<u8>)> {
         Err(TryLockError::Error(err)) => return Err(err),
         Ok(()) => {}
     }
+    let mut file = Locked(file);
     let mut bytes = vec![];
     file.read_to_end(&mut bytes)?;
     Ok((file, bytes))
