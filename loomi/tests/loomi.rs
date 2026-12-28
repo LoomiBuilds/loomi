@@ -16628,9 +16628,11 @@ fn sell(brings: u64) -> Order {
 fn many_small_trades_never_take_out_more_than_they_put_in() {
     assert_eq!((Pool::new(SUPPLY.0 - 1), Pool::new(SUPPLY.1 + 1)), (None, None));
     let mut dice = solana::dice::Dice::new(2_018, "small trades");
-    for supply in vec![SUPPLY.0, 21_000, 1_000_000_007, SUPPLY.1] {
-        let mut pool = Pool::new(supply).unwrap();
-        assert_eq!((pool.threads(), pool.coins()), (0, supply));
+    // Each size with the threads that a new pool counts, and with those that the first markets counted.
+    let sizes = vec![SUPPLY.0, 21_000, 1_000_000_007, SUPPLY.1];
+    for (supply, counted) in sizes.iter().flat_map(|supply| vec![(*supply, FIRST_THREADS), (*supply, FIRST_THREADS_BEFORE)]) {
+        let mut pool = Pool::counting(supply, counted).unwrap();
+        assert_eq!((pool.threads(), pool.coins(), pool.price()), (0, supply, (counted, supply)));
 
         // Somebody else bought before, and holds on to it. There is something to steal now.
         let theirs = pool.settle(&[buy(500)]).gets[0].unwrap();
