@@ -60,6 +60,9 @@ const TURN: Duration = Duration::from_millis(700);
 
 const ROBOTS: usize = 10;
 
+/// This is a market as it was before `versions::EVERY_TURN`, with an opening and rounds.
+const RULES: u32 = SHORT_TURNS;
+
 /// Everybody has a little more than they bring to the market.
 const GIFT: u64 = 500;
 const BRINGS: u64 = 400;
