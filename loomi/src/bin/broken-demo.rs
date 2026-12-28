@@ -649,9 +649,5 @@ fn hears_a_lie(town: &Town, mallory: &Card) -> bool {
     if wallet.balance_of(&owner, PATIENCE) != Some(0) {
         give_up("a new wallet didn't get the right answer");
     }
-    if wallet.lies(&mallory.address) == 0 {
-        give_up("the new wallet never heard mallory's lie");
-    }
-    println!("a new wallet asked mallory first. she showed it stakes of {} threads, three times. it counted that as a \
-        lie, asked ann, and got the right answer", i64::max_value());
+    wallet.lies(&mallory.address) > 0
 }
