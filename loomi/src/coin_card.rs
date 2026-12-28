@@ -72,6 +72,9 @@ impl CoinCard {
             format!("  made by {} in turn {}", self.maker, self.made_in_turn),
             format!("  there are {} of it, and there will never be more", self.supply),
         ];
+        if let Some(ref text) = self.text {
+            lines.push(format!("  its maker says: {}", text));
+        }
         if !self.like.is_empty() {
             lines.push(format!("  don't mix it up with {}. anyone can use the same words, and nobody checked who is who",
                 self.like.join(", ")));
