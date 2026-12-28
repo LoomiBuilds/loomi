@@ -6,11 +6,11 @@
 //!
 //! Where each trade has its own price, it is worth a lot. The machine sees that somebody wants to buy, buys right before
 //! them, and sells right after them for the price that they pushed up. On Ethereum this is called a sandwich, and there are
-//! programs that do nothing else. `one_after_another` is that way of trading, to compare with.
+//! programs that do nothing else. `Elsewhere` is that way of trading, to compare with.
 
 use event::Event;
 use machine::Machine;
-use pool::{Order, Pool};
+use pool::{Order, Side, FIRST_THREADS, POOL_PART};
 
 /// Before the machine takes its turn: put these at the front of its line, and throw those out. The others still have them,
 /// so whoever has the next turn writes them down.
@@ -20,8 +20,37 @@ pub fn cut_in_line(machine: &mut Machine, first: &[Event], leave_out: &[Event]) 
     line.push_front(first);
 }
 
-/// Settle these the way it is mostly done elsewhere: each one alone, in the order in which they are written. The formula
-/// is the same, so all that differs is that there isn't one price for all.
-pub fn one_after_another(pool: &mut Pool, orders: &[Order]) -> Vec<Option<u64>> {
-    orders.iter().map(|order| pool.settle(&[*order]).gets[0]).collect()
+/// A pool where each trade has its own price, the way that Uniswap made known (2018) and that most places use, as far as I
+/// know. It starts like ours, and as much of each trade stays in it.
+pub struct Elsewhere {
+    pub threads: u128,
+    pub coins: u128,
+}
+
+impl Elsewhere {
+    pub fn new(supply: u64) -> Self {
+        Elsewhere { threads: u128::from(FIRST_THREADS), coins: u128::from(supply) }
+    }
+
+    /// Whoever comes next gets this. Threads times coins stays the same, apart from the part that is left here.
+    pub fn trade(&mut self, order: &Order) -> u64 {
+        let brings = u128::from(order.brings);
+        let without_part = |threads: u128| threads * u128::from(1_000 - POOL_PART) / 1_000;
+        let gets = match order.side {
+            Side::Buy => {
+                let counts = without_part(brings);
+                let gets = counts * self.coins / (self.threads + counts);
+                self.threads += brings;
+                self.coins -= gets;
+                gets
+            }
+            Side::Sell => {
+                let gets = without_part(brings * self.threads / (self.coins + brings));
+                self.coins += brings;
+                self.threads -= gets;
+                gets
+            }
+        };
+        gets as u64
+    }
 }
