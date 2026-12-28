@@ -282,12 +282,7 @@ impl Wallet {
     /// everyone could see what somebody buys next to everything else that they do. Nobody else can tell that
     /// this one belongs to the same person. It always comes out the same, so there is nothing more to keep.
     pub fn market_key(&self, coin: &CoinId) -> KeyPair {
-        // Whoever has this signature has all of these keys, so never sign it for anyone.
-        let secret = self.keypair.sign(b"loomi market keys, never sign this for anyone");
-        let seed = hash(&serialize(&("loomi market key", secret.as_ref(), coin)).unwrap());
-        let mut bytes = [0; 32];
-        bytes.copy_from_slice(&seed);
-        from_secret(&bytes)
+        market_key(&self.keypair, coin)
     }
 
     /// Buy or sell at the market of a coin, with one of the keys of this wallet. None is the ordinary one.
