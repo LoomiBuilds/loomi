@@ -25,6 +25,7 @@ pub mod crowd;
 pub mod cutter;
 pub mod date;
 pub mod dice;
+pub mod door;
 pub mod entry;
 pub mod event;
 pub mod explorer;
