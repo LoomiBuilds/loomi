@@ -73,6 +73,9 @@ impl Holding {
             Holding::ProgramCoin { ref program, ref coin } => {
                 programs.get(program).map(|program| Value::Number(program.coins(coin) as i64))
             }
+            Holding::Market { ref coin, part } => {
+                coins.markets().get(coin).map(|market| Value::Number(market.part(part) as i64))
+            }
         };
         found.unwrap_or(Value::Number(0))
     }
