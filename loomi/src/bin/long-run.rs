@@ -400,6 +400,9 @@ struct Town<'a> {
     people: Vec<(&'static str, String, String)>,
     /// The last program that somebody published, by its name.
     jar: Mutex<Option<String>>,
+    /// The coins that have a market, such as BOAT-1, and a file with what to say about a new one.
+    markets: Mutex<Vec<String>>,
+    look: String,
     counts: Mutex<BTreeMap<String, usize>>,
 }
 
