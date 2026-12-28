@@ -17351,7 +17351,7 @@ fn a_running_network_goes_over_to_markets_in_the_same_turn() {
     hand_in(&mut machines, &cats, first + 50);
     (first + 50..first + 60).for_each(|turn| live_through(&mut machines, &all, turn));
     drop(machines.remove(1));
-    machines.insert(1, switch_on(1, VERSION));
+    machines.insert(1, switch_on(1, MARKETS));
     let books = |machine: &Machine| Accountant::replay(machine.history(), &network.seed, None).unwrap();
     for machine in &machines {
         let books = books(machine);
