@@ -68,6 +68,8 @@ impl MarketCard {
             opening_until_turn: market.opening_ends(),
             is_opening,
             price_in_threads: if is_opening { None } else { Some(decimal(price)) },
+            market_cap_in_threads: if is_opening { None } else { Some(cap(market.pool().price(), supply).to_string()) },
+            reached: reached(supply, rounds),
             threads: part(MarketPart::Threads),
             coins: part(MarketPart::Coins),
             waiting_threads: part(MarketPart::WaitingThreads),
