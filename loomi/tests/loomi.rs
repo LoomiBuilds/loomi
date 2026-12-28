@@ -4,7 +4,9 @@ extern crate bincode;
 extern crate chrono;
 extern crate curve25519_dalek;
 extern crate rayon;
+extern crate sha2;
 extern crate solana;
+extern crate untrusted;
 
 use bincode::{deserialize, serialize};
 use chrono::prelude::*;
