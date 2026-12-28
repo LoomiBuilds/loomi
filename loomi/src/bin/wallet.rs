@@ -283,7 +283,6 @@ impl Pocket {
         }
         let network = &invitation.network;
         let found = wallet.with_books(&network.opening, network.hashes_per_turn, PATIENCE);
-        let late = || Error::new(ErrorKind::TimedOut, "the machines didn't show their ledger");
         let (secret, books) = found.ok_or_else(late)?;
         seen.note(&seed, wallet.turns_seen())?;
         let open = books.get_balance(&wallet.pubkey()).unwrap_or(0).max(0) as u64;
