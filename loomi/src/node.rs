@@ -272,6 +272,8 @@ struct Link {
     wire: Wire,
     neighbours: Arc<RwLock<Neighbours>>,
     findings: Arc<Mutex<Findings>>,
+    /// See `Node::skipped`.
+    skipped: Arc<AtomicUsize>,
 }
 
 impl Link {
