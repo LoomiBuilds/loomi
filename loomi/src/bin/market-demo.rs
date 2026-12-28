@@ -482,7 +482,7 @@ fn show(folder: &Path) {
     good(write(mia.folder.join("about.txt"), "It's only paper, but it floats!\n"));
     let (coin, orders) = {
         let (town, robots, wallet) = (&town, &robots, &mut wallet);
-        std::thread::scope(|scope| {
+        scope(|scope| {
             // They don't wait until she has read what her wallet says.
             let robots = scope.spawn(move || rush(town, wallet, robots));
             mia.does_aloud("wallet open-market", "1000000 BOAT Paper Boat about about.txt");
