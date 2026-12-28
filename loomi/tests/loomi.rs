@@ -16835,7 +16835,7 @@ fn whoever_comes_last_in_the_opening_pays_what_the_first_one_pays() {
     let same: Vec<_> = people[..5].iter().chain(Some(ann)).map(|who| has(&end, who)).collect();
     let back = same[0].0 - 400;
     assert_eq!(same, vec![(400 + back, 0); 6]);
-    let (threads_in, coins_in) = (FIRST_THREADS + 600 - 3, 1_000_000 - 6 * share);
+    let (threads_in, coins_in) = (FIRST_THREADS_BEFORE + 600 - 3, 1_000_000 - 6 * share);
     let worth = share * threads_in / (coins_in + 2 * 6 * share);
     assert_eq!(back as u64, worth * 99 / 100);
     assert!(back == 55, "{}", back);
