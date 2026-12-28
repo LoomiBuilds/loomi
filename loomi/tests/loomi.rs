@@ -19872,7 +19872,7 @@ fn a_wallet_in_a_page_comes_back_with_twelve_words() {
     let stranger = ReceiverKeys::new().address();
     write((0..9).map(|i| {
         let (hidden, note) = CoinNote::new(if i == 4 { &hers } else { &stranger }, 100 * loom).unwrap();
-        Event::HiddenDeposit(HiddenDeposit::with_note(&bank, &hidden, Some(note), stamps.make(machine.borrow().2)))
+        Event::HiddenDeposit(HiddenDeposit::with_note(&bank, &hidden, Some(note), stamp()))
     }).collect());
     write(vec![Event::Transaction(Transaction::new(&bank, key.pubkey(), 3 * loom as i64, stamps.make(machine.borrow().2)))]);
     let signed = |found: &serde_json::Value| -> Vec<Event> { found.as_array().unwrap().iter().map(signed_in_a_browser).collect() };
