@@ -341,7 +341,7 @@ impl<'a> Gang<'a> {
     }
 
     fn flood(mut self) {
-        let (mut buffer, mut last_turn, mut was_refused) = (vec![0; PACKET + 1], 0, false);
+        let (mut last_turn, mut was_refused) = (0, false);
         while !self.sent.is_over.load(Ordering::Relaxed) {
             let now = self.town.turn();
             if self.messages.is_empty() || (now != last_turn && now % 8 == 0) || was_refused != self.is_refused() {
