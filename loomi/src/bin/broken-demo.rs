@@ -877,7 +877,7 @@ fn check_programs(
     town: &Town,
     programs: Programs,
     invitation: &Invitation,
-    (eve, baker): (&Wallet, &KeyPair),
+    people: Vec<(&str, &Wallet, ReceiverKeys)>,
     paid: (i64, u64, usize),
     proven: Vec<(String, Vec<u8>)>,
     mut sightings: Vec<Sighting>,
