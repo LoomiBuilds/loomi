@@ -349,6 +349,9 @@ pub struct Machine {
     elsewhere: VecDeque<((Hash, u64), Option<Stakes>)>,
     /// How often it went through a whole history for that.
     sides_worked_out: usize,
+    /// How often it did in the turn `looked_in`, by who signed the piece that it was for.
+    looks: HashMap<PublicKey, usize>,
+    looked_in: u64,
     /// Somebody voted for this slot, and it is too far ahead to know who counts there.
     heard_ahead: Option<u64>,
     /// Every turn that passed the check, also the ones that aren't in `history`.
