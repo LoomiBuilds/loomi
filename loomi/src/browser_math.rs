@@ -114,10 +114,13 @@ const mod = (number, size) => { const rest = number % size; return rest < 0n ? r
 const field = (number) => mod(number, P);
 const scalar = (number) => mod(number, ORDER);
 const power = (base, times, size) => {
+    // Four bits at a time, because nearly every bit of the numbers used here is a one.
+    const table = [1n];
+    for (let i = 1; i < 16; i++) table.push(table[i - 1] * base % size);
     let found = 1n;
-    for (const bit of times.toString(2)) {
-        found = found * found % size;
-        if (bit === '1') found = found * base % size;
+    for (const digit of times.toString(16)) {
+        for (let i = 0; i < 4; i++) found = found * found % size;
+        found = found * table[parseInt(digit, 16)] % size;
     }
     return found;
 };
