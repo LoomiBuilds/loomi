@@ -14902,6 +14902,71 @@ fn a_liar_goes_on_until_both_stories_are_heard() {
     fs::remove_dir_all(&folder).unwrap();
 }
 
+/// The key that belongs to these two numbers. It is only good for trying the same thing twice.
+fn same_key(number: u64, i: usize) -> KeyPair {
+    use sha2::Digest;
+    let secret = hash(&serialize(&(number, i as u64)).unwrap());
+    let public = sha2::Sha512::digest(&secret);
+    let mut half = [0; 32];
+    half.copy_from_slice(&public[..32]);
+    let public = curve25519_dalek::EdwardsPoint::mul_base_clamped(half).compress();
+    let mut file = KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).unwrap().to_vec();
+    file[16..48].copy_from_slice(&secret);
+    file[53..].copy_from_slice(public.as_bytes());
+    KeyPair::from_pkcs8(untrusted::Input::from(&file)).unwrap()
+}
+
+#[test]
+fn nobody_waits_for_somebody_who_waits_for_them() {
+    let stakes_of = [1_000, 1_000, 1_000, 1_000, 1_000, 184, 292, 433];
+    let mut late = vec![];
+    // With the first two of these the last vote of the one that is gone was only heard by a few. It counted for
+    // them and not for the rest, so each side was sure that it had more votes, and nothing was ever settled.
+    // It is rare: I had to try a few thousand numbers to find these two.
+    for number in vec![30_361, 40_356, 1, 2] {
+        let mut dice = solana::dice::Dice::new(number, "cuts");
+        let (bank, seed) = (same_key(number, 9), hash(&number.to_be_bytes()));
+        let keys = || (0..8).map(|i| same_key(number, i));
+        let stakes: HashMap<_, _> = keys().zip(&stakes_of).map(|(key, stake)| (key.pubkey(), *stake)).collect();
+        let start = create_entry(&seed, 0, vec![]);
+        let money = Transaction::new(&bank, bank.pubkey(), 10_000, seed);
+        let opening = vec![start.clone(), create_entry(&start.id, 0, vec![Event::Transaction(money)])];
+        let network = Network::new(seed, opening, &stakes, 5);
+        let mut machines: Vec<Machine> = keys().map(|key| network.machine(key).unwrap()).collect();
+        let mut turn = 0;
+        let mut live = |machines: &mut Vec<Machine>, turns: u64, sides: &[Vec<usize>]| {
+            for _ in 0..turns {
+                sides.iter().for_each(|side| live_through(machines, side, turn));
+                turn += 1;
+            }
+            turn
+        };
+        let all: Vec<usize> = (0..8).collect();
+        for _ in 0..6 {
+            live(&mut machines, dice.between(1, 4), &[all.clone()]);
+            let side = dice.below(256);
+            let (here, there): (Vec<usize>, Vec<usize>) = all.iter().partition(|i| side >> **i & 1 == 1);
+            live(&mut machines, dice.between(1, 9), &[here, there]);
+        }
+        // One stops, on whatever road it is. The others go on for a while, then another one is gone for good, and
+        // they aren't enough. When the first one is back, they are.
+        let without = |off: &[usize]| all.iter().cloned().filter(|i| !off.contains(i)).collect::<Vec<usize>>();
+        live(&mut machines, dice.between(0, 15), &[without(&[1])]);
+        live(&mut machines, dice.between(5, 30), &[without(&[1, 4])]);
+        let back = live(&mut machines, 0, &[]);
+        let slot = |machines: &[Machine]| machines[0].certain().map_or(0, |vote| vote.slot);
+        let mut waited = 0;
+        while slot(&machines) <= back && waited < 60 {
+            live(&mut machines, 1, &[without(&[4])]);
+            waited += 1;
+        }
+        if waited > 20 {
+            late.push((number, waited));
+        }
+    }
+    assert!(late.is_empty(), "with these numbers it took so many turns: {:?}", late);
+}
+
 #[test]
 fn a_ledger_that_was_broken_on_purpose_is_always_caught() {
     let folder = std::env::temp_dir().join(format!("loomi-broken-{}", std::process::id()));
