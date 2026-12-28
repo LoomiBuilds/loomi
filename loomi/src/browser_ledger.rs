@@ -13,8 +13,7 @@
 //! What it can't notice: a machine that shows a ledger from a while ago, where all is true but the newest part is missing. So it
 //! says how far behind the clock that is, and never goes back itself.
 //!
-//! And the machines that vote are the ones from the opening here. If others have a say later, it stops and says so. It doesn't
-//! follow them yet, as the wallet in Rust does.
+//! Others can vote later than at the start. How it follows them is in browser_voters.
 
 pub const SCRIPT: &str = r###"
 // Did whoever has this key sign this? The points are compared as bytes, and there is one way to write the number.
@@ -71,17 +70,18 @@ const readOpeningEvent = (reader, found) => {
         if (reader.u32() !== 0) throw new Error('this opening has something in it that this wallet does not know');
         reader.u64();
         [key32, (r) => r.u64(), key32, (r) => r.sized(64)].forEach((read) => read(reader));
-    } else if (kind === 8) reader.u64();
+    } else if (kind === 8) found.price = reader.u64();
     else if (kind === 9) found.period = reader.size();
     else if (kind === 10) {
         reader.list((r) => [key32(r), r.u64()]);
-        reader.u64();
+        found.reward = reader.u64();
+        found.isOpen = true;
     } else if (kind === 14) found.rules = reader.u32();
     else throw new Error('this opening has something in it that this wallet does not know');
     found.events.push(reader.since(start));
 };
 const readOpening = (bytes) => {
-    const [reader, found] = [new Reader(bytes), { events: [], period: PERIOD, rules: 1 }];
+    const [reader, found] = [new Reader(bytes), { events: [], period: PERIOD, rules: 1, price: 0n, reward: 0n, isOpen: false }];
     const seed = key32(reader);
     reader.list(() => {
         reader.u64();
@@ -185,7 +185,7 @@ const believe = (what, check) => {
 };
 
 class Ledger {
-    #ask; #opening; #root; #purses = []; #digits = { accounts: 0, holdings: 0 }; #votes = new Map();
+    #ask; #opening; #root; #voters; #purses = []; #digits = { accounts: 0, holdings: 0 }; #votes = new Map();
     turns = 0;
 
     // The name has to come from somewhere else than the machine. ask gets a path of the door and gives back what it answers.
@@ -205,13 +205,32 @@ class Ledger {
         });
         ledger.#root = new Root();
         ledger.#opening.events.forEach((event) => ledger.#root.add(event));
+        ledger.#voters = new Voters(ledger.#opening, hex(ledger.#root.hash()));
+        ledger.#needRules(ledger.#opening.rules);
         return ledger;
     }
 
     turnNow() { return Math.floor((Date.now() - this.#opening.startedAt) / this.#opening.turnMs); }
     // How many turns ago the newest thing was that this has seen. If it is many, the machine is behind, or it hides something.
     behind() { return Math.max(0, this.turnNow() - this.turns); }
-    stamp() { return stamp(this.#opening.stampName, Math.max(0, this.turnNow()), this.#opening.period); }
+    // Every payment needs one of these, and what it costs goes by it. Nobody gets one while there are rules that this doesn't know.
+    stamp(turn = Math.max(0, this.turnNow())) {
+        this.#needRules(this.#voters.rulesIn(Math.floor(turn / this.#opening.period)));
+        return stamp(this.#opening.stampName, turn, this.#opening.period);
+    }
+    // What one step costs with a stamp from this turn, in threads. A small payment is one step.
+    price(turn = Math.max(0, this.turnNow())) { return this.#voters.priceIn(Math.floor(turn / this.#opening.period)); }
+    // The machines that vote in this turn, and how much each has at stake.
+    voters() { return new Map(this.#voters.in(this.#voters.now())); }
+    // The rules that count, and if there are new ones to come, from which turn on.
+    rules() {
+        const [now, [from, version]] = [this.#voters.now(), this.#voters.starts[this.#voters.starts.length - 1]];
+        return { version: this.#voters.rulesIn(now), next: from > now ? { turn: from * this.#opening.period, version } : null };
+    }
+    #needRules(version) {
+        if (version > KNOWN_RULES) throw new Error('this network has new rules, and this wallet does not know them yet. it signs nothing now. ' +
+            'your money still belongs to you. get the new version of this page');
+    }
 
     // This purse reads along. It has to be there before the first turn is read.
     follow(purse) {
@@ -222,20 +241,25 @@ class Ledger {
 
     // Read everything new. All of it is checked before any of it is used.
     async catchUp() {
-        const [root, events] = [this.#root.copy(), []];
+        const [root, voters, events] = [this.#root.copy(), this.#voters.copy(), []];
         for (let next = this.turns; ;) {
             const page = await this.#ask('/turns/' + next);
             const vote = believe('turns that nobody can read', () => {
-                for (const event of page.events.map(unhex)) {
-                    root.add(event);
-                    events.push(event);
+                const written = page.events.map(unhex);
+                for (const [turn, count] of page.turns) {
+                    const those = written.splice(0, count);
+                    if (!(turn >= next && turn < page.ask_next_from_turn) || !(count > 0) || those.length !== count) throw new Error();
+                    those.forEach((event) => root.add(event));
+                    voters.read(turn, those, hex(root.hash()));
+                    events.push(...those);
                 }
-                return page.votes && this.#decided(page.votes);
+                if (written.length) throw new Error();
+                voters.rest(page.ask_next_from_turn);
+                return page.votes && this.#decided(page.votes, voters);
             });
             if (vote) {
-                if (vote.root !== hex(root.hash())) throw caught('something else than what the machines agreed on');
-                this.turns = vote.turns;
-                this.#root = root;
+                if (vote.root !== hex(root.hash()) || vote.turns !== voters.turns) throw caught('something else than what the machines agreed on');
+                [this.turns, this.#root, this.#voters] = [vote.turns, root, voters];
                 break;
             }
             if (!(page.ask_next_from_turn > next)) throw caught('turns that lead nowhere');
@@ -258,8 +282,10 @@ class Ledger {
             this.#digits[kind]++;
             answer = await this.#ask('/' + kind + '/' + key.slice(0, this.#digits[kind]));
         }
+        // Who votes that far ahead is in turns that it hasn't read.
+        if (!this.#voters.for(answer.up_to_turn + 1)) await this.catchUp();
         return believe('an amount without proof', () => {
-            const vote = this.#decided(answer.votes);
+            const vote = this.#decided(answer.votes, this.#voters);
             for (const group of answer.groups) {
                 const accounts = group.accounts.map((account) => readAccount(unhex(account)));
                 // Each one names the next, so a gap shows that somebody has nothing.
@@ -273,38 +299,38 @@ class Ledger {
     }
 
     // What more than two thirds of the stake pledged. See certain in agreement.rs.
-    #decided(votes) {
+    #decided(votes, known) {
         const said = votes.join();
-        if (!this.#votes.has(said)) {
-            const [counts, voters] = [new Map(), this.#opening.voters];
-            const total = [...voters.values()].reduce((sum, stake) => sum + stake, 0n);
-            if (votes.length > 2 * voters.size) throw caught('more votes than there are machines');
-            for (const bytes of new Set(votes)) {
+        if (known !== this.#voters || !this.#votes.has(said)) {
+            const all = votes.map((bytes) => {
                 const reader = new Reader(unhex(bytes));
-                const voter = key32(reader);
-                const start = reader.at;
-                const slot = reader.size();
-                key32(reader);
-                const [root, balances, holdings] = [0, 0, 0].map(() => reader.maybe((r) => hex(key32(r))));
-                const choice = reader.since(start);
-                const [sig, stake] = [reader.sized(64), voters.get(hex(voter)) || 0n];
+                const vote = readVote(reader);
                 reader.end();
+                return vote;
+            });
+            // They are all for the same thing, or something is wrong.
+            const [first] = all;
+            if (!first || all.some((vote) => !same(vote.choice, first.choice))) throw caught('votes that do not fit together');
+            const voters = known.for(first.slot);
+            if (!voters) throw caught('votes for a time that is too far ahead');
+            const [enough, signed] = [2n * total(voters.values()), new Map()];
+            for (const vote of all) {
+                const stake = voters.get(vote.voter) || 0n;
                 // Somebody with more than two thirds alone doesn't have to wait for anybody before a pledge.
-                const labels = 3n * stake > 2n * total ? ['loomi pledge', 'loomi vote'] : ['loomi pledge'];
-                if (!stake || !labels.some((label) => signedBy(voter, cat(text(label), choice), sig))) continue;
-                const count = counts.get(hex(choice)) || { voters: new Map(), turns: slot, root, balances, holdings };
-                counts.set(hex(choice), count);
-                count.voters.set(hex(voter), stake);
+                const labels = 3n * stake > enough ? ['loomi pledge', 'loomi vote'] : ['loomi pledge'];
+                if (stake && !signed.has(vote.voter) && labels.some((label) => isSigned(vote, label))) signed.set(vote.voter, stake);
             }
-            const enough = [...counts.values()].filter((count) => 3n * [...count.voters.values()].reduce((a, b) => a + b) > 2n * total);
-            if (enough.length !== 1) {
-                throw caught('too few votes. or others vote in this network now than at its start, and this wallet does not know them yet');
-            }
+            if (3n * total(signed.values()) <= enough) throw caught('too few votes');
+            const vote = { turns: first.slot, root: first.root, balances: first.balances, holdings: first.holdings };
+            if (known !== this.#voters) return this.#notOlder(vote);
             // The last few are enough. Everybody asks for the same ones.
             if (this.#votes.size > 4) this.#votes.clear();
-            this.#votes.set(said, enough[0]);
+            this.#votes.set(said, vote);
         }
-        const vote = this.#votes.get(said);
+        return this.#notOlder(this.#votes.get(said));
+    }
+
+    #notOlder(vote) {
         if (vote.turns < this.turns) throw caught('something older than what this wallet has seen');
         return vote;
     }

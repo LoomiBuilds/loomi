@@ -15,10 +15,11 @@
 
 use browser_ledger;
 use browser_math;
+use browser_voters;
 
 /// All of it. It puts one thing on the page, called loom.
 pub fn script() -> String {
-    ["'use strict';\n(() => {", browser_math::SCRIPT, SCRIPT, browser_ledger::SCRIPT, "})();\n"].concat()
+    ["'use strict';\n(() => {", browser_math::SCRIPT, SCRIPT, browser_ledger::SCRIPT, browser_voters::SCRIPT, "})();\n"].concat()
 }
 
 const SCRIPT: &str = r###"

@@ -120,6 +120,8 @@ pub struct Written {
     pub up_to_turn: u64,
     pub ask_next_from_turn: u64,
     pub events: Vec<String>,
+    /// In which turns they were written: the number of the turn, and how many there are in it. A turn with nothing in it isn't here.
+    pub turns: Vec<(u64, usize)>,
     /// The votes for the ledger that ends here. They are missing if there is more to ask for.
     pub votes: Option<Vec<String>>,
 }
@@ -179,15 +181,16 @@ impl WrittenDown {
         event.checked_sub(1).map_or(0, |before| self.ends[before])
     }
 
-    /// The events from this turn on and before `end`, and the turn after the last of them.
-    fn from(&self, turn: usize, end: usize) -> (Vec<String>, usize) {
+    /// The events from this turn on and before `end`, how many of them are in which turn, and the turn after the last of them.
+    fn from(&self, turn: usize, end: usize) -> (Vec<String>, Vec<(u64, usize)>, usize) {
         let before = |turn: usize| turn.checked_sub(1).map_or(0, |last| self.turns[last]);
         let (first, mut next) = (before(turn), turn);
         while next < end && (next == turn || self.end_of(before(next)) - self.end_of(first) < MOST_WRITTEN) {
             next += 1;
         }
         let events = (first..before(next)).map(|event| hex(&self.bytes[self.end_of(event)..self.ends[event]]));
-        (events.collect(), next)
+        let counts = (turn..next).map(|turn| (turn as u64, before(turn + 1) - before(turn))).filter(|(_, count)| *count > 0);
+        (events.collect(), counts.collect(), next)
     }
 }
 
@@ -257,10 +260,10 @@ impl Shelf {
         if turn > sure.turns {
             return Err(Problem::Missing(format!("this machine only knows the turns up to {}", sure.turns - 1)));
         }
-        let (events, next) = self.written.from(turn as usize, sure.turns as usize);
+        let (events, turns, next) = self.written.from(turn as usize, sure.turns as usize);
         let next = next as u64;
         let votes = Some(all_in_hex(&sure.votes)).filter(|_| next == sure.turns);
-        Ok(Written { network: self.network(), up_to_turn: sure.turns - 1, ask_next_from_turn: next, events, votes })
+        Ok(Written { network: self.network(), up_to_turn: sure.turns - 1, ask_next_from_turn: next, events, turns, votes })
     }
 
     /// Everybody whose key starts like this. It says nothing about which of them somebody wants to know about.
