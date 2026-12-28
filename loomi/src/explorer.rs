@@ -356,7 +356,7 @@ fn explain_work(
 ) -> Vec<String> {
     let mut lines = vec![];
     for payment in &work.payments {
-        lines.push(format!("{} pays {} {}", name, short(&payment.to), payment.tokens));
+        lines.push(format!("{} pays {} {}", name, short(&payment.to), threads(payment.tokens)));
     }
     for payment in &work.coin_payments {
         let (to, coin) = (short(&payment.to), short(&payment.coin));
