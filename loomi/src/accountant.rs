@@ -20,6 +20,7 @@ use ledger::verify_slice;
 use machine::LONGEST_ENTRY;
 use market::TradeError;
 use mint::Mint;
+use packed;
 use plan::{Plan, Witness};
 use pool::{Order, Side};
 use price::Prices;
