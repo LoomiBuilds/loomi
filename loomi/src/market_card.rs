@@ -93,8 +93,8 @@ impl MarketCard {
             },
             format!("  {} and {} of the coin are in there. nobody can take them out without a trade", count(&self.threads),
                 self.coins),
-            format!("  its maker bought {} of it in the opening with the key that made it, and got {} from the trades of \
-                everybody. nobody can see what they bought with another key", self.maker_bought_in_opening,
+            format!("  its maker bought {} of it {} with the key that made it, and got {} from the trades of \
+                everybody. nobody can see what they bought with another key", self.maker_bought_early, early,
                 count(&self.maker_got)),
         ]
     }
