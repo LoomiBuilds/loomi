@@ -95,6 +95,7 @@ pub mod tally;
 pub mod tap;
 pub mod test_network;
 pub mod threads;
+pub mod trades;
 pub mod transaction;
 pub mod turn;
 pub mod two_stories;
