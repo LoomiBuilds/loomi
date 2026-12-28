@@ -397,7 +397,7 @@ fn show(folder: &Path) {
         wishes there are and whoever makes them.", turns, got, GREED, EVERY);
     assert!(got as u64 <= turns / EVERY + 1 && got < GREED, "rex got more than there should be");
     let line = giver.wait_for("left to give");
-    let left: u64 = found(line.split(' ').filter_map(|word| word.parse().ok()).last());
+    let left = found(line.split("it has ").nth(1).and_then(threads::read));
     let invitation = &greedy.invitation;
     let gifts = left / (found(invitation.gift) + invitation.network.price());
     println!("there is still {} left. for all of it he has to beat everyone else {} times in a row. that takes \
