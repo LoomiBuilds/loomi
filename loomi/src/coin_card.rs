@@ -5,7 +5,9 @@
 //! helps whoever copies one. Names can only have plain letters, numbers and spaces in them, see `coin_name`, so they
 //! can't break a page.
 //!
-//! What it leaves out is who has how much. Everyone can work that out from the ledger, but there is no need to
+//! If the coin has a market, its price is in here too, see `market_card`, with the newest rounds.
+//!
+//! What it leaves out is who has how much, and who traded. Everyone can work that out from the ledger, but there is no need to
 //! put a list of people next to each coin.
 
 use coin_finder;
