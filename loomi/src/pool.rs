@@ -7,7 +7,7 @@
 //! paid for.
 //!
 //! There, each trade has its own price, and whoever puts them in order can put their own in front of somebody else's.
-//! Here all trades of a round are settled together, at one price. The order in which they came isn't even in the
+//! Here all trades of a turn are settled together, at one price. The order in which they came isn't even in the
 //! sum. Settling in batches is an old idea against being first (Budish, Cramton and Shim, 2015), and Penumbra and CoW
 //! Swap do it on other chains, as far as I know.
 //!
