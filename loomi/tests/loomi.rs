@@ -20003,7 +20003,7 @@ fn a_wallet_in_a_page_gets_test_money_and_pays_with_it() {
             await ledger.catchUp();
         }
         console.log(JSON.stringify({
-            got: got.toString(), has: has.toString(), left: purse.total().toString(), told, tookMs, speed: digged.speed, refusals, answer, good,
+            got: got.toString(), has: has.toString(), left: purse.total().toString(), told, tookMs, speed: digged.speed, refusals, refused, answer, good,
             sent: sent.map(([path]) => path), addresses: [wallet.hiddenAddress, wallet.openAddress].filter((address) => sent.some(([, text]) => text.includes(address.split('-')[1].slice(0, 64)))),
         }));
         process.exit(0);
