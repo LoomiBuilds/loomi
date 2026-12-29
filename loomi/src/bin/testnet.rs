@@ -83,7 +83,21 @@ pub fn run_with(args: &[OsString]) {
     }
 }
 
-fn open(folder: &Path, address: &str) -> Result<()> {
+fn read_door(text: Option<&str>) -> Result<Option<SocketAddr>> {
+    let problem = "a door is at an address such as 127.0.0.1:8080";
+    text.map(|text| text.parse().map_err(|_| Error::new(ErrorKind::InvalidInput, problem))).transpose()
+}
+
+/// If something else is there already, say so now. Otherwise the second machine would try again and again.
+fn free_door(text: Option<&str>) -> Result<Option<SocketAddr>> {
+    let door = read_door(text)?;
+    if let Some(address) = door {
+        TcpListener::bind(address).map_err(|err| Error::new(err.kind(), format!("the door can't be at {}: {}", address, err)))?;
+    }
+    Ok(door)
+}
+
+fn open(folder: &Path, address: &str, door: Option<SocketAddr>) -> Result<()> {
     let problem = "an address looks like 127.0.0.1:4001";
     let address = address.parse().map_err(|_| Error::new(ErrorKind::InvalidInput, problem))?;
     if folder.exists() {
