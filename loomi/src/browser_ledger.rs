@@ -104,7 +104,7 @@ const readOpening = (bytes) => {
     return found;
 };
 
-// Did somebody make a coin with this? Then its id is the signature. There are three ways, see user_coin.rs.
+// Did somebody make a coin with this? There are three ways, see user_coin.rs, and readNewCoin for what is in it.
 const isNewCoin = (event) => {
     const [kind, plan, action] = [0, 44, 48].map((at) => Number(toNumber(event.slice(at, at + 4))));
     return kind === 0 && plan === 3 && [0, 5, 6].includes(action);
