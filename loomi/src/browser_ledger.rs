@@ -205,7 +205,7 @@ class Ledger {
         const ledger = new Ledger();
         ledger.#ask = async (...said) => {
             const answer = await ask(...said);
-            if (answer.problem) throw new Error(answer.problem);
+            if (answer.problem) throw Object.assign(new Error(answer.problem), { isRefusal: true });
             return answer;
         };
         const expected = unspell('network-', name, 16);
