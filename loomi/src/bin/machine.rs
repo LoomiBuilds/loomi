@@ -361,6 +361,22 @@ fn join_at(folder: &Path, door: &str, name: &str) -> Result<()> {
     }
 }
 
+/// Make a file with a wallet in it, for a website.
+fn page(folder: &Path, door: &str, file: &Path) -> Result<()> {
+    if !browser_page::is_door(door) {
+        let problem = "say where browsers reach the door, such as https://wallet.example, with nothing behind it";
+        return Err(Error::new(ErrorKind::InvalidInput, problem));
+    }
+    let name = spelled::network(&Home::open(folder)?.invitation()?.name());
+    let text = browser_page::page(&name, Some(door));
+    // It never writes over something.
+    OpenOptions::new().write(true).create_new(true).open(file)?.write_all(text.as_bytes())?;
+    let print: String = hash(text.as_bytes()).iter().map(|byte| format!("{:02x}", byte)).collect();
+    println!("{} is a wallet for {}, and it talks to {}.\nits fingerprint (sha-256) is {}\n\n{}", file.display(), name, door, print,
+        browser_page::GUIDE);
+    Ok(())
+}
+
 fn start_with(folder: &Path, extras: &Extras) -> Result<()> {
     let door = extras.door.map(read_address).transpose()?;
     let tap = extras.tap.map(open_tap).transpose()?;
