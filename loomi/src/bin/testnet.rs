@@ -207,7 +207,7 @@ fn run(network: &TestNetwork, password: &str, door: Option<SocketAddr>) -> Resul
 }
 
 /// Be one machine, until whoever started this is gone.
-fn be_one(folder: &Path, tap: Option<&Path>) -> Result<()> {
+fn be_one(folder: &Path, tap: Option<&Path>, door: Option<SocketAddr>) -> Result<()> {
     let key = match tap {
         Some(wallet) => Some(solana::key_file::open_locked(wallet, &password::ask()?)?),
         None => None,
