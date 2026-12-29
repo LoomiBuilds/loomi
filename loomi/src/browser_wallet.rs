@@ -321,6 +321,7 @@ const openWallet = (secret) => {
     return {
         key,
         marketKey,
+        address,
         openAddress: openAddress(key.pub),
         hiddenAddress: spell('hidden-', cat(encode(address.view), encode(address.spend))),
         newPurse: () => new Purse({ view, spend, address }),
