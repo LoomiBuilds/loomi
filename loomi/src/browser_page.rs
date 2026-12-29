@@ -168,7 +168,7 @@ const BODY: &str = r###"<header><b>loom wallet</b><span class="tag">test money, 
         <h2>get paid</h2>
         <label>your address for money, in private<textarea id="hidden" class="address" rows="5" readonly></textarea></label>
         <button type="button" class="copy">copy</button>
-        <label>your address for coins that people made. everyone sees what this one gets, so give it only to people who may know that it is yours<textarea id="public" class="address" rows="2" readonly></textarea></label>
+        <label>your address for coins that people made. everyone sees what this one gets, so give it only to people who may know that it is yours<textarea id="public" class="address" rows="3" readonly></textarea></label>
         <button type="button" class="copy">copy</button>
     </section>
     <details class="card">
