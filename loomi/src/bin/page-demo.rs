@@ -1,6 +1,6 @@
 //! Tom has nothing but a browser. He opens a page, gets test money, buys a coin that mia made, sells some of it and pays her in secret.
 //! Then his computer is gone. Mia pays him while no computer in the world has his wallet. All he has is a piece of paper
-//! with twelve words, and a new browser that knows nothing. Run it with cargo run --bin page-demo. It takes about two minutes, and makes
+//! with twelve words, and a new browser that knows nothing. Run it with cargo run --bin page-demo. It takes less than a minute, and makes
 //! new keys each time.
 //!
 //! The network, mia's machine and her wallet are the real programs, each a process of its own. Tom's page is the real one in a real
