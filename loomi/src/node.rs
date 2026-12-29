@@ -621,11 +621,14 @@ fn run(
         }
 
         // What a guest handed in goes the same quiet way as if a wallet had sent it.
-        let events = mem::replace(&mut *handed.lock().unwrap(), vec![]);
-        for event in events {
+        let all = mem::replace(&mut *handed.lock().unwrap(), vec![]);
+        for something in all {
             let now = turn.unwrap_or(0);
             ways.pick(now, &link.members());
-            let messages = machine.lock().unwrap().hand_on(event, true, now);
+            let messages = match something {
+                Handed::Event(event) => machine.lock().unwrap().hand_on(event, true, now),
+                Handed::Wish(wish) => machine.lock().unwrap().pass_wish(wish, true, now),
+            };
             link.send(ways.send(link, messages, false));
         }
 
