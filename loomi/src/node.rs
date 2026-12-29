@@ -230,7 +230,7 @@ impl Node {
         let visitors = Arc::new(AtomicUsize::new(0));
         let (own_link, own_machine) = (link.clone(), machine.clone());
         let own_visitors = visitors.clone();
-        let handed: Arc<Mutex<Vec<Event>>> = Arc::default();
+        let handed: Arc<Mutex<Vec<Handed>>> = Arc::default();
         let own_handed = handed.clone();
         Ok(Node {
             addr,
