@@ -20066,7 +20066,8 @@ fn a_page_works_out_a_price_like_every_other_wallet() {
                         let least = preview.within(*percent);
                         vec![*percent, least, preview.squeezed(least)].iter().map(|number| number.to_string()).collect::<Vec<_>>()
                     }).collect::<Vec<_>>();
-                    serde_json::json!([[preview.gets, preview.worse, preview.back].iter().map(|number| number.to_string()).collect::<Vec<_>>(), limits])
+                    let gets: Vec<_> = [preview.gets, preview.worse, preview.back].iter().map(|number| number.to_string()).collect();
+                    serde_json::json!([gets, limits])
                 }));
             }
             let has = books.coins.balance(&made.sig, &bank.pubkey());
