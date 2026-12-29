@@ -477,6 +477,13 @@ pub struct Machine {
     findings: Vec<Finding>,
 }
 
+fn is_ring_payment(event: &Event) -> bool {
+    match *event {
+        Event::RingPayment { .. } => true,
+        _ => false,
+    }
+}
+
 impl Machine {
     /// Everything but the keypair has to be the same on every machine. `opening` is a history
     /// that starts at `seed`, usually just the two entries that a mint makes, and `stakes` says
