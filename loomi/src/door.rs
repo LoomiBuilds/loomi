@@ -334,6 +334,18 @@ impl Desk {
         Answer::good(::serde_json::to_string(&taken).expect("this is only text"))
     }
 
+    /// Was one of the coins that a private payment names really used? That can only be checked with the ledger. The machine
+    /// isn't held up by it, because it only looks up the coins.
+    fn is_from_its_ring(&self, event: &Event) -> bool {
+        match *event {
+            Event::RingPayment { ref payment, ref last_id } => {
+                let members = self.guest.look(|machine| machine.ring_members(payment)).and_then(|members| members);
+                members.map_or(false, |members| payment.verify_rings(&members, last_id))
+            }
+            _ => true,
+        }
+    }
+
     /// Somebody wants test money. Nothing in here says who, and this doesn't look at where it came from.
     fn take_wish(&self, body: &[u8]) -> Answer {
         let gift = match self.gift {
