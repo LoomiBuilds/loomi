@@ -50,6 +50,7 @@ use bincode::{serialize, serialized_size};
 use branches::Branches;
 use check_up::{CheckUp, Untrue};
 use checked::{Checked, Signatures};
+use coin_ring::Member;
 use crowd::random_below;
 use entry::Entry;
 use event::Event;
