@@ -135,6 +135,9 @@ class Purse {
         }
     }
 
+    // Is a coin with this hidden amount in the ledger, whoever it belongs to?
+    hasSeen(commitment) { return this.#crowd.some((member) => same(member.commitment, commitment)); }
+
     total() { return this.#coins.reduce((sum, coin) => sum + coin.tokens, 0n); }
 
     // Coins for this much and the fee, oldest first. The fee grows with the size of the payment.
