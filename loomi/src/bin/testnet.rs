@@ -161,7 +161,7 @@ fn is_news(i: usize, line: &str) -> bool {
     !line.starts_with("anyone who should join") && (i == 0 || !line.starts_with("settled up to turn"))
 }
 
-fn run(network: &TestNetwork, password: &str) -> Result<()> {
+fn run(network: &TestNetwork, password: &str, door: Option<SocketAddr>) -> Result<()> {
     let (lines, heard) = channel();
     let mut machines: Vec<(Option<Child>, Instant)> = vec![];
     for i in 0..MACHINES {
