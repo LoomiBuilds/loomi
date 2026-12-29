@@ -20013,6 +20013,7 @@ fn a_wallet_in_a_page_gets_test_money_and_pays_with_it() {
     assert_eq!((&found["got"], &found["has"]), (&"100000000".into(), &"100000000".into()), "{}", found);
     assert_eq!(found["left"], (70 * loom - loom / 2).to_string()[..], "{}", found);
     assert_eq!((&found["told"][0], &found["told"][1]), (&"working".into(), &"asked".into()));
+    assert!(found["refused"].as_str().unwrap().contains("doesn't fit"), "{}", found);
     assert_eq!(found["addresses"], serde_json::json!([]), "it said who asks");
     let refusals: Vec<&str> = found["refusals"].as_array().unwrap().iter().map(|problem| problem.as_str().unwrap()).collect();
     for (problem, expected) in refusals.iter().zip(&["isn't enough work", "asks for something else", "another network", "isn't enough work", "isn't a wish", "isn't a wish", "isn't a wish"]) {
