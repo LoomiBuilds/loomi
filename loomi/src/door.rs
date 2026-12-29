@@ -281,6 +281,7 @@ impl Desk {
             ("GET", "/") => Answer { status: "200 OK", kind: "text/plain", text: GUIDE.to_string() },
             ("OPTIONS", _) => Answer { status: "204 No Content", kind: "text/plain", text: String::new() },
             ("POST", "/transaction") => self.take(&question.body),
+            ("POST", "/wish") => self.take_wish(&question.body),
             ("GET", _) if !self.is_ready.load(Ordering::SeqCst) => {
                 Answer::problem(BUSY, "this door still reads the ledger. ask again in a moment")
             }
