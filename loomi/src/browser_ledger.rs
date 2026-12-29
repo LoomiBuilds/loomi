@@ -198,7 +198,8 @@ class Ledger {
     #ask; #opening; #root; #voters; #purses = []; #coins = []; #digits = { accounts: 0, holdings: 0 }; #votes = new Map();
     turns = 0;
 
-    // The name has to come from somewhere else than the machine. ask gets a path of the door and gives back what it answers.
+    // The name has to come from somewhere else than the machine. ask gets a path of the door and gives back what it answers. If it
+    // gets something as text too, that is to be sent there.
     static async open(name, ask) {
         const ledger = new Ledger();
         ledger.#ask = async (path) => {
