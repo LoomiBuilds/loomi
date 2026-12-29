@@ -124,6 +124,7 @@ pub fn run(args: &[OsString]) {
         (Some(&"join"), 3) => join(Path::new(&args[1]), Path::new(&args[2])),
         (Some(&"join"), 4) => join_at(Path::new(&args[1]), words[2], words[3]),
         (Some(&"move"), 3) => move_to(Path::new(&args[1]), words[2]),
+        (Some(&"page"), 4) => page(Path::new(&args[1]), words[2], Path::new(&args[3])),
         (Some(&"start"), n) if n >= 2 && Extras::read(&args[2..]).is_some() => {
             Extras::read(&args[2..]).map_or(Ok(()), |extras| start_with(Path::new(&args[1]), &extras))
         }
