@@ -112,7 +112,7 @@ fn open(folder: &Path, address: &str, door: Option<SocketAddr>) -> Result<()> {
     run(&network, &password, door)
 }
 
-fn go_on(folder: &Path) -> Result<()> {
+fn go_on(folder: &Path, door: Option<SocketAddr>) -> Result<()> {
     let network = TestNetwork::open(folder)?;
     println!("the password of the wallet with the test money. it can be seen while you type:");
     let password = password::ask()?;
