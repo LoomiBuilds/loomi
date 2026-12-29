@@ -276,6 +276,7 @@ class Ledger {
                     those.forEach((event) => root.add(event));
                     voters.read(turn, those, hex(root.hash()));
                     events.push(...those);
+                    made.push(...those.filter(isNewCoin).map((event) => ({ ...readNewCoin(event), turn })));
                 }
                 if (written.length) throw new Error();
                 voters.rest(page.ask_next_from_turn);
