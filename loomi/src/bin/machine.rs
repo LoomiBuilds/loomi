@@ -85,7 +85,7 @@ use solana::versions::{explain_change, explain_stop, VERSION};
 use std::env::args_os;
 use std::ffi::OsString;
 use std::fs::OpenOptions;
-use std::io::{Error, ErrorKind, Result};
+use std::io::{Error, ErrorKind, Result, Write};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::exit;
