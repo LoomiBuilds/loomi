@@ -20128,7 +20128,7 @@ fn somebody_with_a_page_buys_a_coin_sells_it_again_and_sends_some() {
     ];
     let stranger = ReceiverKeys::new().address();
     let gifts = (0..9).map(|i| {
-        let (hidden, note) = CoinNote::new(if i == 4 { mias.address() } else { stranger.clone() }.as_ref_address(), 100 * loom).unwrap();
+        let (hidden, note) = CoinNote::new(if i == 4 { &hers } else { &stranger }, 100 * loom).unwrap();
         Event::HiddenDeposit(HiddenDeposit::with_note(&bank, &hidden, Some(note), stamp()))
     });
     let events: Vec<Event> = made.iter().cloned().map(Event::Transaction).chain(gifts).collect();
