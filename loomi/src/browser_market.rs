@@ -179,8 +179,8 @@ class Pocket {
             const fee = await this.#send('order', (_, stamp) => (isBuy ? buy : sell)(key, id, brings, least, last, stamp), last);
             const got = isBuy ? await ledger.coin(id, key.pub) - had : await ledger.money(key.pub) - (before - fee);
             // The trade is done, whatever happens to the rest. What stays with the key can still be taken home later.
-            const isHome = key === own && await this.#hide(key).then(() => true, () => false);
-            return { got, isHome };
+            const problem = await (key === own ? this.#hide(key) : Promise.resolve()).then(() => null, (err) => err.message);
+            return { got, problem };
         });
     }
 
