@@ -32,7 +32,7 @@ extern crate solana;
 mod machine_program;
 
 use solana::password;
-use solana::test_network::{TestNetwork, MACHINES};
+use solana::test_network::{TestNetwork, DOOR, MACHINES};
 use std::env::{args_os, current_exe};
 use std::ffi::OsString;
 use std::io::{stdin, BufRead, BufReader, Error, ErrorKind, Read, Result, Write};
