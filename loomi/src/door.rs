@@ -19,6 +19,7 @@
 //! machine still has the rest.
 
 use bincode::{deserialize, serialize};
+use browser_page;
 use event::Event;
 use home::Invitation;
 use node::{Clock, Guest};
