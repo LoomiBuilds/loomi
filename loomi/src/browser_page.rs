@@ -90,6 +90,7 @@ textarea { resize: vertical; overflow-wrap: anywhere; }
 .face { width: 3rem; height: 3rem; border-radius: .6rem; image-rendering: pixelated; display: grid; place-items: center; background: var(--main); color: var(--on-main); font-size: 1.3rem; font-weight: 700; }
 .big .face { width: 6rem; height: 6rem; font-size: 2.6rem; }
 .big { display: flex; gap: 1rem; align-items: center; }
+@media (max-width: 32rem) { .coin { grid-template-columns: 3rem 1fr; } .coin .price { grid-column: 2; text-align: left; } .total { font-size: 2.1rem; } }
 dialog { width: min(34rem, calc(100vw - 1rem)); max-height: calc(100vh - 2rem); border: 1px solid var(--line); border-radius: 1rem; background: var(--card); color: var(--ink); padding: 1.2rem; }
 dialog::backdrop { background: #0008; }
 .offer { background: var(--warn); border-radius: .8rem; padding: 1rem; margin: 1rem 0; }
