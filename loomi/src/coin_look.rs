@@ -90,7 +90,7 @@ impl Picture {
 }
 
 /// The usual way to write bytes as text (RFC 4648).
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     let signs = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     bytes.chunks(3).map(|three| {
         let all = (0..3).fold(0u32, |all, i| all << 8 | u32::from(three.get(i).cloned().unwrap_or(0)));
