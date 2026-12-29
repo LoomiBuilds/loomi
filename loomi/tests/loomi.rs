@@ -20036,6 +20036,220 @@ fn a_wallet_in_a_page_gets_test_money_and_pays_with_it() {
 }
 
 #[test]
+fn a_page_works_out_a_price_like_every_other_wallet() {
+    let folder = std::env::temp_dir().join(format!("loomi-js-price-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let loom = 1_000_000u64;
+    let (bank, stakes) = (KeyPair::new(), Some((KeyPair::new().pubkey(), 1_000)).into_iter().collect());
+    let network = Network::open_with_stakes(&bank, 1_000_000 * loom as i64, &stakes, 0, 100, 0).with_rules(VERSION);
+    let stamps = Stamps::with_period(&network.seed, &network.stakes(), 100);
+    let mut one = OneMachine { stamps, ledger: network.opening.clone(), network };
+    let markets: Vec<Transaction> = [1_000, 1_000_000, 1_000_000_000_000_000].iter().map(|supply| one.market(&bank, *supply, "BOAT")).collect();
+    one.write(markets.clone());
+
+    // Small and big markets, when they are new, after somebody bought, and after somebody sold.
+    let (mut said, mut expected) = (vec![], vec![]);
+    for round in 0..3 {
+        let books = one.books();
+        let mut orders = vec![];
+        for made in &markets {
+            let market = books.coins.markets().get(&made.sig).unwrap();
+            let (threads, coins) = market.pool().price();
+            let sells = vec![1, 7, coins / 90, coins / 3, coins * 5].into_iter().map(|brings| (Side::Sell, brings));
+            let buys = vec![1, 99, 30_000, 3 * loom, 20 * loom + 1, 700 * loom, 90_000 * loom].into_iter().map(|brings| (Side::Buy, brings));
+            for (side, brings) in buys.chain(sells) {
+                let preview = Preview::new(market, side, brings, one.turn());
+                said.push(serde_json::json!([threads.to_string(), coins.to_string(), if side == Side::Buy { "buy" } else { "sell" }, brings.to_string()]));
+                expected.push(preview.map_or(serde_json::json!("that is too little to get anything for it"), |preview| {
+                    // The usual limit, and one that is far too wide.
+                    let limits = [preview.usual(), 30].iter().map(|percent| {
+                        let least = preview.within(*percent);
+                        vec![*percent, least, preview.squeezed(least)].iter().map(|number| number.to_string()).collect::<Vec<_>>()
+                    }).collect::<Vec<_>>();
+                    serde_json::json!([[preview.gets, preview.worse, preview.back].iter().map(|number| number.to_string()).collect::<Vec<_>>(), limits])
+                }));
+            }
+            let has = books.coins.balance(&made.sig, &bank.pubkey());
+            let order = if round == 0 { buy(4_000 * loom) } else { sell(has / 2) };
+            orders.push(one.order(&bank, made.sig, order, 5));
+        }
+        one.write(orders);
+    }
+    let found = run_in_node(&folder, r#"
+        const from = performance.now();
+        const found = said.map(([threads, coins, side, brings]) => {
+            try {
+                const look = (percent) => loom.preview({ threads: BigInt(threads), coins: BigInt(coins) }, side, BigInt(brings), percent);
+                const [usual, wide] = [look(), look(30)];
+                return [[usual.gets, usual.worse, usual.back].map(String), [usual, wide].map(({ percent, least, squeezed }) => [percent, least, squeezed].map(String))];
+            } catch (err) { return err.message; }
+        });
+        console.log(JSON.stringify({ found, ms: (performance.now() - from) / said.length }));
+    "#, &serde_json::json!(said));
+    println!("{} previews, each took {} ms", said.len(), found["ms"]);
+    for (i, expected) in expected.iter().enumerate() {
+        assert_eq!(found["found"][i], *expected, "{}", said[i]);
+    }
+    let too_little = expected.iter().filter(|preview| preview.is_string()).count();
+    assert!(too_little > 2 && too_little < expected.len() / 3, "{} of {}", too_little, expected.len());
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn somebody_with_a_page_buys_a_coin_sells_it_again_and_sends_some() {
+    let folder = std::env::temp_dir().join(format!("loomi-js-trades-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (bank, friend, secret, loom) = (KeyPair::new(), KeyPair::new(), [44; 32], 1_000_000u64);
+    let (mia, friends) = (solana::signature::from_secret(&secret), ReceiverKeys::from_keypair(&friend));
+    let mias = ReceiverKeys::from_keypair(&mia);
+    let sockets: Vec<UdpSocket> = (0..2).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let keys: Vec<KeyPair> = (0..2).map(|_| KeyPair::new()).collect();
+    let cards = keys.iter().zip(&addrs).map(|(key, address)| Card { key: key.pubkey(), address: *address }).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank, 10_000 * loom as i64, &stakes, loom / 2, 600, 0).with_rules(VERSION);
+    let stamps = Stamps::new(&network.seed, &network.stakes());
+    let paper = Invitation::new(network, Duration::from_millis(300), cards);
+    let own = keys[1].pubkey();
+    let nodes: Vec<Node> = keys.into_iter().zip(sockets).map(|(key, socket)| {
+        Node::start_locked(paper.network.machine(key).unwrap(), socket, &addrs, paper.clock()).unwrap()
+    }).collect();
+    let door = Door::open(SocketAddr::from(([127, 0, 0, 1], 0)), nodes[1].guest(), paper.clone(), own).unwrap();
+
+    // Two coins that look the same, one without a market, and nine hidden coins. One of those is mia's.
+    let stamp = || stamps.make(0);
+    let picture = Picture::read(&vec!["0123456789abcdef".repeat(2); 32].join("\n")).unwrap();
+    let boat = Transaction::new_coin_with_look(&bank, 1_000_000, CoinName::new("Paper Boat", "BOAT").unwrap(),
+        CoinLook::new("it floats, mostly", Some(picture)).unwrap(), stamp());
+    let made = vec![
+        boat.clone(),
+        Transaction::new_coin_with_market(&bank, 5_000, CoinName::new("Paper B0at", "BAOT").unwrap(), stamp()),
+        Transaction::new_named_coin(&bank, 500, CoinName::new("Toy", "TOY").unwrap(), stamp()),
+    ];
+    let stranger = ReceiverKeys::new().address();
+    let gifts = (0..9).map(|i| {
+        let (hidden, note) = CoinNote::new(if i == 4 { mias.address() } else { stranger.clone() }.as_ref_address(), 100 * loom).unwrap();
+        Event::HiddenDeposit(HiddenDeposit::with_note(&bank, &hidden, Some(note), stamp()))
+    });
+    let events: Vec<Event> = made.iter().cloned().map(Event::Transaction).chain(gifts).collect();
+    assert_eq!(nodes[0].submit_all(events), 12);
+    let start = Instant::now();
+    while nodes[1].look(|machine| machine.settled_after(0, 9_999).unwrap_or(&[]).iter().map(|entry| entry.events.len()).sum::<usize>()) < 12 {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        sleep(Duration::from_millis(50));
+    }
+
+    let said = serde_json::json!({
+        "door": format!("http://{}", door.address()), "name": spelled::network(&paper.name()), "secret": bytes_in_hex(&secret),
+        "friend": [spelled::hidden(&friends.address()), spelled::open(&friend.pubkey())],
+    });
+    let found = run_in_node(&folder, r#"(async () => {
+        const LOOM = 1000000n;
+        // Now and then this machine lies about what is in the markets, or it can't be reached.
+        const machine = { lies: false, isGone: 0 };
+        const ask = async (path, text) => {
+            if (machine.isGone > 0 && machine.isGone--) throw new Error('no line');
+            const answer = await (await fetch(said.door + path, text === undefined ? {} : { method: 'POST', body: text })).json();
+            if (machine.lies && answer.groups) answer.groups = answer.groups.map((group) => ({ ...group, accounts: group.accounts.map((account) => {
+                // Eight bytes behind the key is how much it is.
+                return account.slice(0, 80) + (account.slice(80, 82) === 'ff' ? '00' : 'ff') + account.slice(82);
+            }) }));
+            return answer;
+        };
+        const refuses = (work) => Promise.resolve().then(work).then(() => 'nothing', (err) => err.message);
+        const wallet = loom.openWallet(loom.unhex(said.secret));
+        const ledger = await loom.openLedger(said.name, ask);
+        const purse = ledger.follow(wallet.newPurse());
+        // A page that asks twice at once reads everything once.
+        await Promise.all([ledger.catchUp(), ledger.catchUp()]);
+        const steps = [];
+        const pocket = loom.openPocket(ledger, wallet, purse, (step) => steps.push(step));
+        const coins = ledger.coins();
+        const { id } = coins.find(({ label }) => label === 'BOAT-1');
+        const listed = coins.map(({ label, name, like, text, picture, supply, hasMarket, maker }) =>
+            [label, name, like, text, picture && loom.hex(picture), String(supply), hasMarket, loom.openAddress(maker)]);
+
+        machine.lies = true;
+        const lie = await refuses(() => ledger.market(id));
+        machine.lies = false;
+        const start = await ledger.market(id);
+        const buys = loom.preview(start, 'buy', 40n * LOOM);
+        // The line is gone in the middle of it, and somebody clicks twice.
+        const buying = pocket.trade(id, buys);
+        machine.isGone = 3;
+        const twice = await refuses(() => pocket.trade(id, buys));
+        const bought = await buying;
+        const afterBuying = purse.total();
+        const later = await ledger.market(id);
+
+        // Somebody else was faster, or a machine left the order out for a turn. Then it is too dear, and only the fees are gone.
+        const picky = { ...loom.preview(later, 'buy', 10n * LOOM) };
+        const missed = await pocket.trade(id, { ...picky, least: picky.gets + 1n });
+        const afterMissing = purse.total();
+
+        await pocket.sendCoin(id, said.friend[1], 100n);
+        const sells = loom.preview(await ledger.market(id), 'sell', bought.got - 100n);
+        const sold = await pocket.trade(id, sells);
+        const afterSelling = purse.total();
+        await pocket.pay(said.friend[0], 5n * LOOM);
+        const refusals = [
+            await refuses(() => pocket.trade(id, loom.preview(later, 'sell', 1000n))),
+            await refuses(() => pocket.trade(id, loom.preview(later, 'buy', 500n * LOOM))),
+            await refuses(() => ledger.market(coins[2].id)),
+            await refuses(() => pocket.sendCoin(id, said.friend[0], 1n)),
+        ];
+        const { hidden, open, coins: left } = await ledger.everything(wallet, purse);
+        const numbers = { buys: buys.gets, bought: bought.got, afterBuying, missed: missed.got, afterMissing, sells: sells.gets, sold: sold.got, afterSelling, hidden, open };
+        console.log(JSON.stringify({
+            listed, lie, twice, steps, refusals, isHome: [bought, missed, sold].map(({ isHome }) => isHome), left: left.length,
+            ...Object.fromEntries(Object.entries(numbers).map(([name, number]) => [name, Number(number)])),
+        }));
+        process.exit(0);
+    })().catch((err) => { console.error(err); process.exit(1); });"#, &said);
+
+    // Everything about the coins is from the ledger, and none of it from what the machine says about them.
+    let maker = spelled::open(&bank.pubkey());
+    let dots = "0123456789abcdef".repeat(64);
+    assert_eq!(found["listed"], serde_json::json!([
+        ["BOAT-1", "Paper Boat", ["BAOT-2"], "it floats, mostly", dots, "1000000", true, maker],
+        ["BAOT-2", "Paper B0at", ["BOAT-1"], "", null, "5000", true, maker],
+        ["TOY-3", "Toy", [], "", null, "500", false, maker],
+    ]));
+    assert!(found["lie"].as_str().unwrap().contains("an amount without proof"), "{}", found);
+    assert!(found["twice"].as_str().unwrap().contains("one thing after the other"), "{}", found);
+    let number = |name: &str| found[name].as_u64().unwrap();
+    // She got just what it said before, and pays a fee for each of three things: out of hiding, the order, and back again.
+    let brings = 40 * loom * 99 / 100;
+    assert_eq!((number("buys"), number("bought")), (brings * 1_000_000 / (FIRST_LOOMS + 2 * brings), number("buys")));
+    // There was nothing left to hide after the first one.
+    assert_eq!((number("afterBuying"), number("missed")), (100 * loom - 40 * loom - loom, 0));
+    assert_eq!(number("afterMissing"), number("afterBuying") - 3 * loom / 2);
+    assert_eq!((number("sold"), number("sells")), (number("sells"), number("sells")));
+    // Two for sending some to a friend, and three for selling.
+    assert_eq!(number("afterSelling"), number("afterMissing") + number("sold") - 5 * loom / 2);
+    assert_eq!((number("hidden"), number("open"), number("left")), (number("afterSelling") - 5 * loom - loom / 2, 0, 0));
+    assert_eq!(found["isHome"], serde_json::json!([true, true, true]));
+    assert_eq!(found["steps"], serde_json::json!(["out", "order", "out", "order", "home", "out", "send", "out", "order", "home", "send"]));
+    let refusals: Vec<&str> = found["refusals"].as_array().unwrap().iter().map(|problem| problem.as_str().unwrap()).collect();
+    for (problem, expected) in refusals.iter().zip(&["doesn't have that many", "isn't enough hidden money", "has no market", "only be paid in secret"]) {
+        assert!(problem.contains(expected), "{:?}", refusals);
+    }
+
+    // The machines say the same, and nobody who reads the ledger finds her address or her key in it.
+    let history = nodes[0].look(|machine| machine.settled_after(0, 9_999).unwrap().to_vec());
+    let ledger: Vec<Entry> = paper.network.opening.iter().cloned().chain(history).collect();
+    let books = Accountant::replay(&ledger, &paper.network.seed, None).unwrap();
+    assert_eq!(books.coins.balance(&boat.sig, &friend.pubkey()), 100);
+    assert_eq!(Purse::new(&ledger, &friend.pubkey(), &friends).total(), 5 * loom);
+    assert_eq!(Purse::new(&ledger, &mia.pubkey(), &mias).total(), number("hidden"));
+    let written = bytes_in_hex(&serialize(&ledger).unwrap());
+    assert!(written.contains(&bytes_in_hex(&market_key(&mia, &boat.sig).pubkey())) && !written.contains(&bytes_in_hex(&mia.pubkey())));
+    drop(door);
+    nodes.into_iter().for_each(|node| drop(node.stop()));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_wallet_in_a_page_works_out_what_a_payment_costs() {
     let folder = std::env::temp_dir().join(format!("loomi-js-price-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
