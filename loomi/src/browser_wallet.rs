@@ -14,6 +14,7 @@
 //! the secret for itself. Nothing in here can help against that.
 
 use browser_ledger;
+use browser_market;
 use browser_math;
 use browser_voters;
 use browser_wish;
