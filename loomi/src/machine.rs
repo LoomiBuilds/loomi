@@ -68,6 +68,7 @@ use price::period_in;
 use promises::{PromiseFile, Promises, WAITS};
 use proof::{Proof, Statement, Sure};
 use quiet::{Next, Quiet};
+use ring_payment::RingPayment;
 use receipt::{history_root, Receipt, RunningRoot};
 use settled::{with_end, Settled, SettledFile};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
