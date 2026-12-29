@@ -12,6 +12,12 @@
 //!
 //!     cargo run --release --bin testnet <folder>
 //!
+//! With the words `door 127.0.0.1:8080` behind either of these, people who install nothing can take part too. The second machine opens a
+//! door for websites there, and the wallet for them is at http://127.0.0.1:8080/wallet. How to put it on a website, so that others can
+//! reach it, is in the guide of `machine page`:
+//!
+//!     cargo run --release --bin testnet <folder> <address> door 127.0.0.1:8080
+//!
 //! It asks for the password of that wallet each time, and keeps it in its memory to start the first machine again.
 //!
 //! Every machine is a program of its own. If one crashes, this starts it again. If this program is stopped or killed,
