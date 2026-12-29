@@ -19993,6 +19993,10 @@ fn a_wallet_in_a_page_gets_test_money_and_pays_with_it() {
         // With that money it pays somebody, and waits until it is settled.
         const LOOM = 1000000n;
         const payment = wallet.payHidden(purse, loom.readHidden(said.friend), 30n * LOOM, ledger.price(), ledger.stamp());
+        // Somebody who doesn't own any of the eight coins can't do this.
+        const place = payment.length - 49 - 20;
+        const forged = payment.map((byte, i) => i === place ? byte ^ 1 : byte);
+        const refused = await ledger.send('/transaction', forged).then(() => 'taken', (err) => err.message);
         const answer = await ledger.send('/transaction', payment);
         for (let i = 0; purse.total() === has && i < 200; i++) {
             await new Promise((done) => setTimeout(done, 100));
