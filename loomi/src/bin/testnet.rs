@@ -12,6 +12,12 @@
 //!
 //!     cargo run --release --bin testnet <folder>
 //!
+//! With the words `door 127.0.0.1:8080` behind either of these, people who install nothing can take part too. The second machine opens a
+//! door for websites there, and the wallet for them is at http://127.0.0.1:8080/wallet. How to put it on a website, so that others can
+//! reach it, is in the guide of `machine page`:
+//!
+//!     cargo run --release --bin testnet <folder> <address> door 127.0.0.1:8080
+//!
 //! It asks for the password of that wallet each time, and keeps it in its memory to start the first machine again.
 //!
 //! Every machine is a program of its own. If one crashes, this starts it again. If this program is stopped or killed,
@@ -26,10 +32,11 @@ extern crate solana;
 mod machine_program;
 
 use solana::password;
-use solana::test_network::{TestNetwork, MACHINES};
+use solana::test_network::{TestNetwork, DOOR, MACHINES};
 use std::env::{args_os, current_exe};
 use std::ffi::OsString;
 use std::io::{stdin, BufRead, BufReader, Error, ErrorKind, Read, Result, Write};
+use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
 use std::process::{exit, Child, Command, Stdio};
 use std::sync::mpsc::{channel, Sender};
@@ -54,14 +61,19 @@ fn main() {
 /// Do what these words say. `testnet-demo` uses this too.
 pub fn run_with(args: &[OsString]) {
     let words: Vec<&str> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
-    let done = match (words.first(), args.len()) {
-        (Some(&ONE), 2) => be_one(Path::new(&args[1]), None),
-        (Some(&ONE), 3) => be_one(Path::new(&args[1]), Some(Path::new(&args[2]))),
-        (Some(_), 1) => go_on(Path::new(&args[0])),
-        (Some(_), 2) => open(Path::new(&args[0]), words[1]),
+    let (rest, door) = match words[..] {
+        [ref rest @ .., "door", address] => (rest, Some(address)),
+        _ => (&words[..], None),
+    };
+    let done = match (rest.first(), rest.len()) {
+        (Some(&ONE), 2) => read_door(door).and_then(|door| be_one(Path::new(&args[1]), None, door)),
+        (Some(&ONE), 3) => be_one(Path::new(&args[1]), Some(Path::new(&args[2])), None),
+        (Some(_), 1) => free_door(door).and_then(|door| go_on(Path::new(&args[0]), door)),
+        (Some(_), 2) => free_door(door).and_then(|door| open(Path::new(&args[0]), rest[1], door)),
         _ => {
             eprintln!("say testnet <folder> <address> to open a new test network, such as testnet my-net \
-                127.0.0.1:4001. the next time, say testnet <folder>.");
+                127.0.0.1:4001. the next time, say testnet <folder>. to let people in who only have a \
+                browser, put door 127.0.0.1:8080 behind that.");
             exit(2);
         }
     };
@@ -71,7 +83,21 @@ pub fn run_with(args: &[OsString]) {
     }
 }
 
-fn open(folder: &Path, address: &str) -> Result<()> {
+fn read_door(text: Option<&str>) -> Result<Option<SocketAddr>> {
+    let problem = "a door is at an address such as 127.0.0.1:8080";
+    text.map(|text| text.parse().map_err(|_| Error::new(ErrorKind::InvalidInput, problem))).transpose()
+}
+
+/// If something else is there already, say so now. Otherwise the second machine would try again and again.
+fn free_door(text: Option<&str>) -> Result<Option<SocketAddr>> {
+    let door = read_door(text)?;
+    if let Some(address) = door {
+        TcpListener::bind(address).map_err(|err| Error::new(err.kind(), format!("the door can't be at {}: {}", address, err)))?;
+    }
+    Ok(door)
+}
+
+fn open(folder: &Path, address: &str, door: Option<SocketAddr>) -> Result<()> {
     let problem = "an address looks like 127.0.0.1:4001";
     let address = address.parse().map_err(|_| Error::new(ErrorKind::InvalidInput, problem))?;
     if folder.exists() {
@@ -83,26 +109,29 @@ fn open(folder: &Path, address: &str) -> Result<()> {
     let password = password::ask()?;
     let network = TestNetwork::create(folder, address, &password)?;
     println!("the network is in {} now. nothing in there is worth anything.", folder.display());
-    run(&network, &password)
+    run(&network, &password, door)
 }
 
-fn go_on(folder: &Path) -> Result<()> {
+fn go_on(folder: &Path, door: Option<SocketAddr>) -> Result<()> {
     let network = TestNetwork::open(folder)?;
     println!("the password of the wallet with the test money. it can be seen while you type:");
     let password = password::ask()?;
     // Otherwise the first machine would try again and again.
     network.open_tap(&password)?;
-    run(&network, &password)
+    run(&network, &password, door)
 }
 
 /// What came out of a machine, and which one it was.
 type Line = (usize, String);
 
-fn start(network: &TestNetwork, i: usize, password: &str, lines: &Sender<Line>) -> Result<Child> {
+fn start(network: &TestNetwork, i: usize, password: &str, door: Option<SocketAddr>, lines: &Sender<Line>) -> Result<Child> {
     let mut command = Command::new(current_exe()?);
     command.arg(ONE).arg(network.machine(i));
     if i == 0 {
         command.arg(network.tap());
+    }
+    if let Some(door) = door.filter(|_| i == DOOR) {
+        command.arg("door").arg(door.to_string());
     }
     let mut machine =
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
@@ -132,11 +161,11 @@ fn is_news(i: usize, line: &str) -> bool {
     !line.starts_with("anyone who should join") && (i == 0 || !line.starts_with("settled up to turn"))
 }
 
-fn run(network: &TestNetwork, password: &str) -> Result<()> {
+fn run(network: &TestNetwork, password: &str, door: Option<SocketAddr>) -> Result<()> {
     let (lines, heard) = channel();
     let mut machines: Vec<(Option<Child>, Instant)> = vec![];
     for i in 0..MACHINES {
-        machines.push((Some(start(network, i, password, &lines)?), Instant::now()));
+        machines.push((Some(start(network, i, password, door, &lines)?), Instant::now()));
     }
     let mut is_told = false;
     loop {
@@ -155,7 +184,7 @@ fn run(network: &TestNetwork, password: &str) -> Result<()> {
             let ended = match machine {
                 Some(machine) => machine.try_wait()?,
                 None if since.elapsed() >= PAUSE => {
-                    *machine = Some(start(network, i, password, &lines)?);
+                    *machine = Some(start(network, i, password, door, &lines)?);
                     None
                 }
                 None => None,
@@ -178,7 +207,7 @@ fn run(network: &TestNetwork, password: &str) -> Result<()> {
 }
 
 /// Be one machine, until whoever started this is gone.
-fn be_one(folder: &Path, tap: Option<&Path>) -> Result<()> {
+fn be_one(folder: &Path, tap: Option<&Path>, door: Option<SocketAddr>) -> Result<()> {
     let key = match tap {
         Some(wallet) => Some(solana::key_file::open_locked(wallet, &password::ask()?)?),
         None => None,
@@ -189,7 +218,7 @@ fn be_one(folder: &Path, tap: Option<&Path>) -> Result<()> {
         let _ = stdin().read_to_end(&mut rest);
         exit(0);
     });
-    machine_program::start(folder, false, key, None)
+    machine_program::start(folder, false, key, door)
 }
 
 /// The same for a program that looks after that by itself.

@@ -37,7 +37,7 @@ const PRICE: u64 = LOOM / 2;
 const REWARD: u64 = 1_000 * LOOM;
 
 /// The machine that strangers join at. It isn't the first one, because that has the tap.
-const DOOR: usize = 1;
+pub const DOOR: usize = 1;
 
 pub struct TestNetwork {
     folder: PathBuf,

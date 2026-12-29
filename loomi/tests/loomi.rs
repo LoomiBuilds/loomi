@@ -14192,6 +14192,46 @@ impl Road for FarAway {
     }
 }
 
+#[test]
+fn one_command_opens_a_network_and_a_page_with_a_wallet() {
+    let folder = std::env::temp_dir().join(format!("loomi-testnet-page-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let testnet = env!("CARGO_BIN_EXE_testnet");
+    let first_port = 11_000 + ((std::process::id() + 4_000) % 8_000) as u16;
+    let is_free = |port: u16| UdpSocket::bind(("127.0.0.1", port)).is_ok();
+    let port = (first_port..19_000).find(|port| (0..4).all(|i| is_free(port + i))).unwrap();
+    let address = format!("127.0.0.1:{}", port);
+
+    // Somebody else has that address, or it is none. Then nothing is made.
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let door = taken.local_addr().unwrap();
+    let ends = |args: &[&str]| !start_in(&folder, testnet, args, "otter", "said-no").0.wait().unwrap().success();
+    assert!(ends(&["net", &address, "door", &door.to_string()]) && ends(&["net", &address, "door", "here"]));
+    assert!(!folder.join("net").exists());
+    drop(taken);
+
+    let page = |said: &str, args: &[&str]| {
+        let network = start_in(&folder, testnet, args, "otter", said);
+        network.wait_until_it_says(&format!("machine 2: there is a wallet for people in it: open http://{}/wallet in a browser", door));
+        network.wait_until_it_says("the network is on");
+        let (head, text, _) = say_to_door(door, &as_a_browser("GET", "/wallet", ""));
+        assert!(head.starts_with("HTTP/1.1 200"), "{}", head);
+        drop(network);
+        let start = Instant::now();
+        while !(0..4).all(|i| is_free(port + i)) || TcpListener::bind(door).is_err() {
+            assert!(start.elapsed() < Duration::from_secs(20), "some machines didn't stop");
+            sleep(Duration::from_millis(50));
+        }
+        text
+    };
+    let first = page("said-net", &["net", &address, "door", &door.to_string()]);
+    let paper = Invitation::read(&folder.join("net").join("invitation")).unwrap();
+    assert_eq!(first, browser_page::page(&spelled::network(&paper.name()), None));
+    // The next day it is the same network, with the same page.
+    assert_eq!(page("said-again", &["net", "door", &door.to_string()]), first);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_rented_server_can_run_a_network_at_an_address_it_does_not_have() {
