@@ -20202,7 +20202,7 @@ fn somebody_with_a_page_buys_a_coin_sells_it_again_and_sends_some() {
         const { hidden, open, coins: left } = await ledger.everything(wallet, purse);
         const numbers = { buys: buys.gets, bought: bought.got, afterBuying, missed: missed.got, afterMissing, sells: sells.gets, sold: sold.got, afterSelling, hidden, open };
         console.log(JSON.stringify({
-            listed, lie, twice, steps, refusals, isHome: [bought, missed, sold].map(({ isHome }) => isHome), left: left.length,
+            listed, lie, twice, steps, refusals, problems: [bought, missed, sold].map(({ problem }) => problem), left: left.length,
             ...Object.fromEntries(Object.entries(numbers).map(([name, number]) => [name, Number(number)])),
         }));
         process.exit(0);
