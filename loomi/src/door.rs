@@ -25,6 +25,7 @@ use home::Invitation;
 use node::{Clock, Guest};
 use shelf::{Problem, Shelf};
 use signature::PublicKey;
+use spelled;
 use std::collections::VecDeque;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
