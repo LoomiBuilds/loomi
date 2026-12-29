@@ -269,6 +269,8 @@ struct Desk {
     clock: Clock,
     /// How much test money somebody gets here, if anybody gives some away.
     gift: Option<u64>,
+    /// The wallet for people, see `browser_page`.
+    page: String,
     /// Only one at a time checks signatures.
     checking: Mutex<()>,
     /// Everybody who talks now, and since when, the one who came first in front. A number tells them apart, and it says nothing
@@ -283,6 +285,7 @@ impl Desk {
         let path = question.path.split('?').next().unwrap_or("");
         match (&question.method[..], path) {
             ("GET", "/") => Answer { status: "200 OK", kind: "text/plain", text: GUIDE.to_string() },
+            ("GET", "/wallet") => Answer { status: "200 OK", kind: "text/html", text: self.page.clone() },
             ("OPTIONS", _) => Answer { status: "204 No Content", kind: "text/plain", text: String::new() },
             ("POST", "/transaction") => self.take(&question.body),
             ("POST", "/wish") => self.take_wish(&question.body),
