@@ -46,7 +46,6 @@
 use accountant::{Accountant, Result};
 use agreement::{agreed_at, is_enough_alone, SignedVote};
 use balance_tree::BalanceTree;
-use coin_ring::Member;
 use bincode::{serialize, serialized_size};
 use branches::Branches;
 use check_up::{CheckUp, Untrue};
