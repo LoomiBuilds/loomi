@@ -118,7 +118,7 @@ fn go_on(folder: &Path, door: Option<SocketAddr>) -> Result<()> {
     let password = password::ask()?;
     // Otherwise the first machine would try again and again.
     network.open_tap(&password)?;
-    run(&network, &password)
+    run(&network, &password, door)
 }
 
 /// What came out of a machine, and which one it was.
