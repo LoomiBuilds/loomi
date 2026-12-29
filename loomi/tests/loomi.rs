@@ -20126,7 +20126,7 @@ fn somebody_with_a_page_buys_a_coin_sells_it_again_and_sends_some() {
         Transaction::new_coin_with_market(&bank, 5_000, CoinName::new("Paper B0at", "BAOT").unwrap(), stamp()),
         Transaction::new_named_coin(&bank, 500, CoinName::new("Toy", "TOY").unwrap(), stamp()),
     ];
-    let stranger = ReceiverKeys::new().address();
+    let (stranger, hers) = (ReceiverKeys::new().address(), mias.address());
     let gifts = (0..9).map(|i| {
         let (hidden, note) = CoinNote::new(if i == 4 { &hers } else { &stranger }, 100 * loom).unwrap();
         Event::HiddenDeposit(HiddenDeposit::with_note(&bank, &hidden, Some(note), stamp()))
