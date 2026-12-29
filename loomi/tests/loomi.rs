@@ -20514,7 +20514,7 @@ fn a_person_opens_a_page_and_has_a_wallet() {
     assert_eq!(found["isGone"], true);
     all_in(&text("bought"), &[&format!("you bought {} BOAT-1", with_comma(bought))]);
     assert_eq!(text("afterBuying"), "59 LOOM");
-    all_in(&text("mine"), &[&with_comma(bought), "you would get"]);
+    all_in(&text("mine"), &[&with_comma(bought), "sells for about"]);
     all_in(&text("sell"), &["for 3,000 BOAT-1", "nothing changes hands"]);
     all_in(&text("give"), &["send 100 BOAT-1", &spelled::open(&friend.pubkey())]);
     all_in(&text("alarm"), &["an amount without proof", "your money is still yours"]);
