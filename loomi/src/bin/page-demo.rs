@@ -249,7 +249,7 @@ struct Mia {
 
 impl Mia {
     fn line(&self, start: &str) -> &str {
-        found(self.lines.iter().find(|line| line.starts_with(start)))
+        found(self.lines.iter().map(|line| &line[..]).find(|line| line.starts_with(start)))
     }
 
     fn does(&self, start: &str, more: &str) -> String {
