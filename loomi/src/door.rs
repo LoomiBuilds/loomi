@@ -331,6 +331,37 @@ impl Desk {
         Answer::good(::serde_json::to_string(&taken).expect("this is only text"))
     }
 
+    /// Somebody wants test money. Nothing in here says who, and this doesn't look at where it came from.
+    fn take_wish(&self, body: &[u8]) -> Answer {
+        let gift = match self.gift {
+            Some(gift) => gift,
+            None => return Answer::problem(MISSING, "nobody gives away test money in this network"),
+        };
+        let wish = read_hex(body).and_then(|bytes| {
+            let wish: Wish = deserialize(&bytes).ok()?;
+            Some(wish).filter(|wish| serialize(wish).ok() == Some(bytes))
+        });
+        let wish = match wish {
+            Some(wish) => wish,
+            None => return Answer::problem(WRONG, "this isn't a wish, as bytes in hex"),
+        };
+        let now = self.clock.turn().unwrap_or(0);
+        match self.guest.look(|machine| machine.refusal_of_wish(&wish, gift, now)) {
+            None => return Answer::problem(BUSY, "this machine is off"),
+            Some(Some(problem)) => return Answer::problem(WRONG, problem),
+            Some(None) => {}
+        }
+        if !self.guest.hand_in_wish(wish) {
+            return Answer::problem(BUSY, "too much comes in right now. send it again in a moment");
+        }
+        #[derive(Serialize)]
+        struct Heard {
+            says: &'static str,
+        }
+        let heard = Heard { says: "it is on its way. whoever worked most gets something next" };
+        Answer::good(::serde_json::to_string(&heard).expect("this is only text"))
+    }
+
     /// Read what is settled, for as long as the machine is on.
     fn follow(&self) {
         while !self.is_closed.load(Ordering::SeqCst) {
