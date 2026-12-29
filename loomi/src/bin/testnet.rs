@@ -165,7 +165,7 @@ fn run(network: &TestNetwork, password: &str, door: Option<SocketAddr>) -> Resul
     let (lines, heard) = channel();
     let mut machines: Vec<(Option<Child>, Instant)> = vec![];
     for i in 0..MACHINES {
-        machines.push((Some(start(network, i, password, &lines)?), Instant::now()));
+        machines.push((Some(start(network, i, password, door, &lines)?), Instant::now()));
     }
     let mut is_told = false;
     loop {
