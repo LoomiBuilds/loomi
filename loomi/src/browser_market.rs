@@ -166,8 +166,8 @@ class Pocket {
         return this.#alone(() => this.#send('send', (price, stamp) => this.#wallet.payHidden(this.#purse, address, threads, price, stamp)));
     }
 
-    // Do what a preview says. If it would get less than its limit, nothing changes hands, and got is zero. isHome says whether the
-    // threads that are left are hidden again.
+    // Do what a preview says. If it would get less than its limit, nothing changes hands, and got is zero. If there is a problem, the
+    // trade is done, but the threads that are left aren't hidden yet.
     trade(id, { side, brings, least }) {
         const [ledger, isBuy] = [this.#ledger, side === 'buy'];
         return this.#alone(async () => {
