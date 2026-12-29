@@ -33,6 +33,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{sleep, Builder, JoinHandle};
 use std::time::{Duration, Instant};
+use wish::Wish;
 
 /// What the door says at /. A test goes through every line of it that starts with GET.
 pub const GUIDE: &str = "\
