@@ -20465,6 +20465,7 @@ fn a_person_opens_a_page_and_has_a_wallet() {
         found.back = [await total(phone), await phone.locator('#own .coin span.soft').innerText()];
         await photo(phone, '6-phone');
         found.isWide = await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+        found.tallest = await phone.evaluate(() => Math.max(...[...document.querySelectorAll('.coin')].map((row) => row.offsetHeight)));
         await phone.close();
 
         // Somebody puts the page into another one, and over its buttons.
