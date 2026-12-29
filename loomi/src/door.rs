@@ -316,7 +316,7 @@ impl Desk {
         }
         let is_good = {
             let _one_at_a_time = enter(&self.checking);
-            event.verify()
+            event.verify() && self.is_from_its_ring(&event)
         };
         if !is_good {
             return Answer::problem(WRONG, "the signature or a proof in this doesn't fit");
