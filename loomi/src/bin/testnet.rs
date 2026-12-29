@@ -218,7 +218,7 @@ fn be_one(folder: &Path, tap: Option<&Path>, door: Option<SocketAddr>) -> Result
         let _ = stdin().read_to_end(&mut rest);
         exit(0);
     });
-    machine_program::start(folder, false, key, None)
+    machine_program::start(folder, false, key, door)
 }
 
 /// The same for a program that looks after that by itself.
