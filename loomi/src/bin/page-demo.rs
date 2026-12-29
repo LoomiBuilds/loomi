@@ -20,15 +20,16 @@ mod wallet_program;
 
 use bincode::serialize;
 use serde_json::Value;
+use solana::accountant::Accountant;
+use solana::coin_finder::pick;
 use solana::giver::find;
 use solana::network_file::Network;
 use solana::one_time_address::ReceiverKeys;
 use solana::purse::Purse;
-use solana::signature::{from_secret, KeyPair, KeyPairUtil, PublicKey};
+use solana::signature::{from_secret, KeyPair, KeyPairUtil};
 use solana::spelled;
 use solana::test_network::{TestNetwork, MACHINES};
 use solana::threads::{self, threads, LOOM};
-use solana::user_coin::CoinId;
 use solana::wallet::market_key;
 use solana::words;
 use std::env::{args, args_os, current_exe, temp_dir};
@@ -411,8 +412,8 @@ fn look_from_outside(network: &TestNetwork, folder: &Path, key: &KeyPair, said: 
     println!("\nthen it looks for tom in all {} files of the four machines, also in what they said on the screen. his words, his hidden address \
         and his open address are in {} of them.", files.len(), count(&traces));
     assert_eq!(count(&traces), 0, "the machines know tom");
-    let coin = found(first_coin(&check_up.history));
-    let trader: PublicKey = market_key(key, &coin).pubkey();
+    let books = Accountant::replay(&check_up.history, &file.seed, None).unwrap_or_else(|_| give_up("the ledger isn't valid"));
+    let trader = market_key(key, &good(pick(&books.coins, "BOAT-1")).id).pubkey();
     let places = count(&[&trader[..]]);
     println!("the key that he traded boats with is in {} of them. everyone can see what that key bought and sold, when, and for how much. \
         that it is tom's is nowhere.", places);
@@ -421,11 +422,4 @@ fn look_from_outside(network: &TestNetwork, folder: &Path, key: &KeyPair, said: 
     println!("\nwhat this doesn't show: whoever sends the page could send one that keeps the words, so save it once and open the saved one. the \
         machine that the page talks to sees tom's address on the internet, and somebody who sees money come out of hiding right before an order \
         can guess that they belong together. all of this ran on one computer, with test money, and no expert has checked it.");
-}
-
-/// The first coin that somebody made with a market.
-fn first_coin(history: &[solana::entry::Entry]) -> Option<CoinId> {
-    let mut log = solana::user_coin::CoinBook::default();
-    let _ = &mut log;
-    None
 }
