@@ -36,6 +36,7 @@ use solana::test_network::{TestNetwork, DOOR, MACHINES};
 use std::env::{args_os, current_exe};
 use std::ffi::OsString;
 use std::io::{stdin, BufRead, BufReader, Error, ErrorKind, Read, Result, Write};
+use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
 use std::process::{exit, Child, Command, Stdio};
 use std::sync::mpsc::{channel, Sender};
