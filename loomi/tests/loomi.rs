@@ -20527,6 +20527,7 @@ fn a_person_opens_a_page_and_has_a_wallet() {
     all_in(found["typos"][1].as_str().unwrap(), &["word 1, zzzz"]);
     assert_eq!(found["back"], found["atTheEnd"]);
     assert_eq!(found["isWide"], false, "it doesn't fit on a phone");
+    assert!(found["tallest"].as_u64().unwrap() < 150, "{} dots high is too much for one coin", found["tallest"]);
     all_in(&text("framed"), &["does not open inside of another page"]);
     // It talked to nobody else, broke none of its own rules, and never sent the words.
     assert_eq!((&found["elsewhere"], &found["errors"], &found["told"]), (&serde_json::json!([]), &serde_json::json!([]), &0.into()));
