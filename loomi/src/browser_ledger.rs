@@ -349,7 +349,7 @@ class Ledger {
     // The purse has to have read along. What isn't found is a coin that is set aside in an offer, or that a program holds.
     async everything(wallet, purse) {
         const [seen, coins] = [new Map(), []];
-        for (const coin of this.#coins) {
+        for (const { id: coin } of this.#coins) {
             const key = wallet.marketKey(coin);
             const [amount, threads] = [await this.coin(coin, key.pub, seen), await this.money(key.pub, seen)];
             if (amount || threads) coins.push({ coin, key, amount, threads });
