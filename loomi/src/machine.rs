@@ -1404,6 +1404,8 @@ impl Machine {
         }
         match self.accountant.backing(event) {
             None => Some("this was written down already, or it can't be as things are now"),
+            // Nobody looked at its proofs yet, so it always seems to be missing something. See `ring_members`.
+            Some(_) if is_ring_payment(event) => None,
             Some(ref backing) if !backing.is_enough() => Some("whoever signed this doesn't have enough for it and the fee"),
             Some(_) => None,
         }
