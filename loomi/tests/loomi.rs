@@ -20249,7 +20249,7 @@ fn somebody_with_a_page_buys_a_coin_sells_it_again_and_sends_some() {
     let books = Accountant::replay(&ledger, &paper.network.seed, None).unwrap();
     assert_eq!(books.coins.balance(&boat.sig, &friend.pubkey()), 100);
     assert_eq!(Purse::new(&ledger, &friend.pubkey(), &friends).total(), 5 * loom);
-    assert_eq!(Purse::new(&ledger, &mia.pubkey(), &mias).total(), number("hidden"));
+    assert_eq!(Purse::new(&ledger, &mia.pubkey(), &mias).total(), number("afterTaking"));
     let written = bytes_in_hex(&serialize(&ledger).unwrap());
     assert!(written.contains(&bytes_in_hex(&market_key(&mia, &boat.sig).pubkey())) && !written.contains(&bytes_in_hex(&mia.pubkey())));
     drop(door);
