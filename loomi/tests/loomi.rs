@@ -19915,6 +19915,122 @@ fn a_wallet_in_a_page_comes_back_with_twelve_words() {
 }
 
 #[test]
+fn a_wallet_in_a_page_gets_test_money_and_pays_with_it() {
+    let folder = std::env::temp_dir().join(format!("loomi-js-wish-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (bank, friend, loom) = (KeyPair::new(), KeyPair::new(), 1_000_000u64);
+    let friends = ReceiverKeys::from_keypair(&friend);
+    // The first machine gives the money. The page can only talk to the second.
+    let sockets: Vec<UdpSocket> = (0..2).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let keys: Vec<KeyPair> = (0..2).map(|_| KeyPair::new()).collect();
+    let cards = keys.iter().zip(&addrs).map(|(key, address)| Card { key: key.pubkey(), address: *address }).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank, 10_000 * loom as i64, &stakes, loom / 2, 600, 0).with_rules(VERSION);
+    let stamps = Stamps::new(&network.seed, &network.stakes());
+    let mut paper = Invitation::new(network, Duration::from_millis(300), cards);
+    let without = paper.clone();
+    paper.gift = Some(100 * loom);
+    let own = keys[1].pubkey();
+    let nodes: Vec<Node> = keys.into_iter().zip(sockets).enumerate().map(|(i, (key, socket))| {
+        let mut machine = paper.network.machine(key).unwrap();
+        assert!(i > 0 || machine.open_tap(&bank, 100 * loom, 3));
+        Node::start_locked(machine, socket, &addrs, paper.clock()).unwrap()
+    }).collect();
+    let nowhere = SocketAddr::from(([127, 0, 0, 1], 0));
+    let door = Door::open(nowhere, nodes[1].guest(), paper.clone(), own).unwrap();
+    let start = Instant::now();
+    let turn = || paper.clock().turn().unwrap_or(0);
+    // What the giver has is hidden first.
+    let fill = nodes[0].look(|machine| machine.fill_tap(&bank, turn()));
+    assert_eq!(nodes[0].submit_all(fill), 16);
+    while nodes[1].look(|machine| machine.settled_after(0, 9_999).unwrap_or(&[]).iter().map(|entry| entry.events.len()).sum::<usize>()) < 16 {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        sleep(Duration::from_millis(50));
+    }
+
+    // Somebody opens a page. They have nothing, and nobody knows them.
+    let said = serde_json::json!({
+        "door": format!("http://{}", door.address()), "name": spelled::network(&paper.name()), "friend": spelled::hidden(&friends.address()),
+        "least": LEAST_WORK, "other": bytes_in_hex(&stamps.make(0)[..4]) + &"07".repeat(28),
+    });
+    let found = run_in_node(&folder, r#"(async () => {
+        const sent = [];
+        const ask = async (path, text) => {
+            if (text !== undefined) sent.push([path, text]);
+            return (await fetch(said.door + path, text === undefined ? {} : { method: 'POST', body: text })).json();
+        };
+        const typed = loom.newWords();
+        const wallet = loom.openWallet(loom.readWords(typed));
+        const ledger = await loom.openLedger(said.name, ask);
+        const purse = ledger.follow(wallet.newPurse());
+        await ledger.catchUp();
+
+        // None of these get anywhere, and the last one says why it is no wish at all.
+        let lazy = loom.makeWish(wallet.address, ledger.gift, ledger.stamp());
+        while (lazy.work >= said.least) lazy = loom.makeWish(wallet.address, ledger.gift, ledger.stamp());
+        const digged = (tokens, stamp) => {
+            const wish = loom.makeWish(wallet.address, tokens, stamp);
+            const from = performance.now();
+            let tries = 0;
+            for (; wish.work < said.least; tries += 20000) wish.dig(20000);
+            digged.speed = tries / (performance.now() - from);
+            return wish;
+        };
+        const other = digged(ledger.gift, loom.unhex(said.other));
+        const good = loom.hex(digged(ledger.gift, ledger.stamp()).bytes());
+        const greedy = loom.hex(digged(ledger.gift + 1n, ledger.stamp()).bytes());
+        const refusals = [];
+        for (const wish of [loom.hex(lazy.bytes()), greedy, loom.hex(other.bytes()), good.slice(0, 200) + (good[200] === '0' ? '1' : '0') + good.slice(201), good + '00', 'please', '']) {
+            refusals.push((await ask('/wish', wish)).problem || 'taken');
+        }
+
+        const told = [];
+        const from = performance.now();
+        const got = await loom.getTestMoney(ledger, wallet, purse, (word) => told.push(word));
+        const tookMs = performance.now() - from;
+        const has = purse.total();
+        // With that money it pays somebody, and waits until it is settled.
+        const LOOM = 1000000n;
+        const payment = wallet.payHidden(purse, loom.readHidden(said.friend), 30n * LOOM, ledger.price(), ledger.stamp());
+        const answer = await ledger.send('/transaction', payment);
+        for (let i = 0; purse.total() === has && i < 200; i++) {
+            await new Promise((done) => setTimeout(done, 100));
+            await ledger.catchUp();
+        }
+        console.log(JSON.stringify({
+            got: got.toString(), has: has.toString(), left: purse.total().toString(), told, tookMs, speed: digged.speed, refusals, answer, good,
+            sent: sent.map(([path]) => path), addresses: [wallet.hiddenAddress, wallet.openAddress].filter((address) => sent.some(([, text]) => text.includes(address.split('-')[1].slice(0, 64)))),
+        }));
+        process.exit(0);
+    })().catch((err) => { console.error(err); process.exit(1); });"#, &said);
+    println!("node tried {:.0} numbers in a millisecond, and the money was there after {:.1} seconds", found["speed"].as_f64().unwrap(),
+        found["tookMs"].as_f64().unwrap() / 1_000.0);
+    assert_eq!((&found["got"], &found["has"]), (&"100000000".into(), &"100000000".into()), "{}", found);
+    assert_eq!(found["left"], (70 * loom - loom / 2).to_string()[..], "{}", found);
+    assert_eq!((&found["told"][0], &found["told"][1]), (&"working".into(), &"asked".into()));
+    assert_eq!(found["addresses"], serde_json::json!([]), "it said who asks");
+    let refusals: Vec<&str> = found["refusals"].as_array().unwrap().iter().map(|problem| problem.as_str().unwrap()).collect();
+    for (problem, expected) in refusals.iter().zip(&["isn't enough work", "asks for something else", "another network", "isn't enough work", "isn't a wish", "isn't a wish", "isn't a wish"]) {
+        assert!(problem.contains(expected), "{:?}", refusals);
+    }
+    // The friend finds it, and the wish from javascript is one that Rust reads the same way.
+    let history = nodes[1].look(|machine| machine.settled_after(0, 9_999).unwrap().to_vec());
+    let ledger: Vec<Entry> = paper.network.opening.iter().cloned().chain(history).collect();
+    assert_eq!(Purse::new(&ledger, &friend.pubkey(), &friends).total(), 30 * loom);
+    let good: Wish = deserialize(&out_of_hex(&found["good"])).unwrap();
+    assert!(good.is_good(&stamps, turn()) && good.work() >= LEAST_WORK);
+
+    // Where nobody gives anything, the door says so.
+    let closed = Door::open(nowhere, nodes[1].guest(), without, own).unwrap();
+    let (head, text, _) = say_to_door(closed.address(), &as_a_browser("POST", "/wish", found["good"].as_str().unwrap()));
+    assert!(head.starts_with("HTTP/1.1 404") && text.contains("nobody gives away test money"), "{} {}", head, text);
+    drop((door, closed));
+    nodes.into_iter().for_each(|node| drop(node.stop()));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_wallet_in_a_page_works_out_what_a_payment_costs() {
     let folder = std::env::temp_dir().join(format!("loomi-js-price-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
