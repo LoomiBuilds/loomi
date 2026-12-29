@@ -61,11 +61,15 @@ fn main() {
 /// Do what these words say. `testnet-demo` uses this too.
 pub fn run_with(args: &[OsString]) {
     let words: Vec<&str> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
-    let done = match (words.first(), args.len()) {
-        (Some(&ONE), 2) => be_one(Path::new(&args[1]), None),
-        (Some(&ONE), 3) => be_one(Path::new(&args[1]), Some(Path::new(&args[2]))),
-        (Some(_), 1) => go_on(Path::new(&args[0])),
-        (Some(_), 2) => open(Path::new(&args[0]), words[1]),
+    let (rest, door) = match words[..] {
+        [ref rest @ .., "door", address] => (rest, Some(address)),
+        _ => (&words[..], None),
+    };
+    let done = match (rest.first(), rest.len()) {
+        (Some(&ONE), 2) => read_door(door).and_then(|door| be_one(Path::new(&args[1]), None, door)),
+        (Some(&ONE), 3) => be_one(Path::new(&args[1]), Some(Path::new(&args[2])), None),
+        (Some(_), 1) => free_door(door).and_then(|door| go_on(Path::new(&args[0]), door)),
+        (Some(_), 2) => free_door(door).and_then(|door| open(Path::new(&args[0]), rest[1], door)),
         _ => {
             eprintln!("say testnet <folder> <address> to open a new test network, such as testnet my-net \
                 127.0.0.1:4001. the next time, say testnet <folder>.");
