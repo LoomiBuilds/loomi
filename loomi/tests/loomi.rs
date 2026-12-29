@@ -40,6 +40,7 @@ use solana::event::Event;
 use solana::fee;
 use solana::crowd::Crowd;
 use solana::cutter::{cut_in_line, Elsewhere};
+use solana::browser_page::{self, is_door};
 use solana::browser_wallet;
 use solana::finding::{self, Finding};
 use solana::giver::{self, Giver};
