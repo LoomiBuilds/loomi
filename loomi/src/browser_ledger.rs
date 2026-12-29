@@ -258,9 +258,14 @@ class Ledger {
         return purse;
     }
 
-    // Read everything new. All of it is checked before any of it is used.
-    async catchUp() {
-        const [root, voters, events] = [this.#root.copy(), this.#voters.copy(), []];
+    // Read everything new. All of it is checked before any of it is used. Whoever asks while it still reads waits for the same, or
+    // everything would be counted twice.
+    catchUp() {
+        this.#reading = this.#reading || this.#readOn().finally(() => { this.#reading = null; });
+        return this.#reading;
+    }
+    async #readOn() {
+        const [root, voters, events, made] = [this.#root.copy(), this.#voters.copy(), [], []];
         for (let next = this.turns; ;) {
             const page = await this.#ask('/turns/' + next);
             const vote = believe('turns that nobody can read', () => {
