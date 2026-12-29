@@ -20200,7 +20200,12 @@ fn somebody_with_a_page_buys_a_coin_sells_it_again_and_sends_some() {
             await refuses(() => pocket.sendCoin(id, said.friend[0], 1n)),
         ];
         const { hidden, open, coins: left } = await ledger.everything(wallet, purse);
-        const numbers = { buys: buys.gets, bought: bought.got, afterBuying, missed: missed.got, afterMissing, sells: sells.gets, sold: sold.got, afterSelling, hidden, open };
+        // Somebody closes the page when the money for an order is out, and before the order. It is still theirs.
+        const stamp = ledger.stamp();
+        await ledger.settle(wallet.unhide(purse, wallet.marketKey(id).pub, 8n * LOOM, ledger.price(), stamp), stamp);
+        const { coins: [{ threads: lonely }] } = await ledger.everything(wallet, purse);
+        const [taken, nothing] = [await pocket.takeHome(id), await pocket.takeHome(id)];
+        const numbers = { lonely, taken, nothing, afterTaking: purse.total(), buys: buys.gets, bought: bought.got, afterBuying, missed: missed.got, afterMissing, sells: sells.gets, sold: sold.got, afterSelling, hidden, open };
         console.log(JSON.stringify({
             listed, lie, twice, steps, refusals, problems: [bought, missed, sold].map(({ problem }) => problem), left: left.length,
             ...Object.fromEntries(Object.entries(numbers).map(([name, number]) => [name, Number(number)])),
