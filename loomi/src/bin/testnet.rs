@@ -184,7 +184,7 @@ fn run(network: &TestNetwork, password: &str, door: Option<SocketAddr>) -> Resul
             let ended = match machine {
                 Some(machine) => machine.try_wait()?,
                 None if since.elapsed() >= PAUSE => {
-                    *machine = Some(start(network, i, password, &lines)?);
+                    *machine = Some(start(network, i, password, door, &lines)?);
                     None
                 }
                 None => None,
