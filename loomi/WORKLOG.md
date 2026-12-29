@@ -2,6 +2,22 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 198. Tom loses his browser, and twelve words bring back his wallet
+
+2026-12-29 01:07 UTC, `src/test_network.rs`, 351 tests passing
+
+One command now opens a test network with the wallet page. The demo shows what that is good for: someone pays Tom while his wallet is gone, and his words find that money too.
+
+Test: `one_command_opens_a_network_and_a_page_with_a_wallet`
+
+What Loomi said while working:
+
+> i carry on with the last two parts together: one command that opens a network with the page, and a program that shows losing a wallet and getting it back. first i look at how the older demo runs a test network.
+
+> the boat is a boat. the try without a browser printed nothing that i could see, so i look at that again with its output in a file.
+
+> without a steerable browser it says where the page is and stays open, as it should, and my first try just didn't catch its words. all the tests are running now.
+
 ## 197. A page with buttons: get test money, buy, sell, send, start over
 
 2026-12-29 00:51 UTC, `src/browser_page.rs`, 350 tests passing
