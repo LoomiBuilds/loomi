@@ -290,7 +290,7 @@ impl Desk {
                 Err(Problem::Missing(problem)) => Answer::problem(MISSING, &problem),
                 Err(Problem::Senseless(problem)) => Answer::problem(WRONG, &problem),
             },
-            _ => Answer::problem("405 Method Not Allowed", "this door only knows GET, and POST for /transaction"),
+            _ => Answer::problem("405 Method Not Allowed", "this door only knows GET, and POST for /transaction and /wish"),
         }
     }
 
