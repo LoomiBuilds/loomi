@@ -20208,6 +20208,7 @@ fn somebody_with_a_page_buys_a_coin_sells_it_again_and_sends_some() {
         process.exit(0);
     })().catch((err) => { console.error(err); process.exit(1); });"#, &said);
 
+    println!("{}", found);
     // Everything about the coins is from the ledger, and none of it from what the machine says about them.
     let maker = spelled::open(&bank.pubkey());
     let dots = "0123456789abcdef".repeat(64);
