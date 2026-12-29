@@ -567,7 +567,7 @@ fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
 fn run(
     machine: Arc<Mutex<Machine>>,
     visitors: &AtomicUsize,
-    handed: &Mutex<Vec<Event>>,
+    handed: &Mutex<Vec<Handed>>,
     link: &Link,
     clock: Clock,
 ) -> Arc<Mutex<Machine>> {
