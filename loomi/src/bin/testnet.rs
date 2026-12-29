@@ -130,6 +130,9 @@ fn start(network: &TestNetwork, i: usize, password: &str, door: Option<SocketAdd
     if i == 0 {
         command.arg(network.tap());
     }
+    if let Some(door) = door.filter(|_| i == DOOR) {
+        command.arg("door").arg(door.to_string());
+    }
     let mut machine =
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     if let (0, Some(way)) = (i, machine.stdin.as_mut()) {
