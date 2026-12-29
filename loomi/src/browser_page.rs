@@ -401,7 +401,7 @@ const draw = () => {
         const market = markets.get(coin.label);
         below.textContent = grouped(amount) + (isOpen ? ' at your open address' : '');
         const worth = market && amount ? loom.worth(market, amount) : 0n;
-        right.textContent = worth ? 'you would get ' + looms(worth) : '';
+        right.textContent = worth ? 'sells for about ' + looms(worth) : '';
         const rows = amount ? [row] : [];
         if (threads > ledger.price()) rows.push(homeRow(coin, threads));
         return rows;
