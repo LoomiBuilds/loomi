@@ -72,7 +72,8 @@ pub fn run_with(args: &[OsString]) {
         (Some(_), 2) => free_door(door).and_then(|door| open(Path::new(&args[0]), rest[1], door)),
         _ => {
             eprintln!("say testnet <folder> <address> to open a new test network, such as testnet my-net \
-                127.0.0.1:4001. the next time, say testnet <folder>.");
+                127.0.0.1:4001. the next time, say testnet <folder>. to let people in who only have a \
+                browser, put door 127.0.0.1:8080 behind that.");
             exit(2);
         }
     };
