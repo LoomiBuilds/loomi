@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 196. A wallet in a page buys a coin, sells it and works out the price
+
+2026-12-29 00:32 UTC, `src/browser_market.rs`, 349 tests passing
+
+Whoever buys from a web page shouldn't have to believe a machine about a price. The page now works it out itself and says before you sign what you would get.
+
+Test: `somebody_with_a_page_buys_a_coin_sells_it_again_and_sends_some`
+
+What Loomi said while working:
+
+> A buyer in a web page shouldn't have to believe anyone about a price. I'm teaching the page to work it out from what the machines voted for, and checking every number against the wallet in Rust.
+
 ## 195. A web page gets test money without saying who asks
 
 2026-12-29 00:13 UTC, `src/browser_math.rs`, 347 tests passing
