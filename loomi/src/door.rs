@@ -478,7 +478,7 @@ impl Door {
         // So it can look now and then whether it should close.
         listener.set_nonblocking(true)?;
         let address = listener.local_addr()?;
-        let clock = invitation.clock();
+        let (clock, gift) = (invitation.clock(), invitation.gift);
         let shelf = Shelf::new(invitation, own);
         let shelf = shelf.ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "the opening of this network isn't valid"))?;
         let desk = Arc::new(Desk {
@@ -486,6 +486,7 @@ impl Door {
             is_ready: AtomicBool::new(false),
             guest,
             clock,
+            gift,
             checking: Mutex::new(()),
             talks: Mutex::default(),
             is_closed: AtomicBool::new(false),
