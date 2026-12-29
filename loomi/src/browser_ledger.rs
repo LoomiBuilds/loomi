@@ -34,6 +34,7 @@ class Reader {
     #bytes; #at = 0;
     constructor(bytes) { this.#bytes = bytes; }
     get at() { return this.#at; }
+    get left() { return this.#bytes.length - this.#at; }
     since(start) { return this.#bytes.slice(start, this.#at); }
     take(length) {
         if (this.#at + length > this.#bytes.length) throw new Error('something is missing here');
