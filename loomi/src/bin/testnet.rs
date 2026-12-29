@@ -124,7 +124,7 @@ fn go_on(folder: &Path, door: Option<SocketAddr>) -> Result<()> {
 /// What came out of a machine, and which one it was.
 type Line = (usize, String);
 
-fn start(network: &TestNetwork, i: usize, password: &str, lines: &Sender<Line>) -> Result<Child> {
+fn start(network: &TestNetwork, i: usize, password: &str, door: Option<SocketAddr>, lines: &Sender<Line>) -> Result<Child> {
     let mut command = Command::new(current_exe()?);
     command.arg(ONE).arg(network.machine(i));
     if i == 0 {
