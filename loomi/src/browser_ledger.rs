@@ -196,6 +196,7 @@ const believe = (what, check) => {
 
 class Ledger {
     #ask; #opening; #root; #voters; #purses = []; #coins = []; #digits = { accounts: 0, holdings: 0 }; #votes = new Map();
+    #reading = null; #watched = new Map();
     turns = 0;
 
     // The name has to come from somewhere else than the machine. ask gets a path of the door and gives back what it answers. If it
