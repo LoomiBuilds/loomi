@@ -18573,6 +18573,18 @@ fn a_website_can_ask_a_machine_and_it_remembers_nobody() {
     sleep(Duration::from_secs(1));
     drop(machine);
 
+    // Whoever has a website gets the wallet as a file, for this network and for one door. It never writes over a file.
+    let write_page = |door: &str| {
+        let done = Command::new(env!("CARGO_BIN_EXE_machine")).args(&["page", "machine", door, "wallet.html"]).current_dir(&folder).output().unwrap();
+        (done.status.success(), String::from_utf8([done.stdout, done.stderr].concat()).unwrap())
+    };
+    assert!(!write_page("https://wallet.example/").0 && !folder.join("wallet.html").exists());
+    let (is_done, words) = write_page("https://wallet.example");
+    let file = fs::read(folder.join("wallet.html")).unwrap();
+    assert!(is_done && words.contains(&bytes_in_hex(&hash(&file))) && words.contains("don't add anything to it"), "{}", words);
+    assert_eq!(file, browser_page::page(&spelled::network(&paper.name()), Some("https://wallet.example")).into_bytes());
+    assert!(!write_page("https://wallet.example").0);
+
     // Now somebody takes the computer and looks for who was here. The machine wrote nothing down about them, and told nobody.
     let mut traces: Vec<String> = ["203.0.113.77", "marble-browser", "who=pat", "pat.example"].iter().map(|text| text.to_string()).collect();
     traces.extend(ports.iter().map(|port| format!("127.0.0.1:{}", port)));
