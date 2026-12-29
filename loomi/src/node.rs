@@ -131,7 +131,7 @@ impl Guest {
         let mut handed = self.handed.lock().unwrap();
         let has_room = handed.len() < MAX_HANDED && self.machine.upgrade().is_some();
         if has_room {
-            handed.push(event);
+            handed.push(something);
         }
         has_room
     }
