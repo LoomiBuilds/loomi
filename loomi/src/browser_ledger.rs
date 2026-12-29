@@ -221,6 +221,13 @@ class Ledger {
         return ledger;
     }
 
+    // How much test money somebody gets here. The opening says so, and it is nothing where nobody gives any.
+    get gift() { return this.#opening.gift; }
+    // Hand in a payment or a wish. That it was taken only means that it is on its way.
+    send(path, bytes) { return this.#ask(path, hex(bytes)); }
+    // Can nothing with this stamp be written down any more? It goes by what is settled.
+    isOver(stamp) { return this.turns > (Number(toNumber(stamp.slice(0, 4).reverse())) + 2) * this.#opening.period - 1; }
+
     turnNow() { return Math.floor((Date.now() - this.#opening.startedAt) / this.#opening.turnMs); }
     // How many turns ago the newest thing was that this has seen. If it is many, the machine is behind, or it hides something.
     behind() { return Math.max(0, this.turnNow() - this.turns); }
