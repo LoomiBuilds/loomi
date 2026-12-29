@@ -92,7 +92,10 @@ const readOpening = (bytes) => {
     reader.u64();
     reader.take(1);
     [found.startedAt, found.turnMs] = [reader.size(), reader.size()];
-    // The addresses of the machines come last. A page can't use those.
+    // A page can't use the addresses of the machines. They have four or sixteen bytes and a port. How big a gift is comes last.
+    reader.list((r) => [key32(r), r.take(r.u32() ? 16 : 4), r.take(2)]);
+    found.gift = reader.left ? reader.u64() : 0n;
+    reader.end();
     stakes.sort(([a], [b]) => hex(a) < hex(b) ? -1 : 1);
     found.voters = new Map(stakes.map(([key, stake]) => [hex(key), stake]));
     const all = list(stakes.map(([key, stake]) => cat(sized(key), u64(stake))));
