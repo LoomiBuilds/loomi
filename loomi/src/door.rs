@@ -505,6 +505,7 @@ impl Door {
             guest,
             clock,
             gift,
+            page,
             checking: Mutex::new(()),
             talks: Mutex::default(),
             is_closed: AtomicBool::new(false),
