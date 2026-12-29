@@ -434,6 +434,7 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>, door: Option<S
     };
     if let Some(ref door) = door {
         println!("it has a door for websites, at http://{}. it keeps no list of who asks, and never asks for a key.", door.address());
+        println!("there is a wallet for people in it: open http://{}/wallet in a browser.", door.address());
         if !door.address().ip().is_loopback() {
             println!("what goes through that door isn't locked. so put a server in front of it that speaks https, and see to it \
                 that this one keeps no list of addresses either.");
