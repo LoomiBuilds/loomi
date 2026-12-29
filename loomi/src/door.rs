@@ -496,6 +496,7 @@ impl Door {
         listener.set_nonblocking(true)?;
         let address = listener.local_addr()?;
         let (clock, gift) = (invitation.clock(), invitation.gift);
+        let page = browser_page::page(&spelled::network(&invitation.name()), None);
         let shelf = Shelf::new(invitation, own);
         let shelf = shelf.ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "the opening of this network isn't valid"))?;
         let desk = Arc::new(Desk {
