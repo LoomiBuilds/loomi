@@ -1409,6 +1409,21 @@ impl Machine {
         }
     }
 
+    /// The same for a wish. `gift` is how much everybody gets here.
+    pub fn refusal_of_wish(&self, wish: &Wish, gift: u64, now: u64) -> Option<&'static str> {
+        if self.too_old().is_some() {
+            return Some("this machine doesn't know the newest rules, so it takes nothing in");
+        }
+        if wish.tokens != gift {
+            return Some("everybody gets the same here, and this asks for something else. /turn says how much it is");
+        }
+        if wish.work() < LEAST_WORK {
+            return Some("there isn't enough work in this wish. go on trying numbers");
+        }
+        let is_good = self.rules.stamps.as_ref().map_or(false, |stamps| wish.is_good(stamps, now));
+        if is_good { None } else { Some("this wish is for another network, or too old, or not for a real coin. make a new one") }
+    }
+
     /// The turns after the first `known` ones that nothing can undo any more, the oldest first and up to so many of them. None
     /// if this machine doesn't have the newest ones itself.
     pub fn settled_after(&self, known: u64, most: usize) -> Option<&[Entry]> {
