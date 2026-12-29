@@ -296,6 +296,48 @@ class Ledger {
         found.forEach(({ coins, marks }) => this.#purses.forEach((purse) => purse.read(coins, marks)));
     }
 
+    // How many threads a market that opened in this turn counts as if they were there. See open in market.rs.
+    #countedFor(turn) {
+        if (this.#opening.rules >= 7) return 5000n * 1000000n;
+        return this.#voters.rulesIn(Math.floor(turn / this.#opening.period)) >= 6 ? 5000n : 1000n;
+    }
+
+    // Hand in something signed, and wait until it is settled. last is the last turn it is good for, if that is before its stamp runs out.
+    async settle(bytes, stamp, last = Infinity) {
+        const id = hex(bytes);
+        this.#watched.set(id, false);
+        try {
+            // If the line breaks right now, it may have arrived. So only a no counts as a no.
+            await this.send('/transaction', bytes).catch((err) => { if (err.isRefusal) throw err; });
+            for (let [round, silent] = [1, 0]; ; round++) {
+                await wait(1000);
+                const isHeard = await this.catchUp().then(() => true, (err) => { if (err.isLie) throw err; });
+                if (this.#watched.get(id)) return;
+                if (isHeard && (this.isOver(stamp) || this.turns > last)) throw new Error('nobody wrote this down, and now it is too late for it. nothing happened');
+                silent = isHeard ? 0 : silent + 1;
+                if (silent === 60) throw new Error('this machine does not answer any more, so nobody knows yet if this was written down. open this page again later, and it finds out');
+                // A machine that was started again has forgotten it. If it says no, it may just have it already.
+                if (round % 20 === 0) await this.send('/transaction', bytes).catch(() => {});
+            }
+        } finally { this.#watched.delete(id); }
+    }
+
+    // Every coin that somebody made, the oldest first. The label has the number in it, which nobody can choose. like has the labels of
+    // those that somebody could mix it up with.
+    coins() {
+        const label = ({ ticker, number }) => ticker ? ticker + '-' + number : String(number);
+        return this.#coins.map((coin) => ({ ...coin, label: label(coin), like: this.#coins.filter((other) => isLike(coin, other)).map(label) }));
+    }
+
+    // What is in the market of a coin, with proof. The price is threads for coins, and what is inside are the threads that are really there.
+    async market(id, seen = new Map()) {
+        const made = this.#coins.find((coin) => same(coin.id, id));
+        if (!made || !made.hasMarket) throw new Error('this coin has no market');
+        const part = (number) => this.#amount('holdings', 'holdings', hex(sha256(cat(text('loomi holding'), u32(5), sized(id), u32(number)))), seen);
+        const [inside, coins, traded] = [await part(0), await part(1), await part(6)];
+        return { inside, threads: inside + made.counted, coins, traded };
+    }
+
     // How many threads this key has in the open, and how much it has of a coin.
     money(pub, seen) { return this.#amount('accounts', 'balances', hex(pub), seen); }
     coin(coin, pub, seen) {
