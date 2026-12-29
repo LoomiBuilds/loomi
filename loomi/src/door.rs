@@ -71,7 +71,7 @@ POST /wish
   takes everything. who asks for whom isn't in it. the money comes some turns later, and only its owner can see it.
 
 if something is wrong, the answer has a problem in it, in plain words. never send a secret key here, nobody needs it.
-this door keeps no list of who asks.
+this door keeps no list of who asks. it also has a page with a whole wallet in it, for people, at /wallet
 ";
 
 /// So many can talk at the same time.
