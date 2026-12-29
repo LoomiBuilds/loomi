@@ -20229,7 +20229,7 @@ fn somebody_with_a_page_buys_a_coin_sells_it_again_and_sends_some() {
     // Two for sending some to a friend, and three for selling.
     assert_eq!(number("afterSelling"), number("afterMissing") + number("sold") - 5 * loom / 2);
     assert_eq!((number("hidden"), number("open"), number("left")), (number("afterSelling") - 5 * loom - loom / 2, 0, 0));
-    assert_eq!(found["isHome"], serde_json::json!([true, true, true]));
+    assert_eq!(found["problems"], serde_json::json!([null, null, null]));
     assert_eq!(found["steps"], serde_json::json!(["out", "order", "out", "order", "home", "out", "send", "out", "order", "home", "send"]));
     let refusals: Vec<&str> = found["refusals"].as_array().unwrap().iter().map(|problem| problem.as_str().unwrap()).collect();
     for (problem, expected) in refusals.iter().zip(&["doesn't have that many", "isn't enough hidden money", "has no market", "only be paid in secret"]) {
