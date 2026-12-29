@@ -69,6 +69,7 @@ extern crate solana;
 use solana::browser_page;
 use solana::door::Door;
 use solana::finding::explain;
+use solana::hash::hash;
 use solana::home::{Card, Home, Invitation};
 use solana::key_file;
 use solana::machine::Machine;
