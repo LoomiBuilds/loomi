@@ -217,7 +217,7 @@ fn say(stream: &mut TcpStream, answer: &Answer) {
     // Any website may ask, because there is nothing in here that isn't public.
     let head = format!("HTTP/1.1 {}\r\nContent-Type: {}; charset=utf-8\r\nContent-Length: {}\r\n\
         Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST\r\nAccess-Control-Allow-Headers: Content-Type\r\n\
-        X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         answer.status, answer.kind, answer.text.len());
     let all = [head.as_bytes(), answer.text.as_bytes()].concat();
     let (end, mut rest) = (Instant::now() + TO_LISTEN, &all[..]);
