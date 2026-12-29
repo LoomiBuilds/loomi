@@ -361,6 +361,8 @@ globalThis.loom = {
     sha256, sha512, cat, hex, unhex, decode, encode, stamp, openAddress, readOpen, readHidden, openWallet, sendCoin, buy, sell,
     newWords, spellWords, seedOf, readWords, openLedger: (...said) => Ledger.open(...said),
     makeWish: (...said) => new Wish(...said), getTestMoney: (...said) => getTestMoney(...said),
+    // What somebody would get who sold that many right now.
+    worth: (pool, tokens) => settleOne(pool, 'sell', tokens).gets,
     preview: (...said) => preview(...said), openPocket: (...said) => new Pocket(...said),
 };
 "###;
