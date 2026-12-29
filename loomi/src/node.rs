@@ -145,7 +145,7 @@ pub struct Node {
     /// How many are waiting to use the machine from outside.
     visitors: Arc<AtomicUsize>,
     /// What a `Guest` handed in, and nobody took to the machine yet.
-    handed: Arc<Mutex<Vec<Event>>>,
+    handed: Arc<Mutex<Vec<Handed>>>,
     thread: JoinHandle<Arc<Mutex<Machine>>>,
 }
 
