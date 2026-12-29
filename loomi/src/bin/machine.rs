@@ -48,6 +48,11 @@
 //! can ask there what is in the ledger, and hand in what somebody signed. The machine never gets a key that way, and it
 //! keeps no list of who asks. Nobody has a door who doesn't say so.
 //!
+//! The door also has a page with a wallet in it, for people who don't want to install anything: http://127.0.0.1:8080/wallet.
+//! To put that page on a website, make a file of it. Say where browsers can reach the door, and how the file should be called:
+//!
+//!     cargo run --bin machine page <folder> https://wallet.example wallet.html
+//!
 //! With the word `aloud` after it, `start` makes a machine that tells everyone at once what its
 //! wallets hand in, so that all of them know where it came from. That is only there to compare.
 //!
