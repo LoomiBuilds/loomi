@@ -14,6 +14,7 @@
 //! the secret for itself. Nothing in here can help against that.
 
 use browser_ledger;
+use browser_market;
 use browser_math;
 use browser_voters;
 use browser_wish;
@@ -22,7 +23,7 @@ use browser_words;
 /// All of it. It puts one thing on the page, called loom.
 pub fn script() -> String {
     ["'use strict';\n(() => {", browser_math::SCRIPT, &browser_words::script(), SCRIPT, browser_ledger::SCRIPT, browser_voters::SCRIPT,
-        browser_wish::SCRIPT, "})();\n"].concat()
+        browser_wish::SCRIPT, browser_market::SCRIPT, "})();\n"].concat()
 }
 
 const SCRIPT: &str = r###"
@@ -360,5 +361,6 @@ globalThis.loom = {
     sha256, sha512, cat, hex, unhex, decode, encode, stamp, openAddress, readOpen, readHidden, openWallet, sendCoin, buy, sell,
     newWords, spellWords, seedOf, readWords, openLedger: (...said) => Ledger.open(...said),
     makeWish: (...said) => new Wish(...said), getTestMoney: (...said) => getTestMoney(...said),
+    preview: (...said) => preview(...said), openPocket: (...said) => new Pocket(...said),
 };
 "###;

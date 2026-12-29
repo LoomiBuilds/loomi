@@ -11,6 +11,7 @@ pub mod balances;
 pub mod branches;
 pub mod breaker;
 pub mod browser_ledger;
+pub mod browser_market;
 pub mod browser_math;
 pub mod browser_voters;
 pub mod browser_wallet;
