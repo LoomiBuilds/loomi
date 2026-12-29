@@ -109,7 +109,7 @@ fn open(folder: &Path, address: &str, door: Option<SocketAddr>) -> Result<()> {
     let password = password::ask()?;
     let network = TestNetwork::create(folder, address, &password)?;
     println!("the network is in {} now. nothing in there is worth anything.", folder.display());
-    run(&network, &password)
+    run(&network, &password, door)
 }
 
 fn go_on(folder: &Path) -> Result<()> {
