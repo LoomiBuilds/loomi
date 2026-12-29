@@ -320,7 +320,13 @@ const openWallet = (secret) => {
     const address = { view: timesBase(view), spend: timesBase(spend) };
     // Another key for each coin that is traded, so nobody can connect them with each other.
     const marketSecret = key.sign(words('loomi market keys, never sign this for anyone'));
-    const marketKey = (coin) => openKey(sha256(cat(text('loomi market key'), sized(marketSecret), sized(coin))));
+    // Making one takes a moment, and a page that looks at every coin asks for the same ones again and again.
+    const marketKeys = new Map();
+    const marketKey = (coin) => {
+        const id = hex(coin);
+        if (!marketKeys.has(id)) marketKeys.set(id, openKey(sha256(cat(text('loomi market key'), sized(marketSecret), sized(coin)))));
+        return marketKeys.get(id);
+    };
 
     return {
         key,
@@ -361,6 +367,8 @@ globalThis.loom = {
     sha256, sha512, cat, hex, unhex, decode, encode, stamp, openAddress, readOpen, readHidden, openWallet, sendCoin, buy, sell,
     newWords, spellWords, seedOf, readWords, openLedger: (...said) => Ledger.open(...said),
     makeWish: (...said) => new Wish(...said), getTestMoney: (...said) => getTestMoney(...said),
+    // What somebody would get who sold that many right now.
+    worth: (pool, tokens) => settleOne(pool, 'sell', tokens).gets,
     preview: (...said) => preview(...said), openPocket: (...said) => new Pocket(...said),
 };
 "###;

@@ -48,6 +48,11 @@
 //! can ask there what is in the ledger, and hand in what somebody signed. The machine never gets a key that way, and it
 //! keeps no list of who asks. Nobody has a door who doesn't say so.
 //!
+//! The door also has a page with a wallet in it, for people who don't want to install anything: http://127.0.0.1:8080/wallet.
+//! To put that page on a website, make a file of it. Say where browsers can reach the door, and how the file should be called:
+//!
+//!     cargo run --bin machine page <folder> https://wallet.example wallet.html
+//!
 //! With the word `aloud` after it, `start` makes a machine that tells everyone at once what its
 //! wallets hand in, so that all of them know where it came from. That is only there to compare.
 //!
@@ -61,8 +66,10 @@
 
 extern crate solana;
 
+use solana::browser_page;
 use solana::door::Door;
 use solana::finding::explain;
+use solana::hash::hash;
 use solana::home::{Card, Home, Invitation};
 use solana::key_file;
 use solana::machine::Machine;
@@ -77,7 +84,8 @@ use solana::threads::{self, test_threads, threads};
 use solana::versions::{explain_change, explain_stop, VERSION};
 use std::env::args_os;
 use std::ffi::OsString;
-use std::io::{Error, ErrorKind, Result};
+use std::fs::OpenOptions;
+use std::io::{Error, ErrorKind, Result, Write};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::exit;
@@ -116,6 +124,7 @@ pub fn run(args: &[OsString]) {
         (Some(&"join"), 3) => join(Path::new(&args[1]), Path::new(&args[2])),
         (Some(&"join"), 4) => join_at(Path::new(&args[1]), words[2], words[3]),
         (Some(&"move"), 3) => move_to(Path::new(&args[1]), words[2]),
+        (Some(&"page"), 4) => page(Path::new(&args[1]), words[2], Path::new(&args[3])),
         (Some(&"start"), n) if n >= 2 && Extras::read(&args[2..]).is_some() => {
             Extras::read(&args[2..]).map_or(Ok(()), |extras| start_with(Path::new(&args[1]), &extras))
         }
@@ -130,7 +139,7 @@ pub fn run(args: &[OsString]) {
                 say fee <number> after the money. to let others get a say later, say stake <number> \
                 reward <number> there. to let somebody hand out test money, say gift <number> there, and \
                 then start <folder> tap <wallet>. to answer websites too, say start <folder> door <address>, such as \
-                127.0.0.1:8080.");
+                127.0.0.1:8080. to put a wallet on a website, say page <folder> <address of the door> <file>.");
             exit(2);
         }
     };
@@ -352,6 +361,22 @@ fn join_at(folder: &Path, door: &str, name: &str) -> Result<()> {
     }
 }
 
+/// Make a file with a wallet in it, for a website.
+fn page(folder: &Path, door: &str, file: &Path) -> Result<()> {
+    if !browser_page::is_door(door) {
+        let problem = "say where browsers reach the door, such as https://wallet.example, with nothing behind it";
+        return Err(Error::new(ErrorKind::InvalidInput, problem));
+    }
+    let name = spelled::network(&Home::open(folder)?.invitation()?.name());
+    let text = browser_page::page(&name, Some(door));
+    // It never writes over something.
+    OpenOptions::new().write(true).create_new(true).open(file)?.write_all(text.as_bytes())?;
+    let print: String = hash(text.as_bytes()).iter().map(|byte| format!("{:02x}", byte)).collect();
+    println!("{} is a wallet for {}, and it talks to {}.\nits fingerprint (sha-256) is {}\n\n{}", file.display(), name, door, print,
+        browser_page::GUIDE);
+    Ok(())
+}
+
 fn start_with(folder: &Path, extras: &Extras) -> Result<()> {
     let door = extras.door.map(read_address).transpose()?;
     let tap = extras.tap.map(open_tap).transpose()?;
@@ -409,6 +434,7 @@ pub fn start(folder: &Path, is_aloud: bool, tap: Option<KeyPair>, door: Option<S
     };
     if let Some(ref door) = door {
         println!("it has a door for websites, at http://{}. it keeps no list of who asks, and never asks for a key.", door.address());
+        println!("there is a wallet for people in it: open http://{}/wallet in a browser.", door.address());
         if !door.address().ip().is_loopback() {
             println!("what goes through that door isn't locked. so put a server in front of it that speaks https, and see to it \
                 that this one keeps no list of addresses either.");

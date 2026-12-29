@@ -40,6 +40,7 @@ use solana::event::Event;
 use solana::fee;
 use solana::crowd::Crowd;
 use solana::cutter::{cut_in_line, Elsewhere};
+use solana::browser_page::{self, is_door};
 use solana::browser_wallet;
 use solana::finding::{self, Finding};
 use solana::giver::{self, Giver};
@@ -18572,6 +18573,18 @@ fn a_website_can_ask_a_machine_and_it_remembers_nobody() {
     sleep(Duration::from_secs(1));
     drop(machine);
 
+    // Whoever has a website gets the wallet as a file, for this network and for one door. It never writes over a file.
+    let write_page = |door: &str| {
+        let done = Command::new(env!("CARGO_BIN_EXE_machine")).args(&["page", "machine", door, "wallet.html"]).current_dir(&folder).output().unwrap();
+        (done.status.success(), String::from_utf8([done.stdout, done.stderr].concat()).unwrap())
+    };
+    assert!(!write_page("https://wallet.example/").0 && !folder.join("wallet.html").exists());
+    let (is_done, words) = write_page("https://wallet.example");
+    let file = fs::read(folder.join("wallet.html")).unwrap();
+    assert!(is_done && words.contains(&bytes_in_hex(&hash(&file))) && words.contains("don't add anything to it"), "{}", words);
+    assert_eq!(file, browser_page::page(&spelled::network(&paper.name()), Some("https://wallet.example")).into_bytes());
+    assert!(!write_page("https://wallet.example").0);
+
     // Now somebody takes the computer and looks for who was here. The machine wrote nothing down about them, and told nobody.
     let mut traces: Vec<String> = ["203.0.113.77", "marble-browser", "who=pat", "pat.example"].iter().map(|text| text.to_string()).collect();
     traces.extend(ports.iter().map(|port| format!("127.0.0.1:{}", port)));
@@ -20252,6 +20265,291 @@ fn somebody_with_a_page_buys_a_coin_sells_it_again_and_sends_some() {
     assert_eq!(Purse::new(&ledger, &mia.pubkey(), &mias).total(), number("afterTaking"));
     let written = bytes_in_hex(&serialize(&ledger).unwrap());
     assert!(written.contains(&bytes_in_hex(&market_key(&mia, &boat.sig).pubkey())) && !written.contains(&bytes_in_hex(&mia.pubkey())));
+    drop(door);
+    nodes.into_iter().for_each(|node| drop(node.stop()));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_person_opens_a_page_and_has_a_wallet() {
+    let folder = std::env::temp_dir().join(format!("loomi-js-page-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let (bank, friend, loom) = (KeyPair::new(), KeyPair::new(), 1_000_000u64);
+    let friends = ReceiverKeys::from_keypair(&friend);
+    let sockets: Vec<UdpSocket> = (0..2).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+    let keys: Vec<KeyPair> = (0..2).map(|_| KeyPair::new()).collect();
+    let cards = keys.iter().zip(&addrs).map(|(key, address)| Card { key: key.pubkey(), address: *address }).collect();
+    let stakes: HashMap<_, _> = keys.iter().map(|key| (key.pubkey(), 1_000)).collect();
+    let network = Network::open_with_stakes(&bank, 10_000 * loom as i64, &stakes, loom / 2, 600, 0).with_rules(VERSION);
+    let stamps = Stamps::new(&network.seed, &network.stakes());
+    let mut paper = Invitation::new(network, Duration::from_millis(300), cards);
+    paper.gift = Some(100 * loom);
+    let own = keys[1].pubkey();
+    let nodes: Vec<Node> = keys.into_iter().zip(sockets).enumerate().map(|(i, (key, socket))| {
+        let mut machine = paper.network.machine(key).unwrap();
+        assert!(i > 0 || machine.open_tap(&bank, 100 * loom, 3));
+        Node::start_locked(machine, socket, &addrs, paper.clock()).unwrap()
+    }).collect();
+    let door = Door::open(SocketAddr::from(([127, 0, 0, 1], 0)), nodes[1].guest(), paper.clone(), own).unwrap();
+
+    // Three coins. Two of them look the same, and one has no market.
+    let picture = Picture::read(&vec!["0123456789abcdef".repeat(2); 32].join("\n")).unwrap();
+    let boat = Transaction::new_coin_with_look(&bank, 1_000_000, CoinName::new("Paper Boat", "BOAT").unwrap(),
+        CoinLook::new("it floats, mostly", Some(picture)).unwrap(), stamps.make(0));
+    let made = vec![
+        boat.clone(),
+        Transaction::new_coin_with_market(&bank, 5_000, CoinName::new("Paper B0at", "BAOT").unwrap(), stamps.make(0)),
+        Transaction::new_named_coin(&bank, 500, CoinName::new("Toy", "TOY").unwrap(), stamps.make(0)),
+    ];
+    let start = Instant::now();
+    let wait_for = |expected: usize| {
+        while nodes[1].look(|machine| machine.settled_after(0, 9_999).unwrap_or(&[]).iter().map(|entry| entry.events.len()).sum::<usize>()) < expected {
+            assert!(start.elapsed() < Duration::from_secs(60));
+            sleep(Duration::from_millis(50));
+        }
+    };
+    assert_eq!(nodes[0].submit_all(made.into_iter().map(Event::Transaction).collect()), 3);
+    wait_for(3);
+    let fill = nodes[0].look(|machine| machine.fill_tap(&bank, paper.clock().turn().unwrap_or(0)));
+    assert_eq!(nodes[0].submit_all(fill), 16);
+    wait_for(19);
+
+    // The page itself: it may only run what it came with, and nobody can put it inside of another one.
+    let (head, text, _) = say_to_door(door.address(), &as_a_browser("GET", "/wallet", ""));
+    let (url, name) = (format!("http://{}", door.address()), spelled::network(&paper.name()));
+    assert!(head.contains("text/html") && head.contains("X-Frame-Options: DENY"), "{}", head);
+    assert_eq!(text, browser_page::page(&name, None));
+    assert_eq!(text.matches("<script").count(), 1);
+    assert!(is_door(&url) && is_door("https://wallet.example/door") && is_door("http://[::1]:8080"));
+    for bad in &["", "https://", "wallet.example", "https://wallet.example/", "https://a.example; img-src *", "https://a.example\"", "ftp://a.example"] {
+        assert!(!is_door(bad), "{}", bad);
+    }
+    let saved = folder.join("saved.html");
+    fs::write(&saved, browser_page::page(&name, Some(&url))).unwrap();
+    let frame = folder.join("frame.html");
+    fs::write(&frame, "<iframe src=\"saved.html\"></iframe>").unwrap();
+
+    let said = serde_json::json!({
+        "url": url, "saved": format!("file://{}", saved.display()), "frame": format!("file://{}", frame.display()),
+        "friend": [spelled::hidden(&friends.address()), spelled::open(&friend.pubkey())],
+    });
+    // Somebody sits in front of a real browser. Every click and every letter below is one that a person could make.
+    let found = run_in_node(&folder, r##"(async () => {
+        const { chromium } = require('playwright');
+        const browser = await chromium.launch();
+        const [asked, errors, found] = [[], [], {}];
+        const open = async (address, look) => {
+            const page = await browser.newPage(look);
+            page.setDefaultTimeout(90000);
+            page.on('request', (request) => asked.push([request.url(), request.postData() || '']));
+            page.on('pageerror', (err) => errors.push(err.message));
+            page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+            await page.goto(address);
+            return page;
+        };
+        const photo = (page, name) => process.env.LOOMI_PICTURES && page.screenshot({ path: process.env.LOOMI_PICTURES + '/' + name + '.png', fullPage: !name.includes('coin') });
+        const says = async (page, text) => {
+            const box = page.locator('#said');
+            await page.waitForFunction(() => { const box = document.getElementById('said'); return !box.hidden && !box.className.includes('works'); });
+            const said = await box.innerText();
+            if (!said.includes(text)) throw new Error('it says: ' + said + '. and not: ' + text);
+            await page.waitForFunction(() => !document.getElementById('gift').disabled);
+            return said;
+        };
+        const total = (page) => page.locator('#total').innerText();
+
+        // A new wallet. Whoever didn't write the words down doesn't get in.
+        const page = await open(said.url + '/wallet', { viewport: { width: 1000, height: 900 } });
+        await photo(page, '1-start');
+        await page.click('#new');
+        const words = await page.locator('#words li').allInnerTexts();
+        await photo(page, '2-words');
+        await page.click('#written');
+        const places = await Promise.all(['one', 'two'].map(async (id) => Number((await page.locator('#ask-' + id).innerText()).match(/\d+/)[0])));
+        await page.fill('#one', words[places[0] - 1]);
+        await page.fill('#two', 'nothing');
+        await page.click('#proof .main');
+        found.wrongWord = await page.locator('#said').innerText();
+        await page.fill('#two', words[places[1] - 1]);
+        await page.press('#two', 'Enter');
+        await page.waitForSelector('#wallet:visible');
+        found.atFirst = await total(page);
+
+        // Test money, and what there is to buy.
+        const from = Date.now();
+        await page.click('#gift');
+        await says(page, '100 LOOM of test money is yours now');
+        found.giftMs = Date.now() - from;
+        found.withGift = await total(page);
+        found.coins = await page.locator('#coins .coin').allInnerTexts();
+        found.dots = await page.evaluate(() => [...document.querySelector('#coins canvas').getContext('2d').getImageData(4, 9, 1, 1).data]);
+        await page.fill('#search', 'b0at');
+        found.search = await page.locator('#coins .coin b').allInnerTexts();
+        await page.fill('#search', '');
+        await photo(page, '3-money');
+
+        // Buying: first it says what comes out of it, and then somebody has to press another button.
+        await page.locator('#coins .coin', { hasText: 'BOAT-1' }).first().click();
+        found.about = await page.locator('#coin').innerText();
+        const refusals = [];
+        for (const amount of ['2,5', '0', 'much', '99.9', '0.000001']) {
+            await page.fill('#brings', amount);
+            await page.click('#look');
+            await page.waitForFunction(() => document.getElementById('wrong').textContent);
+            refusals.push(await page.locator('#wrong').innerText());
+        }
+        await page.fill('#brings', '40');
+        await page.click('#look');
+        await page.waitForSelector('#offer:visible');
+        found.offer = await page.locator('#offer').innerText();
+        found.before = await total(page);
+        await photo(page, '4-coin');
+        // Another number needs another look.
+        await page.fill('#brings', '41');
+        found.isGone = await page.locator('#offer').isHidden();
+        await page.fill('#brings', '40');
+        await page.press('#brings', 'Enter');
+        await page.waitForSelector('#offer:visible');
+        await page.click('#do');
+        found.bought = await says(page, 'you bought');
+        found.afterBuying = await total(page);
+        found.mine = await page.locator('#own .coin').innerText();
+
+        // Selling half of it, sending some, and paying in private.
+        const act = async (what, amount, to) => {
+            await page.locator('#own .coin').first().click();
+            await page.click('#' + what);
+            await page.fill('#brings', amount);
+            if (to) await page.fill('#friend', to);
+            await page.click('#look');
+            await page.waitForSelector('#offer:visible');
+            found[what] = await page.locator('#offer').innerText();
+            await page.click('#do');
+        };
+        await act('sell', '3,000');
+        found.sold = await says(page, 'you sold');
+        await act('give', '100', said.friend[1]);
+        found.gave = await says(page, 'you sent');
+        await page.fill('#to', said.friend[1]);
+        await page.fill('#much', '5');
+        await page.click('#pay .main');
+        found.openAddress = await says(page, 'open address');
+        await page.fill('#to', said.friend[0]);
+        await page.press('#much', 'Enter');
+        found.paid = await says(page, 'you sent');
+        found.atTheEnd = [await total(page), await page.locator('#own .coin span.soft').innerText()];
+        await photo(page, '5-end');
+
+        // Now a machine that lies, or something between the two. The page notices, and says so.
+        const lies = (route) => route.fetch().then(async (response) => {
+            const answer = await response.json();
+            answer.groups[0].accounts[0] = answer.groups[0].accounts[0].replace(/..$/, (last) => last === '00' ? '01' : '00');
+            return route.fulfill({ response, json: answer });
+        });
+        await page.route('**/holdings/*', lies);
+        await page.waitForSelector('#alarm:visible');
+        found.alarm = await page.locator('#alarm').innerText();
+        found.stillThere = await total(page);
+        await page.unroute('**/holdings/*');
+
+        // The wallet is thrown away. Nothing of it is left in the browser.
+        await page.click('summary');
+        await page.click('#throw');
+        await page.click('#gone');
+        await page.waitForSelector('#start:visible');
+        found.left = await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie, document.body.innerText.includes('hidden-')]);
+        await page.close();
+
+        // Another day, on a phone, with a page that somebody saved. All there is are the words on the paper.
+        const phone = await open(said.saved, { viewport: { width: 390, height: 800 } });
+        await phone.click('#old');
+        const typed = async (text) => {
+            await phone.fill('#typed', text);
+            await phone.click('#back .main');
+            await phone.waitForFunction(() => { const box = document.getElementById('said'); return !box.hidden && !box.className.includes('works'); });
+            return phone.locator('#said').innerText();
+        };
+        found.typos = [await typed(words.slice(1).join(' ')), await typed(['zzzz', ...words.slice(1)].join(' '))];
+        await phone.fill('#typed', '  ' + words.join('  ').toUpperCase() + ' ');
+        await phone.click('#back .main');
+        await phone.waitForSelector('#wallet:visible');
+        found.back = [await total(phone), await phone.locator('#own .coin span.soft').innerText()];
+        await photo(phone, '6-phone');
+        found.isWide = await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+        found.tallest = await phone.evaluate(() => Math.max(...[...document.querySelectorAll('.coin')].map((row) => row.offsetHeight)));
+        await phone.close();
+
+        // Somebody puts the page into another one, and over its buttons.
+        const frame = await browser.newPage();
+        await frame.goto(said.frame);
+        await frame.waitForFunction(() => window.frames.length === 1);
+        await frame.waitForTimeout(500);
+        found.framed = await frame.frames()[1].evaluate(() => document.body.innerText);
+        await browser.close();
+
+        const secrets = [words.join(' '), words[0] + ' ' + words[1], loom.hex(loom.readWords(words.join(' ')))];
+        console.log(JSON.stringify({
+            ...found, refusals, errors, wordCount: words.length,
+            elsewhere: asked.map(([url]) => url).filter((url) => !url.startsWith(said.url + '/') && url !== said.saved),
+            told: asked.filter(([url, body]) => secrets.some((secret) => (url + body).includes(secret))).length,
+        }));
+        process.exit(0);
+    })().catch((err) => { console.error(err); process.exit(1); });"##, &said);
+    println!("the test money was there after {} ms", found["giftMs"]);
+
+    let text = |name: &str| found[name].as_str().unwrap_or_else(|| panic!("no {} in {}", name, found)).to_string();
+    let all_in = |text: &str, parts: &[&str]| parts.iter().for_each(|part| assert!(text.contains(part), "{} isn't in: {}", part, text));
+    assert_eq!(found["wordCount"], 12);
+    all_in(&text("wrongWord"), &["is something else"]);
+    assert_eq!((&text("atFirst")[..], &text("withGift")[..], &text("before")[..]), ("0 LOOM", "100 LOOM", "100 LOOM"));
+
+    // Both coins that have a market, the first with its picture. A coin costs what is in the pool, and that is 5,000 LOOM for all.
+    let coins: Vec<&str> = found["coins"].as_array().unwrap().iter().map(|coin| coin.as_str().unwrap()).collect();
+    assert_eq!(coins.len(), 2);
+    all_in(coins[0], &["BOAT-1", "Paper Boat", "looks like BAOT-2", "0.005 LOOM each"]);
+    all_in(coins[1], &["BAOT-2", "looks like BOAT-1", "1 LOOM each"]);
+    assert_eq!(found["dots"], serde_json::json!([214, 48, 49, 255]));
+    assert_eq!(found["search"], serde_json::json!(["BAOT-2"]));
+    all_in(&text("about"), &["its maker says: it floats, mostly", "careful: BAOT-2 looks almost the same", "0 LOOM is really in its market"]);
+    let refusals: Vec<&str> = found["refusals"].as_array().unwrap().iter().map(|problem| problem.as_str().unwrap()).collect();
+    for (problem, expected) in refusals.iter().zip(&["not with a comma", "as a number", "as a number", "don't have enough", "too little"]) {
+        assert!(problem.replace("do not", "don't").contains(expected), "{:?}", refusals);
+    }
+
+    // It got what was promised, and nothing was bought before the last button.
+    let brings = 40 * loom * 99 / 100;
+    let bought = brings * 1_000_000 / (FIRST_LOOMS + 2 * brings);
+    let with_comma = |number: u64| format!("{},{:03}", number / 1_000, number % 1_000);
+    all_in(&text("offer"), &[&format!("you get about {} BOAT-1 for 40 LOOM", with_comma(bought)), "at least", "you can lose all", "BAOT-2 looks almost the same",
+        "together about 1.5 LOOM", "if you sold them again right away", "not that it is yours"]);
+    assert_eq!(found["isGone"], true);
+    all_in(&text("bought"), &[&format!("you bought {} BOAT-1", with_comma(bought))]);
+    assert_eq!(text("afterBuying"), "59 LOOM");
+    all_in(&text("mine"), &[&with_comma(bought), "sells for about"]);
+    all_in(&text("sell"), &["for 3,000 BOAT-1", "nothing changes hands"]);
+    all_in(&text("give"), &["send 100 BOAT-1", &spelled::open(&friend.pubkey())]);
+    all_in(&text("alarm"), &["an amount without proof", "your money is still yours"]);
+    assert_eq!(found["atTheEnd"][0], found["stillThere"]);
+    assert_eq!(found["atTheEnd"][1], with_comma(bought - 3_100)[..]);
+
+    // The words brought all of it back, on another computer and with another copy of the page.
+    assert_eq!(found["left"], serde_json::json!([0, 0, "", false]));
+    all_in(found["typos"][0].as_str().unwrap(), &["12 words, and here are 11"]);
+    all_in(found["typos"][1].as_str().unwrap(), &["word 1, zzzz"]);
+    assert_eq!(found["back"], found["atTheEnd"]);
+    assert_eq!(found["isWide"], false, "it doesn't fit on a phone");
+    assert!(found["tallest"].as_u64().unwrap() < 150, "{} dots high is too much for one coin", found["tallest"]);
+    all_in(&text("framed"), &["does not open inside of another page"]);
+    // It talked to nobody else, broke none of its own rules, and never sent the words.
+    assert_eq!((&found["elsewhere"], &found["errors"], &found["told"]), (&serde_json::json!([]), &serde_json::json!([]), &0.into()));
+
+    // The machines agree.
+    let history = nodes[0].look(|machine| machine.settled_after(0, 9_999).unwrap().to_vec());
+    let ledger: Vec<Entry> = paper.network.opening.iter().cloned().chain(history).collect();
+    let books = Accountant::replay(&ledger, &paper.network.seed, None).unwrap();
+    assert_eq!(books.coins.balance(&boat.sig, &friend.pubkey()), 100);
+    assert_eq!(Purse::new(&ledger, &friend.pubkey(), &friends).total(), 5 * loom);
     drop(door);
     nodes.into_iter().for_each(|node| drop(node.stop()));
     fs::remove_dir_all(&folder).unwrap();

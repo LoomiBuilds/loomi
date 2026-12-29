@@ -19,11 +19,13 @@
 //! machine still has the rest.
 
 use bincode::{deserialize, serialize};
+use browser_page;
 use event::Event;
 use home::Invitation;
 use node::{Clock, Guest};
 use shelf::{Problem, Shelf};
 use signature::PublicKey;
+use spelled;
 use std::collections::VecDeque;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
@@ -70,7 +72,7 @@ POST /wish
   takes everything. who asks for whom isn't in it. the money comes some turns later, and only its owner can see it.
 
 if something is wrong, the answer has a problem in it, in plain words. never send a secret key here, nobody needs it.
-this door keeps no list of who asks.
+this door keeps no list of who asks. it also has a page with a whole wallet in it, for people, at /wallet
 ";
 
 /// So many can talk at the same time.
@@ -216,7 +218,7 @@ fn say(stream: &mut TcpStream, answer: &Answer) {
     // Any website may ask, because there is nothing in here that isn't public.
     let head = format!("HTTP/1.1 {}\r\nContent-Type: {}; charset=utf-8\r\nContent-Length: {}\r\n\
         Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST\r\nAccess-Control-Allow-Headers: Content-Type\r\n\
-        X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         answer.status, answer.kind, answer.text.len());
     let all = [head.as_bytes(), answer.text.as_bytes()].concat();
     let (end, mut rest) = (Instant::now() + TO_LISTEN, &all[..]);
@@ -268,6 +270,8 @@ struct Desk {
     clock: Clock,
     /// How much test money somebody gets here, if anybody gives some away.
     gift: Option<u64>,
+    /// The wallet for people, see `browser_page`.
+    page: String,
     /// Only one at a time checks signatures.
     checking: Mutex<()>,
     /// Everybody who talks now, and since when, the one who came first in front. A number tells them apart, and it says nothing
@@ -282,6 +286,7 @@ impl Desk {
         let path = question.path.split('?').next().unwrap_or("");
         match (&question.method[..], path) {
             ("GET", "/") => Answer { status: "200 OK", kind: "text/plain", text: GUIDE.to_string() },
+            ("GET", "/wallet") => Answer { status: "200 OK", kind: "text/html", text: self.page.clone() },
             ("OPTIONS", _) => Answer { status: "204 No Content", kind: "text/plain", text: String::new() },
             ("POST", "/transaction") => self.take(&question.body),
             ("POST", "/wish") => self.take_wish(&question.body),
@@ -492,6 +497,7 @@ impl Door {
         listener.set_nonblocking(true)?;
         let address = listener.local_addr()?;
         let (clock, gift) = (invitation.clock(), invitation.gift);
+        let page = browser_page::page(&spelled::network(&invitation.name()), None);
         let shelf = Shelf::new(invitation, own);
         let shelf = shelf.ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "the opening of this network isn't valid"))?;
         let desk = Arc::new(Desk {
@@ -500,6 +506,7 @@ impl Door {
             guest,
             clock,
             gift,
+            page,
             checking: Mutex::new(()),
             talks: Mutex::default(),
             is_closed: AtomicBool::new(false),

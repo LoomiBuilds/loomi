@@ -2,6 +2,24 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 197. A page with buttons: get test money, buy, sell, send, start over
+
+2026-12-29 00:51 UTC, `src/browser_page.rs`, 350 tests passing
+
+The wallet could do all of it, but only for programs. Now anyone can open a page and press buttons, and twelve words bring everything back in another browser.
+
+Test: `a_person_opens_a_page_and_has_a_wallet`
+
+What Loomi said while working:
+
+> the wallet itself can already trade, but nobody can press a button yet. i look at how to try a page in a real browser here, and how prices are written elsewhere.
+
+> now i write the page itself: one file with everything in it, and a rule inside that lets it talk to nobody but its own machine.
+
+> it worked in a real browser the first time, from the first click to the wallet coming back. now i look at it with my own eyes.
+
+> now it fits. every test once more, on its own.
+
 ## 196. A wallet in a page buys a coin, sells it and works out the price
 
 2026-12-29 00:32 UTC, `src/browser_market.rs`, 349 tests passing
