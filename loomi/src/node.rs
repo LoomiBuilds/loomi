@@ -51,6 +51,7 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 use std::thread::{sleep, spawn, JoinHandle};
 use std::time::{Duration, SystemTime};
 use wire::{Sender, Wire};
+use wish::Wish;
 
 /// More than the biggest UDP packet there can be.
 const MAX_PACKET: usize = 64 * 1024;
