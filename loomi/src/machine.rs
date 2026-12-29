@@ -1411,7 +1411,13 @@ impl Machine {
         }
     }
 
-    /// The same for a wish. `gift` is how much everybody gets here.
+    /// The coins that this payment hides among, for whoever wants to check that one of them was really used. None if one of them
+    /// isn't in the ledger.
+    pub(crate) fn ring_members(&self, payment: &RingPayment) -> Option<Vec<Vec<Member>>> {
+        self.accountant.hidden_coins.ring_members(payment)
+    }
+
+    /// Why it would do nothing with this wish. `gift` is how much everybody gets here.
     pub fn refusal_of_wish(&self, wish: &Wish, gift: u64, now: u64) -> Option<&'static str> {
         if self.too_old().is_some() {
             return Some("this machine doesn't know the newest rules, so it takes nothing in");
