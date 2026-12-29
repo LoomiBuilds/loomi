@@ -202,8 +202,8 @@ class Ledger {
     // gets something as text too, that is to be sent there.
     static async open(name, ask) {
         const ledger = new Ledger();
-        ledger.#ask = async (path) => {
-            const answer = await ask(path);
+        ledger.#ask = async (...said) => {
+            const answer = await ask(...said);
             if (answer.problem) throw new Error(answer.problem);
             return answer;
         };
