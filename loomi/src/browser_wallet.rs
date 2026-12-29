@@ -21,7 +21,8 @@ use browser_words;
 
 /// All of it. It puts one thing on the page, called loom.
 pub fn script() -> String {
-    ["'use strict';\n(() => {", browser_math::SCRIPT, &browser_words::script(), SCRIPT, browser_ledger::SCRIPT, browser_voters::SCRIPT, "})();\n"].concat()
+    ["'use strict';\n(() => {", browser_math::SCRIPT, &browser_words::script(), SCRIPT, browser_ledger::SCRIPT, browser_voters::SCRIPT,
+        browser_wish::SCRIPT, "})();\n"].concat()
 }
 
 const SCRIPT: &str = r###"
