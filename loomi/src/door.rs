@@ -64,6 +64,9 @@ GET /holdings/
 POST /transaction
   the text in it is something signed, as bytes in hex. the answer has its id. that only says that it is on its way. it counts
   when it is settled.
+POST /wish
+  the text in it is a wish for test money, as bytes in hex. it takes a computer some seconds of work to make one, so that nobody
+  takes everything. who asks for whom isn't in it. the money comes some turns later, and only its owner can see it.
 
 if something is wrong, the answer has a problem in it, in plain words. never send a secret key here, nobody needs it.
 this door keeps no list of who asks.
