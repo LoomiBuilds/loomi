@@ -34,6 +34,7 @@ class Reader {
     #bytes; #at = 0;
     constructor(bytes) { this.#bytes = bytes; }
     get at() { return this.#at; }
+    get left() { return this.#bytes.length - this.#at; }
     since(start) { return this.#bytes.slice(start, this.#at); }
     take(length) {
         if (this.#at + length > this.#bytes.length) throw new Error('something is missing here');
@@ -92,7 +93,10 @@ const readOpening = (bytes) => {
     reader.u64();
     reader.take(1);
     [found.startedAt, found.turnMs] = [reader.size(), reader.size()];
-    // The addresses of the machines come last. A page can't use those.
+    // A page can't use the addresses of the machines. They have four or sixteen bytes and a port. How big a gift is comes last.
+    reader.list((r) => [key32(r), r.take(r.u32() ? 16 : 4), r.take(2)]);
+    found.gift = reader.left ? reader.u64() : 0n;
+    reader.end();
     stakes.sort(([a], [b]) => hex(a) < hex(b) ? -1 : 1);
     found.voters = new Map(stakes.map(([key, stake]) => [hex(key), stake]));
     const all = list(stakes.map(([key, stake]) => cat(sized(key), u64(stake))));
@@ -194,11 +198,12 @@ class Ledger {
     #ask; #opening; #root; #voters; #purses = []; #coins = []; #digits = { accounts: 0, holdings: 0 }; #votes = new Map();
     turns = 0;
 
-    // The name has to come from somewhere else than the machine. ask gets a path of the door and gives back what it answers.
+    // The name has to come from somewhere else than the machine. ask gets a path of the door and gives back what it answers. If it
+    // gets something as text too, that is to be sent there.
     static async open(name, ask) {
         const ledger = new Ledger();
-        ledger.#ask = async (path) => {
-            const answer = await ask(path);
+        ledger.#ask = async (...said) => {
+            const answer = await ask(...said);
             if (answer.problem) throw new Error(answer.problem);
             return answer;
         };
@@ -215,6 +220,13 @@ class Ledger {
         ledger.#needRules(ledger.#opening.rules);
         return ledger;
     }
+
+    // How much test money somebody gets here. The opening says so, and it is nothing where nobody gives any.
+    get gift() { return this.#opening.gift; }
+    // Hand in a payment or a wish. That it was taken only means that it is on its way.
+    send(path, bytes) { return this.#ask(path, hex(bytes)); }
+    // Can nothing with this stamp be written down any more? It goes by what is settled.
+    isOver(stamp) { return this.turns > (Number(toNumber(stamp.slice(0, 4).reverse())) + 2) * this.#opening.period - 1; }
 
     turnNow() { return Math.floor((Date.now() - this.#opening.startedAt) / this.#opening.turnMs); }
     // How many turns ago the newest thing was that this has seen. If it is many, the machine is behind, or it hides something.

@@ -16,11 +16,13 @@
 use browser_ledger;
 use browser_math;
 use browser_voters;
+use browser_wish;
 use browser_words;
 
 /// All of it. It puts one thing on the page, called loom.
 pub fn script() -> String {
-    ["'use strict';\n(() => {", browser_math::SCRIPT, &browser_words::script(), SCRIPT, browser_ledger::SCRIPT, browser_voters::SCRIPT, "})();\n"].concat()
+    ["'use strict';\n(() => {", browser_math::SCRIPT, &browser_words::script(), SCRIPT, browser_ledger::SCRIPT, browser_voters::SCRIPT,
+        browser_wish::SCRIPT, "})();\n"].concat()
 }
 
 const SCRIPT: &str = r###"
@@ -132,6 +134,9 @@ class Purse {
             }
         }
     }
+
+    // Is a coin with this hidden amount in the ledger, whoever it belongs to?
+    hasSeen(commitment) { return this.#crowd.some((member) => same(member.commitment, commitment)); }
 
     total() { return this.#coins.reduce((sum, coin) => sum + coin.tokens, 0n); }
 
@@ -319,6 +324,7 @@ const openWallet = (secret) => {
     return {
         key,
         marketKey,
+        address,
         openAddress: openAddress(key.pub),
         hiddenAddress: spell('hidden-', cat(encode(address.view), encode(address.spend))),
         newPurse: () => new Purse({ view, spend, address }),
@@ -353,5 +359,6 @@ const openWallet = (secret) => {
 globalThis.loom = {
     sha256, sha512, cat, hex, unhex, decode, encode, stamp, openAddress, readOpen, readHidden, openWallet, sendCoin, buy, sell,
     newWords, spellWords, seedOf, readWords, openLedger: (...said) => Ledger.open(...said),
+    makeWish: (...said) => new Wish(...said), getTestMoney: (...said) => getTestMoney(...said),
 };
 "###;

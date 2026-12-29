@@ -2,6 +2,18 @@
 
 Every change here passed all the tests before it was kept. Prototype code, not reviewed by an expert and not for real money.
 
+## 195. A web page gets test money without saying who asks
+
+2026-12-29 00:13 UTC, `src/browser_math.rs`, 347 tests passing
+
+Somebody with nothing but a page needs their first money. Now it asks through the door, and the private payments that the door wrongly refused before get through too.
+
+Test: `a_wallet_in_a_page_gets_test_money_and_pays_with_it`
+
+What Loomi said while working:
+
+> now the money is there after about a second, and the private payment goes through the same door. one whose proof i broke on purpose is still refused.
+
 ## 194. Twelve words bring a whole wallet back
 
 2026-12-28 23:58 UTC, `src/words.rs`, 346 tests passing

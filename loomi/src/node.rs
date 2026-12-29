@@ -51,6 +51,7 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 use std::thread::{sleep, spawn, JoinHandle};
 use std::time::{Duration, SystemTime};
 use wire::{Sender, Wire};
+use wish::Wish;
 
 /// More than the biggest UDP packet there can be.
 const MAX_PACKET: usize = 64 * 1024;
@@ -88,6 +89,12 @@ impl Clock {
     }
 }
 
+/// Something that a `Guest` hands in.
+enum Handed {
+    Event(Event),
+    Wish(Wish),
+}
+
 /// So much can wait to be taken to the machine. It takes all of it many times in a second.
 const MAX_HANDED: usize = 100;
 
@@ -97,7 +104,7 @@ const MAX_HANDED: usize = 100;
 pub struct Guest {
     machine: Weak<Mutex<Machine>>,
     visitors: Arc<AtomicUsize>,
-    handed: Arc<Mutex<Vec<Event>>>,
+    handed: Arc<Mutex<Vec<Handed>>>,
 }
 
 impl Guest {
@@ -113,10 +120,19 @@ impl Guest {
     /// Hand in something like a wallet does that only tells this machine. It is passed on quietly from here, see `quiet`. False
     /// if there is no room.
     pub fn hand_in(&self, event: Event) -> bool {
+        self.hand(Handed::Event(event))
+    }
+
+    /// The same for a wish for test money. It goes from one machine to the next too, before everyone hears it.
+    pub fn hand_in_wish(&self, wish: Wish) -> bool {
+        self.hand(Handed::Wish(wish))
+    }
+
+    fn hand(&self, something: Handed) -> bool {
         let mut handed = self.handed.lock().unwrap();
         let has_room = handed.len() < MAX_HANDED && self.machine.upgrade().is_some();
         if has_room {
-            handed.push(event);
+            handed.push(something);
         }
         has_room
     }
@@ -130,7 +146,7 @@ pub struct Node {
     /// How many are waiting to use the machine from outside.
     visitors: Arc<AtomicUsize>,
     /// What a `Guest` handed in, and nobody took to the machine yet.
-    handed: Arc<Mutex<Vec<Event>>>,
+    handed: Arc<Mutex<Vec<Handed>>>,
     thread: JoinHandle<Arc<Mutex<Machine>>>,
 }
 
@@ -215,7 +231,7 @@ impl Node {
         let visitors = Arc::new(AtomicUsize::new(0));
         let (own_link, own_machine) = (link.clone(), machine.clone());
         let own_visitors = visitors.clone();
-        let handed: Arc<Mutex<Vec<Event>>> = Arc::default();
+        let handed: Arc<Mutex<Vec<Handed>>> = Arc::default();
         let own_handed = handed.clone();
         Ok(Node {
             addr,
@@ -552,7 +568,7 @@ fn listen(link: &Link, inbox: &Inbox, stop: &AtomicBool) {
 fn run(
     machine: Arc<Mutex<Machine>>,
     visitors: &AtomicUsize,
-    handed: &Mutex<Vec<Event>>,
+    handed: &Mutex<Vec<Handed>>,
     link: &Link,
     clock: Clock,
 ) -> Arc<Mutex<Machine>> {
@@ -606,11 +622,14 @@ fn run(
         }
 
         // What a guest handed in goes the same quiet way as if a wallet had sent it.
-        let events = mem::replace(&mut *handed.lock().unwrap(), vec![]);
-        for event in events {
+        let all = mem::replace(&mut *handed.lock().unwrap(), vec![]);
+        for something in all {
             let now = turn.unwrap_or(0);
             ways.pick(now, &link.members());
-            let messages = machine.lock().unwrap().hand_on(event, true, now);
+            let messages = match something {
+                Handed::Event(event) => machine.lock().unwrap().hand_on(event, true, now),
+                Handed::Wish(wish) => machine.lock().unwrap().pass_wish(wish, true, now),
+            };
             link.send(ways.send(link, messages, false));
         }
 

@@ -50,6 +50,7 @@ use bincode::{serialize, serialized_size};
 use branches::Branches;
 use check_up::{CheckUp, Untrue};
 use checked::{Checked, Signatures};
+use coin_ring::Member;
 use crowd::random_below;
 use entry::Entry;
 use event::Event;
@@ -68,6 +69,7 @@ use promises::{PromiseFile, Promises, WAITS};
 use proof::{Proof, Statement, Sure};
 use quiet::{Next, Quiet};
 use receipt::{history_root, Receipt, RunningRoot};
+use ring_payment::RingPayment;
 use settled::{with_end, Settled, SettledFile};
 use signature::{KeyPair, KeyPairUtil, PublicKey};
 use std::borrow::Cow;
@@ -86,7 +88,7 @@ use two_stories::TwoStories;
 use versions::{Ready, NOTICE, VERSION};
 use vote_tower::Tower;
 use waiting::Waiting;
-use wish::Wish;
+use wish::{Wish, LEAST_WORK};
 
 /// How many bytes of `Packed` events go into one turn. The rest wait for the next one. A `Page` has to
 /// fit into one packet of 65,507 bytes, so this leaves room for about thirty votes.
@@ -475,6 +477,13 @@ pub struct Machine {
     is_aloud: bool,
     /// What was wrong with things that came in, see `take_findings`.
     findings: Vec<Finding>,
+}
+
+fn is_ring_payment(event: &Event) -> bool {
+    match *event {
+        Event::RingPayment { .. } => true,
+        _ => false,
+    }
 }
 
 impl Machine {
@@ -1404,9 +1413,32 @@ impl Machine {
         }
         match self.accountant.backing(event) {
             None => Some("this was written down already, or it can't be as things are now"),
+            // Nobody looked at its proofs yet, so it always seems to be missing something. See `ring_members`.
+            Some(_) if is_ring_payment(event) => None,
             Some(ref backing) if !backing.is_enough() => Some("whoever signed this doesn't have enough for it and the fee"),
             Some(_) => None,
         }
+    }
+
+    /// The coins that this payment hides among, for whoever wants to check that one of them was really used. None if one of them
+    /// isn't in the ledger.
+    pub(crate) fn ring_members(&self, payment: &RingPayment) -> Option<Vec<Vec<Member>>> {
+        self.accountant.hidden_coins.ring_members(payment)
+    }
+
+    /// Why it would do nothing with this wish. `gift` is how much everybody gets here.
+    pub fn refusal_of_wish(&self, wish: &Wish, gift: u64, now: u64) -> Option<&'static str> {
+        if self.too_old().is_some() {
+            return Some("this machine doesn't know the newest rules, so it takes nothing in");
+        }
+        if wish.tokens != gift {
+            return Some("everybody gets the same here, and this asks for something else. /turn says how much it is");
+        }
+        if wish.work() < LEAST_WORK {
+            return Some("there isn't enough work in this wish. go on trying numbers");
+        }
+        let is_good = self.rules.stamps.as_ref().map_or(false, |stamps| wish.is_good(stamps, now));
+        if is_good { None } else { Some("this wish is for another network, or too old, or not for a real coin. make a new one") }
     }
 
     /// The turns after the first `known` ones that nothing can undo any more, the oldest first and up to so many of them. None

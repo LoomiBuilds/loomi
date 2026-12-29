@@ -233,7 +233,7 @@ impl CoinRecord {
         Ok(())
     }
 
-    fn ring_members(&self, payment: &RingPayment) -> Option<Vec<Vec<Member>>> {
+    pub(crate) fn ring_members(&self, payment: &RingPayment) -> Option<Vec<Vec<Member>>> {
         payment.rings.iter().map(|ring| self.members(ring)).collect()
     }
 

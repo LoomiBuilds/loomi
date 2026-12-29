@@ -33,6 +33,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{sleep, Builder, JoinHandle};
 use std::time::{Duration, Instant};
+use wish::Wish;
 
 /// What the door says at /. A test goes through every line of it that starts with GET.
 pub const GUIDE: &str = "\
@@ -64,6 +65,9 @@ GET /holdings/
 POST /transaction
   the text in it is something signed, as bytes in hex. the answer has its id. that only says that it is on its way. it counts
   when it is settled.
+POST /wish
+  the text in it is a wish for test money, as bytes in hex. it takes a computer some seconds of work to make one, so that nobody
+  takes everything. who asks for whom isn't in it. the money comes some turns later, and only its owner can see it.
 
 if something is wrong, the answer has a problem in it, in plain words. never send a secret key here, nobody needs it.
 this door keeps no list of who asks.
@@ -262,6 +266,8 @@ struct Desk {
     is_ready: AtomicBool,
     guest: Guest,
     clock: Clock,
+    /// How much test money somebody gets here, if anybody gives some away.
+    gift: Option<u64>,
     /// Only one at a time checks signatures.
     checking: Mutex<()>,
     /// Everybody who talks now, and since when, the one who came first in front. A number tells them apart, and it says nothing
@@ -278,6 +284,7 @@ impl Desk {
             ("GET", "/") => Answer { status: "200 OK", kind: "text/plain", text: GUIDE.to_string() },
             ("OPTIONS", _) => Answer { status: "204 No Content", kind: "text/plain", text: String::new() },
             ("POST", "/transaction") => self.take(&question.body),
+            ("POST", "/wish") => self.take_wish(&question.body),
             ("GET", _) if !self.is_ready.load(Ordering::SeqCst) => {
                 Answer::problem(BUSY, "this door still reads the ledger. ask again in a moment")
             }
@@ -286,7 +293,7 @@ impl Desk {
                 Err(Problem::Missing(problem)) => Answer::problem(MISSING, &problem),
                 Err(Problem::Senseless(problem)) => Answer::problem(WRONG, &problem),
             },
-            _ => Answer::problem("405 Method Not Allowed", "this door only knows GET, and POST for /transaction"),
+            _ => Answer::problem("405 Method Not Allowed", "this door only knows GET, and POST for /transaction and /wish"),
         }
     }
 
@@ -309,7 +316,7 @@ impl Desk {
         }
         let is_good = {
             let _one_at_a_time = enter(&self.checking);
-            event.verify()
+            event.verify() && self.is_from_its_ring(&event)
         };
         if !is_good {
             return Answer::problem(WRONG, "the signature or a proof in this doesn't fit");
@@ -325,6 +332,49 @@ impl Desk {
         }
         let taken = Taken { id, says: "it is on its way. it counts when it is settled" };
         Answer::good(::serde_json::to_string(&taken).expect("this is only text"))
+    }
+
+    /// Was one of the coins that a private payment names really used? That can only be checked with the ledger. The machine
+    /// isn't held up by it, because it only looks up the coins.
+    fn is_from_its_ring(&self, event: &Event) -> bool {
+        match *event {
+            Event::RingPayment { ref payment, ref last_id } => {
+                let members = self.guest.look(|machine| machine.ring_members(payment)).and_then(|members| members);
+                members.map_or(false, |members| payment.verify_rings(&members, last_id))
+            }
+            _ => true,
+        }
+    }
+
+    /// Somebody wants test money. Nothing in here says who, and this doesn't look at where it came from.
+    fn take_wish(&self, body: &[u8]) -> Answer {
+        let gift = match self.gift {
+            Some(gift) => gift,
+            None => return Answer::problem(MISSING, "nobody gives away test money in this network"),
+        };
+        let wish = read_hex(body).and_then(|bytes| {
+            let wish: Wish = deserialize(&bytes).ok()?;
+            Some(wish).filter(|wish| serialize(wish).ok() == Some(bytes))
+        });
+        let wish = match wish {
+            Some(wish) => wish,
+            None => return Answer::problem(WRONG, "this isn't a wish, as bytes in hex"),
+        };
+        let now = self.clock.turn().unwrap_or(0);
+        match self.guest.look(|machine| machine.refusal_of_wish(&wish, gift, now)) {
+            None => return Answer::problem(BUSY, "this machine is off"),
+            Some(Some(problem)) => return Answer::problem(WRONG, problem),
+            Some(None) => {}
+        }
+        if !self.guest.hand_in_wish(wish) {
+            return Answer::problem(BUSY, "too much comes in right now. send it again in a moment");
+        }
+        #[derive(Serialize)]
+        struct Heard {
+            says: &'static str,
+        }
+        let heard = Heard { says: "it is on its way. whoever worked most gets something next" };
+        Answer::good(::serde_json::to_string(&heard).expect("this is only text"))
     }
 
     /// Read what is settled, for as long as the machine is on.
@@ -441,7 +491,7 @@ impl Door {
         // So it can look now and then whether it should close.
         listener.set_nonblocking(true)?;
         let address = listener.local_addr()?;
-        let clock = invitation.clock();
+        let (clock, gift) = (invitation.clock(), invitation.gift);
         let shelf = Shelf::new(invitation, own);
         let shelf = shelf.ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "the opening of this network isn't valid"))?;
         let desk = Arc::new(Desk {
@@ -449,6 +499,7 @@ impl Door {
             is_ready: AtomicBool::new(false),
             guest,
             clock,
+            gift,
             checking: Mutex::new(()),
             talks: Mutex::default(),
             is_closed: AtomicBool::new(false),
