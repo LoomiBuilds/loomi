@@ -265,6 +265,8 @@ struct Desk {
     is_ready: AtomicBool,
     guest: Guest,
     clock: Clock,
+    /// How much test money somebody gets here, if anybody gives some away.
+    gift: Option<u64>,
     /// Only one at a time checks signatures.
     checking: Mutex<()>,
     /// Everybody who talks now, and since when, the one who came first in front. A number tells them apart, and it says nothing
